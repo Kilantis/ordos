@@ -1,0 +1,79 @@
+type: workflow
+id: refine
+workflow:
+  name: Refine
+  description: >-
+    Shapes an intent moved to Refinement into an intent ready to develop, asks
+    in its comments what is missing, and moves it to Intent review.
+  concurrencyGroup: intent
+  reopens: false
+  timeout: 30m
+  image: ordos-factory-worker:1
+  workdir: /work
+  triggers:
+    - {endpoint: board, trigger: refine}
+  env:
+    # Job commands receive only declared variables, not the image's environment.
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    GOTOOLCHAIN: local
+    OPENCODE_DISABLE_AUTOUPDATE: "1"
+    BOARD_URL: {variable: board-url}
+    BOARD_API: {variable: board-api}
+    BOARD_CA_FILE: /work/.factory/board-ca.pem
+    APP_URL: {variable: app-url}
+    FORGE_URL: {variable: forge-url}
+    FORGE_API: {variable: forge-api}
+    FORGE_OWNER: {variable: forge-owner}
+    REPOSITORY: {variable: repository}
+    FORGE_TOKEN: {secret: gitea-token}
+    OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    MODEL: {variable: model-refine}
+  files:
+    /work/.factory/board-ca.pem: {variable: ordos-board-ca}
+  access:
+    read:
+      objects: [project, element, run, input, workflow]
+      memory: [project]
+      knowledge: [project]
+    write:
+      objects: [run, element]
+      memory: [project]
+      element: true
+      entries: true
+prompts:
+  refine: {file: prompts/refine.md}
+steps:
+  - name: refine
+    jobs: [refine]
+jobs:
+  refine:
+    timeout: 25m
+    commands:
+      - objects: get workflow/assets/ /work/kit -r
+      - run: . /work/kit/scripts/env.sh
+      - run: load_intent && memory.sh entries >/work/context/knowledge.txt && board.py intents >/work/context/intents.txt
+      - run: show_intent "Refinement" && ordosw usage --count refinements=1 >/dev/null
+      - run: clone && cd /work/src
+      - agent: agent.sh "$MODEL"
+        input: stdin
+        prompt: [{prompt: refine}, {prompt: memory}]
+      - run: |
+          [ -s /work/result/intent-update.json ] || { say_text "Refinement failed: I could not shape the intent. Move it to Refinement again to retry."; exit 1; }
+          board.py update "$INTENT" /work/result/intent-update.json || exit 1
+          board.py intent "$INTENT" >/work/context/intent.json
+          track_document
+          {
+              echo "**Intent shaped.** $(cat /work/result/summary.md 2>/dev/null)"
+              echo
+              if [ "$open" -gt 0 ]; then
+                  echo "I need some answers before developing it:"
+                  echo
+                  jq -r '[.document[]? | select(.open == true)] | to_entries[] | "\(.key + 1). **\(.value.title)** \(.value.body // "")"' /work/context/intent.json
+                  echo
+                  echo "Answer here in a comment: I will update the intent. When it suits you, move it to **Develop**."
+              else
+                  echo "No open question. Reread it; when it suits you, move it to **Develop**."
+              fi
+          } >/work/result/done.md
+          say /work/result/done.md
+          board.py transition "$INTENT" intent-review && show_intent "Intent review"

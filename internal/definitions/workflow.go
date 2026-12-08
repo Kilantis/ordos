@@ -1,0 +1,229 @@
+package definitions
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"code.kilantis.com/ordos/internal/compute"
+	"code.kilantis.com/ordos/internal/execution/protocol"
+	"code.kilantis.com/ordos/internal/objects"
+	"code.kilantis.com/ordos/internal/workflow"
+)
+
+// Job is the container configuration stored with a workflow definition.
+// The workflow engine schedules it without interpreting its contents.
+type Job struct {
+	Image string
+	// Workdir is the absolute directory the job runs in. Empty keeps the
+	// image's working directory. Either way, it is also the job's HOME.
+	Workdir  string
+	Commands []Command
+	Env      map[string]string
+	Files    map[string]string
+	// PromptFiles are files holding prompts, by destination. Resolving a job
+	// writes their text into Files.
+	PromptFiles map[string]Prompt `json:",omitempty"`
+	// Context is the prompt every agent command of the job receives before
+	// its own. A resolved job carries it in its commands.
+	Context Prompt `json:",omitempty"`
+	// InheritContext false starts the context from this layer's own.
+	InheritContext *bool `json:",omitempty"`
+	// Secrets maps environment variables to configured secret names.
+	Secrets     map[string]string
+	SecretFiles []SecretFile
+	// Variables maps environment variables to configured variable names.
+	Variables     map[string]string
+	VariableFiles []VariableFile
+	Access        objects.Access
+	// RunnerTags select runtime capabilities the adapter provides, such as a
+	// Docker tag's mounts. ordos does not interpret them.
+	RunnerTags []string
+	// Compute declares the container's CPU, memory and disk requests and limits.
+	// Project defaults fill unset amounts when the job starts.
+	Compute compute.Resources
+	// VersionVariables holds values from the run's published definitions.
+	// These names cannot also refer to project variables.
+	VersionVariables map[string]string `json:",omitempty"`
+}
+
+type SecretFile struct {
+	Secret string `json:"secret" minLength:"1"`
+	Path   string `json:"path" minLength:"1"`
+}
+
+type VariableFile struct {
+	Variable string `json:"variable" minLength:"1"`
+	Path     string `json:"path" minLength:"1"`
+}
+
+// SecretNames includes injected secrets and secrets readable on demand.
+func (j Job) SecretNames() []string {
+	names := make([]string, 0, len(j.Secrets)+len(j.SecretFiles))
+	names = append(names, j.Access.Read.Secrets...)
+	for _, name := range j.Secrets {
+		names = append(names, name)
+	}
+	for _, file := range j.SecretFiles {
+		names = append(names, file.Secret)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// VariableNames includes injected variables and variables readable on demand.
+func (j Job) VariableNames() []string {
+	names := make([]string, 0, len(j.Variables)+len(j.VariableFiles))
+	names = append(names, j.Access.Read.Variables...)
+	for _, name := range j.Variables {
+		names = append(names, name)
+	}
+	for _, file := range j.VariableFiles {
+		names = append(names, file.Variable)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// ProjectVariableNames are the variable names ordos resolves: those
+// the job references or may read that its definitions do not declare.
+func (j Job) ProjectVariableNames() []string {
+	return slices.DeleteFunc(j.VariableNames(), func(name string) bool {
+		_, own := j.VersionVariables[name]
+		return own
+	})
+}
+
+// WithVersionVariables returns spec with the variables of its definitions in
+// its defaults and every resolved job, replacing any it carried.
+func WithVersionVariables(spec workflow.Spec[Job], variables map[string]string) workflow.Spec[Job] {
+	if len(variables) == 0 {
+		variables = nil
+	}
+	spec.Defaults.VersionVariables = variables
+	steps := make([]workflow.Step[Job], len(spec.Steps))
+	for at, step := range spec.Steps {
+		step.Jobs = slices.Clone(step.Jobs)
+		for index := range step.Jobs {
+			step.Jobs[index].Spec.VersionVariables = variables
+		}
+		if step.Prepare != nil {
+			prepare := *step.Prepare
+			prepare.Spec.VersionVariables = variables
+			step.Prepare = &prepare
+		}
+		if step.WrapUpJob != nil {
+			wrapUp := *step.WrapUpJob
+			wrapUp.Spec.VersionVariables = variables
+			step.WrapUpJob = &wrapUp
+		}
+		steps[at] = step
+	}
+	spec.Steps = steps
+	return spec
+}
+
+// CommandCount is the number of command blocks the worker will report.
+func (j Job) CommandCount() int { return len(j.Commands) }
+
+// Command keeps an agent's instructions attached when commands are reordered.
+type Command struct {
+	Run       *string `json:"run,omitempty"`
+	Agent     *string `json:"agent,omitempty"`
+	Objects   *string `json:"objects,omitempty"`
+	Output    *string `json:"output,omitempty"`
+	Knowledge *string `json:"knowledge,omitempty"`
+	Memory    *string `json:"memory,omitempty"`
+	Secret    *string `json:"secret,omitempty"`
+	Variable  *string `json:"variable,omitempty"`
+	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name} naming a prompt of the workflow or of the project, or a list of these, joined in order by a blank line. Not allowed for other commands."`
+	Input     string  `json:"input,omitempty" doc:"Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared."`
+}
+
+func (c Command) shell() (string, error) {
+	count := 0
+	var command string
+	for _, entry := range []struct {
+		name  string
+		value *string
+	}{
+		{"run", c.Run}, {"agent", c.Agent}, {"objects", c.Objects},
+		{"output", c.Output}, {"knowledge", c.Knowledge}, {"memory", c.Memory},
+		{"secret", c.Secret}, {"variable", c.Variable},
+	} {
+		if entry.value == nil {
+			continue
+		}
+		count++
+		if strings.TrimSpace(*entry.value) == "" {
+			return "", fmt.Errorf("%s must not be empty", entry.name)
+		}
+		command = *entry.value
+		if entry.name != "run" && entry.name != "agent" {
+			command = "ordosw " + entry.name + " " + command
+		}
+	}
+	if c.Agent == nil && c.Input != "" {
+		count++
+		if strings.TrimSpace(c.Input) == "" {
+			return "", fmt.Errorf("input must not be empty")
+		}
+		command = "ordosw input " + c.Input
+	}
+	if count != 1 {
+		return "", fmt.Errorf("declare exactly one command: run, agent, objects, input, output, knowledge entries, memory, secret or variable")
+	}
+	return command, nil
+}
+
+func (c Command) Check() error {
+	_, err := c.resolve()
+	return err
+}
+
+// resolve checks the command and its prompt. A prompt that still names other
+// prompts is checked once its text is known.
+func (c Command) resolve() (string, error) {
+	command, err := c.shell()
+	if err != nil {
+		return "", err
+	}
+	if c.Agent == nil {
+		if len(c.Prompt) > 0 {
+			return "", fmt.Errorf("only agent can declare a prompt")
+		}
+		return command, nil
+	}
+	if body, complete := c.Prompt.Body(); complete {
+		if err := (protocol.Prompt{Input: c.Input, Body: body}).Check(); err != nil {
+			return "", err
+		}
+	} else if c.Input != "stdin" && c.Input != "env" {
+		return "", fmt.Errorf("prompt input must be stdin or env")
+	}
+	if c.Input == "stdin" && strings.Contains(*c.Agent, protocol.PromptMarker) {
+		return "", fmt.Errorf("stdin agent cannot use %s", protocol.PromptMarker)
+	}
+	return command, nil
+}
+
+// ExecutionCommands translates validated declarations into the worker protocol.
+func (j Job) ExecutionCommands() ([]string, []protocol.Prompt, error) {
+	commands := make([]string, len(j.Commands))
+	var prompts []protocol.Prompt
+	for i, c := range j.Commands {
+		command, err := c.resolve()
+		if err != nil {
+			return nil, nil, fmt.Errorf("command %d: %w", i+1, err)
+		}
+		commands[i] = command
+		if c.Agent != nil {
+			body, complete := c.Prompt.Body()
+			if !complete {
+				return nil, nil, fmt.Errorf("command %d: prompt %q is not resolved", i+1, c.Prompt.Names()[0])
+			}
+			prompts = append(prompts, protocol.Prompt{Command: i, Input: c.Input, Body: body})
+		}
+	}
+	return commands, prompts, nil
+}

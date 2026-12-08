@@ -1,0 +1,30 @@
+.definitions-source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+  padding: var(--sienna-space-3) var(--sienna-gutter);
+}
+
+.definitions-source__intro {
+  margin: 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.definitions-source textarea {
+  width: 100%;
+  min-height: 70vh;
+  padding: var(--sienna-space-3);
+  border: 1px solid var(--sienna-control);
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-raised);
+  color: var(--sienna-text);
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-meta);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.definitions-source textarea[readonly] {
+  border-color: var(--sienna-line);
+}

@@ -1,0 +1,52 @@
+package api
+
+import (
+	"context"
+	"net/http"
+
+	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/definitions"
+	"github.com/danielgtaylor/huma/v2"
+)
+
+type Execution struct {
+	Attempt
+	Run      string                `json:"run"`
+	Workflow string                `json:"workflow"`
+	Element  Element               `json:"element"`
+	Image    string                `json:"image"`
+	Commands []definitions.Command `json:"commands,omitempty"`
+}
+type Executions interface {
+	GetExecution(context.Context, string) (Execution, error)
+}
+type executionOutput struct{ Body Execution }
+
+func (s *Server) mountExecutions(group huma.API) {
+	if s.opts.Executions == nil {
+		return
+	}
+	mount(group, access.RunsJobsGet, huma.Operation{
+		OperationID: "read-run-job",
+		Summary:     "Read a job execution's captured instructions and usage",
+		Description: "A job execution belonging to another run is not found.",
+		Method:      http.MethodGet, Path: "/runs/{run}/jobs/{job}", Errors: refusals,
+	}, s.readExecution)
+}
+func (s *Server) readExecution(ctx context.Context, in *RunJobInput) (*executionOutput, error) {
+	if err := s.requireRunJob(ctx, in.Run, in.Job); err != nil {
+		return nil, err
+	}
+	item, err := s.opts.Executions.GetExecution(ctx, in.Job)
+	if err != nil {
+		return nil, translateError(ctx, s.opts.Log, "read the run's job execution", err)
+	}
+	if s.opts.Reporting != nil {
+		summary, err := s.opts.Reporting.Summary(ctx, "", in.Job)
+		if err != nil {
+			return nil, translateError(ctx, s.opts.Log, "summarize the run's job execution", err)
+		}
+		item.Usage = &summary
+	}
+	return &executionOutput{Body: item}, nil
+}

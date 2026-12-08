@@ -1,0 +1,70 @@
+listen: 127.0.0.1:8444                 # Listen address; serves HTTPS unless https is disabled
+api-url: https://ordos.example.net        # Public origin; workers also use it by default
+# worker-api-url: https://172.17.0.1:8444  # Optional address reachable by workers
+# When ordos runs directly on the host, you can listen on several host interfaces:
+# listen:
+#   - 127.0.0.1:8444
+#   - 172.17.0.1:8444                   # Use your Docker bridge address
+#   - 192.0.2.10:8444                  # Use your VPN address
+# In Compose, keep listen: 0.0.0.0:8444; restrict the published host addresses in compose.yaml.
+project-id: ordos                         # Stable runtime label, 1–6 ASCII letters
+# https: false                         # Disable native TLS; use behind a proxy that terminates it
+# https:                               # Or supply your own certificate instead of the generated one:
+#   certificate-file: /etc/ordos/tls/fullchain.pem
+#   key-file: /etc/ordos/tls/privkey.pem
+# ignore-certificate: true             # Disable certificate checks for downloads and worker calls
+# secrets-file: secrets.yaml           # Credentials file, relative to cwd
+# data-directory: data                 # Default parent for generated data
+# initial-admin: admin                # First administrator's account ID
+
+# knowledge:
+#   index-path: data/knowledge         # Default: knowledge under data-directory
+#   search-threads: 2                  # Native search threads and concurrent queries
+# memory:
+#   index-path: data/memory            # Default: memory under data-directory
+#   search-threads: 2                  # Native search threads and concurrent queries
+# embedding:
+#   threads: 1                         # Native threads per embedding inference, shared by both indexes
+
+# database:                            # Default: SQLite at data/ordos.db
+#   sqlite:
+#     path: data/ordos.db                 # Database file
+#     readers: 8                       # Concurrent read connections
+#     wait: 5s                         # SQLite busy timeout; 0s disables waiting
+
+store:
+  disk:
+    path: data/store                   # Created at startup
+    # wait: 5s                        # Storage lock timeout
+# Replace disk with s3 to use an existing bucket:
+#  s3:
+#    endpoint: https://s3.example.net  # S3 API origin
+#    bucket: ordos                       # Existing bucket
+#    region: eu-west-3                # Optional signing region
+
+driver:
+  docker:
+    # network: ordos       # Existing network for job containers
+    # socket: /var/run/docker.sock    # Docker daemon socket
+    # labels: {team: example}         # Additional container labels
+    # tags:                           # Adapter settings selected by job runnerTags
+    #   claude:
+    #     mounts:
+    #       - source: /srv/ordos/auth/claude  # Path on the Docker daemon host
+    #         target: /home/agent/.claude
+    #         readOnly: false
+# Replace docker with kubernetes:
+#  kubernetes:
+#    kubeconfig: /etc/ordos/kubeconfig    # Omit for in-cluster credentials
+#    context: production              # Optional kubeconfig context
+#    namespace: ordos                    # Existing job namespace
+#    pod:                             # Added to every job pod, Kubernetes field names
+#      spec:
+#        securityContext: {runAsNonRoot: true, runAsUser: 10001}
+#      container:
+#        securityContext: {allowPrivilegeEscalation: false}
+#    tags:                            # Added to pods whose job requests the tag
+#      gpu:
+#        pod:
+#          spec:
+#            nodeSelector: {accelerator: nvidia}

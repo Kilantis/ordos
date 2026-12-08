@@ -1,0 +1,64 @@
+.settings-section {
+  min-width: 0;
+  margin: 24px 0;
+  padding: 20px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.settings-section legend {
+  font-size: var(--text-md);
+  font-weight: 600;
+  padding: 0 12px 0 0;
+}
+.settings-section .admin-fields {
+  margin: 0;
+}
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.settings-fields > .fld,
+.settings-fields > .ds-field {
+  margin: 0;
+}
+.admin-layout.search-index-settings {
+  grid-template-columns: minmax(0, 960px);
+}
+.search-index-settings table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+.search-index-settings th,
+.search-index-settings td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.search-index-settings caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 16px 0;
+}
+.search-index-settings .entry-editor fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.search-index-settings .entry-editor fieldset.settings-section {
+  margin: 24px 0;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .search-index-settings th,
+  .search-index-settings td {
+    padding: 10px 6px;
+    font-size: var(--text-xs);
+  }
+}

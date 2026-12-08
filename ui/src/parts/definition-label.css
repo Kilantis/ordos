@@ -1,0 +1,13 @@
+.definition-id {
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-meta);
+  font-weight: 400;
+  color: var(--sienna-muted);
+  overflow-wrap: anywhere;
+}
+.fixed-value__value {
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-label);
+  color: var(--sienna-text);
+  overflow-wrap: anywhere;
+}

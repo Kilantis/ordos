@@ -1,0 +1,39 @@
+type: workflow
+id: knowledge
+workflow:
+  name: Knowledge
+  description: Publishes the repository guide and docs of main and every delivered intent to the factory's knowledge. The setup starts it once; delivery does it too.
+  timeout: 10m
+  image: ordos-factory-worker:1
+  workdir: /work
+  env:
+    # Job commands receive only declared variables, not the image's environment.
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    GOTOOLCHAIN: local
+    OPENCODE_DISABLE_AUTOUPDATE: "1"
+    BOARD_URL: {variable: board-url}
+    BOARD_API: {variable: board-api}
+    BOARD_CA_FILE: /work/.factory/board-ca.pem
+    FORGE_URL: {variable: forge-url}
+    FORGE_API: {variable: forge-api}
+    FORGE_OWNER: {variable: forge-owner}
+    REPOSITORY: {variable: repository}
+    FORGE_TOKEN: {secret: gitea-token}
+  files:
+    /work/.factory/board-ca.pem: {variable: ordos-board-ca}
+  access:
+    read:
+      objects: [project, run, input, workflow]
+      knowledge: [project]
+    write:
+      knowledge: [project]
+steps:
+  - name: publish
+    jobs: [publish]
+jobs:
+  publish:
+    commands:
+      - objects: get workflow/assets/ /work/kit -r
+      - run: . /work/kit/scripts/env.sh
+      - run: clone && know_guide && know_docs
+      - run: for id in $(board.py done); do know_intent "$id" || exit 1; done

@@ -1,0 +1,26 @@
+runners:
+  pod:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+    container:
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  tags:
+    scratch:
+      pod:
+        spec:
+          volumes:
+            - name: scratch
+              emptyDir: {}
+        container:
+          volumeMounts:
+            - name: scratch
+              mountPath: /work

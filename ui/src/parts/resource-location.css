@@ -1,0 +1,123 @@
+.resource-location {
+  border-bottom: 1px solid var(--sienna-line);
+  min-width: 0;
+}
+.resource-location__current {
+  display: flex;
+  align-items: end;
+  gap: 16px;
+  padding: 14px 16px;
+}
+.resource-location__scope {
+  display: grid;
+  gap: 6px;
+  width: 180px;
+  flex-shrink: 0;
+}
+.resource-location label {
+  font-size: 13px;
+  color: var(--sienna-muted);
+}
+.resource-location__path {
+  margin: 0;
+  align-self: center;
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  color: var(--sienna-text);
+}
+.resource-location__owners {
+  padding: 0 16px 16px;
+  max-width: 840px;
+}
+.resource-location__manual {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+}
+.resource-location__manual label,
+.resource-location__search {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.resource-location input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.resource-location__help {
+  color: var(--sienna-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.resource-location__search {
+  max-width: 360px;
+}
+.resource-location__owners ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.resource-location__owners li {
+  border-bottom: 1px solid var(--sienna-line);
+}
+.resource-location__owners li button {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  color: var(--sienna-accent);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.resource-location__owners li button span {
+  margin-left: auto;
+  color: var(--sienna-muted);
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .resource-location__current {
+    padding: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .resource-location__scope {
+    width: 100%;
+  }
+  .resource-location__owners {
+    padding: 0 12px 12px;
+  }
+  .resource-location__manual {
+    flex-wrap: wrap;
+  }
+  .resource-location__manual label {
+    flex-basis: 100%;
+  }
+  .resource-location input {
+    font-size: 16px;
+  }
+  .resource-location__owners li button {
+    display: grid;
+    gap: 4px;
+  }
+  .resource-location__owners li button span {
+    margin: 0;
+  }
+}
+.resource-location__direct {
+  margin-top: 16px;
+}
+.resource-location__direct summary {
+  cursor: pointer;
+  color: var(--sienna-accent);
+  font-size: 13px;
+}
+.resource-location__direct[open] summary {
+  margin-bottom: 12px;
+}

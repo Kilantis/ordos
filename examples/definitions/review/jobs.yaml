@@ -1,0 +1,16 @@
+# The review workflow's jobs, merged with workflow.yaml because both state the same type and id.
+type: workflow
+id: review
+jobs:
+  review:
+    access:
+      read:
+        objects: [input, workflow]
+      write:
+        objects: [run]
+    commands:
+      - objects: get workflow/assets/skills/ .agents/skills -r
+      - input: manifest > events.json
+      - run: ls -R .agents/skills > skills.txt
+      - objects: put ./skills.txt run/skills.txt
+      - objects: put ./events.json run/events.json

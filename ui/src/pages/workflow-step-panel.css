@@ -1,0 +1,176 @@
+.wsp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wsp__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-3);
+}
+
+.wsp__place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.wsp__place span {
+  margin-right: auto;
+}
+
+.wsp__title {
+  margin: var(--sienna-space-2) 0 0;
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-semibold);
+}
+
+.wsp__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-1);
+  min-width: 0;
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-medium);
+}
+
+.wsp__field small,
+.wsp__label small {
+  margin-left: var(--sienna-space-1);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-regular);
+}
+
+.wsp__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  font-weight: var(--sienna-weight-regular);
+}
+
+.wsp__tag {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-pill);
+  background: var(--sienna-soft);
+}
+
+.wsp__tag-name,
+.wsp__tag-remove {
+  border: 0;
+  background: none;
+  color: var(--sienna-text);
+  font: inherit;
+  font-size: var(--sienna-text-meta);
+  cursor: pointer;
+}
+
+.wsp__tag-name {
+  padding: 2px var(--sienna-space-1) 2px var(--sienna-space-2);
+}
+
+.wsp__tag-name:hover {
+  color: var(--sienna-accent);
+}
+
+.wsp__tag-remove {
+  display: inline-flex;
+  padding: 4px var(--sienna-space-1) 4px 2px;
+  color: var(--sienna-muted);
+}
+
+.wsp__add-job {
+  width: auto;
+  min-width: 170px;
+}
+
+.wsp__muted {
+  margin: 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-regular);
+}
+
+.wsp__defaults > summary {
+  cursor: pointer;
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-medium);
+}
+
+.wsp__transitions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+}
+
+.wsp__transition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+  padding: var(--sienna-space-2);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-raised);
+}
+
+.wsp__otherwise {
+  margin: 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.wsp__arrive {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sienna-space-2) var(--sienna-space-3);
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-soft);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.wsp__arrive b {
+  color: var(--sienna-text);
+  font-weight: var(--sienna-weight-medium);
+}
+
+.wsp__delete {
+  align-self: flex-start;
+  color: var(--sienna-red);
+}
+
+.wsp__transition-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1.2fr) 4.5rem 32px;
+  align-items: center;
+  gap: var(--sienna-space-1);
+}
+
+.wsp__transition-line input,
+.wsp__transition-workflow input {
+  width: 100%;
+  min-width: 0;
+}
+
+.wsp__transition-workflow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sienna-space-1) var(--sienna-space-2);
+}
+
+.wsp__transition-workflow > input,
+.wsp__transition-workflow > .tick {
+  grid-column: 1 / -1;
+}

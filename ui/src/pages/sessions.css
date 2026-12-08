@@ -1,0 +1,27 @@
+.sessions-page {
+  min-width: 0;
+}
+.session-entry {
+  min-width: 0;
+}
+.session-entry code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.session-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 6px;
+  color: var(--sienna-muted);
+  font-size: 13px;
+}
+.sessions-page > [role="alert"],
+.sessions-page > p {
+  margin: 12px 16px;
+}
+@media (max-width: 640px) {
+  .session-times {
+    flex-direction: column;
+  }
+}

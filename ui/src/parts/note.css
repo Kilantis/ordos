@@ -1,0 +1,7 @@
+.note {
+  margin:0 0 var(--space-4);
+  font-size:var(--text-md);
+  color:var(--tx-3);
+  line-height:var(--leading-copy);
+}
+.note--error { color:var(--status-stopped-text); }

@@ -1,0 +1,32 @@
+type: project
+context: [{prompt: rooms}]
+prompts:
+  rooms: {file: prompts/rooms.md}
+  memory: {file: prompts/memory.md}
+elements:
+  intent:
+    counters:
+      refinements: {title: Refinements, mode: sum}
+      questions: {title: Open questions, mode: last}
+      scenarios: {title: Proven scenarios, mode: last}
+      developments: {title: Developments, mode: sum}
+      review-comments: {title: Pull request comments, mode: sum}
+      intent-changes: {title: Changes asked in comments, mode: sum}
+      deliveries: {title: Deliveries, mode: sum}
+      dreams: {title: Dreams, mode: sum}
+    sections:
+      links: {title: Links}
+      refinement: {title: Refinement}
+      code: {title: Code}
+      proof: {title: Proof}
+      delivery: {title: Delivery}
+      learning: {title: Learning}
+  topic:
+    counters:
+      intents-created: {title: Intents created, mode: sum}
+      searches: {title: Knowledge sources cited, mode: sum}
+    sections:
+      links: {title: Links}
+      intents: {title: Intents created}
+      sources: {title: Sources cited}
+  repository: {}

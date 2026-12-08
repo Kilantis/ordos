@@ -1,0 +1,147 @@
+/* Design tokens for ordos and ordos-board.
+
+   The palette values are the v0.3 reference values: warm gold on light, Yale
+   blue on near-black in dark. `--sienna-*` is the public token contract; nothing
+   else in this package may hardcode a colour. `legacy-tokens.css` maps the
+   previous applications' variable names onto these values for CSS that has not
+   been migrated yet. */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --sienna-bg: #fcfbfa;
+  --sienna-sidebar: #f5f3ef;
+  --sienna-raised: #ffffff;
+  --sienna-soft: #f5f1ea;
+  --sienna-text: #29251f;
+  --sienna-muted: #5e564c;
+  --sienna-line: #eae5dc;
+  --sienna-control: #857766;
+  --sienna-accent: #76531c;
+  --sienna-accent-fill: #876124;
+  --sienna-on-accent: #ffffff;
+  --sienna-selected: #f8f0e0;
+  --sienna-nav-active: #624616;
+  --sienna-tinted-text: #624616;
+  --sienna-primary-hover: #745825;
+  --sienna-primary-active: #4e3b18;
+  --sienna-blue: #075c9e;
+  --sienna-green: #226444;
+  --sienna-waiting: #88500c;
+  --sienna-red: #a92f36;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --sienna-bg: #111214;
+  --sienna-sidebar: #0e0f11;
+  --sienna-raised: #18191c;
+  --sienna-soft: #202124;
+  --sienna-text: #e0e6eb;
+  --sienna-muted: #a5b3bd;
+  --sienna-line: #2b2c30;
+  --sienna-control: #728593;
+  --sienna-accent: #36aafc;
+  --sienna-accent-fill: #36aafc;
+  --sienna-on-accent: #001524;
+  --sienna-selected: #253e50;
+  --sienna-nav-active: #b4d9f3;
+  --sienna-tinted-text: #b4d9f3;
+  --sienna-primary-hover: #66bffd;
+  --sienna-primary-active: #99d5fd;
+  --sienna-blue: #66b4fd;
+  --sienna-green: #72c89d;
+  --sienna-waiting: #ddb66c;
+  --sienna-red: #eb8b87;
+}
+
+:root {
+  /* Surfaces derived from the palette roles. Status tints stay faint so the
+     status text keeps its contrast against them. */
+  --sienna-hover: color-mix(in oklab, var(--sienna-text) 6%, transparent);
+  --sienna-pressed: color-mix(in oklab, var(--sienna-text) 11%, transparent);
+  --sienna-blue-soft: color-mix(in oklab, var(--sienna-blue) 10%, var(--sienna-bg));
+  --sienna-green-soft: color-mix(in oklab, var(--sienna-green) 10%, var(--sienna-bg));
+  --sienna-waiting-soft: color-mix(in oklab, var(--sienna-waiting) 10%, var(--sienna-bg));
+  --sienna-red-soft: color-mix(in oklab, var(--sienna-red) 10%, var(--sienna-bg));
+
+  /* Inter when the application provides it, system fonts otherwise. This
+     package requests no external font. */
+  --sienna-font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --sienna-font-mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo,
+    Consolas, monospace;
+
+  --sienna-text-body: 15px;
+  --sienna-text-label: 14px;
+  --sienna-text-meta: 13px;
+  --sienna-text-title: 19px;
+  --sienna-text-section: 15px;
+  /* Mobile inputs need 16px so browsers do not zoom on focus. */
+  --sienna-text-input-mobile: 16px;
+
+  --sienna-weight-regular: 400;
+  --sienna-weight-medium: 500;
+  --sienna-weight-semibold: 600;
+  --sienna-leading-tight: 1.25;
+  --sienna-leading-ui: 1.45;
+  --sienna-leading-copy: 1.55;
+
+  /* 4px scale, with 2px available for fine alignment. */
+  --sienna-space-half: 2px;
+  --sienna-space-1: 4px;
+  --sienna-space-2: 8px;
+  --sienna-space-3: 12px;
+  --sienna-space-4: 16px;
+  --sienna-space-5: 24px;
+  --sienna-space-6: 32px;
+  --sienna-space-7: 48px;
+  --sienna-space-8: 64px;
+
+  /* Deliberate exceptions to the 4px scale, measured on the v0.3 prototypes. */
+  --sienna-filter-band-y: 14px;
+  --sienna-header-cell-top: 9px;
+  --sienna-header-cell-bottom: 5px;
+  --sienna-menu-offset: 2px;
+  --sienna-picker-offset: 4px;
+  --sienna-card-radius: 7px;
+  --sienna-card-gap: 8px;
+
+  --sienna-radius-sm: 4px;
+  --sienna-radius-md: 6px;
+  --sienna-radius-lg: 10px;
+  --sienna-radius-pill: 999px;
+
+  /* Reading margin: cells and controls carry it, separators do not. */
+  --sienna-gutter: 16px;
+  --sienna-sidebar-width: 208px;
+  --sienna-sidebar-rail: 58px;
+  --sienna-topbar-height: 44px;
+  --sienna-action-bar-height: 40px;
+  --sienna-icon-size: 16px;
+  --sienna-touch-target: 44px;
+
+  --sienna-focus-ring: var(--sienna-accent);
+  --sienna-focus-width: 2px;
+  --sienna-focus-offset: 2px;
+
+  --sienna-motion-fast: 120ms;
+  --sienna-motion-medium: 180ms;
+  --sienna-ease: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+@media (max-width: 640px) {
+  :root {
+    --sienna-gutter: 12px;
+    --sienna-topbar-height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --sienna-motion-fast: 0ms;
+    --sienna-motion-medium: 0ms;
+  }
+}

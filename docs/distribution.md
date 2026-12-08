@@ -1,0 +1,114 @@
+# ordos server distribution
+
+A server distribution is an `ordosd-<version>-<platform>.tar.gz` archive.
+In a source checkout, `./run.sh build prod` writes it to `build/packages/`.
+Once releases are published, the same archives are attached to each release
+at https://github.com/Kilantis/ordos/releases.
+
+`bin/ordosd` runs ordos; `bin/ordos` is the operator CLI. Both target the platform
+in the archive name. `workers/` contains Linux amd64, Linux arm64 and macOS arm64
+workers. `models/` contains the model, tokenizer, native runtime and their licenses.
+Keep these directories together. The interface is included in ordosd.
+
+Server and CLI archives include `LICENSE` and `THIRD_PARTY_NOTICES.txt`. The
+server notices cover the shipped Go binaries, UI npm dependencies and fonts;
+the CLI archive has notices for its Go binary. Model and native-runtime notices
+remain in `models/`. The Docker image copies the top-level license and notices
+to `/opt/ordos/`.
+
+## Run directly
+
+Copy `examples/config.yaml` and `examples/secrets.yaml` to your working directory.
+Set `api-url` and fill in the secrets. Generate the master key with
+`openssl rand -base64 32`; choose an initial administrator password of 12–72 bytes.
+Run `/absolute/path/to/ordosd/bin/ordosd --config config.yaml` from that directory.
+Relative storage paths use the working directory, not the configuration directory.
+The server generates its TLS certificate on first startup.
+
+Workers and model files are found relative to the server executable. Set
+`ORDOS_WORKERS_DIR` or `ORDOS_MODELS_DIR` to override their directories. The server
+verifies model files and copies them to its private data cache before loading the
+native runtime. No model download is required at startup.
+
+## Test with Docker
+
+Use a **Linux** distribution matching the Docker host architecture, including
+when Docker runs on a Mac. Images are built locally from the supplied files;
+no ordos image is downloaded and no application source is compiled.
+
+From `examples/docker/`, fill in `secrets.yaml` as described above, then run:
+
+```bash
+docker network inspect ordos >/dev/null 2>&1 || docker network create ordos
+docker compose up -d --build
+```
+
+Open <https://localhost:8444>. The generated certificate is self-signed. For the
+CLI, use `bin/ordos login --help` to configure the profile and certificate trust.
+The API password is the one you set in `secrets.yaml`; the initial account is
+`admin`. Configuration, secrets and `./data` are mounted from this directory.
+The port is published on localhost; for remote access, edit the port's host
+address and `api-url` in config.yaml. Jobs use `https://ordos:8444` on network `ordos`.
+
+This quick test keeps state inside the extracted distribution. Use the layout
+below before replacing that directory to install an update.
+
+## Keep installation files outside the distribution
+
+Suggested layout, with the extracted server directory renamed to `ordosd`:
+
+```text
+ordos/
+├── ordosd/
+└── project/
+    ├── compose.yaml
+    ├── config.yaml
+    ├── secrets.yaml
+    └── data/
+```
+
+Copy the three YAML files from `ordosd/examples/docker/` into `project/` once.
+In the copied Compose file, change **only the build context** to:
+
+```yaml
+build:
+  context: ../ordosd
+  dockerfile: examples/docker/Dockerfile
+```
+
+All other relative paths still point to files alongside this copied Compose.
+Customize this Compose and the application configuration directly; no `.env` or
+override file is needed. Keep the shared network name and `driver.docker.network`
+in config.yaml consistent. ordos-board can join the same network independently.
+
+From `ordos/`, initialize the network once, then install:
+
+```bash
+docker network inspect ordos >/dev/null 2>&1 || docker network create ordos
+docker compose -f project/compose.yaml up -d --build
+```
+
+For an ordinary launch, without rebuilding:
+
+```bash
+docker compose -f project/compose.yaml up -d --no-build
+```
+
+## Update
+
+Read the release notes and back up the installation state. Replace `ordosd/` with
+the new distribution for the same platform. Keep `project/` unchanged, then run
+from `ordos/`:
+
+```bash
+docker compose -f project/compose.yaml up -d --build
+```
+
+Docker copies the new binaries and resources into the image and recreates the
+service when that image changes. `restart` alone does not install new binaries.
+Apply any Compose changes required by the release notes to your retained copy.
+Use `docker compose -f project/compose.yaml logs -f` to inspect startup.
+Stopping or removing the service does not delete the local data directory.
+
+For Kubernetes installation and Ingress configuration, see the
+Helm chart in `examples/helm/README.md`.

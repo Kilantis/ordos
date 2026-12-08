@@ -1,0 +1,84 @@
+type: workflow
+id: review-comments
+workflow:
+  name: Review comments
+  description: Answers a person's comment on an intent's pull request in Gitea; changes the code and the proof when the comment calls for it.
+  concurrencyGroup: intent
+  reopens: false
+  timeout: 60m
+  image: ordos-factory-worker:1
+  workdir: /work
+  triggers:
+    - {endpoint: gitea, trigger: review-comment}
+  env:
+    # Job commands receive only declared variables, not the image's environment.
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    GOTOOLCHAIN: local
+    OPENCODE_DISABLE_AUTOUPDATE: "1"
+    BOARD_URL: {variable: board-url}
+    BOARD_API: {variable: board-api}
+    BOARD_CA_FILE: /work/.factory/board-ca.pem
+    APP_URL: {variable: app-url}
+    FORGE_URL: {variable: forge-url}
+    FORGE_API: {variable: forge-api}
+    FORGE_OWNER: {variable: forge-owner}
+    REPOSITORY: {variable: repository}
+    FORGE_TOKEN: {secret: gitea-token}
+    OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    GIT_AUTHOR_NAME: Factory
+    GIT_AUTHOR_EMAIL: factory@rooms.localhost
+    MODEL: {variable: model-review}
+  files:
+    /work/.factory/board-ca.pem: {variable: ordos-board-ca}
+  access:
+    read:
+      objects: [project, element, run, input, workflow]
+      memory: [project]
+      knowledge: [project]
+    write:
+      objects: [run, element]
+      memory: [project]
+      element: true
+      entries: true
+prompts:
+  answer: {file: prompts/answer.md}
+  fix: {file: prompts/fix.md}
+steps:
+  - name: answer
+    jobs: [answer]
+jobs:
+  answer:
+    timeout: 50m
+    compute:
+      limits: {cpu: "4", memory: 6Gi}
+    commands:
+      - objects: get workflow/assets/ /work/kit -r
+      - run: . /work/kit/scripts/env.sh
+      - run: event.py >/work/context/event.json && NUMBER=$(jq -r .issue.number /work/context/event.json) && export NUMBER
+      - run: load_intent && show_intent "$(board.py state-name "$(jq -r .state /work/context/intent.json)")" && ordosw usage --count review-comments=1 >/dev/null
+      - run: forge.py review-notes "$REPOSITORY" "$NUMBER" >/work/context/review-notes.md && jq -r .comment.body /work/context/event.json >/work/context/comment.md
+      - run: clone "$BRANCH" && cd /work/src
+      - agent: code-agent.sh "$MODEL"
+        input: stdin
+        prompt: [{prompt: answer}, {prompt: memory}]
+      - run: |
+          if [ -n "$(git -C /work/src status --porcelain)" ]; then
+              touch /work/result/.changed
+              verify || echo "Verification failed; the developer gets one chance to fix it."
+          else
+              touch /work/result/.verified
+          fi
+      - agent: fix_if_failed code-agent.sh "$MODEL"
+        input: stdin
+        prompt: {prompt: fix}
+      - run: |
+          [ -s /work/result/reply.md ] || echo "Done." >/work/result/reply.md
+          [ -s /work/result/result.json ] || echo '{}' >/work/result/result.json
+          if [ -e /work/result/.changed ]; then
+              [ -e /work/result/.verified ] || verify || true
+              commit_and_push || exit 1
+              file_proof || exit 1
+              printf '\n\n_Pushed %s. Proof: %s_\n' "$(git -C /work/src rev-parse --short HEAD)" "$(proof_line)" >>/work/result/reply.md
+              say_text "Changed after a comment on the pull request: $(jq -r '.summary // empty' /work/result/result.json) Proof: $(proof_line)"
+          fi
+          forge.py comment "$REPOSITORY" "$NUMBER" /work/result/reply.md

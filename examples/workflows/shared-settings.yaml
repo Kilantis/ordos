@@ -1,0 +1,35 @@
+type: workflow
+id: shared-settings
+
+workflow:
+  image: busybox:latest
+  env:
+    PROJECT: demo
+  access:
+    read:
+      knowledge: []
+      memory: []
+
+steps:
+- name: first
+  env:
+    REVIEW: first
+  jobs: [inspect]
+
+- name: second
+  env:
+    REVIEW: second
+  jobs: [inspect]
+
+jobs:
+  inspect:
+    commands:
+    - run: printf '%s / %s\n' "$PROJECT" "$REVIEW"
+    - agent: cat
+      input: stdin
+      prompt: {prompt: review}
+
+prompts:
+  review: |
+    Review the proposed change and report concrete findings.
+    Distinguish blockers from optional improvements.

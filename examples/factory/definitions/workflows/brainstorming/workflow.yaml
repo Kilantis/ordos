@@ -1,0 +1,87 @@
+type: workflow
+id: brainstorming
+workflow:
+  name: Brainstorming
+  description: >-
+    Answers a Brainstorming topic on the board: searches the factory's knowledge
+    and cites its sources, reads the intents, and creates the intents people agree on.
+  concurrencyGroup: brainstorming
+  reopens: false
+  timeout: 20m
+  image: ordos-factory-worker:1
+  workdir: /work
+  triggers:
+    - {endpoint: board, trigger: brainstorm}
+  env:
+    # Job commands receive only declared variables, not the image's environment.
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    GOTOOLCHAIN: local
+    OPENCODE_DISABLE_AUTOUPDATE: "1"
+    BOARD_URL: {variable: board-url}
+    BOARD_API: {variable: board-api}
+    BOARD_CA_FILE: /work/.factory/board-ca.pem
+    APP_URL: {variable: app-url}
+    FORGE_URL: {variable: forge-url}
+    FORGE_API: {variable: forge-api}
+    FORGE_OWNER: {variable: forge-owner}
+    REPOSITORY: {variable: repository}
+    FORGE_TOKEN: {secret: gitea-token}
+    OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    MODEL: {variable: model-brainstorming}
+  files:
+    /work/.factory/board-ca.pem: {variable: ordos-board-ca}
+  access:
+    read:
+      objects: [project, element, run, input, workflow]
+      memory: [project]
+      knowledge: [project]
+    write:
+      objects: [run]
+      memory: [project]
+      element: true
+      entries: true
+prompts:
+  brainstorming: {file: prompts/brainstorming.md}
+steps:
+  - name: answer
+    jobs: [answer]
+jobs:
+  answer:
+    timeout: 15m
+    commands:
+      - objects: get workflow/assets/ /work/kit -r
+      - run: . /work/kit/scripts/env.sh
+      - run: board.py human-pending topic "$ORDOS_ELEMENT_ID" || { echo "The newest message is the factory's own; nothing to answer."; exit 0; }
+      - run: board.py topic "$ORDOS_ELEMENT_ID" >/work/context/topic.json && board.py intents >/work/context/intents.txt && memory.sh list >/work/context/memories.txt && memory.sh entries >/work/context/knowledge.txt
+      - run: |
+          TOPIC_URL=$(board.py topic-url "$ORDOS_ELEMENT_ID")
+          ordosw elements set --title "Brainstorming: $(jq -r .title /work/context/topic.json | cut -c1-80)" --link "$TOPIC_URL"
+          track topic links "Topic on the board" "$TOPIC_URL" open "$(jq '.messages | length' /work/context/topic.json) message(s)"
+      - run: clone && cd /work/src
+      - agent: agent.sh "$MODEL"
+        input: stdin
+        prompt: [{prompt: brainstorming}, {prompt: memory}]
+      - run: |
+          [ -s /work/result/reply.md ] || { echo "The agent wrote no reply." >&2; exit 1; }
+          created=""
+          for file in /work/result/intents/*.json; do
+              [ -e "$file" ] || continue
+              made=$(board.py create "$file") || exit 1
+              id=$(echo "$made" | jq -r .id)
+              url=$(echo "$made" | jq -r .url)
+              track "intent-$(echo "$id" | tr A-Z a-z)" intents "$id: $(jq -r .title "$file")" "$url" done
+              ordosw usage --count intents-created=1 >/dev/null || true
+              created="$created
+          - [$id]($url): $(jq -r .title "$file")"
+          done
+          if [ -n "$created" ]; then
+              printf '\n\n**Intents created** (in Draft)%s\n' "$created" >>/work/result/reply.md
+          fi
+          # The sources the answer cites, on the element page.
+          if [ -s /work/result/sources.json ]; then
+              jq -c '.[]' /work/result/sources.json | head -n 20 | while read -r source; do
+                  track "source-$(printf %s "$source" | jq -r .key)" sources "$(printf %s "$source" | jq -r .title)" "$(printf %s "$source" | jq -r '.url // empty')" done
+              done
+              ordosw usage --count searches="$(jq length /work/result/sources.json)" >/dev/null || true
+          fi
+          board.py topic-comment "$ORDOS_ELEMENT_ID" /work/result/reply.md

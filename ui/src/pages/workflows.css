@@ -1,0 +1,749 @@
+.wl {
+  max-width: none;
+  margin: 0;
+  --wl-accent: var(--st-run);
+}
+.wl * {
+  box-sizing: border-box;
+}
+.wl h1,
+.wl h2,
+.wl h3,
+.wl p {
+  margin: 0;
+}
+.wl h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.wl h2 {
+  font-size: 18px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.wl h3 {
+  font-size: 15px;
+  font-weight: 550;
+}
+.wl p {
+  font-size: var(--text-md);
+  line-height: 1.6;
+  color: var(--tx-3);
+}
+.wl button {
+  font-family: inherit;
+}
+.wl select {
+  min-width: 0;
+  max-width: 100%;
+}
+.wl pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.75 var(--font-mono);
+}
+.wl .wl-notice {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border-left: 3px solid var(--wl-accent);
+}
+.wl-notice--error {
+  border-left-color: var(--sienna-red);
+}
+/* What others changed, merged or not, with a control to dismiss it. */
+.wl .wl-notice--update {
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  padding-block: 6px;
+  border-left-color: var(--sienna-blue);
+}
+.wl-notice--update p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Another identity has the workflow open. */
+.wl-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--sienna-tinted-text);
+  font-size: var(--sienna-text-meta);
+  overflow-wrap: anywhere;
+}
+.wl-people::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sienna-green);
+}
+
+/* Directory: every workflow, full width, searchable. */
+.wl-directory {
+  display: grid;
+  gap: var(--space-4);
+  container-type: inline-size;
+}
+.wl-directory-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.wl-directory-head > div {
+  display: grid;
+  gap: 6px;
+}
+.wl-directory-find {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  font: inherit;
+  color: var(--tx);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.wl-directory-list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* One workflow per row: its name on the left, its description on the right. */
+.wl-directory-card {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.wl-directory-card:hover {
+  border-color: var(--wl-accent);
+  background: var(--row-hover-bg);
+}
+.wl-directory-item {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 6px var(--space-4);
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: var(--space-4);
+  text-align: left;
+  cursor: pointer;
+  color: var(--tx);
+  background: none;
+  border: 0;
+  border-radius: inherit;
+}
+.wl-directory-main {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+.wl-directory-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.wl-directory-item strong {
+  font-size: 15px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.wl-directory-description {
+  color: var(--sienna-text);
+  font-size: var(--sienna-text-label);
+  overflow-wrap: anywhere;
+}
+.wl-directory-description--none {
+  color: var(--sienna-muted);
+}
+.wl-directory-action {
+  flex: none;
+  margin-right: 10px;
+}
+@container (max-width: 640px) {
+  .wl-directory-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.wl-directory-card--removed {
+  background: transparent;
+  border-style: dashed;
+}
+.wl-directory-card--removed strong {
+  color: var(--sienna-muted);
+  text-decoration: line-through;
+}
+
+/* Editor: one column, sized by the space it is given. */
+.wl {
+  padding: 20px;
+}
+.wl-project {
+  display: grid;
+  gap: 0;
+  container-type: inline-size;
+}
+.wl-content {
+  min-width: 0;
+  padding-bottom: var(--sienna-space-5);
+}
+.wl-unavailable {
+  display: grid;
+  justify-items: start;
+  gap: var(--sienna-space-2);
+}
+.wl-form-section {
+  padding: 20px 0;
+  border-bottom: 1px solid var(--sienna-line);
+}
+.wl-form-section > header {
+  margin-bottom: 18px;
+}
+.wl-form-section h3 {
+  font-size: 14px;
+  font-weight: 500;
+}
+.wl-form-section header p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--sienna-muted);
+}
+.wl-form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+.wl-form-fields .ds-field {
+  margin: 0;
+  gap: 8px;
+  min-width: 0;
+}
+.wl-form-fields .tick {
+  align-self: start;
+  margin: 0;
+}
+.wl-form-fields input:not([type="checkbox"]),
+.wl-form-fields .ds-picker__field {
+  min-height: 38px;
+  padding: 8px 10px;
+}
+/* Editable fields only: a read-only field keeps the disabled look of every
+   other form. */
+.wl-form-fields input:not([type="checkbox"]):not(:disabled),
+.wl-form-fields .ds-picker__field:not(:disabled) {
+  background: var(--sienna-bg);
+}
+.wl-form-fields .ds-field__hint {
+  font-size: 13px;
+}
+.wl-advanced {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--sienna-line);
+}
+.wl-advanced > summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.wl-advanced[open] > summary {
+  margin-bottom: 16px;
+}
+/* The section draws the line under its settings. */
+.wl-advanced > .wl-section-fields > .wl-settings,
+.wl-advanced > .wl-section-fields > .wl-form-section {
+  margin-bottom: 0;
+  padding-top: 0;
+  border-bottom: 0;
+}
+/* Lines separate the sections: none follows the last one. */
+.wl-general .wl-advanced:last-child {
+  border-bottom: 0;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-md);
+}
+.crumbs button {
+  padding: 0;
+  font: inherit;
+  color: var(--tx-3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.crumbs button:hover {
+  color: var(--tx);
+}
+.crumbs button:last-of-type {
+  color: var(--tx);
+  font-weight: var(--weight-medium);
+}
+.crumbs span {
+  color: var(--line-2);
+}
+.wl-settings {
+  margin-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+.wl-settings > summary {
+  padding: var(--space-3) 0;
+  cursor: pointer;
+  font-size: var(--text-md);
+  color: var(--tx-2);
+}
+.wl-settings > .wl-editor {
+  padding-bottom: var(--space-4);
+}
+/* Selection editors: the inspector, the job tabs and the YAML source. */
+.wl-editor {
+  min-width: 0;
+}
+.wl-editor .grp {
+  margin-bottom: var(--space-4);
+}
+.wl-editor .shared-picker {
+  margin-top: var(--space-4);
+}
+.wl-editor .row2,
+.wl-editor .row3 {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1.5fr) 32px;
+  border-bottom: 1px solid var(--divider);
+}
+.wl-editor .row2 > input,
+.wl-editor .row3 > input,
+.wl-editor .row3 > select {
+  grid-column: 1;
+  min-height: 40px;
+  font-size: 14px;
+}
+.wl-editor .row2 > button,
+.wl-editor .row3 > button {
+  grid-column: 4;
+  grid-row: 1;
+}
+.wl-editor .prompt-editor--compact textarea {
+  min-height: 380px;
+}
+.wl-editor-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: var(--space-4);
+}
+.wl-editor-tabs button {
+  padding: 9px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--tx-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.wl-editor-tabs button:hover {
+  color: var(--tx);
+  border-color: var(--line-2);
+}
+.wl-editor-tabs button[aria-pressed="true"] {
+  color: var(--tx);
+  border-color: var(--tx);
+}
+.wl-fields,
+.wl-transfer-columns {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.wl-fields {
+  margin-bottom: var(--space-4);
+}
+.wl-fields > *,
+.wl-transfer-columns > * {
+  min-width: 0;
+}
+.wl-transfer-columns h3 {
+  margin-bottom: var(--space-3);
+}
+.wl .selection-source {
+  padding: 0;
+}
+.wl .selection-source textarea {
+  min-height: 60dvh;
+  padding: var(--space-4);
+  color: var(--tx);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+/* The hook endpoint directory and its detail, opened from the editor. */
+.wh,
+.wh-editor {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.wh-trigger {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.wh-trigger code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Touch targets and readable input on a narrow screen. */
+@media (max-width: 650px) {
+  .wl {
+    padding: 12px;
+  }
+  .wl h1 {
+    font-size: 19px;
+  }
+  .wl-form-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wl-directory-find,
+  .wl .fld input,
+  .wl .fld textarea,
+  .wl select,
+  .wl-editor .row2 > input,
+  .wl-editor .row3 > input,
+  .wl .selection-source textarea {
+    font-size: 16px;
+  }
+  .wl-directory-item {
+    padding: var(--space-3);
+  }
+  .wl-directory-action {
+    margin-right: 6px;
+  }
+  .wl-editor-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .wl-editor-tabs button {
+    min-width: 0;
+    text-align: left;
+  }
+}
+
+.workflow-value {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1.5fr) 32px;
+  border-bottom: 1px solid var(--divider);
+}
+.workflow-value > input,
+.workflow-value > select,
+.workflow-value > textarea {
+  min-width: 0;
+  min-height: 40px;
+}
+.workflow-value > textarea {
+  resize: vertical;
+}
+.workflow-value > button {
+  grid-column: 4;
+  grid-row: 1;
+}
+/* A file holding prompts shows them in a line, and its pieces on demand
+   under its path and source. */
+.workflow-value--prompts {
+  align-items: start;
+}
+.workflow-value__chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  min-width: 0;
+}
+.workflow-value__chain > code {
+  padding: 3px 8px;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-soft);
+  font-size: var(--sienna-text-meta);
+  overflow-wrap: anywhere;
+}
+.workflow-value__chain > span {
+  color: var(--sienna-muted);
+}
+.workflow-value__chain > .ds-button {
+  color: var(--sienna-accent);
+}
+.workflow-value__pieces {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+  padding: var(--sienna-space-3);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-bg);
+}
+
+/* Object editors keep a readable measure and a single visible parent context. */
+.wl-content {
+  max-width: none;
+  width: 100%;
+}
+.wl-general {
+  max-width: none;
+}
+.wl-source-warning {
+  padding: 12px;
+  border-left: 3px solid var(--sienna-waiting);
+  background: var(--sienna-soft);
+}
+.wl-source-warning .ds-button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+}
+
+.wl-section-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+/* A workflow's trigger subscriptions: one line each, under column names. */
+.wl-subscriptions > header {
+  margin: var(--sienna-space-4) 0 var(--sienna-space-3);
+}
+.wl-subscriptions > header h3 {
+  margin: 0 0 4px;
+}
+.wl-subscriptions > header p {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+.wl-subscriptions__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 16rem)) auto;
+  justify-content: start;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: var(--sienna-space-3);
+}
+.wl-subscriptions__head,
+.wl-subscriptions__row {
+  display: contents;
+}
+.wl-subscriptions__head span {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-medium);
+}
+.wl-subscriptions__add,
+.wl-subscriptions__row > .ds-button {
+  justify-self: start;
+}
+@media (max-width: 640px) {
+  .wl-subscriptions__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wl-subscriptions__head {
+    display: none;
+  }
+  .wl-subscriptions__row > .ds-button {
+    justify-self: start;
+    margin-bottom: var(--sienna-space-3);
+  }
+}
+
+/* Summaries navigate by identity; disclosure only previews jobs. */
+.wl-content:has(> .wl-general) {
+  max-width: none;
+}
+.wl-general {
+  max-width: none;
+}
+
+.definition-upload { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.definition-upload [role="alert"] { color:var(--status-stopped-text); }
+.definition-upload [role="status"] { color:var(--sienna-muted); }
+.archive-import-lines { margin:0; padding-left:20px; overflow-wrap:anywhere; }
+
+.wl-settings { container-type:inline-size; }
+@container (max-width:560px) {
+  .workflow-value { grid-template-columns:minmax(0,1fr) 110px 32px; }
+  .workflow-value > textarea, .workflow-value > :nth-child(3) { grid-column:1/3; grid-row:2; }
+  .workflow-value > button { grid-column:3; grid-row:1/3; }
+}
+@media(max-width:640px) {
+  .workflow-value { grid-template-columns:minmax(0,1fr) 100px 32px; }
+  .workflow-value > :nth-child(3) { grid-column:1/3; grid-row:2; }
+  .workflow-value > button { grid-column:3; grid-row:1/3; }
+}
+
+.wl-transfer-columns { grid-template-columns:minmax(0,1fr); }
+
+/* Copy dialog: the identifier of the copy. */
+.wl-copy {
+  display: grid;
+  gap: var(--sienna-space-3);
+}
+.wl-copy .ds-field {
+  margin: 0;
+}
+.wl-copy__note {
+  font-size: var(--sienna-text-meta);
+  color: var(--sienna-muted);
+}
+
+/* General: the name, ID and description of a workflow. */
+.wl-info {
+  display: grid;
+  gap: var(--sienna-space-3);
+}
+.wl-info > fieldset {
+  display: grid;
+  gap: var(--sienna-space-3);
+}
+/* The YAML of the selection, in place of the form. */
+.wl-yaml .selection-source {
+  padding: 0;
+}
+.wl-yaml .selection-source textarea {
+  min-height: calc(100vh - 20rem);
+}
+
+/* Column names above the workflow rows. */
+.wl-directory-columns {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr);
+  gap: 6px var(--space-4);
+  padding: 0 calc(var(--space-4) + 44px) 2px calc(var(--space-4) + 1px);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-medium);
+}
+@container (max-width: 640px) {
+  .wl-directory-columns {
+    display: none;
+  }
+}
+
+/* An open workflow: its title in the tab bar, then its views. */
+.wl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1) var(--sienna-space-2);
+  width: 100%;
+  min-width: 0;
+}
+.wl-head h2 {
+  margin: 0;
+  font-size: var(--sienna-text-title);
+  font-weight: var(--sienna-weight-semibold);
+  overflow-wrap: anywhere;
+}
+.wl-head__state {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+.wl-head__end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  margin-left: auto;
+}
+.wl-views {
+  display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
+  gap: 2px;
+  margin: var(--sienna-space-3) 0 0;
+  padding: 3px;
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-soft);
+}
+.wl-views__tab {
+  height: 30px;
+  padding: 0 var(--sienna-space-3);
+  border: 0;
+  border-radius: var(--sienna-radius-sm);
+  background: none;
+  color: var(--sienna-muted);
+  font: inherit;
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-medium);
+  cursor: pointer;
+}
+.wl-views__tab[aria-selected="true"] {
+  background: var(--sienna-raised);
+  color: var(--sienna-text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.wl-step-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+  padding: var(--sienna-space-3) 0;
+}
+.wl-step-page > .ds-button {
+  align-self: flex-start;
+}
+.wl-step-page h3 {
+  margin: 0;
+  font-size: var(--sienna-text-section);
+}
+/* Under an open workflow's title, the line of its views and, on the right,
+   the form or its YAML, ruled below like the bars above it. */
+.wl-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sienna-space-2) var(--sienna-space-3);
+  margin: 0 calc(-1 * var(--sienna-gutter)) var(--sienna-space-3);
+  padding: 0 var(--sienna-gutter) var(--sienna-space-2);
+  border-bottom: 1px solid var(--sienna-line);
+}
+.wl-viewbar .wl-views {
+  margin: 0;
+}
+.wl-viewbar > .definitions-tab-bar__display {
+  margin-left: auto;
+}
+.wl-yaml__title {
+  margin: var(--sienna-space-3) 0 var(--sienna-space-2);
+  font-size: var(--sienna-text-section);
+  font-weight: var(--sienna-weight-semibold);
+}

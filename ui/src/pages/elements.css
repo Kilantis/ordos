@@ -1,0 +1,57 @@
+/* Elements: one row per element, opening its page. */
+
+.elist {
+  display: flex;
+  flex-direction: column;
+}
+.elist__filters {
+  padding: 14px var(--sienna-gutter);
+  border-bottom: 1px solid var(--sienna-line);
+}
+.elist__identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-half);
+  min-width: 0;
+}
+.elist__title {
+  font-weight: var(--sienna-weight-medium);
+  overflow-wrap: anywhere;
+}
+.elist__id {
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-meta);
+  color: var(--sienna-muted);
+}
+.elist__activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1) var(--sienna-space-3);
+}
+.elist__more,
+.elist__none,
+.elist__when {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+}
+.elist__status {
+  font-size: var(--sienna-text-label);
+}
+.elist__status--closed {
+  color: var(--sienna-muted);
+}
+.elist__mobile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-1) var(--sienna-space-3);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+.elist > .note {
+  margin: 0;
+  padding: var(--sienna-space-5) var(--sienna-gutter);
+}
+.elist__nowrap {
+  white-space: nowrap;
+}

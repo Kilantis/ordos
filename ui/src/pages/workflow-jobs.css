@@ -1,0 +1,106 @@
+.wj {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sienna-space-4);
+  padding: var(--sienna-space-3) 0;
+}
+
+.wj__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: var(--sienna-space-1);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-raised);
+}
+
+.wj__new {
+  justify-content: center;
+  margin-bottom: var(--sienna-space-1);
+}
+
+.wj__empty {
+  margin: 0;
+  padding: var(--sienna-space-2);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+}
+
+.wj__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: var(--sienna-space-1) var(--sienna-space-2);
+  border: 0;
+  border-radius: var(--sienna-radius-sm);
+  background: none;
+  color: var(--sienna-text);
+  font: inherit;
+  font-size: var(--sienna-text-label);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wj__item span {
+  font-weight: var(--sienna-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.wj__item small {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.wj__item:hover {
+  background: var(--sienna-hover);
+}
+
+.wj__item[aria-current="true"] {
+  background: var(--sienna-selected);
+}
+
+.wj__sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+  min-width: 0;
+}
+
+.wj__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sienna-space-1) var(--sienna-space-3);
+}
+
+.wj__head h3 {
+  margin: 0;
+  font-size: var(--sienna-text-section);
+  font-weight: var(--sienna-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.wj__where {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.wj__delete {
+  margin-left: auto;
+  color: var(--sienna-red);
+}
+
+@media (max-width: 760px) {
+  .wj {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wj__list {
+    max-height: 40vh;
+  }
+}

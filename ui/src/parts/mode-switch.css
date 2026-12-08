@@ -1,0 +1,15 @@
+/* Form | YAML, as in the Definitions tab bar. */
+.mode-switch {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-sm);
+}
+.mode-switch .ds-button {
+  color: var(--sienna-muted);
+}
+.mode-switch [aria-pressed="true"] {
+  background: var(--sienna-hover);
+  box-shadow: inset 0 -2px 0 var(--sienna-accent);
+  color: var(--sienna-text);
+}

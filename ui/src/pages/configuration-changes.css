@@ -1,0 +1,40 @@
+/* The changes of a configuration sync, each with its checkbox. */
+.configuration-changes {
+  display: grid;
+  gap: var(--sienna-space-1);
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.configuration-changes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sienna-space-3);
+  padding: var(--sienna-space-1) 0;
+  border-bottom: 1px solid var(--sienna-line);
+}
+.configuration-changes__change {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  white-space: nowrap;
+}
+.configuration-changes__change--removed {
+  color: var(--sienna-red);
+}
+.configuration-changes__missing p,
+.configuration-changes__rest {
+  margin: var(--sienna-space-2) 0 0;
+  color: var(--sienna-muted);
+}
+.configuration-changes__missing ul {
+  margin: var(--sienna-space-1) 0 0;
+  padding-left: var(--sienna-space-4);
+}
+.configuration-transfer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-2);
+}

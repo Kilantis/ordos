@@ -1,0 +1,9 @@
+**
+!bin/
+!bin/**
+!workers/
+!workers/**
+!models/
+!models/**
+!LICENSE
+!THIRD_PARTY_NOTICES.txt

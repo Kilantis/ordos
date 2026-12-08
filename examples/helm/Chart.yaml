@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ordos
+description: Workflow project with Kubernetes runners
+type: application
+version: 0.1.0
+kubeVersion: ">=1.25.0-0"

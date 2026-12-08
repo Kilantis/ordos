@@ -1,0 +1,16 @@
+type: variables
+variables:
+  # The setup stores the addresses in project variables, from .env: board-url,
+  # app-url and forge-url are those people open; board-api, app-api and
+  # forge-api those jobs call inside the Compose network; ordos-board-ca is the
+  # board's CA certificate, empty behind a reverse proxy.
+  forge-owner: factory
+  repository: rooms
+  # OpenRouter models, one per task. opencode ids start with openrouter/;
+  # model-code and model-review run Claude Code and take Anthropic ids.
+  model-brainstorming: openrouter/anthropic/claude-haiku-5.5
+  model-refine: openrouter/anthropic/claude-sonnet-5.5
+  model-comments: openrouter/anthropic/claude-haiku-5.5
+  model-code: anthropic/claude-sonnet-5.5
+  model-review: anthropic/claude-sonnet-5.5
+  model-dream: openrouter/anthropic/claude-haiku-5.5

@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="700" viewBox="0 0 1320 700" font-family="Helvetica, Arial, sans-serif">
+  <title>Development project overview</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3c4043"/>
+    </marker>
+  </defs>
+
+  <rect width="1320" height="700" fill="#ffffff"/>
+  <text x="20" y="36" font-size="20" font-weight="bold" fill="#202124">Development project overview</text>
+  <text x="20" y="56" font-size="12" fill="#5f6368">Example for the workflow-design skill: two workflows. Entry points in blue, exits in green, handovers dashed.</text>
+
+  <!-- Merge request comments: answers, and hands over to development when a change is needed. -->
+  <rect x="290" y="76" width="750" height="110" rx="8" fill="#f6f7f9" stroke="#b0b5bc"/>
+  <text x="304" y="98" font-size="14" font-weight="bold" fill="#202124">mr-comments</text>
+  <text x="1026" y="98" font-size="12" fill="#5f6368" text-anchor="end">answers the comment; hands over to</text>
+  <text x="1026" y="113" font-size="12" fill="#5f6368" text-anchor="end">development when a change is needed</text>
+
+  <rect x="20" y="105" width="230" height="70" rx="6" fill="#e8f0fe" stroke="#4a74c9"/>
+  <text x="32" y="125" font-size="13" font-weight="bold" fill="#202124">B · GitLab</text>
+  <text x="32" y="143" font-size="12" fill="#202124">a person comments the</text>
+  <text x="32" y="158" font-size="12" fill="#202124">merge request</text>
+
+  <rect x="560" y="110" width="150" height="60" rx="6" fill="#ffffff" stroke="#6b7178"/>
+  <text x="635" y="128" font-size="13" font-weight="bold" fill="#202124" text-anchor="middle">answer</text>
+  <rect x="575" y="138" width="120" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="635" y="152" font-size="11" fill="#202124" text-anchor="middle">answer-comment</text>
+
+  <path d="M250,140 H560" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M710,140 H1090" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="900" y="134" font-size="11" fill="#3c4043" text-anchor="middle">answered</text>
+
+  <rect x="1090" y="105" width="210" height="70" rx="6" fill="#e7f4ea" stroke="#3d8b4f"/>
+  <text x="1102" y="125" font-size="12" fill="#202124">GitLab: reply to the</text>
+  <text x="1102" y="140" font-size="12" fill="#202124">comment</text>
+  <text x="1102" y="161" font-size="11" fill="#5f6368">Next: B, on a new comment</text>
+
+  <!-- Development: the run ends after code; the pipeline webhook starts a new run at review. -->
+  <rect x="290" y="206" width="750" height="284" rx="8" fill="#f6f7f9" stroke="#b0b5bc"/>
+  <text x="304" y="228" font-size="14" font-weight="bold" fill="#202124">development</text>
+
+  <rect x="20" y="265" width="230" height="70" rx="6" fill="#e8f0fe" stroke="#4a74c9"/>
+  <text x="32" y="285" font-size="13" font-weight="bold" fill="#202124">A · ordos-board</text>
+  <text x="32" y="303" font-size="12" fill="#202124">the work is ready to code</text>
+
+  <rect x="306" y="262" width="130" height="200" rx="6" fill="#ffffff" stroke="#6b7178"/>
+  <text x="371" y="280" font-size="13" font-weight="bold" fill="#202124" text-anchor="middle">prepare</text>
+  <rect x="313" y="290" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="371" y="304" font-size="10.5" fill="#202124" text-anchor="middle">prepare-branch</text>
+  <text x="371" y="326" font-size="10" fill="#5f6368" text-anchor="middle">opens the merge</text>
+  <text x="371" y="339" font-size="10" fill="#5f6368" text-anchor="middle">request, downloads</text>
+  <text x="371" y="352" font-size="10" fill="#5f6368" text-anchor="middle">the repository</text>
+
+  <rect x="454" y="262" width="130" height="200" rx="6" fill="#ffffff" stroke="#6b7178"/>
+  <text x="519" y="280" font-size="13" font-weight="bold" fill="#202124" text-anchor="middle">plan</text>
+  <rect x="461" y="290" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="519" y="304" font-size="10.5" fill="#202124" text-anchor="middle">plan-code</text>
+  <rect x="461" y="316" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="519" y="330" font-size="10.5" fill="#202124" text-anchor="middle">plan-tests</text>
+
+  <rect x="602" y="262" width="130" height="200" rx="6" fill="#ffffff" stroke="#6b7178"/>
+  <text x="667" y="280" font-size="13" font-weight="bold" fill="#202124" text-anchor="middle">code</text>
+  <rect x="609" y="290" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="667" y="304" font-size="10.5" fill="#202124" text-anchor="middle">write-code</text>
+
+  <rect x="750" y="262" width="130" height="200" rx="6" fill="#ffffff" stroke="#6b7178"/>
+  <text x="815" y="280" font-size="13" font-weight="bold" fill="#202124" text-anchor="middle">review</text>
+  <rect x="757" y="290" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="815" y="304" font-size="10.5" fill="#202124" text-anchor="middle">write-tests</text>
+  <rect x="757" y="316" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="815" y="330" font-size="10.5" fill="#202124" text-anchor="middle">review-security</text>
+  <rect x="757" y="342" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="815" y="356" font-size="10.5" fill="#202124" text-anchor="middle">review-conformance</text>
+  <rect x="757" y="368" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="815" y="382" font-size="10.5" fill="#202124" text-anchor="middle">review-quality</text>
+  <rect x="757" y="394" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="815" y="408" font-size="10.5" fill="#202124" text-anchor="middle">run-tests</text>
+  <line x1="757" y1="422" x2="873" y2="422" stroke="#9aa0a6"/>
+  <rect x="757" y="432" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="815" y="446" font-size="10.5" fill="#202124" text-anchor="middle">summarize-review</text>
+
+  <rect x="898" y="262" width="130" height="200" rx="6" fill="#ffffff" stroke="#6b7178"/>
+  <text x="963" y="280" font-size="13" font-weight="bold" fill="#202124" text-anchor="middle">publish</text>
+  <rect x="905" y="290" width="116" height="20" rx="4" fill="#f1f3f4" stroke="#9aa0a6"/>
+  <text x="963" y="304" font-size="10.5" fill="#202124" text-anchor="middle">request-review</text>
+
+  <path d="M250,300 H306" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M436,300 H454" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M584,300 H602" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <path d="M880,300 H898" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- Review sends the work back to code, or hands it to a person when the fixes do not converge. -->
+  <path d="M765,262 C755,236 727,236 717,262" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="741" y="232" font-size="11" fill="#3c4043" text-anchor="middle">fix</text>
+  <path d="M850,262 V236 H1090" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="970" y="230" font-size="11" fill="#3c4043" text-anchor="middle">blocked</text>
+
+  <rect x="1090" y="204" width="210" height="64" rx="6" fill="#e7f4ea" stroke="#3d8b4f"/>
+  <text x="1102" y="222" font-size="12" fill="#202124">GitLab: merge request</text>
+  <text x="1102" y="237" font-size="12" fill="#202124">marked blocked</text>
+  <text x="1102" y="257" font-size="11" fill="#5f6368">Next: a person takes over</text>
+
+  <path d="M1028,314 H1090" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <rect x="1090" y="274" width="210" height="80" rx="6" fill="#e7f4ea" stroke="#3d8b4f"/>
+  <text x="1102" y="294" font-size="12" fill="#202124">GitLab: merge request</text>
+  <text x="1102" y="309" font-size="12" fill="#202124">ready for review</text>
+  <text x="1102" y="329" font-size="11" fill="#5f6368">Next: a person comments (B)</text>
+  <text x="1102" y="344" font-size="11" fill="#5f6368">or merges</text>
+
+  <!-- No wait for the CI: the run ends once the branch is pushed. -->
+  <path d="M667,462 V520" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="675" y="500" font-size="11" fill="#3c4043">pushed</text>
+  <rect x="602" y="520" width="130" height="70" rx="6" fill="#e7f4ea" stroke="#3d8b4f"/>
+  <text x="612" y="538" font-size="11.5" fill="#202124">Branch pushed: the</text>
+  <text x="612" y="552" font-size="11.5" fill="#202124">run ends while</text>
+  <text x="612" y="566" font-size="11.5" fill="#202124">GitLab runs the</text>
+  <text x="612" y="580" font-size="11.5" fill="#202124">pipeline</text>
+
+  <rect x="750" y="520" width="130" height="70" rx="6" fill="#e8f0fe" stroke="#4a74c9"/>
+  <text x="760" y="538" font-size="13" font-weight="bold" fill="#202124">C · GitLab</text>
+  <text x="760" y="556" font-size="12" fill="#202124">the pipeline</text>
+  <text x="760" y="571" font-size="12" fill="#202124">finishes</text>
+  <path d="M815,520 V462" fill="none" stroke="#3c4043" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <text x="823" y="500" font-size="11" fill="#3c4043">new run</text>
+
+  <!-- A change hands over to development, which starts a new run at plan or code. -->
+  <path d="M600,170 L519,262" fill="none" stroke="#3c4043" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="552" y="222" font-size="11" fill="#3c4043" text-anchor="end">replan</text>
+  <path d="M670,170 L667,262" fill="none" stroke="#3c4043" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="676" y="222" font-size="11" fill="#3c4043">recode</text>
+
+  <!-- Legend. -->
+  <rect x="20" y="616" width="24" height="16" rx="3" fill="#e8f0fe" stroke="#4a74c9"/>
+  <text x="52" y="628" font-size="11" fill="#3c4043">Entry point: who acts, in which system</text>
+  <rect x="290" y="616" width="24" height="16" rx="3" fill="#ffffff" stroke="#6b7178"/>
+  <text x="322" y="628" font-size="11" fill="#3c4043">Step and its jobs: parallel above a line, after below it</text>
+  <rect x="640" y="616" width="24" height="16" rx="3" fill="#e7f4ea" stroke="#3d8b4f"/>
+  <text x="672" y="628" font-size="11" fill="#3c4043">Exit: what the run leaves, and what comes next</text>
+  <path d="M960,624 H1004" fill="none" stroke="#3c4043" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="1014" y="628" font-size="11" fill="#3c4043">Handover: a new run of the other workflow</text>
+  <text x="20" y="664" font-size="11" fill="#3c4043">An arrow's label is the action that selects the transition; an arrow without a label goes to the next step. The two workflows share one</text>
+  <text x="20" y="680" font-size="11" fill="#3c4043">concurrency group, so two runs never work on the same element at once.</text>
+</svg>

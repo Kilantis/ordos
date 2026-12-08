@@ -1,0 +1,127 @@
+.model-prices {
+  min-width: 0;
+}
+.model-prices > .note {
+  padding-inline: var(--sienna-gutter);
+}
+.model-prices-intro {
+  color: var(--sienna-muted);
+  margin: 0 0 24px;
+  max-width: 70ch;
+}
+.model-prices-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.model-prices-table th,
+.model-prices-table td {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--sienna-line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.model-prices-table thead th {
+  color: var(--sienna-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.model-prices-table tbody th {
+  font-weight: 500;
+}
+.model-prices-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.model-price-form {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.model-price-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 20px;
+}
+.model-price-form p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.model-price-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+  gap: 12px;
+  align-items: end;
+}
+.model-price-row input {
+  min-width: 0;
+  width: 100%;
+}
+.model-price-name {
+  font-weight: 500;
+}
+@media (max-width: 640px) {
+  .model-prices-table table,
+  .model-prices-table tbody {
+    display: block;
+  }
+  .model-prices-table thead {
+    display: none;
+  }
+  .model-prices-table tr {
+    display: grid;
+    gap: 12px;
+    padding: 16px 12px;
+    border-bottom: 1px solid var(--sienna-line);
+  }
+  .model-prices-table th,
+  .model-prices-table td {
+    display: block;
+    border: 0;
+    padding: 0;
+  }
+  .model-prices-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--sienna-muted);
+  }
+  .model-price-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    gap: 8px;
+  }
+  .model-price-row > button {
+    justify-self: start;
+  }
+}
+
+.model-prices-intro {
+  padding: 16px;
+  margin-bottom: 0;
+}
+.model-price-form .ds-field {
+  margin: 0;
+}
+.model-price-form fieldset > .ds-button {
+  justify-self: start;
+}
+.model-price-row > .ds-icon-button {
+  align-self: end;
+  margin-bottom: 0;
+  width: 44px;
+  height: 44px;
+}
+.model-price-help {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+ .model-prices-value { font-variant-numeric:tabular-nums; }
+@media (max-width: 640px) {
+  .model-prices-table tr { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; align-items:start; }
+  .model-prices-table tbody th { grid-column:1/-1; grid-row:1; padding-right:44px; }
+  .model-prices-table td[data-label]::before { display:block; }
+  .model-prices-table .model-prices-menu { grid-column:2; grid-row:1; justify-self:end; }
+}

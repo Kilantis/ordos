@@ -1,0 +1,229 @@
+/* Element defaults and native control styling.
+
+   Everything here applies to plain HTML so an application can use native
+   elements without a wrapper component. Component rules live in
+   components.css and shell.css and are namespaced with `ds-`. */
+
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* min-height, not height: a fixed body height leaves anything past the first
+   screen unreachable. */
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--sienna-bg);
+  color: var(--sienna-text);
+  font-family: var(--sienna-font-sans);
+  font-size: var(--sienna-text-body);
+  line-height: var(--sienna-leading-ui);
+  -webkit-font-smoothing: antialiased;
+  /* Inter widens hyphens under tabular figures: numeric columns opt in. */
+  font-variant-numeric: slashed-zero;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--sienna-text);
+  line-height: var(--sienna-leading-tight);
+  font-weight: var(--sienna-weight-semibold);
+}
+
+h1 {
+  font-size: var(--sienna-text-title);
+}
+h2 {
+  font-size: 16px;
+}
+h3,
+h4 {
+  font-size: var(--sienna-text-body);
+}
+
+p {
+  margin: 0 0 var(--sienna-space-3);
+  line-height: var(--sienna-leading-copy);
+}
+
+a {
+  color: var(--sienna-accent);
+  text-decoration-color: color-mix(in oklab, var(--sienna-accent) 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-label);
+}
+
+:focus-visible {
+  outline: var(--sienna-focus-width) solid var(--sienna-focus-ring);
+  outline-offset: var(--sienna-focus-offset);
+  border-radius: var(--sienna-radius-sm);
+}
+
+/* Native form controls. Entered values, placeholders and autofill are themed
+   explicitly: inheriting the platform colours made prefilled values unreadable
+   on the tinted surfaces. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+input:not([type]),
+input[type="text"],
+input[type="search"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="url"],
+input[type="tel"],
+input[type="date"],
+input[type="datetime-local"],
+select,
+textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--sienna-control);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-bg);
+  color: var(--sienna-text);
+  font-size: var(--sienna-text-body);
+  transition: border-color var(--sienna-motion-fast) var(--sienna-ease);
+}
+
+textarea {
+  min-height: 72px;
+  line-height: var(--sienna-leading-copy);
+  resize: vertical;
+}
+
+select {
+  appearance: none;
+  padding-right: var(--sienna-space-5);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 14px center,
+    right 9px center;
+  background-size:
+    5px 5px,
+    5px 5px;
+  background-repeat: no-repeat;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--sienna-muted);
+  opacity: 1;
+}
+
+input:hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--sienna-text);
+}
+
+input:disabled,
+textarea:disabled,
+select:disabled {
+  background: var(--sienna-soft);
+  color: var(--sienna-muted);
+  cursor: not-allowed;
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: var(--sienna-red);
+}
+
+input:autofill,
+input:-webkit-autofill {
+  -webkit-text-fill-color: var(--sienna-text);
+  box-shadow: inset 0 0 0 100px var(--sienna-raised);
+}
+
+/* Number fields in this system use an explicit unit, never the native spinner. */
+input[type="number"] {
+  appearance: textfield;
+}
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--sienna-accent-fill);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+
+label {
+  color: var(--sienna-text);
+  font-size: var(--sienna-text-label);
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+hr {
+  height: 1px;
+  margin: var(--sienna-space-4) 0;
+  border: 0;
+  background: var(--sienna-line);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: var(--sienna-text-input-mobile);
+  }
+}
+
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

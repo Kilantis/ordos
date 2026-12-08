@@ -1,0 +1,23 @@
+type: workflow
+id: resource-access
+workflow: {}
+
+steps:
+- name: report
+  jobs: [report]
+
+jobs:
+  report:
+    image: alpine:3.23
+    access:
+      read:
+        objects: [input, run]
+        knowledge: []
+        memory: []
+      write:
+        objects: [run, output]
+    commands:
+    - input: manifest > events.json
+    - objects: put ./events.json run/events.json
+    - output: put ./events.json events.json
+    - output: action ready --body-json '{"summary":"Input manifest captured"}'

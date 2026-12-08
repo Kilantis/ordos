@@ -1,0 +1,174 @@
+/* Compatibility aliases for application CSS that has not been migrated.
+
+   These are the variable names ordos's and ordos-board's stylesheets use today, bound to
+   the v0.3 palette. Importing this file lets an application adopt the new
+   colours before rewriting its own rules. It adds no colour of its own: every
+   value resolves to an `--sienna-*` token.
+
+   This file is temporary. New CSS uses `--sienna-*` directly, and an alias may be
+   removed once no application stylesheet refers to it. */
+
+@import "./tokens.css";
+
+:root {
+  /* Palette */
+  --bg: var(--sienna-bg);
+  --surface: var(--sienna-raised);
+  --surface-2: var(--sienna-soft);
+  --line: var(--sienna-line);
+  --line-2: var(--sienna-control);
+  --tx: var(--sienna-text);
+  /* The reference palette has one secondary text role, so the two former
+     levels of muted text resolve to the same readable colour. */
+  --tx-2: var(--sienna-muted);
+  --tx-3: var(--sienna-muted);
+  --accent: var(--sienna-accent);
+  --on-accent: var(--sienna-on-accent);
+  --wash: var(--sienna-accent);
+  --st-run: var(--sienna-blue);
+  --st-wait: var(--sienna-waiting);
+  --st-stop: var(--sienna-red);
+  --st-done: var(--sienna-green);
+
+  /* Typography */
+  --font-sans: var(--sienna-font-sans);
+  --font-mono: var(--sienna-font-mono);
+  --text-xs: var(--sienna-text-meta);
+  --text-sm: var(--sienna-text-label);
+  --text-md: var(--sienna-text-label);
+  --text-body: var(--sienna-text-body);
+  --text-lg: 16px;
+  --text-xl: var(--sienna-text-title);
+  --text-2xl: 24px;
+  --leading-tight: var(--sienna-leading-tight);
+  --leading-ui: var(--sienna-leading-ui);
+  --leading-copy: var(--sienna-leading-copy);
+  --weight-regular: var(--sienna-weight-regular);
+  --weight-medium: var(--sienna-weight-medium);
+  --weight-semibold: var(--sienna-weight-semibold);
+  --weight-bold: 700;
+
+  /* Spacing and radii */
+  --space-1: var(--sienna-space-1);
+  --space-2: var(--sienna-space-2);
+  --space-3: var(--sienna-space-3);
+  --space-4: var(--sienna-space-4);
+  --space-5: var(--sienna-space-5);
+  --space-6: var(--sienna-space-6);
+  --space-7: var(--sienna-space-7);
+  --space-8: var(--sienna-space-8);
+  --radius-sm: var(--sienna-radius-sm);
+  --radius-md: var(--sienna-radius-md);
+  --radius-lg: var(--sienna-radius-lg);
+  --radius-pill: var(--sienna-radius-pill);
+
+  /* Surfaces */
+  --app-bg: var(--sienna-bg);
+  --sidebar-bg: var(--sienna-sidebar);
+  --sidebar-border: var(--sienna-line);
+  --divider: var(--sienna-line);
+  --card-bg: var(--sienna-raised);
+  --card-border: var(--sienna-line);
+  --card-shadow: none;
+  --search-bg: var(--sienna-raised);
+  --search-border: var(--sienna-control);
+  --search-text: var(--sienna-text);
+  --search-placeholder: var(--sienna-muted);
+
+  /* Navigation. The selected item is a discreet background, so the former
+     coloured side stripe resolves to nothing. */
+  --nav-text: var(--sienna-muted);
+  --nav-hover-bg: var(--sienna-hover);
+  --nav-hover-text: var(--sienna-text);
+  --nav-selected-bg: var(--sienna-selected);
+  --nav-selected-text: var(--sienna-nav-active);
+  --nav-selected-rail: transparent;
+  --nav-count-bg: var(--sienna-soft);
+  --nav-count-text: var(--sienna-muted);
+
+  /* Page and tabs */
+  --page-title: var(--sienna-text);
+  --page-meta: var(--sienna-muted);
+  --tab-text: var(--sienna-muted);
+  --tab-hover-text: var(--sienna-text);
+  --tab-active-text: var(--sienna-text);
+  --tab-active-rail: var(--sienna-accent);
+  --tab-divider: var(--sienna-line);
+
+  /* Rows */
+  --row-bg: transparent;
+  --row-hover-bg: var(--sienna-hover);
+  --row-selected-bg: var(--sienna-selected);
+  --row-selected-border: var(--sienna-accent);
+  --row-title: var(--sienna-text);
+  --row-meta: var(--sienna-muted);
+  --mono-id-bg: var(--sienna-soft);
+  --mono-id-border: var(--sienna-line);
+  --mono-id-text: var(--sienna-muted);
+
+  /* States */
+  --status-running-bg: var(--sienna-blue-soft);
+  --status-running-border: color-mix(in oklab, var(--sienna-blue) 45%, transparent);
+  --status-running-text: var(--sienna-blue);
+  --status-waiting-bg: var(--sienna-waiting-soft);
+  --status-waiting-border: color-mix(in oklab, var(--sienna-waiting) 45%, transparent);
+  --status-waiting-text: var(--sienna-waiting);
+  --status-stopped-bg: var(--sienna-red-soft);
+  --status-stopped-border: color-mix(in oklab, var(--sienna-red) 45%, transparent);
+  --status-stopped-text: var(--sienna-red);
+  --status-done-bg: var(--sienna-green-soft);
+  --status-done-border: color-mix(in oklab, var(--sienna-green) 45%, transparent);
+  --status-done-text: var(--sienna-green);
+  --sparkline-running: var(--sienna-blue);
+  --sparkline-waiting: var(--sienna-waiting);
+  --sparkline-stopped: var(--sienna-red);
+  --sparkline-done: var(--sienna-green);
+  --attention-rail: var(--sienna-waiting);
+
+  /* Progress and steps */
+  --progress-done: var(--sienna-green);
+  --progress-current: var(--sienna-blue);
+  --progress-todo: var(--sienna-line);
+  --step-done-marker: var(--sienna-green);
+  --step-done-text: var(--sienna-muted);
+  --step-running-marker: var(--sienna-blue);
+  --step-running-text: var(--sienna-blue);
+  --step-todo-marker: var(--sienna-control);
+  --step-todo-text: var(--sienna-muted);
+  --step-connector: var(--sienna-line);
+  --step-duration: var(--sienna-muted);
+
+  /* Metrics, criteria and avatars */
+  --kpi-bg: var(--sienna-soft);
+  --kpi-border: var(--sienna-line);
+  --kpi-label: var(--sienna-muted);
+  --kpi-value: var(--sienna-text);
+  --criterion-number-bg: var(--sienna-soft);
+  --criterion-number-border: var(--sienna-line);
+  --criterion-number-text: var(--sienna-tinted-text);
+  --criterion-text: var(--sienna-muted);
+  --avatar-bg: var(--sienna-accent-fill);
+  --avatar-ring: var(--sienna-line);
+  --avatar-text: var(--sienna-on-accent);
+
+  /* Buttons and focus */
+  --button-primary-bg: var(--sienna-accent-fill);
+  --button-primary-hover-bg: var(--sienna-primary-hover);
+  --button-primary-text: var(--sienna-on-accent);
+  --button-secondary-bg: var(--sienna-raised);
+  --button-secondary-border: var(--sienna-control);
+  --button-secondary-text: var(--sienna-text);
+  --button-secondary-hover-bg: var(--sienna-soft);
+  --focus-ring: var(--sienna-focus-ring);
+
+  /* Printed program output: a light block with a line, never a black one. */
+  --code-bg: var(--sienna-soft);
+  --code-line: var(--sienna-line);
+  --code-tx: var(--sienna-muted);
+  --code-key: var(--sienna-text);
+  --code-type: var(--sienna-blue);
+  --code-req: var(--sienna-waiting);
+  --code-mut: var(--sienna-muted);
+  --code-ok: var(--sienna-green);
+  --code-bad: var(--sienna-red);
+}

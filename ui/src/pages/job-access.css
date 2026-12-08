@@ -1,0 +1,71 @@
+.job-access {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.job-access > p {
+  margin: 0;
+  color: var(--tx-2);
+}
+.job-access-resource {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.job-access-resource > legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.job-access-operation {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.job-access-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.job-access-mode > span {
+  min-width: 44px;
+  font-weight: 500;
+}
+.job-access-mode > select {
+  min-width: 0;
+  width: min(100%, 22rem);
+}
+.job-access-resource > .ds-button {
+  justify-self: start;
+}
+.job-access-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.job-access-scopes > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.job-access-denied,
+.job-access-resource > small {
+  color: var(--tx-2);
+}
+
+.job-access-names { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+.job-access-operation { grid-template-columns:minmax(170px,auto) minmax(0,1fr); align-items:center; gap:8px 16px; }
+.job-access-resource { container-type:inline-size; }
+.job-access-names .job-access-operation { grid-template-columns:minmax(0,22rem) auto; justify-content:start; }
+.job-access-names .ds-field { margin:0; }
+@container(max-width:520px) { .job-access-operation { grid-template-columns:minmax(0,1fr); } }
+
+
+.compute-amounts { display:grid; grid-template-columns:repeat(2,minmax(0,14rem)); justify-content:start; gap:8px 16px; }
+.compute-amounts .ds-field { margin:0; }
+@container(max-width:520px) { .compute-amounts { grid-template-columns:minmax(0,1fr); } }

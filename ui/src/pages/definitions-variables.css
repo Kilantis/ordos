@@ -1,0 +1,95 @@
+/* The variables of the definitions shown: one row each. */
+.definitions-variables {
+  display: grid;
+  gap: var(--sienna-space-3);
+  padding: var(--sienna-space-4) var(--sienna-gutter);
+}
+.definitions-variables > p {
+  margin: 0;
+}
+.definitions-variables__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.definitions-variables__table th {
+  padding: var(--sienna-space-1) var(--sienna-space-2);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-medium);
+  text-align: left;
+}
+.definitions-variables__table th:first-child {
+  width: min(18rem, 35%);
+}
+.definitions-variables__table th:nth-child(3) {
+  width: 7rem;
+}
+.definitions-variables__table td {
+  padding: var(--sienna-space-2);
+  border-top: 1px solid var(--sienna-line);
+  vertical-align: top;
+}
+.definitions-variables__table code {
+  overflow-wrap: anywhere;
+}
+.definitions-variables__value {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.definitions-variables__table input,
+.definitions-variables__table textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 6px 8px;
+  border: 1px solid var(--sienna-control);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-raised);
+  color: var(--sienna-text);
+  font: inherit;
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-label);
+}
+.definitions-variables__table textarea {
+  resize: vertical;
+}
+.definitions-variables__table .ds-field__error {
+  display: block;
+  margin-top: var(--sienna-space-1);
+}
+.definitions-variables__yaml textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(100vh - 20rem);
+  padding: var(--sienna-space-3);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-raised);
+  color: var(--sienna-text);
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-label);
+}
+@media (max-width: 640px) {
+  .definitions-variables__table th:first-child {
+    width: 40%;
+  }
+  .definitions-variables__table th:nth-child(3) {
+    width: 5.5rem;
+  }
+}
+/* What others saved meanwhile, merged into the page. */
+.definitions-variables__update {
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  padding: 6px 8px 6px 16px;
+  background: var(--surface);
+  border-left: 3px solid var(--sienna-blue);
+}
+.definitions-variables__update p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

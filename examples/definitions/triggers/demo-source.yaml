@@ -1,0 +1,10 @@
+type: trigger
+id: demo-source
+definition:
+  path: /api/v1/hooks/demo
+  proof:
+    type: none
+  triggers:
+    push:
+      when: "body.kind == 'push'"
+      identifier: "'repo/' + body.repository"

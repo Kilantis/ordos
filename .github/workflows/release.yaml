@@ -1,0 +1,182 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to verify without publishing a release
+        type: string
+        default: 0.0.0-ci
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          version = os.environ['VERSION']
+          if os.environ['EVENT'] == 'push':
+              match = re.fullmatch(r'v(.+)', os.environ['TAG'])
+              if not match:
+                  raise SystemExit('Expected vVERSION')
+              version = match.group(1)
+          if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', version):
+              raise SystemExit('Expected a version such as 1.2.0 or 1.2.0-rc.1')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'version={version}', file=output)
+              print(f'prerelease={str("-" in version.split("+")[0]).lower()}', file=output)
+          PY
+
+  tests:
+    needs: version
+    uses: ./.github/workflows/ci.yaml
+    secrets: inherit
+
+  package:
+    name: Package / ${{ matrix.platform }}
+    needs: [version, tests]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-15
+            platform: darwin-arm64
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space for the native build
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.os != 'Linux' }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        if: runner.os == 'macOS'
+        with:
+          toolchain: 1.98.1
+          components: rustfmt
+      - uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/native
+            build/container/*/cargo/registry
+            build/container/*/cargo/git
+            build/container/*/go/pkg/mod
+            build/container/*/go-cache
+            build/container/*/npm-cache/_cacache
+          key: native-v3-${{ runner.os }}-${{ runner.arch }}-${{ runner.os == 'Linux' && 'container' || 'host' }}-${{ hashFiles('native/corpus/Cargo.lock', 'native/corpus/rust-toolchain.toml', 'tools/native.py', 'tools/build.Dockerfile', 'tools/build-linux.sh', 'go.sum', 'ui/package-lock.json') }}
+      - name: Verify native architecture
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: test "$(go env GOHOSTOS)-$(go env GOHOSTARCH)" = "$PLATFORM"
+      - name: Disk usage before builds
+        run: .github/scripts/disk-usage.sh
+      - name: Build with the release version
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            ./tools/build-linux.sh ./run.sh build prod --version "$VERSION"
+          else
+            ./run.sh build prod --version "$VERSION"
+          fi
+      - name: Disk usage after production build
+        if: always()
+        run: .github/scripts/disk-usage.sh
+      - name: Native document search and embeddings
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            ./tools/build-linux.sh ./run.sh ordos test native
+          else
+            ./run.sh ordos test native
+          fi
+      - name: Verify versions and package examples
+        run: |
+          test -z "$(git status --porcelain)"
+          .github/scripts/package.sh "$VERSION"
+      - name: Disk usage after tests and packaging
+        if: always()
+        run: .github/scripts/disk-usage.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-${{ matrix.platform }}
+          path: build/packages/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [version, package]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: packages
+          merge-multiple: true
+      - name: Publish archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          cd packages
+          test "$(find . -name '*.tar.gz' | wc -l | tr -d ' ')" = 6
+          sha256sum ./*.tar.gz > SHA256SUMS
+          # Stage all uploads before making the release visible. Published versions are not overwritten.
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            [ "$draft" = true ] || { echo "Release $TAG is already published" >&2; exit 1; }
+          else
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" \
+              --notes 'Server distributions for Linux x86_64, Linux ARM64 and macOS ARM64, plus separate ordos CLI archives. Server archives include runtime resources and Docker examples. SHA256SUMS covers all archives.'
+          fi
+          gh release upload "$TAG" ./*.tar.gz SHA256SUMS --clobber
+          latest=true
+          [ "$PRERELEASE" = false ] || latest=false
+          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --latest="$latest"

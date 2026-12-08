@@ -1,0 +1,21 @@
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-card-radius);
+  background: var(--sienna-bg);
+}
+.metric__label { color: var(--sienna-muted); font-size: 13px; }
+.metric__value { margin: 8px 0 4px; font-size: 28px; font-weight: 600; line-height: 1.2; }
+.metric__value.is-alarm { color: var(--status-stopped-text); }
+.metric__note { color: var(--sienna-muted); font-size: 12px; }
+@media (max-width: 720px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

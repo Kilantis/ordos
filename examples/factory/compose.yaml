@@ -1,0 +1,208 @@
+# The factory example: ordos, ordos-board, Gitea and the Rooms app it develops.
+# Start with: cp .env.example .env (add your OpenRouter key), then docker compose up -d.
+# See README.md.
+name: ordos-factory
+
+# The addresses people open and the host ports, from .env (see .env.example).
+x-addresses: &addresses
+  ORDOS_URL: ${ORDOS_URL:-https://ordos.localhost:8444}
+  BOARD_URL: ${BOARD_URL:-https://board.localhost:8443}
+  GIT_URL: ${GIT_URL:-http://git.localhost:3000}
+  APP_URL: ${APP_URL:-http://rooms.localhost:8080}
+  ORDOS_PORT: ${ORDOS_PORT:-8444}
+  BOARD_PORT: ${BOARD_PORT:-8443}
+  TLS: ${TLS:-native}
+
+x-trust: &trust
+  type: volume
+  source: trust
+  target: /run/factory-trust
+  read_only: true
+
+services:
+  # Generates the master key and the passwords on first start and keeps them;
+  # writes the ordos and board configurations from .env at every start.
+  init:
+    build: &setup-build
+      context: setup
+      additional_contexts:
+        ordos: service:ordos
+    image: ordos-factory-setup
+    command: ["init"]
+    network_mode: none
+    environment:
+      <<: *addresses
+      FACTORY_PASSWORD: ${FACTORY_PASSWORD:-}
+    volumes:
+      - secrets:/run/factory
+      - ./setup/setup.py:/opt/factory/setup.py:ro
+
+  ordos:
+    build:
+      context: ../..
+      dockerfile: examples/factory/ordos/Dockerfile
+    image: ordos-factory-ordos
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      init: {condition: service_completed_successfully}
+    command: ["--config", "/run/factory/config.yaml"]
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${ORDOS_PORT:-8444}:${ORDOS_PORT:-8444}"
+    volumes:
+      - ordos-data:/var/lib/ordos/data
+      - type: volume
+        source: secrets
+        target: /run/factory
+        read_only: true
+        volume: {subpath: ordos}
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind: {create_host_path: false}
+    networks:
+      factory:
+        aliases: [ordos.localhost]
+
+  board:
+    build:
+      context: board
+      additional_contexts:
+        source: ${ORDOS_BOARD_SOURCE:-https://github.com/Kilantis/ordos-board.git#main}
+    image: ordos-factory-board
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      init: {condition: service_completed_successfully}
+    command: ["--config", "/run/factory/config.yaml"]
+    # Webhooks to ordos trust ordos's CA, which the setup copies here.
+    environment:
+      SSL_CERT_DIR: /run/factory-trust
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${BOARD_PORT:-8443}:${BOARD_PORT:-8443}"
+    volumes:
+      - board-data:/var/lib/ordos-board/data
+      - type: volume
+        source: secrets
+        target: /run/factory
+        read_only: true
+        volume: {subpath: board}
+      - *trust
+    networks:
+      factory:
+        aliases: [board.localhost]
+
+  gitea:
+    image: gitea/gitea:28.4.0-rootless
+    restart: unless-stopped
+    depends_on:
+      init: {condition: service_completed_successfully}
+    entrypoint: ["/bin/sh", "/opt/factory/start.sh"]
+    environment:
+      GITEA_ADMIN: gitea-admin
+      SSL_CERT_DIR: /run/factory-trust
+      GITEA__server__ROOT_URL: ${GIT_URL:-http://git.localhost:3000}/
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__webhook__ALLOWED_HOST_LIST: private
+      GITEA__cron__update_checker__ENABLED: "false"
+      GITEA__repository__DEFAULT_BRANCH: main
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${GIT_PORT:-3000}:3000"
+    volumes:
+      - gitea-data:/var/lib/gitea
+      - ./gitea/start.sh:/opt/factory/start.sh:ro
+      - type: volume
+        source: secrets
+        target: /run/factory
+        read_only: true
+        volume: {subpath: gitea}
+      - *trust
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks:
+      factory:
+        aliases: [git.localhost]
+
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rooms
+      POSTGRES_PASSWORD: rooms
+      POSTGRES_DB: rooms
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "rooms"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [factory]
+
+  # Rooms, deployed from the main branch of the rooms repository in Gitea.
+  rooms:
+    build: rooms
+    image: ordos-factory-rooms
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      REPOSITORY: http://gitea:3000/factory/rooms.git
+      DATABASE_URL: postgres://rooms:rooms@postgres:5432/rooms?sslmode=disable
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    volumes:
+      - rooms-releases:/srv/rooms
+    networks:
+      factory:
+        aliases: [rooms.localhost]
+
+  # The job image. ordos starts jobs from it; this service only builds it.
+  worker:
+    build: worker
+    image: ordos-factory-worker:1
+    entrypoint: ["true"]
+    restart: "no"
+    network_mode: none
+
+  setup:
+    build: *setup-build
+    image: ordos-factory-setup
+    command: ["setup"]
+    depends_on:
+      ordos: {condition: service_started}
+      board: {condition: service_started}
+      gitea: {condition: service_healthy}
+      worker: {condition: service_completed_successfully}
+    environment:
+      <<: *addresses
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env (see .env.example)}
+    volumes:
+      - secrets:/run/factory
+      - type: volume
+        source: trust
+        target: /run/factory-trust
+      - ./setup/setup.py:/opt/factory/setup.py:ro
+      - ./definitions:/opt/factory/definitions:ro
+      - ./app:/opt/factory/app:ro
+    networks: [factory]
+
+volumes:
+  secrets:
+  trust:
+  ordos-data:
+  board-data:
+  gitea-data:
+  postgres-data:
+  rooms-releases:
+
+networks:
+  factory:
+    name: ordos-factory

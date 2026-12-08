@@ -1,0 +1,49 @@
+.DS_Store
+
+# Local planning and documentation drafts.
+/tmp/
+docs-tmp/
+
+# Interface prototypes.
+/studio/
+
+# Python caches and local agent scratch files.
+__pycache__/
+/.scratchpad/
+/.scratch/
+
+# Binaries produced by go build from the module or command directories.
+/ordos
+/ordosd
+/ordosw
+/cmd/ordos/ordos
+/cmd/ordosd/ordosd
+/cmd/ordosw/ordosw
+
+# Generated build outputs.
+/build/
+/cmd/ordosd/worker-binaries/
+# Legacy local outputs; no longer produced.
+/bin/
+
+
+# Interface dependencies and build output.
+node_modules/
+/ui/dist/
+/internal/pages/dist/
+
+# Default local server configuration and state.
+/config.yaml
+/secrets.yaml
+/data/
+
+# Prepared native document-search libraries and model assets.
+/native/corpus/lib/
+/internal/corpus/embedding/assets/
+
+/internal/corpus/embedding/assets-*/
+
+# Kept in the internal repository.
+/.claude
+/docs/intents
+/skills/*/evals/**

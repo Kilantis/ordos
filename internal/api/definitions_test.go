@@ -1,0 +1,216 @@
+package api_test
+
+import (
+	"context"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/definitions"
+)
+
+func TestDefinitionsDrafts_ViewerCannotMutate(t *testing.T) {
+	// The nil draft port would panic if authorization let a mutation through.
+	f := &testProject{authenticated: true, roles: []access.Role{access.RoleViewer}}
+	server, _ := newTestServer(t, f)
+	for _, request := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/definitions/drafts", ""},
+		{http.MethodPut, "/api/v1/definitions/drafts/draft", `{"definitions":{"workflows":{},"triggers":{}}}`},
+		{http.MethodPost, "/api/v1/definitions/drafts/draft:validate", ""},
+		{http.MethodPost, "/api/v1/definitions/drafts/draft:publish", ""},
+		{http.MethodDelete, "/api/v1/definitions/drafts/draft", ""},
+	} {
+		status, body := requestJSON(t, server, request.method, request.path, request.body, operatorHeaders())
+		if status != http.StatusForbidden || body["errorCode"] != string(api.InsufficientPermission) {
+			t.Errorf("%s %s: %d, %v; want permission refusal", request.method, request.path, status, body)
+		}
+	}
+}
+
+// versionsPort answers version reads and records publications.
+type versionsPort struct {
+	api.DefinitionsDrafts
+	cursors   []string
+	published []publication
+}
+
+type publication struct {
+	id, etag, author string
+	metadata         map[string]string
+}
+
+func (p *versionsPort) ListVersions(_ context.Context, query definitions.VersionQuery) (api.DefinitionsVersionPage, error) {
+	p.cursors = append(p.cursors, query.Cursor)
+	if query.Cursor == "" {
+		return api.DefinitionsVersionPage{Items: []api.DefinitionsVersionSummary{{Version: 2, Author: "bob", Metadata: map[string]string{}}}, Next: "2"}, nil
+	}
+	return api.DefinitionsVersionPage{Items: []api.DefinitionsVersionSummary{{Version: 1, Author: "migration", Metadata: map[string]string{}}}}, nil
+}
+
+func (p *versionsPort) GetVersion(_ context.Context, number int64) (api.DefinitionsVersion, error) {
+	if number != 1 {
+		return api.DefinitionsVersion{}, definitions.ErrNoVersion
+	}
+	return api.DefinitionsVersion{
+		DefinitionsVersionSummary: api.DefinitionsVersionSummary{Version: 1, PublishedAt: testTime, Author: "alice", Metadata: map[string]string{"ticket": "FAC-12"}},
+		Definitions:               api.Definitions{Workflows: map[string]api.WorkflowSpec{"build": {Steps: []api.WorkflowStep{{Name: "compile"}}}}, Triggers: map[string]definitions.EndpointDeclaration{}},
+	}, nil
+}
+
+func (p *versionsPort) PublishDraft(_ context.Context, id, etag, author string, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+	p.published = append(p.published, publication{id, etag, author, published.Metadata})
+	return api.DefinitionsVersionSummary{Version: int64(len(p.published)), PublishedAt: testTime, Author: author, Metadata: map[string]string{}}, nil
+}
+
+func TestDefinitionsVersions_ViewerPagesAndReadsVersions(t *testing.T) {
+	versions := &versionsPort{}
+	f := &testProject{authenticated: true, roles: []access.Role{access.RoleViewer}, DefinitionsDrafts: versions}
+	server, _ := newTestServer(t, f)
+	status, page := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/versions?limit=1", "", operatorHeaders())
+	next, _ := page["next"].(string)
+	if status != http.StatusOK || next == "" || next == "2" {
+		t.Fatalf("first page: %d, %v; want an opaque continuation", status, page)
+	}
+	status, page = requestJSON(t, server, http.MethodGet, "/api/v1/definitions/versions?limit=1&cursor="+next, "", operatorHeaders())
+	items, _ := page["items"].([]any)
+	if status != http.StatusOK || len(items) != 1 || page["next"] != nil {
+		t.Fatalf("last page: %d, %v", status, page)
+	}
+	if !slices.Equal(versions.cursors, []string{"", "2"}) {
+		t.Fatalf("port cursors = %q, want the backend position back", versions.cursors)
+	}
+
+	status, version := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/versions/1", "", operatorHeaders())
+	if status != http.StatusOK || version["version"] != 1.0 || version["author"] != "alice" || version["workflows"] == nil || version["triggers"] == nil {
+		t.Fatalf("version 1: %d, %v; want its record beside its workflows and triggers", status, version)
+	}
+	if metadata, _ := version["metadata"].(map[string]any); metadata["ticket"] != "FAC-12" {
+		t.Fatalf("version 1 metadata = %v", version["metadata"])
+	}
+	status, missing := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/versions/9", "", operatorHeaders())
+	if status != http.StatusNotFound || missing["errorCode"] != string(api.NotFound) {
+		t.Fatalf("missing version: %d, %v", status, missing)
+	}
+}
+
+func TestDefinitionsVersions_ListAndReadAreSeparatePermissions(t *testing.T) {
+	f := &testProject{authenticated: true, permissions: []access.Permission{access.DefinitionsVersionsList}, DefinitionsDrafts: &versionsPort{}}
+	server, _ := newTestServer(t, f)
+	if status, body := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/versions", "", operatorHeaders()); status != http.StatusOK {
+		t.Fatalf("list: %d, %v", status, body)
+	}
+	status, body := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/versions/1", "", operatorHeaders())
+	if args, _ := body["args"].(map[string]any); status != http.StatusForbidden || args["permission"] != string(access.DefinitionsVersionsGet) {
+		t.Fatalf("read without definitions.versions.get: %d, %v", status, body)
+	}
+}
+
+func TestDefinitionsDrafts_PublicationRecordsCallerAndMetadata(t *testing.T) {
+	versions := &versionsPort{}
+	f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: versions}
+	server, _ := newTestServer(t, f)
+	path := "/api/v1/definitions/drafts/draft-1:publish?etag=2"
+	if status, body := requestJSON(t, server, http.MethodPost, path, `{"metadata":{"ticket":"FAC-12","git.commit":"0123abc"}}`, operatorHeaders()); status != http.StatusOK || body["version"] != float64(1) {
+		t.Fatalf("publish with metadata: %d, %v", status, body)
+	}
+	if status, body := requestJSON(t, server, http.MethodPost, path, "", operatorHeaders()); status != http.StatusOK || body["version"] != float64(2) {
+		t.Fatalf("publish without a body: %d, %v", status, body)
+	}
+	if status, _ := requestJSON(t, server, http.MethodPost, path, `{"metadata":{"ticket":12}}`, operatorHeaders()); status < 400 || status >= 500 {
+		t.Fatalf("non-text metadata value: %d, want a refusal", status)
+	}
+	want := []publication{
+		{"draft-1", "2", "alice", map[string]string{"ticket": "FAC-12", "git.commit": "0123abc"}},
+		{"draft-1", "2", "alice", nil},
+	}
+	if !reflect.DeepEqual(versions.published, want) {
+		t.Fatalf("publications = %+v, want %+v", versions.published, want)
+	}
+}
+
+// editingPort records the authors of draft writes and answers stale edits
+// with the current revision.
+type editingPort struct {
+	api.DefinitionsDrafts
+	authors []string
+	changed error
+}
+
+func (p *editingPort) CreateDraft(_ context.Context, author string, _ definitions.DraftStart) (api.DefinitionsDraft, error) {
+	p.authors = append(p.authors, author)
+	return api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: "draft-1", Revision: 1, ETag: "1", Author: author, SavedAt: testTime}, Definitions: api.Definitions{Workflows: map[string]api.WorkflowSpec{}, Triggers: map[string]definitions.EndpointDeclaration{}}}, nil
+}
+
+func (p *editingPort) SaveDraft(_ context.Context, id string, definitions api.Definitions, etag, author string) (api.DefinitionsDraft, error) {
+	p.authors = append(p.authors, author)
+	if p.changed != nil {
+		return api.DefinitionsDraft{}, p.changed
+	}
+	return api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: 2, ETag: "2", Author: author, SavedAt: testTime.Add(time.Minute)}, Definitions: definitions}, nil
+}
+
+func (p *editingPort) PublishDraft(context.Context, string, string, string, api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+	return api.DefinitionsVersionSummary{}, p.changed
+}
+
+// GetDraftRevision answers a revision saved before authors were recorded.
+func (p *editingPort) GetDraftRevision(_ context.Context, id string, revision int64) (api.DefinitionsDraft, error) {
+	return api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: revision, ETag: "1"}, Definitions: api.Definitions{Workflows: map[string]api.WorkflowSpec{}, Triggers: map[string]definitions.EndpointDeclaration{}}}, nil
+}
+
+func TestDefinitionsDrafts_RevisionsShowTheirAuthorAndTime(t *testing.T) {
+	drafts := &editingPort{}
+	f := &testProject{authenticated: true, roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts}
+	server, _ := newTestServer(t, f)
+	f.callerID = "alice"
+	status, created := requestJSON(t, server, http.MethodPost, "/api/v1/definitions/drafts", "", operatorHeaders())
+	if status != http.StatusCreated || created["author"] != "alice" || created["savedAt"] != "2026-03-04T10:00:00Z" {
+		t.Fatalf("create: %d, %v; want revision 1 by alice with its time", status, created)
+	}
+	f.callerID = "bob"
+	status, saved := requestJSON(t, server, http.MethodPut, "/api/v1/definitions/drafts/draft-1", `{"etag":"1","definitions":{"workflows":{},"triggers":{}}}`, operatorHeaders())
+	if status != http.StatusOK || saved["author"] != "bob" || saved["savedAt"] != "2026-03-04T10:01:00Z" {
+		t.Fatalf("save: %d, %v; want revision 2 by bob with its time", status, saved)
+	}
+	if want := []string{"alice", "bob"}; !slices.Equal(drafts.authors, want) {
+		t.Fatalf("draft writes by %q, want the callers %q", drafts.authors, want)
+	}
+	status, earlier := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/drafts/draft-1/revisions/1", "", operatorHeaders())
+	_, hasAuthor := earlier["author"]
+	_, hasTime := earlier["savedAt"]
+	if status != http.StatusOK || hasAuthor || hasTime {
+		t.Fatalf("revision without a recorded author: %d, %v; want neither author nor savedAt", status, earlier)
+	}
+}
+
+func TestDefinitionsDrafts_StaleEditsDescribeTheCurrentRevision(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		changed *definitions.DraftChangedError
+		args    map[string]any
+	}{
+		{"recorded author", &definitions.DraftChangedError{Revision: 9, Author: "bob", SavedAt: testTime.Add(time.Second / 4)},
+			map[string]any{"revision": "9", "author": "bob", "savedAt": "2026-03-04T10:00:00.25Z"}},
+		{"revision saved before authors", &definitions.DraftChangedError{Revision: 9}, map[string]any{"revision": "9"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: &editingPort{changed: test.changed}}
+			server, _ := newTestServer(t, f)
+			for _, request := range []struct{ method, path, body string }{
+				{http.MethodPut, "/api/v1/definitions/drafts/draft-1", `{"etag":"8","definitions":{"workflows":{},"triggers":{}}}`},
+				{http.MethodPost, "/api/v1/definitions/drafts/draft-1:publish?etag=8", ""},
+			} {
+				status, body := requestJSON(t, server, request.method, request.path, request.body, operatorHeaders())
+				message, _ := body["message"].(string)
+				if status != http.StatusConflict || body["errorCode"] != string(api.Conflict) || !reflect.DeepEqual(body["args"], test.args) || !strings.Contains(message, "revision 9") {
+					t.Errorf("%s %s: %d, %v; want a conflict with args %v", request.method, request.path, status, body, test.args)
+				}
+			}
+		})
+	}
+}

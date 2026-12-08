@@ -1,0 +1,672 @@
+// Two editors on the same draft: the interface, signed in as the operator,
+// and paul, another operator who works through the API.
+import {
+  discardDrafts,
+  getDefinitionsDraft,
+  openDraft,
+  renderInDraft,
+} from "../testing/drafts";
+import { fetch as nodeFetch } from "undici";
+import { afterEach, beforeAll, expect, test } from "vitest";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import {
+  createBinding,
+  definitions,
+  publishDraft,
+  saveDraft,
+  writeAccount,
+} from "../api/api";
+import type { Definitions, DefinitionsDraft } from "../api/api";
+import { formatMoment, formatWhen } from "../format";
+import { address } from "../testing/live";
+import { sameDefinition } from "./definitions-draft";
+
+const origin = process.env.ORDOS_INTERFACE_ORIGIN ?? address;
+const paulPassword = "paul-collaboration-password";
+
+// An API client with its own session.
+class Editor {
+  private cookie = "";
+  private csrf = "";
+
+  async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      Origin: origin,
+      Accept: "application/json",
+    };
+    if (this.cookie) headers.Cookie = this.cookie;
+    if (this.csrf && method !== "GET") headers["X-CSRF-Token"] = this.csrf;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const answer = await nodeFetch(`${address}/api/v1${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    for (const set of answer.headers.getSetCookie()) {
+      const pair = set.split(";")[0];
+      if (pair.startsWith("__Host-")) this.cookie = pair;
+    }
+    const text = await answer.text();
+    if (!answer.ok)
+      throw new Error(`${method} ${path}: ${answer.status} ${text}`);
+    return (text === "" ? undefined : JSON.parse(text)) as T;
+  }
+
+  async signIn(id: string, password: string): Promise<void> {
+    const session = await this.request<{ csrf?: string }>(
+      "POST",
+      "/auth/login",
+      { id, password },
+    );
+    this.csrf = session.csrf ?? "";
+  }
+
+  // The most recently saved draft, the one the interface edits; a new one
+  // from the current version when there is none.
+  async draft(): Promise<DefinitionsDraft> {
+    const { items } = await this.request<{ items: DefinitionsDraft[] }>(
+      "GET",
+      "/definitions/drafts",
+    );
+    // The server orders drafts chronologically, including fractional seconds.
+    const latest = items[0];
+    return latest
+      ? this.request<DefinitionsDraft>(
+          "GET",
+          `/definitions/drafts/${latest.id}`,
+        )
+      : this.request<DefinitionsDraft>("POST", "/definitions/drafts");
+  }
+
+  // Save the draft changed by edit, creating it when there is none.
+  async save(
+    edit: (definitions: Definitions) => void,
+  ): Promise<DefinitionsDraft> {
+    const draft = await this.draft();
+    const contents = structuredClone(draft.definitions);
+    edit(contents);
+    return this.request<DefinitionsDraft>(
+      "PUT",
+      `/definitions/drafts/${draft.id}`,
+      { definitions: contents, etag: draft.etag },
+    );
+  }
+
+  async publish(): Promise<void> {
+    const draft = await this.draft();
+    await this.request(
+      "POST",
+      `/definitions/drafts/${draft.id}:publish?etag=${encodeURIComponent(draft.etag)}`,
+      {},
+    );
+  }
+
+  async discard(): Promise<void> {
+    const draft = await this.draft();
+    await this.request("DELETE", `/definitions/drafts/${draft.id}`);
+  }
+
+  // Say that a tab of paul's shows `open` in the draft.
+  async signal(tab: string, open: string): Promise<void> {
+    const draft = await this.draft();
+    await this.request("PUT", `/definitions/drafts/${draft.id}/presence`, {
+      tab,
+      open,
+    });
+  }
+}
+
+const paul = new Editor();
+
+beforeAll(async () => {
+  // A second operator: created once per server, then reused.
+  const account = await writeAccount("users", "paul", { password: paulPassword }, true);
+  expect(account.ok).toBe(true);
+  const binding = await createBinding("paul", ["operator"]);
+  expect(binding.ok).toBe(true);
+  await paul.signIn("paul", paulPassword);
+});
+
+afterEach(discardDrafts);
+
+async function published(): Promise<Definitions> {
+  const answer = await definitions();
+  if (!answer.ok) throw new Error(answer.error.message);
+  return answer.value;
+}
+
+async function serverDraft(): Promise<DefinitionsDraft> {
+  const answer = await getDefinitionsDraft();
+  if (!answer.ok || !answer.value) throw new Error("no draft");
+  return answer.value;
+}
+
+// Save a draft as the operator, through the API.
+async function draftWith(edit: (definitions: Definitions) => void) {
+  const opened = await openDraft();
+  if (!opened.ok) throw new Error(opened.error.message);
+  const contents = structuredClone(opened.value.definitions);
+  edit(contents);
+  const saved = await saveDraft(
+    opened.value.id,
+    contents,
+    opened.value.etag,
+  );
+  if (!saved.ok) throw new Error(saved.error.message);
+  return saved.value;
+}
+
+// Publish the original definitions again when a test changed them.
+async function republish(original: Definitions) {
+  if (sameDefinition(await published(), original)) return;
+  const draft = await draftWith((contents) => {
+    contents.workflows = structuredClone(original.workflows);
+    contents.triggers = structuredClone(original.triggers);
+  });
+  const done = await publishDraft(draft.id, draft.etag);
+  if (!done.ok) throw new Error(done.error.message);
+}
+
+// The tab comes back into view: the page reads the draft again.
+async function lookAgain() {
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+// The Definitions section's actions and notices.
+function bar() {
+  return within(document.body);
+}
+
+function field(name: string): HTMLInputElement {
+  return screen.getByRole("textbox", { name }) as HTMLInputElement;
+}
+
+async function editReview() {
+  await renderInDraft("/workflows?workflow=review");
+  return (await screen.findByRole("textbox", {
+    name: "Time",
+  })) as HTMLInputElement;
+}
+
+function statusWith(text: string | RegExp) {
+  return screen.findByText(text, {
+    selector: '[role="status"], [role="status"] *',
+  });
+}
+
+test("a save merges the changes another editor saved meanwhile", async () => {
+  const time = await editReview();
+  fireEvent.change(time, { target: { value: "44m" } });
+  const theirs = await paul.save((contents) => {
+    contents.workflows.review.priority = 7;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await statusWith(
+    `Merged with the changes of paul (${formatMoment(theirs.savedAt!)}). Draft saved on the server. Published definitions are unchanged.`,
+  );
+  const draft = await serverDraft();
+  expect(draft.definitions.workflows.review.timeout).toBe("44m0s");
+  expect(draft.definitions.workflows.review.priority).toBe(7);
+  expect(draft.revision, "saved over paul's revision").toBe(
+    theirs.revision + 1,
+  );
+  expect(field("Priority").value, "the form shows paul's change").toBe("7");
+  expect(screen.queryByText("Unsaved changes")).toBeNull();
+});
+
+test("a conflict opens the conflicts; keeping mine saves mine", async () => {
+  const time = await editReview();
+  fireEvent.change(time, { target: { value: "45m" } });
+  const theirs = await paul.save((contents) => {
+    contents.workflows.review.timeout = "50m";
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Resolve a conflict" }),
+  );
+  const conflict = within(
+    panel.getByRole("group", { name: "workflow review › timeout" }),
+  );
+  expect(conflict.getByText("45m")).toBeDefined();
+  expect(conflict.getByText("50m0s")).toBeDefined();
+  expect(
+    conflict.getByText(
+      `Their value · paul, ${formatMoment(theirs.savedAt!)}`,
+    ),
+  ).toBeDefined();
+  expect(
+    (
+      panel.getByRole("button", {
+        name: "Save to draft",
+      }) as HTMLButtonElement
+    ).disabled,
+    "each conflict needs a choice",
+  ).toBe(true);
+  fireEvent.click(conflict.getByRole("radio", { name: "Keep mine" }));
+  fireEvent.click(panel.getByRole("button", { name: "Save to draft" }));
+  await statusWith(/^Draft saved on the server/);
+  expect((await serverDraft()).definitions.workflows.review.timeout).toBe(
+    "45m0s",
+  );
+  expect(field("Time").value, "the form shows what is stored").toBe(
+    "45m0s",
+  );
+  expect(
+    screen.queryByRole("dialog", { name: "Resolve a conflict" }),
+  ).toBeNull();
+});
+
+test("a conflict resolved with their value shows and saves theirs", async () => {
+  const time = await editReview();
+  fireEvent.change(time, { target: { value: "46m" } });
+  fireEvent.change(field("Priority"), { target: { value: "2" } });
+  await paul.save((contents) => {
+    contents.workflows.review.timeout = "51m";
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Resolve a conflict" }),
+  );
+  fireEvent.click(panel.getByRole("radio", { name: "Take theirs" }));
+  fireEvent.click(panel.getByRole("button", { name: "Save to draft" }));
+  await statusWith(/^Draft saved on the server/);
+  const draft = await serverDraft();
+  expect(draft.definitions.workflows.review.timeout).toBe("51m0s");
+  expect(
+    draft.definitions.workflows.review.priority,
+    "my other change stays",
+  ).toBe(2);
+  expect(field("Time").value).toBe("51m0s");
+});
+
+test("a draft published by another editor meanwhile cannot take my edits any more", async () => {
+  const original = await published();
+  try {
+    await draftWith((contents) => {
+      contents.workflows.release.timeout = "2h0m0s";
+    });
+    const time = await editReview();
+    fireEvent.change(time, { target: { value: "47m" } });
+    await paul.save((contents) => {
+      contents.workflows.ingest.priority = 4;
+    });
+    await paul.publish();
+    fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+    await screen.findByText(
+      "This draft no longer exists: choose another draft to save to.",
+    );
+    const after = await published();
+    expect(
+      after.workflows.release.timeout,
+      "paul published the draft",
+    ).toBe("2h0m0s");
+    expect(after.workflows.ingest.priority).toBe(4);
+    expect(
+      after.workflows.review.timeout,
+      "my edit was neither saved nor published",
+    ).toBe(original.workflows.review.timeout);
+    expect(field("Time").value, "my edit stays on the page").toBe("47m");
+  } finally {
+    await republish(original);
+  }
+});
+
+test("a draft deleted by another editor meanwhile cannot take my edits any more", async () => {
+  await draftWith((contents) => {
+    contents.workflows.release.timeout = "3h0m0s";
+  });
+  const time = await editReview();
+  fireEvent.change(time, { target: { value: "48m" } });
+  await paul.discard();
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await screen.findByText(
+    "This draft no longer exists: choose another draft to save to.",
+  );
+  const remaining = await getDefinitionsDraft();
+  expect(
+    remaining.ok && remaining.value,
+    "no draft is made behind my back",
+  ).toBe(undefined);
+  expect(field("Time").value, "my edit stays on the page").toBe("48m");
+});
+
+test("without local edits, the page shows what another editor saved and says so", async () => {
+  await renderInDraft("/workflows");
+  const card = await screen.findByRole("button", {
+    name: "Open workflow review",
+  });
+  expect(card.textContent).not.toContain("Reviewed by paul");
+  const theirs = await paul.save((contents) => {
+    contents.workflows.review.description = "Reviewed by paul";
+  });
+  await lookAgain();
+  await statusWith(`paul changed review ${formatWhen(theirs.savedAt!)}.`);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Open workflow review" })
+        .textContent,
+    ).toContain("Reviewed by paul"),
+  );
+  expect(
+    within(
+      screen.getByRole("button", { name: "Open workflow review" }),
+    ).getByText("Modified"),
+  ).toBeDefined();
+});
+
+test("local edits merge in the background; a conflict shows in the bar", async () => {
+  const time = await editReview();
+  fireEvent.change(time, { target: { value: "52m" } });
+  const first = await paul.save((contents) => {
+    contents.workflows.review.priority = 5;
+  });
+  await lookAgain();
+  await statusWith(
+    `Merged with the changes of paul (${formatMoment(first.savedAt!)}).`,
+  );
+  expect(field("Priority").value).toBe("5");
+  expect(field("Time").value, "my edit stays").toBe("52m");
+  expect(screen.getByText("Unsaved changes")).toBeDefined();
+
+  await paul.save((contents) => {
+    contents.workflows.review.timeout = "53m";
+  });
+  await lookAgain();
+  const resolve = await bar().findByRole("button", { name: "Resolve" });
+  expect(
+    bar().getByText(
+      /Your edits and those of paul .* change the same field differently\./,
+    ),
+  ).toBeDefined();
+  expect(field("Time").value, "a conflict keeps my value").toBe("52m");
+  fireEvent.click(resolve);
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Resolve a conflict" }),
+  );
+  expect(panel.getByText("53m0s")).toBeDefined();
+  fireEvent.click(panel.getByRole("radio", { name: "Keep mine" }));
+  fireEvent.click(panel.getByRole("button", { name: "Save to draft" }));
+  await statusWith(/^Draft saved on the server/);
+  const draft = await serverDraft();
+  expect(draft.definitions.workflows.review.timeout).toBe("52m0s");
+  expect(draft.definitions.workflows.review.priority).toBe(5);
+});
+
+test("an update waits while a field has the focus", async () => {
+  const time = await editReview();
+  const shown = time.value;
+  act(() => time.focus());
+  await paul.save((contents) => {
+    contents.workflows.review.timeout = "54m";
+  });
+  await lookAgain();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(time.value, "nothing changes under the cursor").toBe(shown);
+  act(() => time.blur());
+  await waitFor(() => expect(field("Time").value).toBe("54m0s"));
+});
+
+test("the other editors working on the draft show in the bar, on the card and on the workflow", async () => {
+  const opened = await openDraft();
+  if (!opened.ok) throw new Error(opened.error.message);
+  await paul.signal("paul-tab-1", "workflow:review");
+  await paul.signal("paul-tab-2", "triggers");
+  await renderInDraft("/workflows");
+  const card = await screen.findByRole("button", {
+    name: "Open workflow review",
+  });
+  await waitFor(() =>
+    expect(
+      within(card).getByText("paul is also editing this workflow"),
+    ).toBeDefined(),
+  );
+  expect(
+    within(
+      screen.getByRole("button", { name: "Open workflow release" }),
+    ).queryByText(/also editing/),
+  ).toBeNull();
+  expect(
+    bar().getByRole("img", {
+      name: "Also on the draft: paul (review, Triggers)",
+    }),
+  ).toBeDefined();
+  fireEvent.click(card);
+  await screen.findByRole("tab", { name: "Diagram" });
+  expect(
+    within(document.querySelector<HTMLElement>(".wl-head")!).getByText(
+      "paul is also editing this workflow",
+    ),
+  ).toBeDefined();
+});
+
+test("the publication confirmation says who changed the draft since, and a later change is refused with its author", async () => {
+  const original = await published();
+  try {
+    await draftWith((contents) => {
+      contents.workflows.review.timeout = "55m";
+    });
+    await renderInDraft("/workflows");
+    await screen.findByRole("button", { name: "Open workflow review" });
+    const theirs = await paul.save((contents) => {
+      contents.workflows.release.timeout = "4h0m0s";
+    });
+    fireEvent.click(bar().getByRole("button", { name: "Publish draft" }));
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Publish the draft?" }),
+    );
+    await dialog.findByText(
+      `Changed by paul ${formatWhen(theirs.savedAt!)} since you last loaded it.`,
+    );
+    expect(
+      dialog.getByRole("list", { name: "Workflows modified" }).textContent,
+      "the list is what will be published",
+    ).toBe("releasereview");
+
+    const later = await paul.save((contents) => {
+      contents.workflows.ingest.timeout = "5m0s";
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Publish draft" }));
+    const refusal = await dialog.findByRole("alert");
+    expect(refusal.textContent).toContain(
+      `Changed by paul ${formatWhen(later.savedAt!)} since you last loaded it.`,
+    );
+    expect(
+      (await published()).workflows.review.timeout,
+      "nothing published",
+    ).toBe(original.workflows.review.timeout);
+    fireEvent.click(
+      within(refusal).getByRole("button", { name: "Reload" }),
+    );
+    await waitFor(() =>
+      expect(
+        dialog.getByRole("list", { name: "Workflows modified" })
+          .textContent,
+      ).toBe("ingestreleasereview"),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Publish draft" }));
+    await screen.findByText("Draft published.");
+    expect((await published()).workflows.ingest.timeout).toBe("5m0s");
+  } finally {
+    await republish(original);
+  }
+});
+
+test("a deletion merges with other changes, and is refused with their author when the workflow changed", async () => {
+  await renderInDraft("/workflows");
+  await screen.findByRole("button", { name: "Open workflow release" });
+  await paul.save((contents) => {
+    contents.workflows.ingest.priority = 3;
+  });
+  const remove = async (id: string) => {
+    fireEvent.click(
+      screen.getByRole("button", { name: `Actions for workflow ${id}` }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete" }),
+    );
+    const confirmation = await screen.findByRole("dialog", {
+      name: `Delete workflow ${id}?`,
+    });
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Delete" }),
+    );
+  };
+  await remove("release");
+  await screen.findByText(
+    /^Merged with the changes of paul \(.+\)\. release will be deleted at the next publication of the draft\.$/,
+  );
+  let draft = await serverDraft();
+  expect(draft.definitions.workflows.release).toBeUndefined();
+  expect(draft.definitions.workflows.ingest.priority).toBe(3);
+
+  const theirs = await paul.save((contents) => {
+    contents.workflows.review.priority = 4;
+  });
+  await remove("review");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    `paul changed review ${formatWhen(theirs.savedAt!)}. Nothing was changed: the page now shows that version.`,
+  );
+  draft = await serverDraft();
+  expect(
+    draft.definitions.workflows.review.priority,
+    "their change stays",
+  ).toBe(4);
+});
+
+test("the Triggers page merges its edits with another editor's", async () => {
+  await draftWith((contents) => {
+    contents.variables = { channel: "stable" };
+    contents.prompts = { rules: "Keep the project instructions" };
+    contents.context = { prompt: "rules" };
+  });
+  await renderInDraft("/hook-triggers");
+  fireEvent.click(await screen.findByRole("button", { name: /^forge / }));
+  fireEvent.change(screen.getByLabelText("Path"), {
+    target: { value: "/api/v1/hooks/forge-mine" },
+  });
+  const theirs = await paul.save((contents) => {
+    contents.triggers.forge.triggers.opened.event = "opened-by-paul";
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await statusWith(
+    `Merged with the changes of paul (${formatMoment(theirs.savedAt!)}). Draft saved.`,
+  );
+  const draft = await serverDraft();
+  expect(draft.definitions.variables).toEqual({ channel: "stable" });
+  expect(draft.definitions.prompts).toEqual({
+    rules: "Keep the project instructions",
+  });
+  expect(draft.definitions.context).toEqual({ prompt: "rules" });
+  expect(draft.definitions.triggers.forge.path).toBe(
+    "/api/v1/hooks/forge-mine",
+  );
+  expect(draft.definitions.triggers.forge.triggers.opened.event).toBe(
+    "opened-by-paul",
+  );
+  expect(
+    (screen.getAllByLabelText("Event name")[0] as HTMLInputElement).value,
+    "the form shows their change",
+  ).toBe("opened-by-paul");
+});
+
+test("variable edits preserve another editor's changes after a refresh", async () => {
+  await draftWith((contents) => {
+    contents.variables = { branch: "main", region: "eu" };
+  });
+  await renderInDraft("/definition-variables");
+  const input = await screen.findByRole("textbox", {
+    name: "Value of variable 1",
+  });
+  fireEvent.change(input, { target: { value: "release" } });
+  await paul.save((contents) => {
+    contents.variables!.region = "us";
+  });
+  await lookAgain();
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await waitFor(async () => {
+    expect((await serverDraft()).definitions.variables).toEqual({
+      branch: "release",
+      region: "us",
+    });
+  });
+});
+
+test("competing variable edits open the conflicts; keeping mine saves mine", async () => {
+  await draftWith((contents) => {
+    contents.variables = { branch: "main" };
+  });
+  await renderInDraft("/definition-variables");
+  const input = await screen.findByRole("textbox", {
+    name: "Value of variable 1",
+  });
+  fireEvent.change(input, { target: { value: "release" } });
+  const theirs = await paul.save((contents) => {
+    contents.variables!.branch = "hotfix";
+  });
+  await lookAgain();
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Resolve a conflict" }),
+  );
+  const conflict = within(
+    panel.getByRole("group", { name: "variable branch" }),
+  );
+  expect(conflict.getByText("release")).toBeDefined();
+  expect(conflict.getByText("hotfix")).toBeDefined();
+  expect(
+    conflict.getByText(`Their value · paul, ${formatMoment(theirs.savedAt!)}`),
+  ).toBeDefined();
+  expect((await serverDraft()).definitions.variables).toEqual({
+    branch: "hotfix",
+  });
+  fireEvent.click(conflict.getByRole("radio", { name: "Keep mine" }));
+  fireEvent.click(panel.getByRole("button", { name: "Save to draft" }));
+  await waitFor(async () => {
+    expect((await serverDraft()).definitions.variables).toEqual({
+      branch: "release",
+    });
+  });
+  expect(
+    screen.queryByRole("dialog", { name: "Resolve a conflict" }),
+  ).toBeNull();
+});
+
+test("project prompt edits preserve concurrent context changes", async () => {
+  await draftWith((contents) => {
+    contents.prompts = { rules: "Original rules" };
+    contents.context = { prompt: "rules" };
+  });
+  await renderInDraft("/definition-prompts");
+  fireEvent.click(await screen.findByRole("button", { name: "YAML" }));
+  const input = await screen.findByRole("textbox", {
+    name: "YAML of the project prompts",
+  });
+  fireEvent.change(input, {
+    target: {
+      value:
+        "type: project\nprompts:\n  rules: New rules\ncontext: {prompt: rules}\n",
+    },
+  });
+  await paul.save((contents) => {
+    contents.context = "Other context";
+  });
+  await lookAgain();
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await waitFor(async () => {
+    const definitions = (await serverDraft()).definitions;
+    expect(definitions.prompts).toEqual({ rules: "New rules" });
+    expect(definitions.context).toBe("Other context");
+  });
+});

@@ -1,0 +1,107 @@
+id: DEMO-1
+title: Create an item and inspect its details
+summary: An API request creates the item; the database and UI expose the same name.
+sections:
+- type: text
+  title: Scope
+  body: Demonstration data, not a report of an execution against a real server.
+- type: scenarios
+  title: API scenarios
+  surface: api
+  scenarios:
+  - id: create-item
+    title: Create and inspect an item
+    status: passed
+    test: create_item
+    steps:
+    - type: api
+      title: Create the item
+      status: passed
+      data:
+        request:
+          method: POST
+          url: /api/items
+          headers:
+            Content-Type: application/json
+          query: {}
+          body:
+            name: Example
+          model:
+            type: object
+            required:
+            - name
+            properties:
+              name:
+                type: string
+        response:
+          status: 201
+          headers:
+            Location: /api/items/42
+          body:
+            id: 42
+            name: Example
+          model:
+            type: object
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+    - type: sql
+      title: Read the stored item
+      data:
+        query: select id, name from items where id = ?
+        parameters:
+        - 42
+        columns:
+        - id
+        - name
+        rows:
+        - - 42
+          - Example
+    - type: ui
+      title: Open its page
+      data:
+        url: /items/42
+        action: Open the details page
+        observed: Example appears as the title
+  - id: reject-empty
+    title: Reject an empty name
+    status: passed
+    steps:
+    - type: api
+      title: Send an empty name
+      status: passed
+      data:
+        request:
+          method: POST
+          url: /api/items
+          body:
+            name: ''
+        response:
+          status: 422
+          body:
+            field: name
+        assertions:
+        - expected: 422 naming the invalid field
+          observed: 422, field name
+          status: passed
+- type: changes
+  title: Database changes
+  surface: database
+  data:
+  - kind: column
+    name: items.name
+    change: updated
+    before:
+      type: text
+      nullable: true
+    after:
+      type: text
+      nullable: false
+- type: measurements
+  title: An extension section
+  data:
+    latency:
+      value: 12
+      unit: ms

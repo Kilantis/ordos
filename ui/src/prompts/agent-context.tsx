@@ -1,0 +1,327 @@
+import { createContext, useContext, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { Button } from "../../../design-system/src/components/Button";
+import { Dialog } from "../../../design-system/src/components/Dialog";
+import { Checkbox } from "../parts/field";
+import { ReadOnlyContext } from "../parts/read-only";
+import { OriginTag, type Origin } from "./origin";
+import { characters, PromptPieces } from "./prompt-pieces";
+import type { PromptPiece } from "./pieces";
+import {
+  currentLocale,
+  defineMessages,
+  useMessages,
+} from "../../../design-system/src/i18n";
+import "./prompts.css";
+
+// The context a job inherits, layer by layer, and whether each layer keeps
+// what comes before it.
+export interface ContextLayers {
+  project: PromptPiece[];
+  workflow: { pieces: PromptPiece[]; keep: boolean };
+  step?: { name: string; pieces: PromptPiece[]; keep: boolean };
+}
+
+// Where the "Edit" links of inherited layers lead.
+export interface PromptLinks {
+  project?: () => void;
+  workflow?: () => void;
+  step?: (name: string) => void;
+}
+
+export const PromptLinksContext = createContext<PromptLinks>({});
+
+// The limit of a prompt as a command receives it, in bytes.
+const maxPromptBytes = 65536;
+
+interface Chunk {
+  origin: Origin;
+  name?: string;
+  label: string;
+  text: string;
+}
+
+// What an agent command receives, from the project's context to its own
+// instructions: inherited layers read only, the job's context and the
+// agent's instructions edited in place, and the whole prompt on demand.
+export function AgentContext({
+  layers,
+  job,
+  context,
+  keep,
+  setContext,
+  instructions,
+  setInstructions,
+  prompts,
+  origins,
+}: {
+  layers: ContextLayers;
+  job: string;
+  context: PromptPiece[];
+  keep: boolean;
+  setContext: (patch: {
+    context?: PromptPiece[];
+    inheritContext?: boolean;
+  }) => void;
+  instructions: PromptPiece[];
+  setInstructions: (pieces: PromptPiece[]) => void;
+  prompts: Record<string, string>;
+  origins: Record<string, Origin>;
+}): ReactElement {
+  const text = useMessages(messages);
+  const links = useContext(PromptLinksContext);
+  const readOnly = useContext(ReadOnlyContext);
+  const [whole, showWhole] = useState(false);
+  // Each layer is received unless a later one starts from its own.
+  const stepKeeps = layers.step?.keep ?? true;
+  const received = {
+    project: keep && stepKeeps && layers.workflow.keep,
+    workflow: keep && stepKeeps,
+    step: keep,
+  };
+  const pieceText = (piece: PromptPiece) =>
+    "prompt" in piece
+      ? Object.hasOwn(prompts, piece.prompt)
+        ? prompts[piece.prompt]
+        : ""
+      : piece.text;
+  const chunk = (origin: Origin, piece: PromptPiece, name?: string): Chunk => ({
+    origin,
+    name,
+    label: "prompt" in piece ? piece.prompt : text.textPiece,
+    text: pieceText(piece),
+  });
+  const chunks: Chunk[] = [
+    ...(received.project
+      ? layers.project.map((piece) => chunk("project", piece))
+      : []),
+    ...(received.workflow
+      ? layers.workflow.pieces.map((piece) => chunk("workflow", piece))
+      : []),
+    ...(received.step && layers.step
+      ? layers.step.pieces.map((piece) =>
+          chunk("step", piece, layers.step!.name),
+        )
+      : []),
+    ...context.map((piece) => chunk("job", piece, job)),
+    ...instructions.map((piece) => chunk("agent", piece)),
+  ];
+  const full = chunks
+    .map((one, at) =>
+      at < chunks.length - 1 ? `${one.text.replace(/\n+$/, "")}\n\n` : one.text,
+    )
+    .join("");
+  const bytes = new TextEncoder().encode(full).length;
+
+  const inherited = (
+    origin: Origin,
+    pieces: PromptPiece[],
+    isReceived: boolean,
+    why: string,
+    edit?: () => void,
+    name?: string,
+  ): ReactNode => (
+    <div className="agent-context__layer">
+      <div className="agent-context__head">
+        <OriginTag origin={origin} name={name} />
+        <span>{isReceived ? text.inherited : why}</span>
+        {edit && !readOnly && (
+          <Button variant="quiet" onClick={edit}>
+            {text.edit}
+          </Button>
+        )}
+      </div>
+      {pieces.length === 0 ? (
+        <p className="agent-context__nothing">{text.nothing}</p>
+      ) : (
+        <ul
+          className={`agent-context__inherited${isReceived ? "" : " agent-context__inherited--dropped"}`}
+        >
+          {pieces.map((piece, at) => (
+            <li key={at}>
+              <code>{"prompt" in piece ? piece.prompt : text.textPiece}</code>
+              <span>{text.size(characters(pieceText(piece)))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
+  return (
+    <section className="agent-context" aria-label={text.receives}>
+      <h4>{text.receives}</h4>
+      {inherited(
+        "project",
+        layers.project,
+        received.project,
+        text.dropped,
+        links.project,
+      )}
+      {inherited(
+        "workflow",
+        layers.workflow.pieces,
+        received.workflow,
+        text.dropped,
+        links.workflow,
+      )}
+      {layers.step &&
+        inherited(
+          "step",
+          layers.step.pieces,
+          received.step,
+          text.dropped,
+          links.step && (() => links.step!(layers.step!.name)),
+          layers.step.name,
+        )}
+      <div className="agent-context__layer">
+        <div className="agent-context__head">
+          <OriginTag origin="job" name={job} />
+          <span>{text.jobContext}</span>
+        </div>
+        {(!readOnly || !keep) && (
+          <Checkbox
+            disabled={readOnly}
+            label={text.keep}
+            value={keep}
+            set={(next) =>
+              setContext({
+                context: context.length ? context : undefined,
+                inheritContext: next ? undefined : false,
+              })
+            }
+          />
+        )}
+        <PromptPieces
+          label={text.jobContextLabel(job)}
+          labelHidden
+          value={context}
+          prompts={prompts}
+          origins={origins}
+          set={(pieces) =>
+            setContext({
+              context: pieces.length ? pieces : undefined,
+              inheritContext: keep ? undefined : false,
+            })
+          }
+        />
+      </div>
+      <div className="agent-context__layer">
+        <div className="agent-context__head">
+          <OriginTag origin="agent" />
+          <span>{text.ownInstructions}</span>
+        </div>
+        <PromptPieces
+          label={text.instructions}
+          labelHidden
+          value={instructions}
+          prompts={prompts}
+          origins={origins}
+          set={setInstructions}
+          rich
+        />
+      </div>
+      <div className="agent-context__total">
+        <strong>{text.total(characters(full))}</strong>
+        <span className="agent-context__bar" aria-hidden="true">
+          <i
+            style={{
+              width: `${Math.min(100, Math.max(1, (bytes / maxPromptBytes) * 100))}%`,
+            }}
+          />
+        </span>
+        <span
+          className={bytes > maxPromptBytes ? "agent-context__over" : undefined}
+        >
+          {text.limit(
+            (bytes / 1024).toLocaleString(currentLocale(), {
+              maximumFractionDigits: 1,
+            }),
+          )}
+        </span>
+        <Button onClick={() => showWhole(true)}>{text.whole}</Button>
+      </div>
+      {whole && (
+        <Dialog
+          open
+          title={text.wholeTitle}
+          description={text.wholeHint}
+          onClose={() => showWhole(false)}
+          footer={
+            <>
+              <Button onClick={() => void navigator.clipboard?.writeText(full)}>
+                {text.copy}
+              </Button>
+              <Button variant="primary" onClick={() => showWhole(false)}>
+                {text.close}
+              </Button>
+            </>
+          }
+        >
+          <div className="agent-context__whole">
+            {chunks.map((one, at) => (
+              <section
+                key={at}
+                className={`agent-context__chunk agent-context__chunk--${one.origin}`}
+              >
+                <div className="agent-context__chunk-head">
+                  <OriginTag origin={one.origin} name={one.name} />
+                  <code>{one.label}</code>
+                  <span>{text.size(characters(one.text))}</span>
+                </div>
+                <pre>{one.text}</pre>
+              </section>
+            ))}
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+const messages = defineMessages({
+  en: {
+    receives: "What the agent receives",
+    inherited: "inherited, received first",
+    dropped: "not received: a later level does not keep the inherited context",
+    edit: "Edit",
+    nothing: "nothing",
+    textPiece: "text",
+    size: (count: string) => `${count} characters`,
+    jobContext: "context of the job, for all its agents",
+    jobContextLabel: (job: string) => `Context of job ${job}`,
+    keep: "Keep the inherited context",
+    ownInstructions: "its instructions, in order",
+    instructions: "Instructions",
+    total: (count: string) => `${count} characters in all`,
+    limit: (kib: string) => `${kib} KiB of 64 KiB`,
+    whole: "Show the whole prompt",
+    wholeTitle: "Whole prompt of the agent",
+    wholeHint:
+      "The exact text the command receives, in order. A blank line separates the pieces.",
+    copy: "Copy the text",
+    close: "Close",
+  },
+  fr: {
+    receives: "Ce que reçoit l'agent",
+    inherited: "hérité, reçu en premier",
+    dropped: "non reçu : un niveau suivant ne garde pas le contexte hérité",
+    edit: "Modifier",
+    nothing: "rien",
+    textPiece: "texte",
+    size: (count) => `${count} caractères`,
+    jobContext: "contexte du job, pour tous ses agents",
+    jobContextLabel: (job) => `Contexte du job ${job}`,
+    keep: "Garder le contexte hérité",
+    ownInstructions: "ses instructions, dans l'ordre",
+    instructions: "Instructions",
+    total: (count) => `${count} caractères au total`,
+    limit: (kib) => `${kib} Kio sur 64 Kio`,
+    whole: "Voir le prompt complet",
+    wholeTitle: "Prompt complet de l'agent",
+    wholeHint:
+      "Le texte exact que reçoit la commande, dans l'ordre. Une ligne vide sépare les morceaux.",
+    copy: "Copier le texte",
+    close: "Fermer",
+  },
+});

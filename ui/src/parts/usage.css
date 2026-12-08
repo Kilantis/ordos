@@ -1,0 +1,56 @@
+.usage-details {
+  min-width: 0;
+}
+.usage-totals {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.usage-totals > div {
+  display: contents;
+}
+.usage-totals dt {
+  color: var(--tx-3);
+  overflow-wrap: anywhere;
+}
+.usage-totals dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.usage-lines {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+.usage-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--divider);
+}
+.usage-lines li > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.usage-lines li > div:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.usage-lines strong {
+  font-weight: 500;
+}
+.usage-lines small {
+  color: var(--tx-3);
+  font-size: 13px;
+}
+.usage-details h3 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 20px 0 12px;
+}

@@ -1,0 +1,43 @@
+type: trigger
+id: board
+definition:
+  name: ordos-board
+  path: /api/v1/hooks/board
+  # The board signs each call with its own token (federation `board`).
+  proof: {type: identity, roles: [board-hook]}
+  triggers:
+    brainstorm:
+      description: Somebody writes in a Brainstorming topic.
+      when: body.event == 'brainstorm'
+      identifier: "'topic/' + body.topic"
+      event: message
+      dedupKey: >-
+        (headers['idempotency-key'] ?? '') != '' ? headers['idempotency-key'] : ('brainstorm/' + body.topic + '/' + (body.comment ?? ''))
+    comment:
+      description: Somebody comments on an intent.
+      when: body.event == 'comment'
+      identifier: "'intent/' + lower(body.intent)"
+      event: comment
+      dedupKey: >-
+        (headers['idempotency-key'] ?? '') != '' ? headers['idempotency-key'] : ('comment/' + body.intent + '/' + (body.comment ?? ''))
+    refine:
+      description: An intent moves to Refinement.
+      when: body.event == 'refine'
+      identifier: "'intent/' + lower(body.intent)"
+      event: refine
+      dedupKey: >-
+        (headers['idempotency-key'] ?? '') != '' ? headers['idempotency-key'] : ('refine/' + body.intent)
+    develop:
+      description: An intent moves to Develop.
+      when: body.event == 'develop'
+      identifier: "'intent/' + lower(body.intent)"
+      event: develop
+      dedupKey: >-
+        (headers['idempotency-key'] ?? '') != '' ? headers['idempotency-key'] : ('develop/' + body.intent)
+    deliver:
+      description: An intent moves to Deliver.
+      when: body.event == 'deliver'
+      identifier: "'intent/' + lower(body.intent)"
+      event: deliver
+      dedupKey: >-
+        (headers['idempotency-key'] ?? '') != '' ? headers['idempotency-key'] : ('deliver/' + body.intent)

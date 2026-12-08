@@ -1,0 +1,25 @@
+{
+  "id": "DEMO-1",
+  "title": "Create and inspect items",
+  "want": "Let an operator create a named item and inspect it.",
+  "document": [
+    {
+      "type": "behavior",
+      "title": "Expected behavior",
+      "body": "Create a complete item through the API. Reject an empty name without storing a row."
+    },
+    {
+      "type": "criteria",
+      "title": "Acceptance criteria",
+      "items": [
+        "The details page shows the saved name.",
+        "An empty name produces a validation error."
+      ]
+    },
+    {
+      "type": "architecture",
+      "title": "Storage",
+      "body": "Store the item before returning its identifier."
+    }
+  ]
+}

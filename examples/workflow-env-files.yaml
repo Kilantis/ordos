@@ -1,0 +1,27 @@
+type: workflow
+id: env-files
+workflow:
+  image: alpine:3.22
+  env:
+    LOG_LEVEL: debug
+    ORDOS_BOARD_URL: {variable: ordos-board-url}
+    GITLAB_TOKEN: {secret: gitlab-token}
+  files:
+    ~/.ssh/known_hosts: {variable: git-known-hosts}
+    ~/.ssh/id_ed25519: {secret: git-key}
+    ~/.gitconfig: |
+      [user]
+        name = Demo
+steps:
+  - name: check
+    env:
+      LOG_LEVEL: info
+    jobs: [check]
+jobs:
+  check:
+    env:
+      LOG_LEVEL: ""
+    files:
+      ./message.txt: "Files are ready.\n"
+    commands:
+      - run: cat ./message.txt

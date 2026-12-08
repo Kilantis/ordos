@@ -1,0 +1,12 @@
+# The review workflow's settings, subscription and steps. Its jobs are in jobs.yaml.
+type: workflow
+id: review
+workflow:
+  image: alpine:3.23
+  description: Lists the review skills published with ordos and the events that started the run.
+  triggers:
+    - endpoint: demo-source
+      trigger: push
+steps:
+  - name: review
+    jobs: [review]

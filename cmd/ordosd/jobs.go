@@ -1,0 +1,296 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"time"
+
+	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/corpus"
+	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/execution"
+	"code.kilantis.com/ordos/internal/execution/protocol"
+	executionstore "code.kilantis.com/ordos/internal/execution/store"
+	"code.kilantis.com/ordos/internal/objects"
+	logfiles "code.kilantis.com/ordos/internal/repository/logs"
+	"code.kilantis.com/ordos/internal/workflow"
+)
+
+// jobsPort implements the worker API. Authorization has already checked that
+// each execution ID matches the attempt identified by the worker's token.
+type jobsPort struct{ server *server }
+
+// Manifest returns job instructions and records the first worker contact.
+// Repeated requests must not restart a terminal attempt.
+func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.Job, error) {
+	attempt, err := p.server.engine.GetJobRun(ctx, executionID)
+	if err != nil {
+		return protocol.Job{}, err
+	}
+	settings, err := p.server.launcher.workerSettings(ctx, executionID)
+	if err != nil {
+		return protocol.Job{}, err
+	}
+	values, err := p.server.launcher.attemptValues(executionID, attempt.Spec.Job)
+	if err != nil {
+		return protocol.Job{}, err
+	}
+	// Only secrets are masked: a variable holds configuration a job is meant
+	// to print.
+	maskValues := p.server.launcher.maskValues(executionID, values.Secrets)
+	files := make([]protocol.SecretFileValue, 0, len(attempt.Spec.Job.SecretFiles))
+	for _, file := range attempt.Spec.Job.SecretFiles {
+		value, exists := values.Secrets[file.Secret]
+		if !exists {
+			return protocol.Job{}, fmt.Errorf("secret %s is unavailable", file.Secret)
+		}
+		files = append(files, protocol.SecretFileValue{Path: file.Path, Value: value})
+	}
+	variableFiles := make([]protocol.VariableFileValue, 0, len(attempt.Spec.Job.VariableFiles))
+	for _, file := range attempt.Spec.Job.VariableFiles {
+		value, exists := values.Variables[file.Variable]
+		if !exists {
+			return protocol.Job{}, fmt.Errorf("variable %s is unavailable", file.Variable)
+		}
+		variableFiles = append(variableFiles, protocol.VariableFileValue{Path: file.Path, Value: value})
+	}
+	captured, err := p.knowledgeContext(ctx, attempt)
+	if err != nil {
+		return protocol.Job{}, err
+	}
+	if err := p.noteWorkerContact(ctx, attempt); err != nil {
+		return protocol.Job{}, err
+	}
+	commands, prompts, err := attempt.Spec.Job.ExecutionCommands()
+	if err != nil {
+		return protocol.Job{}, err
+	}
+	return protocol.Job{
+		Context:          captured,
+		Name:             attempt.Spec.JobName,
+		Environment:      jobEnvironmentNames(attempt.Spec.Job),
+		Prompts:          prompts,
+		Attempt:          attempt.Spec.Attempt,
+		Started:          attemptStartedAt(attempt),
+		Commands:         commands,
+		MaxRetryDelay:    settings.MaxRetryDelay,
+		LogFlushInterval: settings.LogFlushInterval,
+		MaskValues:       maskValues,
+		SecretFiles:      files,
+		VariableFiles:    variableFiles,
+		Files:            attempt.Spec.Job.Files,
+	}, nil
+}
+
+// jobEnvironmentNames lists every environment entry the worker copies from the
+// container, whatever source declared it.
+func jobEnvironmentNames(job definitions.Job) []string {
+	names := slices.Sorted(maps.Keys(job.Env))
+	names = append(names, slices.Sorted(maps.Keys(job.Secrets))...)
+	return append(names, slices.Sorted(maps.Keys(job.Variables))...)
+}
+
+// attemptStartedAt returns the recorded job start, falling back to the latest state change
+// before a start time is available.
+func attemptStartedAt(attempt workflow.JobRun[definitions.Job]) time.Time {
+	if !attempt.Status.StartedAt.IsZero() {
+		return attempt.Status.StartedAt
+	}
+	return attempt.Status.StateSince
+}
+
+// AcceptRecords uses persisted instructions without constructing a manifest or
+// resolving masking secrets. Late batches remain valid until confirmed container exit closes the log.
+func (p *jobsPort) AcceptRecords(ctx context.Context, executionID string, batch protocol.Batch) error {
+	attempt, err := p.server.engine.GetJobRun(ctx, executionID)
+	if err != nil {
+		return err
+	}
+	if err := batch.CheckJob(attempt.Spec.Attempt, attempt.Spec.Job.CommandCount()); err != nil {
+		return api.Refuse(api.InvalidArgument, err.Error())
+	}
+	if err := p.noteWorkerContact(ctx, attempt); err != nil {
+		return err
+	}
+	if err := p.server.executions.BindRun(ctx, executionID, attempt.Spec.RunID, p.server.logLimit()); err != nil {
+		return err
+	}
+	err = p.server.executions.Log(executionID).Add(ctx, batch)
+	if errors.Is(err, executionstore.ErrBatchOrder) {
+		return api.Refuse(api.InvalidArgument, "log batches must arrive in sequence; retry the missing batch first")
+	}
+	if errors.Is(err, execution.ErrLogClosed) {
+		return api.Refuse(api.Conflict, "the attempt log is closed")
+	}
+	return err
+}
+
+func (p *jobsPort) noteWorkerContact(ctx context.Context, attempt workflow.JobRun[definitions.Job]) error {
+	if err := p.server.executions.Log(attempt.ID).RecordContact(ctx, time.Now().UTC()); err != nil {
+		return fmt.Errorf("recording worker startup: %w", err)
+	}
+	if !attempt.Status.State.IsTerminal() && attempt.Status.State != workflow.JobRunRunning {
+		if err := p.server.engine.SetJobRunState(ctx, attempt.ID, workflow.JobRunRunning); err != nil {
+			p.server.log.Info("could not mark attempt running", "attempt", attempt.ID, "reason", err)
+		}
+	}
+	return nil
+}
+
+// SetAction persists the output job's latest action before acknowledging it.
+func (p *jobsPort) SetAction(ctx context.Context, executionID string, action api.Action) error {
+	attempt, err := p.server.engine.GetJobRun(ctx, executionID)
+	if err != nil {
+		return err
+	}
+	if attempt.Status.State != workflow.JobRunRunning && attempt.Status.State != workflow.JobRunInterrupting {
+		return api.Refuse(api.Conflict, "actions require a running job")
+	}
+	definition, err := p.server.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
+	if err != nil {
+		return err
+	}
+	allowed := jobSetsOutput(definition.Spec, attempt.Spec.StepName, attempt.Spec.JobName)
+	if !slices.Contains(attempt.Spec.Job.Access.ObjectsWrite(allowed), objects.Output) {
+		return api.Refuse(api.Forbidden, "output permission is required to set an action")
+	}
+	// An action naming an element part selects a new identity for the successor
+	// run. Without one, the successor keeps the run's stored element unchecked.
+	if action.ElementType != "" || action.ElementID != "" {
+		if err := actionElement(attempt.Spec.Element, action).Check(); err != nil {
+			return api.Refuse(api.InvalidArgument, err.Error())
+		}
+	}
+	err = p.server.executions.Log(executionID).RecordAction(ctx, action)
+	if errors.Is(err, execution.ErrActionsClosed) {
+		return api.Refuse(api.Conflict, "actions are closed for this job")
+	}
+	return err
+}
+
+func jobSetsOutput(spec workflow.Spec[definitions.Job], stepName, jobName string) bool {
+	for _, step := range spec.Steps {
+		if step.Name != stepName {
+			continue
+		}
+		jobs := append([]workflow.Job[definitions.Job](nil), step.Jobs...)
+		if step.Prepare != nil {
+			jobs = append(jobs, *step.Prepare)
+		}
+		if step.WrapUpJob != nil {
+			jobs = append(jobs, *step.WrapUpJob)
+		}
+		for _, job := range jobs {
+			if job.Name == jobName {
+				return job.SetsOutput
+			}
+		}
+	}
+	return false
+}
+
+// RecordOutcome records the worker's outcome, accepting only the first report.
+// It does not end the attempt: the worker may still send logs, and releasing
+// capacity before its container stops would allow overlapping jobs.
+func (p *jobsPort) RecordOutcome(ctx context.Context, executionID string, outcome protocol.Outcome) error {
+	// The database write arbitrates concurrent reports. A separate precheck
+	// would allow both callers to observe an attempt without an outcome.
+	err := p.server.executions.Log(executionID).RecordOutcome(ctx, outcome)
+	if errors.Is(err, execution.ErrOutcomeRecorded) {
+		return &workflow.Refusal{Faults: []workflow.Fault{{
+			Field: "outcome",
+			Want:  "an attempt without a recorded outcome",
+			Got:   "outcome already recorded",
+		}}}
+	}
+	return err
+}
+
+// records reads a page of the attempt log and reports whether it is archived.
+// Select the source by archival status, not job completion: failed archival
+// leaves database rows available and no object to read.
+func (s *server) records(ctx context.Context, attempt workflow.JobRun[definitions.Job], q api.LogQuery) (api.LogPage, error) {
+	log := s.executions.Log(attempt.ID)
+	page, err := log.ReadPage(ctx, q.After, q.Limit)
+	if err != nil {
+		return api.LogPage{}, err
+	}
+	result := api.LogPage{Records: page.Records, First: page.First, Next: page.Next, Closed: page.Closed, Archived: page.LogArchived}
+	if !page.LogArchived {
+		return result, nil
+	}
+	store := logfiles.NewStore(s.launcher.files, attempt.ID)
+	archive, err := store.ReadArchive(ctx)
+	if err != nil {
+		return api.LogPage{}, err
+	}
+	defer archive.Close()
+	position := max(q.After, page.First)
+	result.Records, err = decodeLogPage(archive, position-page.First, q.Limit)
+	result.Next = position + len(result.Records)
+	return result, err
+}
+
+// decodeLogPage skips earlier records and decodes only the requested page.
+// Archives are sequential streams, so reaching an offset still reads its prefix.
+func decodeLogPage(source io.Reader, after, limit int) ([]protocol.Record, error) {
+	var records []protocol.Record
+	lines := bufio.NewScanner(source)
+	lines.Buffer(nil, maxLogLineBytes)
+	for skipped := 0; skipped < after && lines.Scan(); skipped++ {
+	}
+	for len(records) < limit && lines.Scan() {
+		var record protocol.Record
+		if err := json.Unmarshal(lines.Bytes(), &record); err != nil {
+			return nil, fmt.Errorf("decoding archived log record: %w", err)
+		}
+		records = append(records, record)
+	}
+	if err := lines.Err(); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("reading archived log: %w", err)
+	}
+	return records, nil
+}
+
+// maxLogLineBytes limits the scanner's buffer for an archived JSON record.
+// This is an application limit; records include metadata as well as output.
+const maxLogLineBytes = 1 << 20
+
+func (p *jobsPort) knowledgeContext(ctx context.Context, attempt workflow.JobRun[definitions.Job]) (corpus.JobContext, error) {
+	languages, err := p.server.executions.RunLanguages(ctx, attempt.Spec.RunID)
+	if err != nil {
+		return corpus.JobContext{}, err
+	}
+	result := corpus.JobContext{RunID: attempt.Spec.RunID, Languages: languages, Access: attempt.Spec.Job.Access}
+	result.Element = corpus.Scope{Kind: corpus.ElementScope, Type: attempt.Spec.Element.Type, ID: attempt.Spec.Element.ID}
+	result.Workflow = corpus.Scope{Kind: corpus.WorkflowScope, ID: attempt.Spec.WorkflowID}
+	return result, nil
+}
+
+// Context reads captured information; knowledge entry operations separately check attempt state.
+func (p *jobsPort) Context(ctx context.Context, id string) (corpus.JobContext, error) {
+	attempt, err := p.server.engine.GetJobRun(ctx, id)
+	if err != nil {
+		return corpus.JobContext{}, err
+	}
+	if attempt.Status.State.IsTerminal() {
+		return corpus.JobContext{}, api.Refuse(api.Forbidden, "the job has ended")
+	}
+	return p.knowledgeContext(ctx, attempt)
+}
+
+func actionElement(current workflow.Element, action protocol.Action) workflow.Element {
+	if action.ElementType != "" {
+		current.Type = action.ElementType
+	}
+	if action.ElementID != "" {
+		current.ID = action.ElementID
+	}
+	return current
+}

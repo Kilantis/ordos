@@ -1,0 +1,94 @@
+/* The views of the definitions shown, under the section's action bar. */
+.definitions-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sienna-space-1) var(--sienna-space-5);
+  margin-top: 14px;
+  padding: 0 var(--sienna-gutter);
+  border-bottom: 1px solid var(--sienna-line);
+}
+.definitions-tabs__list {
+  display: flex;
+  gap: var(--sienna-space-5);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.definitions-tabs__tab {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .definitions-tabs__list {
+    gap: var(--sienna-space-4);
+  }
+}
+.definitions-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  padding: var(--sienna-space-2) 0;
+  border-bottom: 2px solid transparent;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-medium);
+  text-decoration: none;
+}
+.definitions-tabs__tab:hover {
+  color: var(--sienna-text);
+}
+.definitions-tabs__tab[aria-current="page"] {
+  border-bottom-color: var(--sienna-accent);
+  color: var(--sienna-text);
+}
+.definitions-tabs__count {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The bar of the view shown, under the tabs; hidden while empty. */
+.definitions-tab-bar:not(:has(.definitions-tab-bar__common)):has(
+    .definitions-tab-bar__own:empty
+  ) {
+  display: none;
+}
+.definitions-tab-bar {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sienna-space-1) var(--sienna-space-3);
+  min-height: var(--sienna-action-bar-height);
+  padding: var(--sienna-space-1) var(--sienna-gutter);
+  border-bottom: 1px solid var(--sienna-line);
+}
+.definitions-tab-bar--flush {
+  border-bottom: 0;
+}
+.definitions-tab-bar__own {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.definitions-tab-bar__common {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  margin-left: auto;
+}
+.definitions-tab-bar__display {
+  display: inline-flex;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-sm);
+}
+.definitions-tab-bar__display .ds-button {
+  color: var(--sienna-muted);
+}
+.definitions-tab-bar__display [aria-pressed="true"] {
+  background: var(--sienna-hover);
+  box-shadow: inset 0 -2px 0 var(--sienna-accent);
+  color: var(--sienna-text);
+}

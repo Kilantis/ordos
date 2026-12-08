@@ -1,0 +1,729 @@
+import { usePermissions } from "../shell/permissions";
+import { Properties } from "../../../design-system/src/components/Properties";
+import { Table } from "../../../design-system/src/components/Table";
+import { Menu } from "../../../design-system/src/components/Menu";
+import { PageActions } from "../shell/actions";
+import { Button } from "../../../design-system/src/components/Button";
+import { useQueryClient } from "@tanstack/react-query";
+import type { ReactElement } from "react";
+import { useRef, useState } from "react";
+import {
+  currentLanguage,
+  defineMessages,
+  useMessages,
+} from "../../../design-system/src/i18n";
+import {
+  allFederations,
+  bindings,
+  createBinding,
+  deleteBinding,
+  putBinding,
+  roles as fetchRoles,
+} from "../api/api";
+import type { Binding, Federation } from "../api/api";
+import { errorMessage } from "../api/errors";
+import { Drawer, confirmDiscard } from "../parts/drawer";
+import { FilterTags } from "../parts/filter-tags";
+import type { FilterTag } from "../parts/filter-tags";
+import { Note } from "../parts/note";
+import { Pagination, usePageCursor } from "../parts/pagination";
+import { RoleChoice } from "../parts/role-choice";
+import { useApiQuery } from "../shell/queries";
+
+type BindingAddKind = "user" | "service" | "federation";
+
+function kindLabel(kind: string): string {
+  const text = messages[currentLanguage()];
+  return kind === "user"
+    ? text.user
+    : kind === "service"
+      ? text.service
+      : text.federation;
+}
+
+// fed:<federation>:<attribute>:<value>, split on its first three colons; the
+// value is the literal remainder and may itself contain colons or slashes.
+function decodeFederationPrincipal(principal: string): {
+  federationId: string;
+  attribute: string;
+  value: string;
+} {
+  const parts = principal.split(":");
+  return {
+    federationId: parts[1] ?? "",
+    attribute: parts[2] ?? "",
+    value: parts.slice(3).join(":"),
+  };
+}
+
+// The principal, described for an operator: an account id, or a federation's
+// display name with the one attribute that scopes the grant.
+function principalLabel(
+  binding: Binding,
+  federationNames: Record<string, string>,
+): string {
+  if (binding.kind === "service") return binding.principal.slice("sa:".length);
+  if (binding.kind !== "federation") return binding.principal;
+  const { federationId, attribute, value } = decodeFederationPrincipal(
+    binding.principal,
+  );
+  const name = Object.hasOwn(federationNames, federationId)
+    ? federationNames[federationId]
+    : federationId;
+  return `${name} (${attribute}=${value})`;
+}
+
+const assignmentFilterFields = (roleNames: string[]) => {
+  const text = messages[currentLanguage()];
+  return [
+    {
+      key: "principal",
+      label: text.principal,
+      default: true,
+      placeholder: text.principalPlaceholder,
+    },
+    {
+      key: "role",
+      label: text.role,
+      options: roleNames.map((name) => ({ value: name, label: name })),
+    },
+  ];
+};
+
+// The one list of role assignments across every principal kind: users,
+// service accounts and federation grants. Accounts themselves, authentication
+// keys, federation configuration and role definitions are separate resources
+// reached from their own pages; this page only reads and writes roles,
+// uniformly, through /iam/bindings.
+export function Assignments(): ReactElement {
+  const cache = useQueryClient();
+  const can = usePermissions();
+  const canWrite = can("iam.bindings.principals.update");
+  const canDelete = can("iam.bindings.principals.delete");
+  const text = useMessages(messages);
+  const [principal, setPrincipal] = useState("");
+  const [role, setRole] = useState("");
+  const position = usePageCursor(`assignments:${principal}:${role}`);
+  const answer = useApiQuery(
+    ["bindings", principal, role, position.cursor, position.limit],
+    () =>
+      bindings(
+        { principal: principal || undefined, role: role || undefined },
+        position.cursor,
+        position.limit,
+      ),
+    () => false,
+  );
+  const rolesAnswer = useApiQuery(["roles"], fetchRoles, () => false);
+  const roleNames = rolesAnswer?.ok
+    ? rolesAnswer.value.map((one) => one.name).sort()
+    : [];
+  const federationsAnswer = useApiQuery(
+    ["federations-all"],
+    allFederations,
+    () => false,
+  );
+  const federationList = federationsAnswer?.ok ? federationsAnswer.value : [];
+  const federationNames: Record<string, string> = {};
+  for (const one of federationList)
+    federationNames[one.id] = one.name || one.id;
+  const bindingList = answer?.ok ? answer.value : [];
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Binding>();
+  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState<string>();
+
+  async function refresh(): Promise<void> {
+    await cache.invalidateQueries({ queryKey: ["bindings"] });
+  }
+
+  async function remove(binding: Binding): Promise<void> {
+    if (busy !== undefined || !canDelete) return;
+    const label = principalLabel(binding, federationNames);
+    if (
+      !window.confirm(text.removeConfirm(label))
+    )
+      return;
+    setBusy(binding.principal);
+    try {
+      const result = await deleteBinding(binding.principal);
+      if (!result.ok) {
+        setFailure(errorMessage(result.error));
+        return;
+      }
+      setFailure("");
+      setMessage(text.removed);
+      await refresh();
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <section className="admin-card admin-wide" aria-label={text.iam}>
+      <PageActions>
+        {canWrite && (
+          <Button variant="quiet" onClick={() => setAdding(true)}>
+            {text.add}
+          </Button>
+        )}
+      </PageActions>
+      <FilterTags
+        fields={assignmentFilterFields(roleNames)}
+        tags={[
+          ...(principal === ""
+            ? []
+            : [{ field: "principal", value: principal }]),
+          ...(role === "" ? [] : [{ field: "role", value: role }]),
+        ]}
+        onChange={(tags: FilterTag[]) => {
+          setPrincipal(
+            tags.find((tag) => tag.field === "principal")?.value ?? "",
+          );
+          setRole(tags.find((tag) => tag.field === "role")?.value ?? "");
+        }}
+        label={text.filters}
+      />
+      {answer === undefined && <Note>{text.loading}</Note>}
+      {answer !== undefined && !answer.ok && (
+        <Note error>{errorMessage(answer.error)}</Note>
+      )}
+      {failure !== "" && <Note error>{failure}</Note>}
+      <Table
+        caption={text.caption}
+        rows={bindingList}
+        rowKey={(one) => one.principal}
+        columns={[
+          {
+            key: "principal",
+            header: text.principal,
+            cell: (one) => canWrite ? (
+              <button
+                className="user-name"
+                aria-label={text.editRolesOf(principalLabel(one, federationNames))}
+                onClick={() => {
+                  setEditing(one);
+                  setMessage("");
+                }}
+              >
+                {principalLabel(one, federationNames)}
+              </button>
+            ) : principalLabel(one, federationNames),
+          },
+          {
+            key: "kind",
+            header: text.kind,
+            secondary: true,
+            cell: (one) => kindLabel(one.kind),
+          },
+          {
+            key: "roles",
+            header: text.roles,
+            cell: (one) =>
+              one.roles.length ? (
+                <ul className="ds-role-list">
+                  {one.roles.map((role) => (
+                    <li key={role}>{role}</li>
+                  ))}
+                </ul>
+              ) : (
+                text.noRole
+              ),
+          },
+        ]}
+        onRowActivate={(one) => {
+          setEditing(one);
+          setMessage("");
+        }}
+        rowActions={canWrite || canDelete ? (one) => (
+          <Menu
+            label={text.actions(principalLabel(one, federationNames))}
+            items={[
+              ...(canWrite ? [{
+                key: "edit",
+                label: text.editRoles,
+                disabled: busy !== undefined,
+                onSelect: () => {
+                  setEditing(one);
+                  setMessage("");
+                },
+              }] : []),
+              ...(canDelete ? [{
+                key: "remove",
+                label: text.remove,
+                danger: true,
+                disabled: busy !== undefined,
+                onSelect: () => void remove(one),
+              }] : []),
+            ]}
+          />
+        ) : undefined}
+        empty={
+          answer?.ok ? text.empty : undefined
+        }
+      />
+      <Pagination
+        position={position}
+        next={
+          answer?.ok && answer.value.length === position.limit
+            ? answer.value.at(-1)?.principal
+            : undefined
+        }
+        label={text.pages}
+      />
+      {adding && canWrite && (
+        <AddAssignmentDrawer
+          federations={federationList}
+          onClose={() => setAdding(false)}
+          onSaved={async (text) => {
+            setFailure("");
+            setMessage(text);
+            setAdding(false);
+            await refresh();
+          }}
+        />
+      )}
+      {editing !== undefined && (
+        <AssignmentDrawer
+          key={editing.principal}
+          binding={editing}
+          canEdit={canWrite === true}
+          label={principalLabel(editing, federationNames)}
+          onClose={() => setEditing(undefined)}
+          onSaved={async (text) => {
+            setFailure("");
+            setMessage(text);
+            setEditing(undefined);
+            await refresh();
+          }}
+        />
+      )}
+      <p className="admin-feedback" role="status">
+        {message}
+      </p>
+    </section>
+  );
+}
+
+function AddAssignmentDrawer({
+  federations,
+  onClose,
+  onSaved,
+}: {
+  federations: Federation[];
+  onClose: () => void;
+  onSaved: (message: string) => Promise<void>;
+}): ReactElement {
+  const text = useMessages(messages);
+  const frame = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState<BindingAddKind>("user");
+  const [id, setId] = useState("");
+  const [federationId, setFederationId] = useState("");
+  const [attribute, setAttribute] = useState("");
+  const [value, setValue] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const federation = federations.find((one) => one.id === federationId);
+  // The value is matched literally against a rendered claim, so it is sent
+  // exactly as typed: no trimming.
+  const principal =
+    kind === "federation"
+      ? federationId === "" || attribute === "" || value === ""
+        ? ""
+        : `fed:${federationId}:${attribute}:${value}`
+      : id.trim() === ""
+        ? ""
+        : kind === "service"
+          ? `sa:${id.trim()}`
+          : id.trim();
+  const dirty =
+    id !== "" || federationId !== "" || value !== "" || roles.length > 0;
+
+  async function submit(): Promise<void> {
+    if (busy || principal === "") return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const answer = await createBinding(principal, roles);
+      if (!answer.ok) {
+        setError(errorMessage(answer.error));
+        return;
+      }
+      await onSaved(text.nowHolds(principal, roles));
+      frame.current?.close();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Drawer
+      frame={frame}
+      busy={busy}
+      dirty={dirty}
+      onClose={onClose}
+      title={text.add}
+    >
+      <form
+        className="drawer__b"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset disabled={busy}>
+          <div className="fld">
+            <label className="fld__k" htmlFor="binding-kind">
+              {text.kind}
+            </label>
+            <select
+              id="binding-kind"
+              value={kind}
+              onChange={(event) =>
+                setKind(event.target.value as BindingAddKind)
+              }
+            >
+              <option value="user">{text.user}</option>
+              <option value="service">{text.service}</option>
+              <option value="federation">{text.federation}</option>
+            </select>
+          </div>
+          {kind === "federation" ? (
+            <>
+              <div className="fld">
+                <label className="fld__k" htmlFor="binding-federation">
+                  {text.federation}
+                </label>
+                <select
+                  id="binding-federation"
+                  value={federationId}
+                  onChange={(event) => {
+                    setFederationId(event.target.value);
+                    setAttribute("");
+                    setValue("");
+                  }}
+                >
+                  <option value="">{text.chooseFederation}</option>
+                  {federations.map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {one.name || one.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {federation !== undefined && (
+                <>
+                  <div className="fld">
+                    <label className="fld__k" htmlFor="binding-attribute">
+                      {text.attribute}
+                    </label>
+                    <select
+                      id="binding-attribute"
+                      value={attribute}
+                      onChange={(event) => setAttribute(event.target.value)}
+                    >
+                      <option value="">{text.chooseAttribute}</option>
+                      <option value="subject">subject</option>
+                      {federation.attributes.map((one) => (
+                        <option key={one.name} value={one.name}>
+                          {one.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="fld">
+                    <label className="fld__k" htmlFor="binding-value">
+                      {text.value}
+                    </label>
+                    <input
+                      id="binding-value"
+                      value={value}
+                      spellCheck={false}
+                      aria-describedby="binding-value-n"
+                      onChange={(event) => setValue(event.target.value)}
+                    />
+                    <span className="fld__n" id="binding-value-n">
+                      {text.valueHint}
+                    </span>
+                  </div>
+                  {federation.attributes.length === 0 && (
+                    <p className="iam-group__n">{text.noAttribute}</p>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <div className="fld">
+              <label className="fld__k" htmlFor="binding-id">
+                {kind === "user" ? text.userId : text.serviceId}
+              </label>
+              <input
+                id="binding-id"
+                value={id}
+                autoFocus
+                spellCheck={false}
+                aria-describedby="binding-id-n"
+                onChange={(event) => setId(event.target.value)}
+              />
+              <span className="fld__n" id="binding-id-n">
+                {text.mustExist}
+              </span>
+            </div>
+          )}
+          <RoleChoice of={text.thisAssignment} roles={roles} set={setRoles} />
+          {error !== undefined && (
+            <p className="iam-warn" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="admin-actions">
+            <Button variant="primary" type="submit" disabled={principal === ""}>
+              {busy ? text.adding : text.add}
+            </Button>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => {
+                if (confirmDiscard(dirty)) frame.current?.close();
+              }}
+            >
+              {text.cancel}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+    </Drawer>
+  );
+}
+
+// Shows a role assignment; principals who may update bindings edit its roles.
+function AssignmentDrawer({
+  binding,
+  canEdit,
+  label,
+  onClose,
+  onSaved,
+}: {
+  binding: Binding;
+  canEdit: boolean;
+  label: string;
+  onClose: () => void;
+  onSaved: (message: string) => Promise<void>;
+}): ReactElement {
+  const text = useMessages(messages);
+  const frame = useRef<HTMLDialogElement>(null);
+  const [roles, setRoles] = useState<string[]>(binding.roles);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const dirty =
+    roles.length !== binding.roles.length ||
+    roles.some((role) => !binding.roles.includes(role));
+
+  async function submit(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const answer = await putBinding(binding.principal, roles, binding.etag);
+      if (!answer.ok) {
+        setError(errorMessage(answer.error));
+        return;
+      }
+      const sessionNote =
+        binding.kind === "federation" ? "" : text.sessionsRevoked;
+      await onSaved(`${text.rolesSaved(label)}${sessionNote}`);
+      frame.current?.close();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const identity = [
+    { label: text.principal, value: label },
+    { label: text.type, value: kindLabel(binding.kind) },
+  ];
+
+  if (!canEdit) {
+    return (
+      <Drawer frame={frame} busy={false} onClose={onClose} title={text.access}>
+        <div className="drawer__b">
+          <Properties
+            columns={1}
+            items={[
+              ...identity,
+              {
+                label: text.roles,
+                value: binding.roles.join(", ") || text.noRole,
+              },
+            ]}
+          />
+          <div className="admin-actions">
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => frame.current?.close()}
+            >
+              {text.close}
+            </Button>
+          </div>
+        </div>
+      </Drawer>
+    );
+  }
+
+  return (
+    <Drawer
+      frame={frame}
+      busy={busy}
+      dirty={dirty}
+      onClose={onClose}
+      title={text.editAccess}
+    >
+      <form
+        className="drawer__b"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset disabled={busy}>
+          <Properties columns={1} items={identity} />
+          <RoleChoice of={label} roles={roles} set={setRoles} />
+          {error !== undefined && (
+            <p className="iam-warn" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="admin-actions">
+            <Button variant="primary" type="submit" disabled={!dirty}>
+              {busy ? text.saving : text.save}
+            </Button>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => {
+                if (confirmDiscard(dirty)) frame.current?.close();
+              }}
+            >
+              {text.cancel}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+    </Drawer>
+  );
+}
+
+// Reached directly from the IAM route; access-settings.tsx's IAM combinator
+// wraps the same `Assignments` in the same layout for its own "assignments"
+// section, so router navigation and that combinator produce the same page.
+export function IAMAssignments(): ReactElement {
+  return (
+    <div className="admin-layout admin-layout--one">
+      <Assignments />
+    </div>
+  );
+}
+
+const messages = defineMessages({
+  en: {
+    iam: "IAM",
+    user: "User",
+    service: "Service account",
+    federation: "Federation",
+    principal: "Principal",
+    principalPlaceholder: "principal:value",
+    role: "Role",
+    roles: "Roles",
+    kind: "Kind",
+    type: "Type",
+    removeConfirm: (label: string) =>
+      `Remove this role assignment? ${label} loses these roles.`,
+    removed: "Role assignment removed.",
+    add: "Add role assignment",
+    filters: "Role assignment filters",
+    loading: "Reading the role assignments.",
+    caption: "Role assignments",
+    editRolesOf: (label: string) => `Edit roles of ${label}`,
+    noRole: "No role",
+    actions: (label: string) => `Actions for ${label}`,
+    editRoles: "Edit roles",
+    remove: "Remove role assignment",
+    empty: "No role assignment matches these filters.",
+    pages: "Role assignment pages",
+    nowHolds: (principal: string, roles: string[]) =>
+      `${principal} now holds ${roles.join(", ") || "no role"}.`,
+    chooseFederation: "Choose a federation",
+    attribute: "Attribute",
+    chooseAttribute: "Choose an attribute",
+    value: "Value",
+    valueHint:
+      "What the attribute's template must render to, such as org/name:refs/heads/main. Exactly one attribute scopes a federated assignment.",
+    noAttribute:
+      "This federation maps no attribute yet: only its identity can be required. Add attributes on the federations page.",
+    userId: "User identifier",
+    serviceId: "Service account identifier",
+    mustExist: "The account must already exist.",
+    thisAssignment: "this role assignment",
+    adding: "Adding…",
+    cancel: "Cancel",
+    sessionsRevoked: " Its sessions were revoked.",
+    rolesSaved: (label: string) => `Roles of ${label} saved.`,
+    editAccess: "Edit access",
+    access: "Role assignment",
+    close: "Close",
+    saving: "Saving…",
+    save: "Save roles",
+  },
+  fr: {
+    iam: "IAM",
+    user: "Utilisateur",
+    service: "Compte de service",
+    federation: "Fédération",
+    principal: "Principal",
+    principalPlaceholder: "principal:valeur",
+    role: "Rôle",
+    roles: "Rôles",
+    kind: "Type",
+    type: "Type",
+    removeConfirm: (label) =>
+      `Retirer cette attribution de rôle ? ${label} perd ces rôles.`,
+    removed: "Attribution de rôle retirée.",
+    add: "Ajouter une attribution de rôle",
+    filters: "Filtres des attributions de rôles",
+    loading: "Lecture des attributions de rôles.",
+    caption: "Attributions de rôles",
+    editRolesOf: (label) => `Modifier les rôles de ${label}`,
+    noRole: "Aucun rôle",
+    actions: (label) => `Actions pour ${label}`,
+    editRoles: "Modifier les rôles",
+    remove: "Retirer l'attribution de rôle",
+    empty: "Aucune attribution de rôle ne correspond à ces filtres.",
+    pages: "Pages d'attributions de rôles",
+    nowHolds: (principal, roles) =>
+      `${principal} détient désormais ${roles.join(", ") || "aucun rôle"}.`,
+    chooseFederation: "Choisir une fédération",
+    attribute: "Attribut",
+    chooseAttribute: "Choisir un attribut",
+    value: "Valeur",
+    valueHint:
+      "Ce que le modèle de l'attribut doit produire, par exemple org/name:refs/heads/main. Un seul attribut détermine la portée d'une attribution fédérée.",
+    noAttribute:
+      "Cette fédération ne définit encore aucun attribut : seule son identité peut être exigée. Ajoutez des attributs sur la page des fédérations.",
+    userId: "Identifiant de l'utilisateur",
+    serviceId: "Identifiant du compte de service",
+    mustExist: "Le compte doit déjà exister.",
+    thisAssignment: "cette attribution de rôle",
+    adding: "Ajout…",
+    cancel: "Annuler",
+    sessionsRevoked: " Ses sessions ont été révoquées.",
+    rolesSaved: (label) => `Rôles de ${label} enregistrés.`,
+    editAccess: "Modifier l'accès",
+    access: "Attribution de rôle",
+    close: "Fermer",
+    saving: "Enregistrement…",
+    save: "Enregistrer les rôles",
+  },
+});

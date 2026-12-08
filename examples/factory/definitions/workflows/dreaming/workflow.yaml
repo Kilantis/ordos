@@ -1,0 +1,68 @@
+type: workflow
+id: dreaming
+workflow:
+  name: Dreaming
+  description: After a delivery, consolidates what the intent taught into the agents' memory.
+  # One dream at a time: each rewrites the shared memory.
+  concurrencyGroup: dreaming
+  maxConcurrentRuns: 1
+  reopens: false
+  timeout: 15m
+  image: ordos-factory-worker:1
+  workdir: /work
+  env:
+    # Job commands receive only declared variables, not the image's environment.
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    GOTOOLCHAIN: local
+    OPENCODE_DISABLE_AUTOUPDATE: "1"
+    BOARD_URL: {variable: board-url}
+    BOARD_API: {variable: board-api}
+    BOARD_CA_FILE: /work/.factory/board-ca.pem
+    APP_URL: {variable: app-url}
+    FORGE_URL: {variable: forge-url}
+    FORGE_API: {variable: forge-api}
+    FORGE_OWNER: {variable: forge-owner}
+    REPOSITORY: {variable: repository}
+    FORGE_TOKEN: {secret: gitea-token}
+    OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    GIT_AUTHOR_EMAIL: factory@rooms.localhost
+    MODEL: {variable: model-dream}
+  files:
+    /work/.factory/board-ca.pem: {variable: ordos-board-ca}
+  access:
+    read:
+      objects: [project, element, run, input, workflow]
+      memory: [project]
+      knowledge: [project]
+    write:
+      objects: [run]
+      memory: [project]
+      element: true
+      entries: true
+prompts:
+  dream: {file: prompts/dream.md}
+steps:
+  - name: dream
+    jobs: [dream]
+jobs:
+  dream:
+    timeout: 12m
+    commands:
+      - objects: get workflow/assets/ /work/kit -r
+      - run: . /work/kit/scripts/env.sh
+      - run: load_intent
+      - run: |
+          number=$(forge.py pull-requests "$REPOSITORY" "$BRANCH" | jq -r '[.[] | select(.state == "merged")][0].number // empty')
+          if [ -n "$number" ]; then forge.py review-notes "$REPOSITORY" "$number" >/work/context/review-notes.md; else echo "No pull request." >/work/context/review-notes.md; fi
+          memory.sh dump /work/context/memories
+          ls /work/context/memories
+      - agent: agent.sh "$MODEL"
+        input: stdin
+        prompt: {prompt: dream}
+      - run: |
+          [ -s /work/result/dream.md ] || { echo "The dream wrote no summary." >&2; exit 1; }
+          { echo "**What the factory keeps from $INTENT**"; echo; cat /work/result/dream.md; } >/work/result/dream-comment.md
+          say /work/result/dream-comment.md
+          count=$(ordosw memory list --scope project | jq '.items | length')
+          track memory learning "Memory consolidated ($count note(s))" "" done "$(tr '\n' ' ' </work/result/dream.md | tr -s ' ' | cut -c1-280 | sed 's/^ *//; s/ *$//')"
+          ordosw usage --count dreams=1 >/dev/null || true

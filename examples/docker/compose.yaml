@@ -1,0 +1,38 @@
+name: ordos
+
+services:
+  ordos:
+    build:
+      context: ../..
+      dockerfile: examples/docker/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 30s
+    command: ["--config", "/etc/ordos/config.yaml"]
+    ports:
+      - "127.0.0.1:8444:8444" # Replace 127.0.0.1 with your VPN or LAN address.
+    configs:
+      - source: configuration
+        target: /etc/ordos/config.yaml
+    secrets:
+      - source: credentials
+        target: ordos.yaml
+    volumes:
+      - ./data:/var/lib/ordos/data
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+
+configs:
+  configuration:
+    file: ./config.yaml
+
+secrets:
+  credentials:
+    file: ./secrets.yaml
+
+networks:
+  default:
+    external: true
+    name: ordos

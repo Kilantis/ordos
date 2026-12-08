@@ -1,0 +1,61 @@
+.run-pipeline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  vertical-align: middle;
+}
+.run-pipeline__dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--sienna-control);
+  background: transparent;
+}
+.run-pipeline__dot--visited {
+  background: var(--sienna-control);
+}
+.run-pipeline__dot--succeeded {
+  background: var(--sienna-green);
+  border-color: var(--sienna-green);
+}
+.run-pipeline__dot--running {
+  background: var(--sienna-blue);
+  border-color: var(--sienna-blue);
+}
+.run-pipeline__dot--failed,
+.run-pipeline__dot--cancelled {
+  background: var(--sienna-red);
+  border-color: var(--sienna-red);
+}
+.run-pipeline__dot--queued,
+.run-pipeline__dot--paused {
+  background: var(--sienna-waiting);
+  border-color: var(--sienna-waiting);
+}
+.run-pipeline-empty {
+  color: var(--sienna-muted);
+}
+
+.run-pipeline {
+  position: relative;
+}
+.run-pipeline__hint {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  min-width: max-content;
+  padding: 6px 10px;
+  background: var(--sienna-text);
+  color: var(--sienna-bg);
+  border-radius: 4px;
+  font-size: 13px;
+  box-shadow: 0 2px 8px #0002;
+}
+.run-pipeline:hover .run-pipeline__hint,
+.run-pipeline:focus .run-pipeline__hint {
+  display: block;
+}

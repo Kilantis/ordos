@@ -1,0 +1,88 @@
+.ht { padding: 0; min-width:0; }
+.ht-detail-heading { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin-bottom:16px; }
+.ht-detail-heading h3 { outline:none; }
+.ht-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:16px; }
+/* A trigger folds to one line: its name and description, Remove on the right. */
+.ht-trigger { margin:8px 0; }
+.ht-trigger > .ds-disclosure { margin:0; }
+.ht-trigger > .ds-disclosure > .ds-disclosure__head > .ds-disclosure__toggle { flex:1; min-width:0; }
+.ht-trigger__title { display:flex; align-items:baseline; gap:4px 12px; min-width:0; }
+.ht-trigger__summary { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--sienna-muted); font-weight:var(--sienna-weight-regular, 400); }
+.ht-trigger .ds-field { margin-bottom:0; }
+.ht-trigger .ht-fields { display:grid; gap:12px; }
+.ht-trigger .ds-disclosure__body > .ds-field { margin:12px 0 0; }
+
+/* Expressions are code: monospace, as wide as the trigger. */
+.ht-code { display:grid; gap:12px; }
+.ht-code .ds-field { max-width:none; }
+.ht-code textarea { width:100%; max-width:none; font-family:var(--sienna-font-mono); font-size:var(--sienna-text-meta); }
+.ht-code--pair { grid-template-columns:repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); margin-top:12px; }
+.ht-save-state { font-size:14px; color:var(--tx-3); white-space:nowrap; }
+.ht-notice { padding:12px 16px; margin-bottom:16px; background:var(--surface); border-left:3px solid var(--sienna-accent); }
+
+.ht-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ht-intro { max-width:72ch; margin:12px var(--sienna-gutter) 0; color:var(--sienna-muted); }
+.ht-editor { container-type:inline-size; }
+
+/* Fields side by side while they fit, each as wide as what it holds; they
+   stack on a narrow page. */
+.ht-row { display:flex; flex-wrap:wrap; align-items:flex-start; gap:12px 24px; }
+.ht-row > .ds-field { flex:0 1 22rem; min-width:0; }
+.ht-row > .ds-field--short { flex-basis:10rem; }
+.ht-row > .ds-field--long { flex-basis:36rem; }
+.ht-row > .ds-field > :is(input, select, .ds-picker) { max-width:none; }
+
+.ht-triggers-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:8px 24px; margin:24px 0 8px; }
+.ht-triggers-head h3 { margin:0 0 4px; }
+.ht-triggers-head p { margin:0; max-width:72ch; color:var(--sienna-muted); font-size:var(--sienna-text-meta); }
+
+.ht:has(.ht-detail-heading) { padding:16px; }
+.ht-endpoint { border:0; background:none; color:var(--tx); font:inherit; padding:4px 0; cursor:pointer; text-align:left; overflow-wrap:anywhere; }
+.ht-endpoint:hover { text-decoration:underline; }
+.ht-endpoint-title, .ht-detail-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; }
+
+/* What others changed, merged or not, with a control to dismiss it. */
+.ht-update {
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  margin: var(--sienna-space-3) var(--sienna-gutter) 0;
+  padding: 6px 8px 6px 16px;
+  background: var(--surface);
+  border-left: 3px solid var(--sienna-blue);
+}
+.ht-update p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Other identities with the Triggers page open, and the last publication. */
+.ht-people {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: var(--sienna-space-2) var(--sienna-gutter);
+  color: var(--sienna-tinted-text);
+  font-size: var(--sienna-text-meta);
+}
+.ht-people::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sienna-green);
+}
+.ht:has(.ht-detail-heading) .ht-people {
+  margin-inline: 0;
+}
+.ht-version {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+/* The YAML of the endpoint shown, in place of its form. */
+.ht-yaml textarea {
+  min-height: calc(100vh - 20rem);
+}

@@ -1,0 +1,9 @@
+.dots { display:flex; gap:3px; align-items:center; flex-wrap:wrap; }
+.dots a, .dots span.j-todo { width:14px; height:14px; border-radius:var(--radius-sm); background:var(--progress-todo); display:block; border:1px solid transparent; }
+.dots a:hover { border-color:var(--tx-3); }
+.dots a.j-done { background:var(--st-done); }
+.dots a.j-run { background:var(--st-run); }
+.dots a.j-fail { background:var(--st-stop); }
+.dots a.j-wait { background:var(--st-wait); }
+.dots .fold { font-family:var(--font-mono); font-size:var(--text-xs); color:var(--tx-3); border:1px dashed var(--line-2); border-radius:var(--radius-sm); padding:0 4px; background:transparent; cursor:pointer; }
+.dots .of { font-family:var(--font-mono); font-size:var(--text-xs); color:var(--tx-3); margin-left:2px; }

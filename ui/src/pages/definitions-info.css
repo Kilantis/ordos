@@ -1,0 +1,42 @@
+/* What the draft or version shown is, one fact per line. */
+.definitions-info {
+  padding: var(--sienna-space-4) var(--sienna-gutter);
+}
+.definitions-info > dl {
+  display: grid;
+  gap: var(--sienna-space-3);
+  max-width: 48rem;
+  margin: 0;
+}
+.definitions-info > dl > div {
+  display: grid;
+  grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr);
+  gap: var(--sienna-space-3);
+}
+.definitions-info dt {
+  color: var(--sienna-muted);
+}
+.definitions-info dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.definitions-info__metadata {
+  display: grid;
+  gap: var(--sienna-space-1);
+  margin: 0;
+}
+.definitions-info__metadata > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-2);
+}
+.definitions-info__metadata dt {
+  color: var(--sienna-text);
+}
+@media (max-width: 640px) {
+  .definitions-info > dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sienna-space-1);
+  }
+}

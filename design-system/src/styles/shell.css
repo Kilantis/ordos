@@ -1,0 +1,524 @@
+/* Application frame: sidebar, top bar, action bar and the navigation controls
+   that live inside the sidebar. */
+
+.ds-app {
+  display: flex;
+  height: 100dvh;
+  min-height: 0;
+  background: var(--sienna-bg);
+}
+
+/* --- Sidebar ------------------------------------------------------------- */
+
+.ds-app__sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--sienna-sidebar-width);
+  border-right: 1px solid var(--sienna-line);
+  background: var(--sienna-sidebar);
+  transition: width var(--sienna-motion-medium) var(--sienna-ease);
+}
+
+.ds-app[data-collapsed] .ds-app__sidebar {
+  width: var(--sienna-sidebar-rail);
+}
+
+.ds-app__brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 20px 22px;
+  min-height: 70px;
+}
+
+.ds-app__logo {
+  color: var(--sienna-text);
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -1.8px;
+  line-height: 1;
+}
+
+.ds-app[data-collapsed] .ds-app__brand {
+  justify-content: center;
+  padding-inline: 7px;
+}
+
+.ds-app__navigation {
+  flex: 1;
+  padding: 0 10px 10px;
+  overflow-y: auto;
+}
+
+/* The compact rail opens section flyouts, so it must not clip them. */
+.ds-app[data-collapsed] .ds-app__navigation {
+  overflow: visible;
+}
+
+/* --- Mobile navigation: off-canvas, no persistent icon rail --------------- */
+
+.ds-app__scrim {
+  position: fixed;
+  inset: var(--sienna-topbar-height) 0 0;
+  z-index: 70;
+  background: rgb(0 0 0 / 40%);
+}
+
+.ds-app__drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(260px, 85vw);
+  height: 100%;
+  border-right: 1px solid var(--sienna-line);
+  background: var(--sienna-sidebar);
+}
+
+.ds-app__drawer-head {
+  position: absolute;
+  top: calc(-1 * var(--sienna-topbar-height));
+  left: 8px;
+  height: var(--sienna-topbar-height);
+  display: flex;
+  align-items: center;
+  background: var(--sienna-bg);
+}
+
+.ds-app__drawer-head .ds-icon-button {
+  width: 40px;
+  height: 40px;
+}
+
+.ds-app__drawer .ds-app__navigation {
+  padding: 18px 12px;
+}
+
+/* --- Centre column ------------------------------------------------------- */
+
+.ds-app__main {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ds-app__topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  height: var(--sienna-topbar-height);
+  padding: 0 var(--sienna-gutter);
+  /* A discreet separator under the top bar, above the page actions. */
+  border-bottom: 1px solid var(--sienna-line);
+  background: var(--sienna-bg);
+}
+
+.ds-app__breadcrumbs {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ds-app__account {
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-1);
+}
+
+/* Selection replaces page actions without changing the bar height. */
+.ds-app__actions {
+  border-bottom: 1px solid var(--sienna-line);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  min-height: var(--sienna-action-bar-height);
+  padding: 0 var(--sienna-gutter);
+}
+
+.ds-app__actions:has(.ds-selection-actions) {
+  padding: 0;
+}
+
+.ds-app__content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+.ds-app__footer {
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--sienna-line);
+  text-align: right;
+}
+
+.ds-app__version {
+  margin: 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.ds-app__drawer .ds-app__version {
+  padding: var(--sienna-space-3);
+  border-top: 1px solid var(--sienna-line);
+}
+
+/* --- Navigation ---------------------------------------------------------- */
+
+.ds-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.ds-navigation ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A collapsed section really hides its items: the display rule above would
+   otherwise defeat the hidden attribute. */
+.ds-navigation ul[hidden] {
+  display: none;
+}
+
+.ds-nav-section h2 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.ds-nav-section__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--sienna-radius-sm);
+  background: transparent;
+  color: var(--sienna-text);
+  font-size: var(--sienna-text-section);
+  font-weight: var(--sienna-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-nav-section__toggle:hover {
+  background: var(--sienna-hover);
+}
+
+.ds-nav-section__toggle[data-active] {
+  color: var(--sienna-nav-active);
+}
+
+.ds-nav-section__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--sienna-muted);
+}
+
+.ds-nav-section__label {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Chevrons stay aligned whatever the label length. */
+.ds-nav-section__chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--sienna-muted);
+}
+
+/* Sub-pages are indented and quieter than their section. */
+.ds-nav-section:not(.ds-nav-section--compact) > ul {
+  padding-left: 28px;
+}
+
+.ds-nav-item {
+  display: flex;
+  align-items: center;
+  border-radius: var(--sienna-radius-sm);
+}
+
+.ds-nav-item__link {
+  flex: 1;
+  min-width: 0;
+  min-height: 35px;
+  padding: 7px 6px 7px 10px;
+  border-radius: var(--sienna-radius-sm);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+  text-decoration: none;
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-nav-item:hover {
+  background: var(--sienna-hover);
+}
+
+/* Selected is a discreet background, never a coloured side stripe. */
+.ds-nav-item[data-selected] {
+  background: var(--sienna-selected);
+}
+
+.ds-nav-item[data-selected] .ds-nav-item__link {
+  color: var(--sienna-nav-active);
+  font-weight: var(--sienna-weight-medium);
+}
+
+.ds-nav-item__icon {
+  display: inline-flex;
+  margin-right: var(--sienna-space-2);
+  vertical-align: -2px;
+}
+
+/* An unselected star appears on hover and on focus; a selected one stays. */
+.ds-nav-item__favorite {
+  display: inline-flex;
+  flex: none;
+  padding: var(--sienna-space-1);
+  border: 0;
+  border-radius: var(--sienna-radius-sm);
+  background: transparent;
+  color: var(--sienna-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ds-nav-item:hover .ds-nav-item__favorite,
+.ds-nav-item__favorite:focus-visible,
+.ds-nav-item__favorite[data-on] {
+  opacity: 1;
+}
+
+.ds-nav-item__favorite[data-on] {
+  color: var(--sienna-accent);
+}
+
+/* Touch has no hover: leave the control visible. */
+@media (pointer: coarse) {
+  .ds-nav-item__favorite {
+    opacity: 1;
+  }
+}
+
+/* --- Compact rail -------------------------------------------------------- */
+
+.ds-nav-section--compact {
+  position: relative;
+}
+
+.ds-nav-section__rail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 34px;
+  border: 0;
+  border-radius: var(--sienna-radius-sm);
+  background: transparent;
+  color: var(--sienna-muted);
+  cursor: pointer;
+}
+
+.ds-nav-section__rail:hover,
+.ds-nav-section__rail[data-active] {
+  background: var(--sienna-hover);
+  color: var(--sienna-nav-active);
+}
+
+.ds-nav-section__flyout {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--sienna-space-1));
+  z-index: 50;
+  min-width: 180px;
+  padding: var(--sienna-space-2);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.ds-nav-section__flyout-title {
+  margin: 0 0 var(--sienna-space-1);
+  padding: 0 var(--sienna-space-2);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-medium);
+}
+
+/* Keep the hover region continuous across the gap to the compact rail. */
+.ds-nav-section__flyout::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: calc(var(--sienna-space-1) + 1px);
+}
+
+.ds-nav-section__flyout .ds-nav-item__link {
+  padding-left: var(--sienna-space-2);
+}
+
+/* --- Breadcrumbs --------------------------------------------------------- */
+
+.ds-breadcrumbs ol {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sienna-text-label);
+}
+
+.ds-breadcrumbs li {
+  display: flex;
+  align-items: center;
+}
+
+.ds-breadcrumbs__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  padding: var(--sienna-space-half) var(--sienna-space-1);
+  border-radius: var(--sienna-radius-sm);
+  color: var(--sienna-muted);
+  text-decoration: none;
+}
+
+.ds-breadcrumbs__button {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ds-breadcrumbs__link:hover {
+  background: var(--sienna-hover);
+  color: var(--sienna-text);
+}
+
+.ds-breadcrumbs__current {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  padding: var(--sienna-space-half) var(--sienna-space-1);
+  color: var(--sienna-text);
+  font-weight: var(--sienna-weight-medium);
+}
+
+.ds-breadcrumbs__separator {
+  display: inline-flex;
+  color: var(--sienna-muted);
+}
+
+.ds-breadcrumbs__control {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--sienna-space-half);
+}
+
+.ds-breadcrumbs__icon {
+  display: inline-flex;
+}
+
+
+.ds-app__actions:empty,
+.ds-app__actions:has(> .ds-page-actions:empty) { display: none; }
+
+/* Preview spans the body, beside both page actions and page content. */
+.ds-app__body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  align-items: flex-start;
+}
+.ds-app__page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ds-app__preview-slot {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+}
+.ds-app__body .ds-app__content { overflow: visible; flex: none; }
+.ds-app__preview-slot { align-self: stretch; }
+.ds-app__preview-slot:empty { display: none; }
+.ds-app__preview-slot > .ds-preview { min-height: 0; }
+
+.ds-page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.ds-breadcrumbs li { min-width:0; flex-shrink:1; }
+.ds-breadcrumbs__link, .ds-breadcrumbs__current { min-width:0; }
+.ds-breadcrumbs__label, .ds-breadcrumbs__label > * {
+  display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.ds-breadcrumbs__separator, .ds-breadcrumbs__icon { flex:none; }
+
+@media (pointer: coarse) {
+  .ds-nav-item__favorite {
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+  .ds-nav-item__link { min-height: 44px; display: flex; align-items: center; }
+  .ds-breadcrumbs__link { min-height: 44px; }
+  .ds-breadcrumbs button { min-height: 44px; }
+}
+
+@media (max-width: 640px) {
+  .ds-breadcrumbs li:nth-last-child(n + 3) { display: none; }
+  .ds-breadcrumbs li:nth-last-child(2) { flex-shrink: 0; max-width: 45%; }
+  .ds-breadcrumbs li:nth-last-child(2) > .ds-breadcrumbs__separator { display: none; }
+}
+
+/* A control in the trail, such as a picker, stays reachable on a phone. */
+@media (max-width: 640px) {
+  .ds-breadcrumbs li:has(> .ds-breadcrumbs__control) { display: flex; flex-shrink: 0; max-width: 40%; }
+  .ds-breadcrumbs li:has(> .ds-breadcrumbs__control) > .ds-breadcrumbs__separator { display: none; }
+  .ds-breadcrumbs li:has(> .ds-breadcrumbs__control) ~ li > .ds-breadcrumbs__separator { display: inline-flex; }
+  /* The control then stands for the parent: the current page keeps the room. */
+  .ds-breadcrumbs ol:has(.ds-breadcrumbs__control) li:nth-last-child(2):not(:has(> .ds-breadcrumbs__control)) { display: none; }
+}
+
+@media (max-width: 640px) {
+  .ds-app__body:has(.ds-app__preview-slot:not(:empty)) > .ds-app__page {
+    display: none;
+  }
+  .ds-app__preview-slot:not(:empty) { width: 100%; }
+  .ds-app__preview-slot > .ds-preview { width: 100% !important; min-width: 0; }
+  .ds-app__preview-slot .ds-preview__divider { display: none; }
+}

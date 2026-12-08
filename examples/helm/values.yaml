@@ -1,0 +1,60 @@
+image:
+  repository: ordos
+  tag: local
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+apiURL: https://localhost:8444
+initialAdmin: admin
+existingSecret: ordos-secrets  # Must contain secrets.yaml.
+tlsSecret: ""  # Optional kubernetes.io/tls Secret; otherwise TLS is generated.
+
+service:
+  type: ClusterIP
+  port: 8444
+  annotations: {}
+
+persistence:
+  size: 10Gi
+  storageClass: null  # null uses the cluster default; "" requests no provisioner.
+  existingClaim: ""
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+projectID: ordos  # Stable, 1–6 lowercase ASCII letters.
+runners:
+  namespace: ordos-runners  # Create this namespace before installing the chart.
+  clusterDomain: cluster.local
+  manageRegistryCredentials: true
+  # Fields added to job pods, using Kubernetes field names under spec and container.
+  # Configure the security context here when the runner namespace requires it.
+  pod: {}
+  # Per-tag pod settings, selected by a job's runnerTags.
+  tags: {}
+
+# Disable only when an Ingress or another proxy terminates TLS.
+https: true
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Defaults to the host in apiURL.
+  host: ""
+  tls: []
+
+podAnnotations: {}
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+# Additional Kubernetes manifests, rendered as Helm templates.
+extraObjects: []

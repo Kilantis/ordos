@@ -1,0 +1,148 @@
+.user-results {
+  min-width: 0;
+  container-type: inline-size;
+}
+.user-results[data-preview="true"] {
+  display: flex;
+  align-items: stretch;
+}
+.user-list {
+  flex: 1;
+  min-width: 0;
+}
+.user-list > .ds-filter-bar {
+  padding: 14px 16px;
+  margin: 0;
+}
+.users-table .ds-table {
+  table-layout: fixed;
+}
+.user-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.user-person > div {
+  min-width: 0;
+}
+.user-initials {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sienna-soft);
+  color: var(--sienna-muted);
+  font-size: 12px;
+}
+.user-name {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--sienna-text);
+  text-align: left;
+  font: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.user-name:hover {
+  color: var(--sienna-accent);
+}
+.user-secondary {
+  display: block;
+  font-size: 12px;
+  color: var(--sienna-muted);
+  margin-top: 2px;
+}
+.user-properties {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+  margin: 24px 0;
+}
+.user-properties dt {
+  color: var(--sienna-muted);
+}
+.user-properties dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.user-detail {
+  padding: 20px;
+}
+.user-detail h2 {
+  font-size: 21px;
+  font-weight: 500;
+  margin: 0;
+}
+.user-page-actions {
+  margin-left: auto;
+}
+.user-list > .ds-pagination {
+  padding: 16px;
+}
+@container (max-width: 900px) {
+  .user-initials {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .user-list > .ds-filter-bar {
+    padding: 14px 12px;
+  }
+  .user-detail {
+    padding: 12px;
+  }
+}
+
+.user-crumb {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.user-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.user-results[data-preview="true"] .user-initials {
+  display: none;
+}
+.ds-preview .user-properties {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+  margin: 20px 0;
+}
+.ds-preview .user-properties dt {
+  font-size: 12px;
+}
+.ds-preview .user-properties dd {
+  margin-bottom: 10px;
+}
+
+.iam-role-detail h3 {
+  margin: 0;
+}
+.iam-permission-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--sienna-line);
+}
+.iam-role-detail .iam-permission-list p {
+  margin: 4px 0 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.iam-role-detail .fld {
+  margin: 0;
+}

@@ -1,0 +1,21 @@
+type: trigger
+id: gitea
+definition:
+  name: Gitea
+  path: /api/v1/hooks/gitea
+  # Gitea signs each body with the shared secret gitea-hook.
+  proof: {type: hmac, header: x-gitea-signature, secret: gitea-hook}
+  triggers:
+    review-comment:
+      description: A person comments on the pull request of an intent (branch intent/rooms-12, or a title starting with ROOMS-12).
+      # factory is the factory's own account: its comments start nothing.
+      when: >-
+        body.is_pull == true && body.action == 'created' && body.sender.login != 'factory'
+        && ((body.pull_request?.head?.ref ?? '') startsWith 'intent/'
+            || lower(body.issue.title) matches '^rooms-[0-9]+:')
+      identifier: >-
+        'intent/' + ((body.pull_request?.head?.ref ?? '') startsWith 'intent/'
+          ? split(body.pull_request.head.ref, '/')[1]
+          : lower(split(body.issue.title, ':')[0]))
+      event: comment
+      dedupKey: headers['x-gitea-delivery']

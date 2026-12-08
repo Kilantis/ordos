@@ -1,0 +1,31 @@
+/* A configuration page as its YAML file. */
+.configuration-source {
+  display: grid;
+  gap: var(--sienna-space-2);
+  padding: var(--sienna-space-4) var(--sienna-gutter);
+}
+.configuration-source textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(100vh - 20rem);
+  padding: var(--sienna-space-3);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-raised);
+  color: var(--sienna-text);
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-meta);
+  resize: vertical;
+}
+.configuration-source textarea[readonly] {
+  color: var(--sienna-muted);
+}
+.configuration-source__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-2);
+}
+.configuration-source__note {
+  margin: 0;
+  color: var(--sienna-muted);
+}

@@ -1,0 +1,72 @@
+.run-resources {
+  min-width: 0;
+}
+.run-resources .ds-table {
+  table-layout: auto;
+}
+.resource-operation__name {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.resource-operation__name button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--sienna-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.resource-operation__name span {
+  color: var(--sienna-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.resource-operation__detail {
+  padding: 20px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.resource-operation__detail h3 {
+  margin: 8px 0 0;
+}
+.resource-operation__content {
+  margin: 0;
+  padding: 16px;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--code-bg);
+  color: var(--code-tx);
+  font: 14px/1.6 var(--font-mono);
+  border-radius: var(--radius-md);
+}
+.resource-operation__detail .ds-properties dd {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .resource-operation__detail {
+    padding: 12px;
+  }
+}
+
+.resource-group-navigation,
+.resource-version-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.resource-version-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.resource-version-list li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--sienna-line);
+}

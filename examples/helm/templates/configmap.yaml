@@ -1,0 +1,48 @@
+{{- if and (not .Values.https) .Values.tlsSecret }}
+{{- fail "tlsSecret requires https: true" }}
+{{- end }}
+{{- if not (hasPrefix "https://" .Values.apiURL) }}
+{{- fail "apiURL must be an HTTPS origin" }}
+{{- end }}
+{{- if not (regexMatch "^[a-z]{1,6}$" .Values.projectID) }}
+{{- fail "projectID must contain 1–6 lowercase ASCII letters" }}
+{{- end }}
+{{- if eq .Values.runners.namespace .Release.Namespace }}
+{{- fail "runners.namespace must differ from the application namespace" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "ordos.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    listen: 0.0.0.0:8444
+    api-url: {{ .Values.apiURL | quote }}
+    data-directory: /var/lib/ordos/data
+    secrets-file: /etc/ordos/secrets/secrets.yaml
+    initial-admin: {{ .Values.initialAdmin | quote }}
+    {{- if not .Values.https }}
+    https: false
+    {{- else if .Values.tlsSecret }}
+    https:
+      certificate-file: /etc/ordos/tls/tls.crt
+      key-file: /etc/ordos/tls/tls.key
+    {{- end }}
+    worker-api-url: {{ printf "%s://%s.%s.svc.%s:%v" (ternary "https" "http" .Values.https) .Release.Name .Release.Namespace .Values.runners.clusterDomain .Values.service.port | quote }}
+    project-id: {{ .Values.projectID | quote }}
+    store:
+      disk:
+        path: /var/lib/ordos/data/store
+    driver:
+      kubernetes:
+        namespace: {{ required "runners.namespace is required" .Values.runners.namespace | quote }}
+        {{- with .Values.runners.pod }}
+        pod:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.runners.tags }}
+        tags:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}

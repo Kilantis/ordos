@@ -1,0 +1,66 @@
+/* Runner tags on one line: the mode, then the tags in a field-like box. */
+.runner-tags__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--sienna-space-2);
+  max-width: 36rem;
+}
+.runner-tags__row > select {
+  flex: 0 0 auto;
+  width: auto;
+}
+.runner-tags__box {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1);
+  min-width: 0;
+  min-height: 38px;
+  padding: 3px var(--sienna-space-2);
+  border: 1px solid var(--sienna-control);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-bg);
+}
+.runner-tags__box--inherited,
+fieldset:disabled .runner-tags__box {
+  background: var(--sienna-soft);
+  color: var(--sienna-muted);
+}
+.runner-tags__box:focus-within {
+  border-color: var(--sienna-text);
+}
+.runner-tags__box > input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  min-height: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+}
+.runner-tags__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px var(--sienna-space-2);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-pill);
+  background: var(--sienna-soft);
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-meta);
+}
+.runner-tags__tag > button {
+  display: inline-flex;
+  margin-right: -4px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--sienna-muted);
+  cursor: pointer;
+}
+.runner-tags__none {
+  font-size: var(--sienna-text-meta);
+}

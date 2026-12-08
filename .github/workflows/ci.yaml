@@ -1,0 +1,272 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scripts:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Build and packaging scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools
+      - name: Check the design system copy
+        run: ./run.sh design-system check
+
+  go:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Install Helm for chart integration tests
+        run: |
+          curl -fsSL --retry 3 https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz -o "$RUNNER_TEMP/helm.tar.gz"
+          echo "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          "$RUNNER_TEMP/linux-amd64/helm" version --short
+          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+      - name: Formatting, vet, unit and integration tests with race detection
+        run: ./run.sh ordos test
+
+  frontend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: ui
+      - run: npm run types
+        working-directory: ui
+      - run: npm test -- --project unit
+        working-directory: ui
+
+  interface:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Live API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm --prefix ui ci --no-audit --no-fund
+      - name: Prepare Docker callbacks
+        run: |
+          docker info
+          docker pull busybox:latest
+          gateway="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+          echo "ORDOS_INTERFACE_CALLBACK=$gateway" >> "$GITHUB_ENV"
+      - name: Pages against a server executing real Docker jobs
+        run: npm --prefix ui test -- --project integration
+      - name: Check generated API contract
+        run: |
+          ./ui/tools/contract.sh
+          git diff --exit-code -- ui/src/api/contract.ts
+
+  runtime:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Runtime / ${{ matrix.driver }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [docker, kubernetes]
+    env:
+      ORDOS_KUBE_CLUSTER: ci
+      ORDOS_KUBE_NAMESPACE: ordos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Prepare runtime images
+        run: |
+          docker info
+          docker pull busybox:latest
+          docker build -f tests/minio.Dockerfile -t ordos-smoke-minio:local .
+      - name: Install k3d and matching kubectl
+        if: matrix.driver == 'kubernetes'
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64 -o "$RUNNER_TEMP/k3d"
+          echo "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0  $RUNNER_TEMP/k3d" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/k3d" /usr/local/bin/k3d
+          curl -fsSL https://dl.k8s.io/release/v1.35.5/bin/linux/amd64/kubectl -o "$RUNNER_TEMP/kubectl"
+          checksum="$(curl -fsSL https://dl.k8s.io/release/v1.35.5/bin/linux/amd64/kubectl.sha256)"
+          echo "$checksum  $RUNNER_TEMP/kubectl" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/kubectl" /usr/local/bin/kubectl
+      - name: Create disposable cluster
+        if: matrix.driver == 'kubernetes'
+        run: |
+          kubeconfig="$(./tools/kube.sh up)"
+          echo "ORDOS_PROBE_KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
+          echo "ORDOS_SMOKE_KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
+      - name: Runtime contract probes
+        run: go test -race -tags integration,ordosprobe -count=1 -timeout 20m ./internal/runner/internal/${{ matrix.driver }}/
+      - name: BusyBox worker download over HTTPS
+        if: matrix.driver == 'docker'
+        run: go test -race -tags integration,ordosprobe -count=1 ./cmd/ordosd -run '^TestEntrypoint_BusyBoxHTTPS$'
+      - name: Full scenarios with disk and S3 storage
+        env:
+          ORDOS_SMOKE_DRIVER: ${{ matrix.driver }}
+          ORDOS_SMOKE_STORE: disk s3
+        run: ./tests/smoke.sh
+      - name: Remove disposable cluster
+        if: always() && matrix.driver == 'kubernetes'
+        run: |
+          if command -v k3d >/dev/null; then ./tools/kube.sh down; fi
+
+  build:
+    name: Production binaries / ${{ matrix.target.platform }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - runner: ubuntu-24.04
+            platform: linux-amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-15
+            platform: darwin-arm64
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.os != 'Linux' }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        if: runner.os == 'macOS'
+        with:
+          toolchain: 1.98.1
+          components: rustfmt
+      - name: Free disk space for the native build
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - name: Verify native architecture
+        env:
+          PLATFORM: ${{ matrix.target.platform }}
+        run: test "$(go env GOHOSTOS)-$(go env GOHOSTARCH)" = "$PLATFORM"
+      - uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/native
+            build/container/*/cargo/registry
+            build/container/*/cargo/git
+            build/container/*/go/pkg/mod
+            build/container/*/go-cache
+            build/container/*/npm-cache/_cacache
+          key: native-v3-${{ runner.os }}-${{ runner.arch }}-${{ runner.os == 'Linux' && 'container' || 'host' }}-${{ hashFiles('native/corpus/Cargo.lock', 'native/corpus/rust-toolchain.toml', 'tools/native.py', 'tools/build.Dockerfile', 'tools/build-linux.sh', 'go.sum', 'ui/package-lock.json') }}
+      - name: Disk usage before builds
+        run: .github/scripts/disk-usage.sh
+      - name: Build without embedded resources
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            ./tools/build-linux.sh ./run.sh build dev
+          else
+            ./run.sh build dev
+          fi
+      - name: Build production binaries and their embedded resources
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            ./tools/build-linux.sh
+          else
+            ./run.sh build prod
+          fi
+      - name: Disk usage after production build
+        if: always()
+        run: .github/scripts/disk-usage.sh
+      - name: Native document search and embeddings
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            ./tools/build-linux.sh ./run.sh ordos test native
+          else
+            ./run.sh ordos test native
+          fi
+      - name: Install prebuilt Chromium
+        if: matrix.target.platform == 'linux-amd64'
+        run: |
+          npm --prefix ui ci --no-audit --no-fund
+          node ui/node_modules/playwright-core/cli.js install --with-deps chromium
+          browser="$(cd ui && node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')"
+          echo "ORDOS_CHROMIUM=$browser" >> "$GITHUB_ENV"
+      - name: Test the production interface in Chromium
+        if: matrix.target.platform == 'linux-amd64'
+        run: ORDOS_SERVED_BIN="$PWD/build/linux-amd64/ordos/bin" npm --prefix ui test -- --project browser
+      - name: Package binaries, license and examples
+        run: |
+          test -z "$(git status --porcelain)"
+          .github/scripts/package.sh "$(git rev-parse --short HEAD)"
+      - name: Disk usage after tests and packaging
+        if: always()
+        run: .github/scripts/disk-usage.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: binaries-${{ matrix.target.platform }}-${{ github.sha }}
+          path: build/packages/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7

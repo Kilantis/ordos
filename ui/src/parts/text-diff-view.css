@@ -1,0 +1,33 @@
+.text-diff {
+  margin: 0;
+  padding: 0;
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--code-bg);
+  color: var(--code-tx);
+  font: 13px/1.6 var(--font-mono);
+  border-radius: var(--radius-md);
+}
+.text-diff__line {
+  display: grid;
+  grid-template-columns: 1.5em 1fr;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0 8px;
+}
+.text-diff__line span:first-child {
+  color: var(--sienna-muted);
+  user-select: none;
+}
+.text-diff__line--add {
+  background: var(--sienna-green-soft);
+}
+.text-diff__line--add span:first-child {
+  color: var(--sienna-green);
+}
+.text-diff__line--remove {
+  background: var(--sienna-red-soft);
+}
+.text-diff__line--remove span:first-child {
+  color: var(--sienna-red);
+}

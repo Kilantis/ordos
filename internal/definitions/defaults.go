@@ -1,0 +1,188 @@
+package definitions
+
+import (
+	"maps"
+	"slices"
+
+	"code.kilantis.com/ordos/internal/compute"
+	"code.kilantis.com/ordos/internal/objects"
+)
+
+// Inherit resolves one layer without modifying either declaration.
+// Commands belong to the job; permission lists replace rather than accumulate.
+func Inherit(base, job Job) Job {
+	result := job
+	if result.Image == "" {
+		result.Image = base.Image
+	}
+	if result.Workdir == "" {
+		result.Workdir = base.Workdir
+	}
+	result.Commands = slices.Clone(job.Commands)
+	result.Env = mergeMap(base.Env, job.Env)
+	result.Secrets = mergeMap(base.Secrets, job.Secrets)
+	result.Variables = mergeMap(base.Variables, job.Variables)
+	overrideSources([]map[string]string{job.Env, job.Secrets, job.Variables},
+		[]map[string]string{result.Env, result.Secrets, result.Variables})
+
+	jobSecrets, jobVariables := secretPaths(job.SecretFiles), variablePaths(job.VariableFiles)
+	secretFiles := mergeMap(secretPaths(base.SecretFiles), jobSecrets)
+	variableFiles := mergeMap(variablePaths(base.VariableFiles), jobVariables)
+	result.Files = mergeMap(base.Files, job.Files)
+	jobPrompts := promptPaths(job.PromptFiles)
+	promptFiles := mergeMap(promptPaths(base.PromptFiles), jobPrompts)
+	overrideSources([]map[string]string{jobSecrets, jobVariables, job.Files, jobPrompts},
+		[]map[string]string{secretFiles, variableFiles, result.Files, promptFiles})
+	result.PromptFiles = nil
+	for path := range promptFiles {
+		if result.PromptFiles == nil {
+			result.PromptFiles = make(map[string]Prompt, len(promptFiles))
+		}
+		if prompt, own := job.PromptFiles[path]; own {
+			result.PromptFiles[path] = slices.Clone(prompt)
+		} else {
+			result.PromptFiles[path] = slices.Clone(base.PromptFiles[path])
+		}
+	}
+	result.Context = inheritContext(base.Context, job)
+	result.InheritContext = nil
+	result.SecretFiles = nil
+	for _, path := range slices.Sorted(maps.Keys(secretFiles)) {
+		result.SecretFiles = append(result.SecretFiles, SecretFile{Path: path, Secret: secretFiles[path]})
+	}
+	result.VariableFiles = nil
+	for _, path := range slices.Sorted(maps.Keys(variableFiles)) {
+		result.VariableFiles = append(result.VariableFiles, VariableFile{Path: path, Variable: variableFiles[path]})
+	}
+	result.RunnerTags = inheritList(base.RunnerTags, job.RunnerTags)
+	result.Compute = compute.Inherit(base.Compute, job.Compute)
+	result.Access = objects.Access{
+		Read: objects.ReadAccess{
+			Objects:   objects.ReadScopes(job.Access.Read.Objects, base.Access.Read.Objects),
+			Memory:    objects.ReadScopes(job.Access.Read.Memory, base.Access.Read.Memory),
+			Knowledge: objects.ReadScopes(job.Access.Read.Knowledge, base.Access.Read.Knowledge),
+			Secrets:   inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
+			Variables: inheritList(base.Access.Read.Variables, job.Access.Read.Variables),
+			// Cache is a plain grant, not a scope list: there is no "unset" state
+			// to fall back from, so a base template's grant simply adds to the
+			// job's own, rather than being replaced by it.
+			Cache: base.Access.Read.Cache || job.Access.Read.Cache,
+			// Element grants are plain grants too, added like Cache.
+			Entries: base.Access.Read.Entries || job.Access.Read.Entries,
+		},
+		Write: objects.WriteAccess{
+			Objects:   objects.ReadScopes(job.Access.Write.Objects, base.Access.Write.Objects),
+			Memory:    objects.ReadScopes(job.Access.Write.Memory, base.Access.Write.Memory),
+			Knowledge: objects.ReadScopes(job.Access.Write.Knowledge, base.Access.Write.Knowledge),
+			Cache:     base.Access.Write.Cache || job.Access.Write.Cache,
+			Entries:   base.Access.Write.Entries || job.Access.Write.Entries,
+			Element:   base.Access.Write.Element || job.Access.Write.Element,
+		},
+	}
+	return result
+}
+
+// overrideSources replaces inherited sources but preserves conflicting declarations
+// within the child layer for validation.
+func overrideSources(declared, merged []map[string]string) {
+	for source := range declared {
+		for target := range declared[source] {
+			for other := range merged {
+				if other == source {
+					continue
+				}
+				if _, both := declared[other][target]; !both {
+					delete(merged[other], target)
+				}
+			}
+		}
+	}
+}
+
+// inheritContext adds a layer's context after the inherited one, unless the
+// layer declares inheritContext false.
+func inheritContext(inherited Prompt, layer Job) Prompt {
+	if layer.InheritContext != nil && !*layer.InheritContext {
+		return slices.Clone(layer.Context)
+	}
+	if len(inherited)+len(layer.Context) == 0 {
+		return nil
+	}
+	return append(slices.Clone(inherited), layer.Context...)
+}
+
+// promptPaths keeps the destinations of prompt files for source overrides.
+func promptPaths(files map[string]Prompt) map[string]string {
+	paths := make(map[string]string, len(files))
+	for path := range files {
+		paths[path] = ""
+	}
+	return paths
+}
+
+func secretPaths(files []SecretFile) map[string]string {
+	paths := make(map[string]string, len(files))
+	for _, file := range files {
+		paths[file.Path] = file.Secret
+	}
+	return paths
+}
+
+func variablePaths(files []VariableFile) map[string]string {
+	paths := make(map[string]string, len(files))
+	for _, file := range files {
+		paths[file.Path] = file.Variable
+	}
+	return paths
+}
+
+func mergeMap(base, override map[string]string) map[string]string {
+	if base == nil && override == nil {
+		return nil
+	}
+	merged := make(map[string]string, len(base)+len(override))
+	maps.Copy(merged, base)
+	maps.Copy(merged, override)
+	return merged
+}
+
+func inheritList(base, override []string) []string {
+	if override != nil {
+		return slices.Clone(override)
+	}
+	return slices.Clone(base)
+}
+
+// ResolvePrompts returns a copy of a resolved job whose agent commands carry
+// its context before their own prompt, and whose prompt files are text, with
+// references resolved from prompts. Unknown references remain for validation,
+// so an incomplete draft can still be saved and edited.
+func ResolvePrompts(job Job, prompts map[string]string) Job {
+	context := job.Context.expand(prompts)
+	job.Commands = slices.Clone(job.Commands)
+	for i, command := range job.Commands {
+		if command.Agent != nil {
+			job.Commands[i].Prompt = append(slices.Clone(context), command.Prompt...).expand(prompts)
+		}
+	}
+	job.Context = nil
+	if len(job.PromptFiles) == 0 {
+		return job
+	}
+	files := maps.Clone(job.Files)
+	job.PromptFiles = maps.Clone(job.PromptFiles)
+	for path, prompt := range job.PromptFiles {
+		if body, complete := prompt.expand(prompts).Body(); complete {
+			if files == nil {
+				files = make(map[string]string)
+			}
+			files[path] = body
+			delete(job.PromptFiles, path)
+		}
+	}
+	job.Files = files
+	if len(job.PromptFiles) == 0 {
+		job.PromptFiles = nil
+	}
+	return job
+}

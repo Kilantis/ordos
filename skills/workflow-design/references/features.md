@@ -1,0 +1,112 @@
+# Project features
+
+What ordos offers when designing workflows, with the page of the ordos
+repository's `docs/` that details it. `ordos <command> --help` describes each
+command.
+
+## Starting work
+
+- **Webhook endpoints and triggers**: one endpoint per source, with a token or
+  HMAC proof. Each trigger filters requests (`when`), names the element
+  (`identifier`), can keep part of the body (`body`) and ignores redeliveries
+  (`dedupKey`). formats.md, Triggers; workflows.md, Webhook processing.
+- **Starting step**: a subscription can start a run at a given step instead of
+  the first one. formats.md, Triggers.
+- **Manual start**: `ordos run start <workflow> --element <type> --id <id>`, with
+  an optional event and body. operations.md, Run and inspect work.
+- **Aggregation**: events arriving while a run is still queued join it
+  (`aggregate`). workflows.md, Deduplication and aggregation.
+- **Trigger calls**: `ordos trigger-calls list` and `read` show each request
+  received and why it started a run or not. operations.md, Run and inspect work.
+- There is **no scheduled trigger** and a job cannot start a run: an external
+  poller or CronJob calls the API. getting-started.md.
+
+## Runs and steps
+
+- **Elements**: what a run is about, as `<type>/<id>` slugs. They scope memory,
+  files and concurrency. workflows.md, Starting runs and collecting events.
+- **Steps**: an optional `before` job, parallel jobs, an optional `after` job
+  that produces the result. workflows.md, Runs, steps and attempts.
+- **Transitions**: an action selects a step of the run, a loop bounded by
+  `loopLimit`, a handover to another workflow (`emits`, `continue`) or the end.
+  formats.md, Transitions; workflows.md, Transitions and loops.
+- **Concurrency**: runs of the same `concurrencyGroup` and element never
+  overlap; `maxConcurrentRuns`, `maxConcurrentGroupRuns` and `priority` order
+  the rest. workflows.md, Queue order and capacity.
+- **Time limits**: per run, step and job. workflows.md, Time limits.
+- **Technical retries**: a project setting; the job restarts from its first
+  command. workflows.md, States, retries and time limits.
+- **Controls**: stop, pause and resume a run; pause a workflow; put ordos
+  on standby. workflows.md, Stop, pause and standby.
+
+## Jobs
+
+- **Image, workdir, compute, runner tags**, declared on the workflow, a step or
+  a job and inherited downwards. formats.md, Shared settings.
+- **Commands**: `run` for shell, `agent` for an agent receiving its prompt on
+  stdin or in `ORDOS_PROMPT`, and `ordosw` shortcuts. The commands of a job share one
+  shell. formats.md, Command shortcuts.
+- **Environment and files**: literal text, `{variable: name}`,
+  `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
+  Environment and files.
+- **Access**: read and write scopes per resource; writes are never granted by
+  default. formats.md, Resource access and job context.
+- **Context**: `ordosw context` prints the job's identity, its permissions and the
+  run's languages (the language used with people and those of the documents).
+  configuration.md, Dynamic settings.
+- **Workload identity**: `ordosw identity-token --audience URL` returns a
+  five-minute signed token for services that trust ordos. security.md,
+  Outgoing job identity.
+
+## Prompts
+
+- **Named prompts** at the project and in each workflow, written in place or
+  as `{file: path}` in the folder. formats.md, Prompts and context.
+- **Context**: text every agent receives before its prompt, added up from the
+  project to the workflow, the step and the job; `inheritContext: false`
+  starts again. formats.md, Prompts and context.
+- The interface shows **what each agent receives**, piece by piece.
+  interface.md, Definitions.
+
+## Data
+
+- **Input**: the events of the run and their attachments (`ordosw input`).
+  objects.md, Run input.
+- **Output**: the action, its body and attachments from the step's result
+  producer; a successor workflow receives them. objects.md, Output.
+- **Objects**: files in the `project`, `element`, `run` and `workflow`
+  scopes, with labels, archives and versions that prevent overwriting unseen
+  changes. objects.md.
+- **Assets**: those of the definitions version, fixed for a run, at
+  `workflow/assets/`; shared assets, read live, at `assets/`. objects.md, Assets.
+- **Cache**: `ordosw cache pull` and `push` keep build and tool caches between
+  jobs. objects.md, Build/tool cache.
+- **Memory**: text written by agents, by scope, searchable; people read and
+  edit it in the interface. operations.md, Knowledge and memory.
+- **Knowledge**: copies of external material with their source, searchable.
+  operations.md, Knowledge and memory.
+- **Variables and secrets**: project variables, captured per attempt; definitions
+  variables, fixed per version; secrets in ordos vault. formats.md,
+  Project variables and Definitions variables.
+- **Validation**: `ordosw validate` checks a JSON or YAML document against a JSON
+  Schema. formats.md, Validate a job result.
+
+## Publishing
+
+- **Drafts**: several at once, checked, compared, brought up to date, then
+  published. operations.md, Publish definitions and Parallel drafts.
+- **Versions**: each publication is numbered, with an optional name and
+  metadata; a version can be restored or exported. operations.md, Definitions
+  versions.
+- **Definitions folders**: `ordos deploy` assembles split files, sends the assets and
+  can publish; `--dry-run` shows the changes. operations.md, Deploy an ordos project
+  folder.
+
+## Following runs
+
+- **Logs and history**: `ordos run show`, `ordos run jobs`, `ordos log <run> <execution>
+  --follow`. operations.md, Run and inspect work.
+- **Consumption**: `ordosw tokens` and `ordosw usage` report tokens and other
+  measurements; statistics by workflow, element and model. reporting.md.
+- **Elements**: search elements and the states of their runs. reporting.md,
+  Find elements.

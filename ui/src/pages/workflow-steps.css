@@ -1,0 +1,192 @@
+.ws-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-3);
+  padding: var(--sienna-space-3) 0;
+}
+
+.ws-board__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1) var(--sienna-space-2);
+}
+
+.ws-board__head h3 {
+  margin: 0;
+  font-size: var(--sienna-text-body);
+  font-weight: var(--sienna-weight-semibold);
+}
+
+.ws-board__hint {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.ws-board__tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-2);
+  margin-left: auto;
+}
+
+.ws-board__display {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-2);
+  min-width: 260px;
+}
+
+/* The steps on one line, scrolled sideways, each arrow centred on the
+   height of the line. */
+.ws-board__steps {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--sienna-space-2);
+  margin: 0;
+  padding: 0 0 var(--sienna-space-2);
+  overflow-x: auto;
+  list-style: none;
+}
+
+.ws-board__node {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--sienna-space-2);
+}
+
+.ws-board__arrow {
+  align-self: center;
+  color: var(--sienna-muted);
+}
+
+.ws-step {
+  display: flex;
+  flex-direction: column;
+  width: 184px;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-md);
+  background: var(--sienna-raised);
+}
+
+.ws-step[aria-current="true"] {
+  border-color: var(--sienna-accent-fill);
+  box-shadow: 0 0 0 2px var(--sienna-selected);
+}
+
+.ws-step__name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sienna-space-1);
+  width: 100%;
+  padding: var(--sienna-space-2) var(--sienna-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-radius-md) var(--sienna-radius-md) 0 0;
+  background: none;
+  color: var(--sienna-text);
+  font: inherit;
+  font-size: var(--sienna-text-label);
+  font-weight: var(--sienna-weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-step__name span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ws-step__name svg {
+  flex: none;
+  color: var(--sienna-muted);
+}
+
+.ws-step__name:hover,
+.ws-step__name:hover svg {
+  color: var(--sienna-accent);
+}
+
+.ws-step__entry {
+  margin: var(--sienna-space-2) var(--sienna-space-2) 0;
+  padding: var(--sienna-space-1) var(--sienna-space-2);
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-selected);
+  color: var(--sienna-tinted-text);
+  font-size: var(--sienna-text-meta);
+  overflow-wrap: anywhere;
+}
+
+.ws-step__jobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sienna-space-1);
+  padding: var(--sienna-space-2);
+}
+
+.ws-step__job {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sienna-space-1);
+  width: 100%;
+  padding: var(--sienna-space-1) var(--sienna-space-2);
+  border: 0;
+  border-radius: var(--sienna-radius-sm);
+  background: var(--sienna-soft);
+  color: var(--sienna-text);
+  font: inherit;
+  font-size: var(--sienna-text-meta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-step__job:hover {
+  background: var(--sienna-hover);
+}
+
+.ws-step__job b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--sienna-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-step__job i {
+  flex: none;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-style: normal;
+  letter-spacing: 0.03em;
+}
+
+.ws-step__none {
+  padding: var(--sienna-space-1);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+
+.ws-step__then {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 var(--sienna-space-2);
+  padding: var(--sienna-space-2) 0;
+  border-top: 1px dashed var(--sienna-line);
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  overflow-wrap: anywhere;
+}
+
+.ws-step__then b {
+  color: var(--sienna-text);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-semibold);
+  letter-spacing: 0.03em;
+}
+
+

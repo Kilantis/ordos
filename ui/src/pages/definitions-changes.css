@@ -1,0 +1,181 @@
+/* The changes of the definitions shown, using the full width of the centre. */
+.dc {
+  display: grid;
+  gap: var(--sienna-space-4);
+  min-width: 0;
+  padding: var(--sienna-space-4) var(--sienna-gutter) var(--sienna-space-6);
+  color: var(--sienna-text);
+}
+.dc-head {
+  display: grid;
+  justify-items: start;
+  gap: var(--sienna-space-1);
+}
+.dc-head h2 {
+  margin: var(--sienna-space-1) 0 0;
+  font-size: var(--sienna-text-title);
+  font-weight: var(--sienna-weight-medium);
+}
+/* Compare [A] with [B], on one line where it fits. */
+.dc-sides {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-2);
+  width: 100%;
+}
+.dc-sides h2 {
+  margin: 0;
+  font-size: var(--sienna-text-title);
+  font-weight: var(--sienna-weight-medium);
+}
+.dc-sides .ds-picker {
+  flex: 0 1 16rem;
+  min-width: 10rem;
+}
+.dc-against {
+  margin: 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+}
+.dc-head .version-facts {
+  margin-top: var(--sienna-space-1);
+}
+.dc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1) var(--sienna-space-2);
+}
+.dc-summary {
+  margin: 0 auto 0 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-label);
+}
+.dc-kind {
+  display: grid;
+  gap: var(--sienna-space-2);
+  min-width: 0;
+}
+.dc-kind h3 {
+  margin: var(--sienna-space-2) 0 0;
+  font-size: var(--sienna-text-section);
+  font-weight: var(--sienna-weight-medium);
+}
+.dc-section {
+  min-width: 0;
+}
+.dc-section .ds-disclosure__body {
+  padding: 0;
+  border-top: 1px solid var(--sienna-line);
+}
+.dc-section__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sienna-space-1) var(--sienna-space-3);
+  min-width: 0;
+}
+.dc-section__name {
+  font-family: var(--sienna-font-mono);
+  font-size: var(--sienna-text-label);
+  overflow-wrap: anywhere;
+}
+.dc-section[data-change="removed"] .dc-section__name {
+  text-decoration: line-through;
+  color: var(--sienna-muted);
+}
+.dc-section__count {
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+.dc-plus {
+  color: var(--sienna-green);
+}
+.dc-minus {
+  color: var(--sienna-red);
+}
+
+/* YAML lines: numbers before and after, a marker, then the text. */
+.dc-code {
+  overflow-x: auto;
+  padding: var(--sienna-space-1) 0;
+  background: var(--sienna-bg);
+  font: 13px/1.6 var(--sienna-font-mono);
+  border-radius: 0 0 var(--sienna-card-radius) var(--sienna-card-radius);
+}
+.dc-line {
+  display: grid;
+  grid-template-columns: 3.5em 3.5em 1.5em minmax(0, 1fr);
+  min-width: 0;
+}
+.dc-number {
+  padding-right: var(--sienna-space-2);
+  color: var(--sienna-muted);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.dc-marker {
+  color: var(--sienna-muted);
+  user-select: none;
+}
+.dc-text {
+  padding-right: var(--sienna-space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dc-line--add {
+  background: var(--sienna-green-soft);
+}
+.dc-line--add .dc-marker,
+.dc-line--add .dc-number {
+  color: var(--sienna-green);
+}
+.dc-line--remove {
+  background: var(--sienna-red-soft);
+}
+.dc-line--remove .dc-marker,
+.dc-line--remove .dc-number {
+  color: var(--sienna-red);
+}
+.dc-fold {
+  display: block;
+  width: 100%;
+  padding: var(--sienna-space-1) var(--sienna-space-3);
+  border: 0;
+  border-block: 1px dashed var(--sienna-line);
+  background: var(--sienna-soft);
+  color: var(--sienna-accent);
+  font-family: var(--sienna-font-sans);
+  font-size: var(--sienna-text-meta);
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-fold:hover {
+  text-decoration: underline;
+}
+.dc-fold:focus-visible {
+  outline: 2px solid var(--sienna-accent);
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .dc-line {
+    grid-template-columns: 2.5em 2.5em 1.25em minmax(0, 1fr);
+  }
+  .dc-number {
+    padding-right: var(--sienna-space-1);
+  }
+}
+.dc-assets h4 {
+  margin: var(--sienna-space-2) 0 var(--sienna-space-1);
+  font-size: var(--sienna-text-label);
+}
+.dc-assets ul {
+  margin: 0;
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
+}
