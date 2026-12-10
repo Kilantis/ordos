@@ -17,7 +17,85 @@
 #                                   create or replace the knowledge entry KEY
 #
 # Keys are short slugs: lowercase letters, digits and hyphens.
+#
+# read and dump remember the revision of each memory they return. write and
+# forget change only that revision: a note someone changed since, or one this
+# job never read, is refused with status 3, so read it again, merge, and write
+# again. A new key needs no read. Failures to reach ordos exit nonzero.
 set -eu
+
+# The revisions this job has read: one file per key, holding the memory's
+# ETag, or "absent" when the key did not exist.
+seen_dir="${MEMORY_SEEN_DIR:-/work/context/.memory-seen}"
+
+fail() {
+    echo "memory.sh: $*" >&2
+    exit 1
+}
+
+refuse() {
+    echo "memory.sh: $*" >&2
+    exit 3
+}
+
+check_key() {
+    case "$1" in
+    '' | -* | *[!a-z0-9-]*) fail "invalid key '$1': use lowercase letters, digits and hyphens" ;;
+    esac
+}
+
+remember() {
+    mkdir -p "$seen_dir"
+    printf '%s\n' "$2" >"$seen_dir/$1"
+}
+
+seen() {
+    if [ -f "$seen_dir/$1" ]; then cat "$seen_dir/$1"; fi
+}
+
+# fetch KEY: print the memory's JSON, empty when it does not exist, and
+# remember the revision returned.
+fetch() {
+    json=$(ordosw memory get --scope project --key "$1" --ignore-missing) || fail "cannot read memory $1"
+    etag=$(printf '%s' "$json" | jq -r '.etag // empty')
+    remember "$1" "${etag:-absent}"
+    printf '%s' "$json"
+}
+
+# write_refused KEY ERRFILE: explain a refused change and exit 3, or return.
+write_refused() {
+    if grep -q 'REVISION_CONFLICT' "$2"; then
+        refuse "memory $1 changed since you read it: run 'memory.sh read $1', merge your change into it, and write again"
+    fi
+    # Creating over an existing key, active or deleted, requires its revision.
+    if grep -q -e 'MEMORY_EXISTS' -e 'PRECONDITION_REQUIRED' "$2"; then
+        current=$(ordosw memory get --scope project --key "$1" --ignore-missing 2>/dev/null) || current=
+        if [ -n "$(printf '%s' "$current" | jq -r '.etag // empty' 2>/dev/null)" ]; then
+            refuse "memory $1 was created since you read it: run 'memory.sh read $1', merge your change into it, and write again"
+        fi
+        refuse "memory $1 was deleted earlier and cannot be recreated under this key: choose another key"
+    fi
+}
+
+# change KEY ordosw-arguments...: run a memory mutation and remember the new
+# revision. A refusal is reported with status 3.
+change() {
+    key="$1"
+    shift
+    errors=$(mktemp)
+    if output=$(ordosw memory "$@" 2>"$errors"); then
+        rm -f "$errors"
+        etag=$(printf '%s' "$output" | jq -r '.etag // empty')
+        [ -n "$etag" ] || fail "ordos returned no revision for memory $key"
+        remember "$key" "$etag"
+        return 0
+    fi
+    cat "$errors" >&2
+    write_refused "$key" "$errors" || true
+    rm -f "$errors"
+    fail "cannot change memory $key"
+}
+
 command="${1:-}"
 shift || true
 case "$command" in
@@ -26,30 +104,60 @@ recall)
         || ordosw memory search --scope project --mode text --limit 8 "$*"
     ;;
 read)
-    ordosw memory get --scope project --key "$1" --ignore-missing | jq -r '.content.content // empty'
+    [ $# -eq 1 ] || fail "usage: memory.sh read KEY"
+    check_key "$1"
+    json=$(fetch "$1")
+    printf '%s' "$json" | jq -r '.content.content // empty'
     ;;
 list)
-    ordosw memory list --scope project 2>/dev/null | jq -r '.items[]? | "\(.key): \(.title // "")"' || true
+    json=$(ordosw memory list --scope project) || fail "cannot list the memories"
+    printf '%s' "$json" | jq -r '.items[] | "\(.key): \(.title // "")"'
     ;;
 write)
+    [ $# -eq 3 ] || fail "usage: memory.sh write KEY TITLE FILE"
     key="$1" title="$2" file="$3"
-    etag=$(ordosw memory get --scope project --key "$key" --ignore-missing 2>/dev/null | jq -r '.etag // empty')
-    if [ -n "$etag" ]; then
-        ordosw memory put --scope project --key "$key" --title "$title" --language en --file "$file" --etag "$etag" >/dev/null
+    check_key "$key"
+    [ -f "$file" ] || fail "no such file: $file"
+    etag=$(seen "$key")
+    if [ -z "$etag" ]; then
+        # Never read in this job: only a new key may be written blind.
+        json=$(fetch "$key")
+        if [ -n "$(printf '%s' "$json" | jq -r '.etag // empty')" ]; then
+            refuse "memory $key already exists: run 'memory.sh read $key', merge your change into it, and write again"
+        fi
+        etag=absent
+    fi
+    if [ "$etag" = absent ]; then
+        change "$key" put --scope project --key "$key" --title "$title" --language en --file "$file" --create
     else
-        ordosw memory put --scope project --key "$key" --title "$title" --language en --file "$file" --create >/dev/null
+        change "$key" put --scope project --key "$key" --title "$title" --language en --file "$file" --etag "$etag"
     fi
     echo "memory $key saved"
     ;;
 forget)
-    etag=$(ordosw memory get --scope project --key "$1" --ignore-missing 2>/dev/null | jq -r '.etag // empty')
-    [ -z "$etag" ] || ordosw memory delete --scope project --key "$1" --etag "$etag" >/dev/null
-    echo "memory $1 forgotten"
+    [ $# -eq 1 ] || fail "usage: memory.sh forget KEY"
+    key="$1"
+    check_key "$key"
+    etag=$(seen "$key")
+    if [ -z "$etag" ]; then
+        refuse "read memory $key before forgetting it: memory.sh read $key"
+    fi
+    if [ "$etag" = absent ]; then
+        echo "memory $key does not exist"
+        exit 0
+    fi
+    change "$key" delete --scope project --key "$key" --etag "$etag"
+    echo "memory $key forgotten"
     ;;
 dump)
+    [ $# -eq 1 ] || fail "usage: memory.sh dump DIR"
     mkdir -p "$1"
-    for key in $(ordosw memory list --scope project 2>/dev/null | jq -r '.items[]?.key'); do
-        ordosw memory get --scope project --key "$key" | jq -r '"# \(.title // .key)\n\n\(.content.content // "")"' >"$1/$key.md"
+    listing=$(ordosw memory list --scope project) || fail "cannot list the memories"
+    keys=$(printf '%s' "$listing" | jq -r '.items[].key')
+    for key in $keys; do
+        check_key "$key"
+        json=$(fetch "$key")
+        printf '%s' "$json" | jq -r '"# \(.title // .key)\n\n\(.content.content // "")"' >"$1/$key.md"
     done
     ;;
 search)
@@ -74,7 +182,7 @@ know)
     echo "knowledge $key saved"
     ;;
 *)
-    sed -n '2,19p' "$0"
+    sed -n '2,24p' "$0"
     exit 2
     ;;
 esac

@@ -16,7 +16,12 @@ Read:
 
 Then update the memory with `memory.sh`:
 - `memory.sh write KEY "Title" FILE` creates or replaces a note;
-  `memory.sh forget KEY` deletes one.
+  `memory.sh forget KEY` deletes one. Both change only the revision you were
+  given in `/work/context/memories/`. Other agents may write while you dream:
+  when `write` or `forget` refuses with status 3, `memory.sh read KEY`, merge
+  their change with yours, and try again. Never discard what you did not read.
+  A key deleted before this dream cannot be written again: give the note a
+  new key.
 - A note is something an agent can apply next time: a decision people made,
   a convention of this code, a trap and how to avoid it. Concrete, about
   Rooms, never generic advice. Name the intent it comes from.
