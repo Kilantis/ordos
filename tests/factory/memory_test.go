@@ -1,6 +1,7 @@
 //go:build integration
 
-// Package factory tests the factory example's shell scripts.
+// Package factory tests the shell scripts of the factory example in
+// examples/factory.
 package factory_test
 
 import (
@@ -13,6 +14,9 @@ import (
 	"strings"
 	"testing"
 )
+
+// memoryScript is the factory's memory.sh, relative to this package.
+var memoryScript = filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh")
 
 // The test binary is also the fake ordosw: memory.sh finds it on PATH through
 // a symlink named ordosw.
@@ -233,7 +237,7 @@ type result struct {
 // run executes memory.sh with ARGS and returns its status and output.
 func (j *job) run(args ...string) result {
 	j.t.Helper()
-	cmd := exec.Command("sh", append([]string{filepath.Join("definitions", "assets", "scripts", "memory.sh")}, args...)...)
+	cmd := exec.Command("sh", append([]string{memoryScript}, args...)...)
 	cmd.Env = j.env
 	if j.down {
 		cmd.Env = append(slices.Clone(cmd.Env), "FAKE_ORDOSW_DOWN=1")

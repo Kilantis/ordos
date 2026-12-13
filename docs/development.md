@@ -31,6 +31,7 @@ smoke tests do.
 | `design-system/` | A copy of Sienna, the shared design system. Change Sienna, not this copy. |
 | `skills/`, `agents/` | Project skills and agent roles kept as source material. |
 | `examples/` | Configuration and secrets templates. |
+| `tests/` | End-to-end smoke tests and tests of the examples' scripts. |
 | `docs/` | Project documentation. |
 | `build/<platform>/ordos/` | Generated binaries and prepared resources, ignored by Git. |
 
@@ -275,6 +276,16 @@ go test -tags 'integration,ordosprobe' -run '^$' ./internal/runner/...
 Do not report that command as a successful live probe. Timing-sensitive probes
 can also fail because image pulls or the test host exceed their observation
 windows; inspect the recorded error and runtime state.
+
+## Example script tests
+
+`tests/factory` tests the factory example's `memory.sh` against a fake
+`ordosw` that applies the server's revision rules. They are integration tests,
+run by `./run.sh ordos test integration`, and need `sh` and `jq`:
+
+```sh
+go test -tags integration ./tests/factory
+```
 
 ## End-to-end smoke tests
 
