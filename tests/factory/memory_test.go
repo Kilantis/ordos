@@ -11,12 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
-)
 
-// memoryScript is the factory's memory.sh, relative to this package.
-var memoryScript = filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh")
+	"code.kilantis.com/ordos/tests/factory/memorysuite"
+)
 
 // The test binary is also the fake ordosw: memory.sh finds it on PATH through
 // a symlink named ordosw.
@@ -41,7 +41,9 @@ func (m storedMemory) etag() string { return fmt.Sprintf(`"%s:%d"`, m.ID, m.Revi
 // fakeOrdosw answers the memory commands memory.sh uses, with the server's
 // revision rules and ordosw's error format. FAKE_ORDOSW_STORE holds one JSON
 // file per key; FAKE_ORDOSW_DOWN makes every call fail as when ordos cannot be
-// reached. Each call is appended to FAKE_ORDOSW_STORE/calls.log.
+// reached; FAKE_ORDOSW_TORN_READS=N refuses the first N reads as when the
+// memory is replaced while it is read. Each call is appended to
+// FAKE_ORDOSW_STORE/calls.log.
 func fakeOrdosw(args []string) int {
 	store := os.Getenv("FAKE_ORDOSW_STORE")
 	logCall(store, args)
@@ -61,7 +63,7 @@ func fakeOrdosw(args []string) int {
 	key := flags["key"]
 	memory, exists := loadMemory(store, key)
 	refuse := func(status int, code, message string) int {
-		fmt.Fprintf(os.Stderr, "memory: project HTTP %d %s: %s: permanent rejection\n", status, code, message)
+		fmt.Fprintf(os.Stderr, "memory: project HTTP %d %s: %s: request permanently rejected\n", status, code, message)
 		return 1
 	}
 	switch verb {
@@ -74,6 +76,9 @@ func fakeOrdosw(args []string) int {
 		}
 		return printJSON(map[string]any{"items": items})
 	case "get":
+		if tornRead(store) {
+			return refuse(409, "REVISION_CONFLICT", "the memory revision has changed")
+		}
 		// Deleted memories are not readable by jobs.
 		if !exists || memory.Deleted {
 			if _, ok := flags["ignore-missing"]; ok {
@@ -122,6 +127,22 @@ func fakeOrdosw(args []string) int {
 	}
 	fmt.Fprintf(os.Stderr, "fake ordosw: unsupported verb %q\n", verb)
 	return 2
+}
+
+// tornRead reports whether this read is one of the first
+// FAKE_ORDOSW_TORN_READS, counted in FAKE_ORDOSW_STORE/torn-reads.
+func tornRead(store string) bool {
+	limit, _ := strconv.Atoi(os.Getenv("FAKE_ORDOSW_TORN_READS"))
+	counter := filepath.Join(store, "torn-reads")
+	data, _ := os.ReadFile(counter)
+	count, _ := strconv.Atoi(string(data))
+	if count >= limit {
+		return false
+	}
+	if err := os.WriteFile(counter, []byte(strconv.Itoa(count+1)), 0o600); err != nil {
+		panic(err)
+	}
+	return true
 }
 
 // parseFlags reads --name value pairs; the boolean flags have no value.
@@ -187,344 +208,84 @@ func printJSON(value any) int {
 	return 0
 }
 
-// job is one factory job: its own record of the revisions it has read, and a
-// project memory store that other jobs may change.
-type job struct {
-	t     *testing.T
-	env   []string
-	store string
-	work  string
-	down  bool
+// TestMemoryScript plays memory.sh's scenarios against the fake ordosw. The
+// same scenarios run against the server in cmd/ordosd.
+func TestMemoryScript(t *testing.T) {
+	memorysuite.Scenarios(t, openFake)
 }
 
-func newJob(t *testing.T) *job {
-	t.Helper()
-	return newJobOn(t, t.TempDir())
-}
-
-// newJobOn starts a job on the project memories held in STORE.
-func newJobOn(t *testing.T, store string) *job {
-	t.Helper()
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Fatal("memory.sh needs jq on PATH")
+// A read refused because the memory was replaced meanwhile is read again, a
+// bounded number of times.
+func TestMemoryReadAgainAfterTornRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		torn, code, gets int
+		stdout, stderr   string
+	}{
+		{torn: 2, code: 0, gets: 3, stdout: "careful\n"},
+		{torn: 5, code: 1, gets: 5, stderr: "REVISION_CONFLICT: the memory revision has changed"},
+	} {
+		p := openFake(t).(*fakeProject)
+		saveMemory(p.store, "pitfalls", storedMemory{ID: "mem-pitfalls", Revision: 1, Title: "Pitfalls", Content: "careful"})
+		cmd := exec.Command("sh", filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh"), "read", "pitfalls")
+		cmd.Env = append(p.Job(t), "MEMORY_SEEN_DIR="+t.TempDir(), "TMPDIR="+t.TempDir(), "FAKE_ORDOSW_TORN_READS="+strconv.Itoa(c.torn))
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		code := 0
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		gets := strings.Count(readCalls(p.store), "memory get ")
+		if code != c.code || gets != c.gets || stdout.String() != c.stdout || !strings.Contains(stderr.String(), c.stderr) {
+			t.Fatalf("%d torn reads: status %d after %d reads, stdout %q, stderr %q; want status %d after %d reads, stdout %q, stderr with %q",
+				c.torn, code, gets, stdout.String(), stderr.String(), c.code, c.gets, c.stdout, c.stderr)
+		}
 	}
+}
+
+func readCalls(store string) string {
+	data, _ := os.ReadFile(filepath.Join(store, "calls.log"))
+	return string(data)
+}
+
+// fakeProject is the project memory store of the fake ordosw: one directory
+// that every job of the project shares.
+type fakeProject struct{ store string }
+
+func openFake(t *testing.T) memorysuite.Project { return &fakeProject{store: t.TempDir()} }
+
+func (p *fakeProject) Job(t *testing.T) []string {
+	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin, work := t.TempDir(), t.TempDir()
+	bin := t.TempDir()
 	if err := os.Symlink(executable, filepath.Join(bin, "ordosw")); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(),
+	return append(os.Environ(),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE_ORDOSW_STORE="+store,
-		"MEMORY_SEEN_DIR="+filepath.Join(work, "seen"),
-		"TMPDIR="+t.TempDir(),
+		"FAKE_ORDOSW_STORE="+p.store,
 	)
-	return &job{t: t, env: env, store: store, work: work}
 }
 
-// otherJob is another job on the same project memories, with its own record
-// of revisions.
-func (j *job) otherJob() *job { return newJobOn(j.t, j.store) }
+func (p *fakeProject) Unreachable(env []string) []string { return append(env, "FAKE_ORDOSW_DOWN=1") }
 
-type result struct {
-	code           int
-	stdout, stderr string
+func (p *fakeProject) Stored(_ *testing.T, key string) (memorysuite.Memory, bool) {
+	m, ok := loadMemory(p.store, key)
+	return memorysuite.Memory{Content: m.Content, Revision: int64(m.Revision), Deleted: m.Deleted}, ok
 }
 
-// run executes memory.sh with ARGS and returns its status and output.
-func (j *job) run(args ...string) result {
-	j.t.Helper()
-	cmd := exec.Command("sh", append([]string{memoryScript}, args...)...)
-	cmd.Env = j.env
-	if j.down {
-		cmd.Env = append(slices.Clone(cmd.Env), "FAKE_ORDOSW_DOWN=1")
-	}
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	code := 0
-	if exit, ok := err.(*exec.ExitError); ok {
-		code = exit.ExitCode()
-	} else if err != nil {
-		j.t.Fatal(err)
-	}
-	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
-}
-
-// file writes CONTENT to a file of the job and returns its path.
-func (j *job) file(content string) string {
-	j.t.Helper()
-	f, err := os.CreateTemp(j.work, "note-*.md")
-	if err != nil {
-		j.t.Fatal(err)
-	}
-	defer f.Close()
-	if _, err := f.WriteString(content); err != nil {
-		j.t.Fatal(err)
-	}
-	return f.Name()
-}
-
-// write runs memory.sh write KEY with CONTENT.
-func (j *job) write(key, content string) result {
-	j.t.Helper()
-	return j.run("write", key, "Title of "+key, j.file(content))
-}
-
-func (j *job) stored(key string) (storedMemory, bool) { return loadMemory(j.store, key) }
-
-func (j *job) calls() []string {
-	data, _ := os.ReadFile(filepath.Join(j.store, "calls.log"))
-	return strings.Split(strings.TrimSpace(string(data)), "\n")
-}
-
-func (j *job) mutations() int {
-	n := 0
-	for _, call := range j.calls() {
+func (p *fakeProject) Requests() (all, mutations int) {
+	for call := range strings.Lines(readCalls(p.store)) {
+		all++
 		if strings.HasPrefix(call, "memory put ") || strings.HasPrefix(call, "memory delete ") {
-			n++
+			mutations++
 		}
 	}
-	return n
-}
-
-func expect(t *testing.T, r result, code int, stderr string) {
-	t.Helper()
-	if r.code != code {
-		t.Fatalf("exit status %d, want %d\nstdout: %s\nstderr: %s", r.code, code, r.stdout, r.stderr)
-	}
-	if !strings.Contains(r.stderr, stderr) {
-		t.Fatalf("stderr %q does not contain %q", r.stderr, stderr)
-	}
-}
-
-func expectContent(t *testing.T, j *job, key, content string) {
-	t.Helper()
-	m, ok := j.stored(key)
-	if !ok || m.Deleted || m.Content != content {
-		t.Fatalf("memory %s = %+v (exists %v), want content %q", key, m, ok, content)
-	}
-}
-
-func TestMemoryWriteNewKeyWithoutRead(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.write("pitfalls", "first"), 0, "")
-	expectContent(t, j, "pitfalls", "first")
-	// The job remembers the revision it created and can replace it.
-	expect(t, j.write("pitfalls", "second"), 0, "")
-	expectContent(t, j, "pitfalls", "second")
-}
-
-func TestMemoryWriteRefusesExistingKeyNeverRead(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.otherJob().write("pitfalls", "theirs"), 0, "")
-
-	r := j.write("pitfalls", "mine")
-	expect(t, r, 3, "memory pitfalls already exists: run 'memory.sh read pitfalls'")
-	expectContent(t, j, "pitfalls", "theirs")
-	if n := j.mutations(); n != 1 {
-		t.Fatalf("%d mutations, want only the other job's", n)
-	}
-}
-
-func TestMemoryReadThenWriteReplaces(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.otherJob().write("pitfalls", "theirs"), 0, "")
-
-	r := j.run("read", "pitfalls")
-	expect(t, r, 0, "")
-	if r.stdout != "theirs\n" {
-		t.Fatalf("read printed %q", r.stdout)
-	}
-	expect(t, j.write("pitfalls", "theirs and mine"), 0, "")
-	expectContent(t, j, "pitfalls", "theirs and mine")
-}
-
-func TestMemoryWriteRefusesChangeSinceRead(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	other := j.otherJob()
-	expect(t, other.write("pitfalls", "v1"), 0, "")
-	expect(t, j.run("read", "pitfalls"), 0, "")
-	expect(t, other.write("pitfalls", "v2 by the other job"), 0, "")
-
-	r := j.write("pitfalls", "v1 and mine")
-	expect(t, r, 3, "memory pitfalls changed since you read it")
-	if !strings.Contains(r.stderr, "REVISION_CONFLICT") {
-		t.Fatalf("stderr does not show ordos' refusal: %q", r.stderr)
-	}
-	expectContent(t, j, "pitfalls", "v2 by the other job")
-
-	// Reading again gives the job the current revision.
-	expect(t, j.run("read", "pitfalls"), 0, "")
-	expect(t, j.write("pitfalls", "v2 and mine"), 0, "")
-	expectContent(t, j, "pitfalls", "v2 and mine")
-}
-
-func TestMemoryWriteRefusesKeyCreatedSinceRead(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	r := j.run("read", "pitfalls")
-	expect(t, r, 0, "")
-	if r.stdout != "" {
-		t.Fatalf("read of an absent memory printed %q", r.stdout)
-	}
-	expect(t, j.otherJob().write("pitfalls", "theirs"), 0, "")
-
-	expect(t, j.write("pitfalls", "mine"), 3, "memory pitfalls was created since you read it")
-	expectContent(t, j, "pitfalls", "theirs")
-}
-
-func TestMemoryWriteRefusesDeletedKey(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	other := j.otherJob()
-	expect(t, other.write("pitfalls", "old"), 0, "")
-	expect(t, other.run("forget", "pitfalls"), 0, "")
-
-	expect(t, j.write("pitfalls", "new"), 3, "memory pitfalls was deleted earlier and cannot be recreated under this key")
-	if m, _ := j.stored("pitfalls"); !m.Deleted {
-		t.Fatalf("deleted memory was recreated: %+v", m)
-	}
-}
-
-func TestMemoryForget(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.otherJob().write("pitfalls", "theirs"), 0, "")
-
-	expect(t, j.run("forget", "pitfalls"), 3, "read memory pitfalls before forgetting it")
-	expectContent(t, j, "pitfalls", "theirs")
-
-	expect(t, j.run("read", "pitfalls"), 0, "")
-	r := j.run("forget", "pitfalls")
-	expect(t, r, 0, "")
-	if r.stdout != "memory pitfalls forgotten\n" {
-		t.Fatalf("forget printed %q", r.stdout)
-	}
-	if m, _ := j.stored("pitfalls"); !m.Deleted {
-		t.Fatalf("memory not deleted: %+v", m)
-	}
-}
-
-func TestMemoryForgetAbsentKey(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.run("read", "pitfalls"), 0, "")
-	r := j.run("forget", "pitfalls")
-	expect(t, r, 0, "")
-	if r.stdout != "memory pitfalls does not exist\n" || j.mutations() != 0 {
-		t.Fatalf("forget printed %q after %d mutations", r.stdout, j.mutations())
-	}
-}
-
-func TestMemoryForgetRefusesChangeSinceRead(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	other := j.otherJob()
-	expect(t, other.write("pitfalls", "v1"), 0, "")
-	expect(t, j.run("read", "pitfalls"), 0, "")
-	expect(t, other.write("pitfalls", "v2"), 0, "")
-
-	expect(t, j.run("forget", "pitfalls"), 3, "memory pitfalls changed since you read it")
-	expectContent(t, j, "pitfalls", "v2")
-}
-
-func TestMemoryDumpRemembersRevisions(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	other := j.otherJob()
-	expect(t, other.write("pitfalls", "careful"), 0, "")
-	expect(t, other.write("proofs", "screenshots"), 0, "")
-
-	dir := filepath.Join(j.work, "dump")
-	expect(t, j.run("dump", dir), 0, "")
-	data, err := os.ReadFile(filepath.Join(dir, "pitfalls.md"))
-	if err != nil || string(data) != "# Title of pitfalls\n\ncareful\n" {
-		t.Fatalf("pitfalls.md = %q, %v", data, err)
-	}
-	// Dumped memories may be rewritten and forgotten without another read.
-	expect(t, j.write("pitfalls", "more careful"), 0, "")
-	expectContent(t, j, "pitfalls", "more careful")
-	expect(t, j.run("forget", "proofs"), 0, "")
-}
-
-func TestMemoryList(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.write("pitfalls", "careful"), 0, "")
-	expect(t, j.write("proofs", "screenshots"), 0, "")
-	r := j.run("list")
-	expect(t, r, 0, "")
-	if r.stdout != "pitfalls: Title of pitfalls\nproofs: Title of proofs\n" {
-		t.Fatalf("list printed %q", r.stdout)
-	}
-}
-
-// When ordos cannot be reached, every command fails instead of looking like
-// an empty memory.
-func TestMemoryReportsUnreachableOrdos(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.write("pitfalls", "careful"), 0, "")
-	j.down = true
-	for _, c := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"list"}, "memory.sh: cannot list the memories"},
-		{[]string{"read", "pitfalls"}, "memory.sh: cannot read memory pitfalls"},
-		{[]string{"dump", filepath.Join(j.work, "dump")}, "memory.sh: cannot list the memories"},
-		{[]string{"write", "notes", "Notes", j.file("x")}, "memory.sh: cannot read memory notes"},
-	} {
-		r := j.run(c.args...)
-		expect(t, r, 1, c.want)
-		if !strings.Contains(r.stderr, "connection refused") {
-			t.Fatalf("%v hides ordos' error: %q", c.args, r.stderr)
-		}
-		if r.stdout != "" {
-			t.Fatalf("%v printed %q", c.args, r.stdout)
-		}
-	}
-}
-
-// A refusal other than a revision conflict is a failure, not a refusal to merge.
-func TestMemoryReportsOtherWriteFailures(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	expect(t, j.run("read", "pitfalls"), 0, "")
-	j.down = true
-	expect(t, j.write("pitfalls", "careful"), 1, "memory.sh: cannot change memory pitfalls")
-	if _, ok := j.stored("pitfalls"); ok {
-		t.Fatal("memory written while ordos was unreachable")
-	}
-}
-
-func TestMemoryRejectsInvalidArguments(t *testing.T) {
-	t.Parallel()
-	j := newJob(t)
-	for _, c := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"read", "Pitfalls"}, "invalid key 'Pitfalls'"},
-		{[]string{"read", "../escape"}, "invalid key '../escape'"},
-		{[]string{"read", "--key"}, "invalid key '--key'"},
-		{[]string{"read"}, "usage: memory.sh read KEY"},
-		{[]string{"write", "pitfalls", "Title"}, "usage: memory.sh write KEY TITLE FILE"},
-		{[]string{"write", "pitfalls", "Title", filepath.Join(j.work, "missing.md")}, "no such file"},
-		{[]string{"forget", "a/b"}, "invalid key 'a/b'"},
-		{[]string{"dump"}, "usage: memory.sh dump DIR"},
-	} {
-		expect(t, j.run(c.args...), 1, c.want)
-	}
-	if calls := j.calls(); len(calls) != 1 || calls[0] != "" {
-		t.Fatalf("invalid arguments reached ordos: %q", calls)
-	}
+	return all, mutations
 }

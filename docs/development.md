@@ -279,12 +279,18 @@ windows; inspect the recorded error and runtime state.
 
 ## Example script tests
 
-`tests/factory` tests the factory example's `memory.sh` against a fake
-`ordosw` that applies the server's revision rules. They are integration tests,
-run by `./run.sh ordos test integration`, and need `sh` and `jq`:
+`tests/factory/memorysuite` holds the scenarios of the factory example's
+`memory.sh`: one job and its neighbors reading, writing and forgetting project
+memories, and agents writing the same memory at once. `tests/factory` plays the
+scenarios against a fake `ordosw` that applies the server's revision rules;
+`cmd/ordosd` plays them, and the concurrent agents, with the real `ordosw`
+against the server, so the fake cannot drift from it unnoticed. They are
+integration tests, run by `./run.sh ordos test integration`, and need `sh`,
+`jq` and the Go toolchain to build `ordosw`:
 
 ```sh
 go test -tags integration ./tests/factory
+go test -tags integration -run TestFactoryMemory ./cmd/ordosd
 ```
 
 ## End-to-end smoke tests
