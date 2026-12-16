@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Scope } from "../api/contract";
 import { fromInteractiveElement } from "../../../design-system/src/components/selection";
 import { Menu } from "../../../design-system/src/components/Menu";
 import type { MenuItem } from "../../../design-system/src/components/Menu";
@@ -86,19 +87,11 @@ export function previewText(content: string, limit = previewChars): string {
   return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-export function scopeLabel(scope: {
-  kind: string;
-  id?: string;
-  type?: string;
-}) {
+export function scopeLabel(scope: Scope) {
   const text = messages[currentLanguage()];
   return scope.kind === "project"
     ? text.project
-    : scope.kind === "run"
-      ? text.run(scope.id)
-      : scope.kind === "workflow"
-        ? text.workflow(scope.id)
-        : text.element(scope.type, scope.id);
+    : text.element(scope.type, scope.id);
 }
 
 export function stateLabel(state: string): string {
@@ -122,16 +115,12 @@ const messages = defineMessages({
   en: {
     actions: "Actions",
     project: "Project",
-    run: (id?: string) => `Run ${id}`,
-    workflow: (id?: string) => `Workflow ${id}`,
     element: (type: string | undefined, id?: string) =>
       `${type || "Element"} ${id}`,
   },
   fr: {
     actions: "Actions",
     project: "Projet",
-    run: (id) => `Run ${id}`,
-    workflow: (id) => `Workflow ${id}`,
     element: (type, id) => `${type || "Élément"} ${id}`,
   },
 });

@@ -173,11 +173,11 @@ permissions for display; it is not a wildcard.
 | `assets.objects.delete` | Delete a shared asset object. |
 | `runs.jobs.logs.get` | Job execution output. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
-| `project.knowledge.list/get/index.get/passages.get/revisions.get`, and the identical set for `elements.knowledge.*`, `runs.knowledge.*`, `workflows.knowledge.*`, and `memories` in place of `knowledge` | Knowledge/memory metadata, per-item indexing state, content/passage/revision reads, per scope and family; granted to all built-in roles. |
+| `project.knowledge.list/get/index.get/passages.get/revisions.get`, and the identical set for `elements.knowledge.*`, and `memories` in place of `knowledge` | Knowledge/memory metadata, per-item indexing state, content/passage/revision reads, per scope and family; granted to all built-in roles. |
 | `knowledge.lookup`, `knowledge.search` (and `memories.` equivalents) | Resolve an opaque knowledge entry or memory ID to its address, and cross-scope search; granted to all built-in roles. |
 | `indexes.knowledge.get`, `indexes.memories.get` | Whole-system indexing status for each index. |
-| `project.memories.update` (and `elements.memories.update`, `runs.memories.update`, `workflows.memories.update`) | Create or replace a memory and update its metadata; granted to user and operator. Knowledge publication belongs to jobs. |
-| `project.knowledge.delete/exclude/include` (and `elements.*`, `runs.*`, `workflows.*`, `memories` equivalents) | Delete or exclude/include knowledge entries and memories; operator only. |
+| `project.memories.update` (and `elements.memories.update`) | Create or replace a memory and update its metadata; granted to user and operator. Knowledge publication belongs to jobs. |
+| `project.knowledge.delete/exclude/include` (and `elements.*`, `memories` equivalents) | Delete or exclude/include knowledge entries and memories; operator only. |
 | `knowledge.reindex`, `memories.reindex` | Rebuild the search index; operator only. |
 | `audits.knowledge.get`, `audits.memories.get` | Read the mutation journal; operator only. |
 | `project.objects.list/get/update/delete` | List, read, create/replace and delete project-scope stored objects. |
@@ -346,8 +346,8 @@ private object addresses.
 
 Project resources are shared by this project's jobs, subject to their scope
 permissions. Object, knowledge and memory permissions are independent. Reads
-are enabled by default on the allowed scopes; writes require explicit scopes,
-including output for the selected producer. Explicit empty lists revoke defaults.
+are enabled by default on the allowed scopes; writes other than element memory
+require explicit scopes, including output for the selected producer. Explicit empty lists revoke defaults.
 Each project requires its own database and object storage.
 
 The build/tool cache under `/cache/{key}` uses a separate, flatter check:

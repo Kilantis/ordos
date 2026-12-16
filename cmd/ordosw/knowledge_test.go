@@ -14,14 +14,14 @@ func TestMemoryCommands(t *testing.T) {
 		args        []string
 		input, body string
 	}{
-		{"list", []string{"list", "--scope", "run"}, "", ""},
+		{"list", []string{"list", "--scope", "element"}, "", ""},
 		{"search", []string{"search", "topic"}, "", `"query":"topic"`},
 		{"stat", []string{"stat", "--id", "mem"}, "", `"id":"mem"`},
-		{"put", []string{"put", "--scope", "run", "--key", "notes", "--file", "-", "--etag", `"rev"`}, "notes", `"content":"notes"`},
-		{"create", []string{"put", "--scope", "run", "--key", "notes", "--file", "-", "--create"}, "notes", `"content":"notes"`},
-		{"memory file", []string{"put", "--scope", "run", "--key", "notes", "--memory-file", "-", "--create"}, `{"mediaType":"text/plain","content":"notes"}`, `"content":"notes"`},
-		{"memory file replacement", []string{"put", "--scope", "run", "--key", "notes", "--memory-file", "-", "--etag", `"rev"`}, `{"mediaType":"text/plain","content":"notes"}`, `"content":"notes"`},
-		{"delete", []string{"delete", "--scope", "run", "--key", "notes", "--etag", `"rev"`}, "", ""},
+		{"put", []string{"put", "--scope", "element", "--key", "notes", "--file", "-", "--etag", `"rev"`}, "notes", `"content":"notes"`},
+		{"create", []string{"put", "--scope", "element", "--key", "notes", "--file", "-", "--create"}, "notes", `"content":"notes"`},
+		{"memory file", []string{"put", "--scope", "element", "--key", "notes", "--memory-file", "-", "--create"}, `{"mediaType":"text/plain","content":"notes"}`, `"content":"notes"`},
+		{"memory file replacement", []string{"put", "--scope", "element", "--key", "notes", "--memory-file", "-", "--etag", `"rev"`}, `{"mediaType":"text/plain","content":"notes"}`, `"content":"notes"`},
+		{"delete", []string{"delete", "--scope", "element", "--key", "notes", "--etag", `"rev"`}, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, calls := serving(t, func(request call) *http.Response {
@@ -50,10 +50,10 @@ func TestKnowledgeCommands(t *testing.T) {
 		args        []string
 		input, body string
 	}{
-		{"list", []string{"list", "--scope", "run"}, "", ""},
+		{"list", []string{"list", "--scope", "element"}, "", ""},
 		{"search", []string{"search", "topic"}, "", `"query":"topic"`},
-		{"put", []string{"put", "--scope", "run", "--key", "doc", "--file", "-", "--etag", `"rev"`}, "notes", `"content":"notes"`},
-		{"knowledge entry file", []string{"put", "--scope", "run", "--key", "doc", "--entry-file", "-", "--create"},
+		{"put", []string{"put", "--scope", "element", "--key", "doc", "--file", "-", "--etag", `"rev"`}, "notes", `"content":"notes"`},
+		{"knowledge entry file", []string{"put", "--scope", "element", "--key", "doc", "--entry-file", "-", "--create"},
 			`{"mediaType":"text/plain","source":{"name":"handbook","id":"ch1"},"content":"notes"}`, `"name":"handbook"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,7 +81,7 @@ func TestMemoryCommandQueriesScope(t *testing.T) {
 	// Worker routes carry the scope kind in the query.
 	client, calls := serving(t, func(request call) *http.Response { return jsonResponse(http.StatusOK, `{}`) })
 	var out, errs bytes.Buffer
-	if code := runMemories(t.Context(), client, []string{"list", "--scope", "run"}, strings.NewReader(""), &out, &errs); code != 0 {
+	if code := runMemories(t.Context(), client, []string{"list", "--scope", "element"}, strings.NewReader(""), &out, &errs); code != 0 {
 		t.Fatal(errs.String())
 	}
 	recorded := calls.calls()
@@ -89,7 +89,7 @@ func TestMemoryCommandQueriesScope(t *testing.T) {
 		t.Fatalf("requests: %+v", recorded)
 	}
 	query, _ := url.ParseQuery(recorded[0].query)
-	if query.Get("scope") != "run" {
+	if query.Get("scope") != "element" {
 		t.Fatalf("scope query: %v", recorded[0].query)
 	}
 }
@@ -102,10 +102,10 @@ func TestResourceCommandsRejectUnknownFlags(t *testing.T) {
 	}{
 		{func(c *host, a []string, o, e *bytes.Buffer) int {
 			return runMemories(t.Context(), c, a, strings.NewReader(""), o, e)
-		}, []string{"list", "--zone", "memory", "--scope", "run"}},
+		}, []string{"list", "--zone", "memory", "--scope", "element"}},
 		{func(c *host, a []string, o, e *bytes.Buffer) int {
 			return runKnowledge(t.Context(), c, a, strings.NewReader(""), o, e)
-		}, []string{"list", "--zone", "knowledge", "--scope", "run"}},
+		}, []string{"list", "--zone", "knowledge", "--scope", "element"}},
 	} {
 		client, calls := serving(t, func(request call) *http.Response { t.Fatal("unexpected request"); return nil })
 		var out, errs bytes.Buffer
@@ -130,9 +130,9 @@ func TestCorpusGetMissingEntry(t *testing.T) {
 		refusal string
 		want    string
 	}{
-		{"knowledge", knowledge, []string{"get", "--scope", "run", "--key", "notes"},
+		{"knowledge", knowledge, []string{"get", "--scope", "element", "--key", "notes"},
 			`{"errorCode":"KNOWLEDGE_ENTRY_NOT_FOUND","message":"knowledge entry not found"}`,
-			"knowledge: run/notes: knowledge entry not found"},
+			"knowledge: element/notes: knowledge entry not found"},
 		{"memory", memory, []string{"get", "--scope", "element", "--key", "notes/summary"},
 			`{"errorCode":"MEMORY_NOT_FOUND","message":"memory not found"}`,
 			"memory: element/notes/summary: memory not found"},

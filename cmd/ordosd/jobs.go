@@ -269,7 +269,6 @@ func (p *jobsPort) knowledgeContext(ctx context.Context, attempt workflow.JobRun
 	}
 	result := corpus.JobContext{RunID: attempt.Spec.RunID, Languages: languages, Access: attempt.Spec.Job.Access}
 	result.Element = corpus.Scope{Kind: corpus.ElementScope, Type: attempt.Spec.Element.Type, ID: attempt.Spec.Element.ID}
-	result.Workflow = corpus.Scope{Kind: corpus.WorkflowScope, ID: attempt.Spec.WorkflowID}
 	return result, nil
 }
 

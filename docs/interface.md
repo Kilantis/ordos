@@ -388,9 +388,7 @@ replacement, rename or deletion reaches running jobs at their next read.
 Content → Objects browses project, asset, element, run and workflow objects
 by scope and prefix. The Workflow scope is a workflow's own storage, shared by
 all its runs and versions, chosen among the published workflows or by
-identifier; it needs the `workflows.objects.*` permissions, and
-`workflows.memories.*` and `workflows.knowledge.*` for its memories and
-knowledge. A key and keys beneath that prefix can coexist. Scope and identity
+identifier; it needs the `workflows.objects.*` permissions. A key and keys beneath that prefix can coexist. Scope and identity
 select the collection; permissions control listing, content and label access.
 The description label appears in the list and can be filtered and edited.
 Each object's **…** menu downloads, replaces, describes, renames or deletes it,
@@ -401,17 +399,20 @@ Operator inspection does not grant workers additional access.
 See [object inspection](objects.md#operator-inspection).
 
 Workflow jobs expose Resource access with separate Objects, Knowledge and Memory
-controls. Default displays the effective scopes. Custom scopes replace the
-defaults, including an empty selection that denies access. The `workflow` scope
-is offered for reading and writing each resource but never granted by default:
-a job adds it with custom scopes. Its objects under `workflow/assets/` stay
+controls. Default displays the effective scopes: objects read `project`, `element`,
+`run`, `input` and `assets`; memory reads `project` and `element` and writes
+`element`; knowledge reads `project`. Custom scopes replace the defaults,
+including an empty selection that denies access. Memory and knowledge offer
+only `project` and `element`. The objects `workflow` scope is offered for
+reading and writing but never granted by default: a job adds it with custom
+scopes. Its objects under `workflow/assets/` stay
 read only. The same permissions
 are visible on a job's execution page.
 
 ## Knowledge and memories
 
 Content → Knowledge (`/knowledge`) and Content → Memories are separate screens.
-Both filter by scope (project, element, run or workflow), language, state or indexing state; knowledge also filters
+Both filter by scope (project or element), language, state or indexing state; knowledge also filters
 by source. Search is submitted explicitly; text, vector
 and hybrid modes return excerpts linking to an exact revision and passage. The
 interface defaults to hybrid search; the CLI and API default to vector search.

@@ -33,11 +33,11 @@ workflow:
   access:
     read:
       objects: [project, element, run, input, workflow]
-      memory: [project]
+      memory: [project, element]
       knowledge: [project]
     write:
       objects: [run, element]
-      memory: [project]
+      memory: [element]
       element: true
       entries: true
   runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR

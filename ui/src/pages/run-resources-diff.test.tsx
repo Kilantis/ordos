@@ -201,7 +201,7 @@ function memoryItem(beforeRevision: number): RunActivityItem {
       beforeRevision,
       entry: "mem-1",
       revision: 3,
-      scope: { kind: "run", id: "r" },
+      scope: { kind: "element", type: "issue", id: "r" },
     },
   };
 }

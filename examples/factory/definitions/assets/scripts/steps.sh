@@ -17,7 +17,8 @@ load_intent() {
     load_memories
 }
 
-# load_memories: the agents' memory index into /work/context/memories.txt. When
+# load_memories: the agents' memory index into /work/context/memories.txt, the
+# project notes then this element's notes, one SCOPE/KEY: TITLE line each. When
 # ordos cannot list the memories, the file says so instead of looking empty.
 load_memories() {
     memory.sh list >/work/context/memories.txt && return 0

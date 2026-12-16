@@ -43,6 +43,14 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser",
+          // Chromium takes its default language from the system locale; the
+          // tests read the English interface unless they choose a language.
+          env: {
+            TZ: "Asia/Kolkata",
+            LANG: "en_US.UTF-8",
+            LANGUAGE: "en",
+            LC_ALL: "en_US.UTF-8",
+          },
           fileParallelism: false,
           environment: "node",
           include: ["src/**/*.browser.test.ts"],

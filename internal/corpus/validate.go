@@ -58,10 +58,6 @@ func (s Scope) String() string {
 		return "project"
 	case ElementScope:
 		return "element/" + s.Type + "/" + s.ID
-	case RunScope:
-		return "run/" + s.ID
-	case WorkflowScope:
-		return "workflow/" + s.ID
 	default:
 		return string(s.Kind)
 	}
@@ -73,10 +69,6 @@ func ParseScope(value string) (Scope, error) {
 	switch {
 	case len(p) == 1 && p[0] == "project":
 		s.Kind = ProjectScope
-	case len(p) == 2 && p[0] == "run":
-		s = Scope{Kind: RunScope, ID: p[1]}
-	case len(p) == 2 && p[0] == "workflow":
-		s = Scope{Kind: WorkflowScope, ID: p[1]}
 	case len(p) == 3 && p[0] == "element":
 		s = Scope{Kind: ElementScope, Type: p[1], ID: p[2]}
 	default:
@@ -95,14 +87,6 @@ func (s Scope) Validate() error {
 		if part(s.Type, 20) && part(s.ID, 40) {
 			return nil
 		}
-	case RunScope:
-		if s.Type == "" && part(s.ID, 120) {
-			return nil
-		}
-	case WorkflowScope:
-		if s.Type == "" && workflowID(s.ID) {
-			return nil
-		}
 	}
 	return &ValidationError{Field: "scope", Problem: "invalid scope"}
 }
@@ -113,20 +97,6 @@ func part(value string, limit int) bool {
 	}
 	for _, c := range value {
 		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-			return false
-		}
-	}
-	return true
-}
-
-// workflowID accepts the identifiers workflows are published with: new ones
-// are lowercase slugs, older ones may also use capitals, dots and underscores.
-func workflowID(value string) bool {
-	if value == "" || len(value) > 120 {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
 			return false
 		}
 	}

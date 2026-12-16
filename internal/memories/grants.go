@@ -5,17 +5,17 @@ import (
 	"code.kilantis.com/ordos/internal/objects"
 )
 
-// ResolveAccess binds a job's declared memory scopes to the server-owned run identity.
-func ResolveAccess(access objects.Access, runID string, element, workflow corpus.Scope) (read, write corpus.Filter, err error) {
-	resolve, err := corpus.ScopeResolver(runID, element, workflow)
+// ResolveAccess binds a job's declared memory scopes to the server-owned element identity.
+func ResolveAccess(access objects.Access, element corpus.Scope) (read, write corpus.Filter, err error) {
+	resolve, err := corpus.ScopeResolver(element)
 	if err != nil {
 		return nil, nil, err
 	}
-	read, err = resolve(objects.ReadScopes(access.Read.Memory, objects.KnowledgeScopes()))
+	read, err = resolve(objects.ReadScopes(access.Read.Memory, objects.MemoryReadScopes()))
 	if err != nil {
 		return nil, nil, err
 	}
-	write, err = resolve(access.Write.Memory)
+	write, err = resolve(objects.ReadScopes(access.Write.Memory, objects.MemoryWriteScopes()))
 	if err != nil {
 		return nil, nil, err
 	}

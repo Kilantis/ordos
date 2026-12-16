@@ -68,13 +68,13 @@ function wrapper({ children }: { children: ReactNode }) {
 for (const resource of ["knowledge", "memories"] as const) {
   const entries = resource === "knowledge" ? "knowledge entries" : "memories";
   test(`${resource} citation actions use the loaded entry's owner and key`, async () => {
-    state.permissions = [`${resource}.get`, `workflows.${resource}.include`];
+    state.permissions = [`${resource}.get`, `elements.${resource}.include`];
     state.result = {
       ok: true,
       etag: '"entry-2"',
       value: {
         id: "entry", key: "renamed", title: "Renamed entry", revision: 2,
-        scope: { kind: "workflow", id: "build" }, state: "excluded",
+        scope: { kind: "element", type: "issue", id: "build" }, state: "excluded",
         mediaType: "text/plain", createdAt: "2026-09-20T00:00:00Z",
         updatedAt: "2026-09-20T00:00:00Z", updatedBy: "operator",
         content: { id: "entry", revision: 2, offset: 0, totalBytes: 0, content: "" },
@@ -90,7 +90,7 @@ for (const resource of ["knowledge", "memories"] as const) {
     fireEvent.click(screen.getByRole("button", { name: resource === "knowledge" ? "Knowledge entry actions" : "Memory actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Include" }));
     await waitFor(() => expect(change).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: "workflow", workflowId: "build" }),
+      expect.objectContaining({ scope: "element", elementType: "issue", elementId: "build" }),
       "renamed", '"entry-2"', "include",
     ));
   });
@@ -203,7 +203,7 @@ test("the French memory list hint names the project scope", () => {
   state.permissions = ["project.memories.list"];
   render(<Memories filters={{}} />, { wrapper });
   expect(
-    screen.getByText(/dans leur portée : projet, élément ou run\./),
+    screen.getByText(/dans leur portée : projet ou élément\./),
   ).toBeTruthy();
 });
 

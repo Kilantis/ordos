@@ -21,27 +21,27 @@ Each entry belongs to a scope and has a key within it.
 
 | Scope | Lives for | Typical memory | Typical knowledge |
 |---|---|---|---|
-| `run` | One run, every step and retry | What a step verified, where results are | Material fetched for this run only |
-| `element` | One element, such as `intent/rooms-12`, across runs | Decisions on this item and their reasons, open points, what a reviewer asked | Documents attached to the item |
-| `workflow` | One workflow, across its runs | Lessons specific to this workflow | Reference material for this workflow |
+| `element` | One element, such as `intent/rooms-12`, across runs | What a step verified, where results are; decisions on this item and their reasons, open points, what a reviewer asked | Documents attached to the item |
 | `project` | The whole project | Habits and conventions for all future work | The repository guide and docs, delivered changes |
 
-A job names only the scope kind. ordos binds `run`, `element` and `workflow`
-to the job's own run, so a job cannot reach another element's entries.
+An element memory is identified by its element, for example `intent/rooms-12`
+or `brainstorm/…`. A job names only the scope kind. ordos binds `element` to
+the element of the job's run, so a job cannot reach another element's entries.
 
-By default, a job reads the `project`, `element` and `run` scopes of both
-resources and writes none. Declare other access in the job's `access`:
+By default, a job reads project and element memories and project knowledge,
+and writes element memories. Spelled out in the job's `access`, the default is:
 
 ```yaml
 access:
   read:
-    memory: [project, element, run, workflow]
+    memory: [project, element]
     knowledge: [project]
   write:
-    memory: [element, project]
+    memory: [element]
 ```
 
-See [Resource access and job context](formats.md#resource-access-and-job-context).
+A declared list replaces the default for that resource and direction; `[]`
+denies it. Memory and knowledge accept only `project` and `element`. See [Resource access and job context](formats.md#resource-access-and-job-context).
 
 ## Memory
 
@@ -54,8 +54,10 @@ every agent step for this.
 
 Good practice:
 
-- Read before acting: list the project's habits, read the element's and run's
-  notes, search when the subject may have been met elsewhere.
+- Read before acting: list the project's habits, read the element's notes,
+  search when the subject may have been met elsewhere.
+- Record what the next agent on the item needs in element memory: what was
+  verified, where results are, decisions and open points.
 - Update an entry rather than adding a near-duplicate. Updates carry the ETag
   of the revision read; a conflict means someone else changed it, so read
   again and merge.
@@ -81,14 +83,15 @@ repository's `AGENTS.md` or a skill. See
 
 ### Consolidating memory
 
-Notes written during many runs accumulate overlaps and outdated advice. A
-workflow can consolidate them: read the memories an item produced, merge them
-into the project's habits, and withdraw what no longer applies. The factory
-example's `dreaming` workflow runs after each delivery as a successor run. It
-uses its own concurrency group, so only one consolidation rewrites the shared
-memory at a time. Other workflows can still write the same keys meanwhile: the
-consolidation updates each entry with the ETag it read, and on a conflict
-reads it again and merges.
+Element notes accumulate overlaps, and some of them hold for every item. A
+consolidation workflow promotes them: it reads an element's notes, merges what
+applies beyond the item into the project's habits, and withdraws the element
+notes it consolidated. The factory example's `dreaming` workflow runs after
+each delivery as a successor run on the same element, reading and writing
+project and element memory. It uses its own concurrency group, so only one
+consolidation rewrites the shared memory at a time. Other workflows can still
+write the same keys meanwhile: the consolidation updates each entry with the
+ETag it read, and on a conflict reads it again and merges.
 
 ## Knowledge
 

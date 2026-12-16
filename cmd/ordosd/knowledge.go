@@ -23,17 +23,17 @@ func (p *corpusPort) OpenKnowledge(ctx context.Context, caller access.Caller, jo
 		has := caller.Holds
 		// Routes check permissions for the requested scope first.
 		// The service then checks which operations the caller may perform.
-		canRead := has(access.KnowledgeGet) || has(access.KnowledgeRevisionsGet) || has(access.ProjectKnowledgeGet) || has(access.ElementsKnowledgeGet) || has(access.RunsKnowledgeGet) || has(access.WorkflowsKnowledgeGet) ||
-			has(access.ProjectKnowledgeIndexGet) || has(access.ElementsKnowledgeIndexGet) || has(access.RunsKnowledgeIndexGet) || has(access.WorkflowsKnowledgeIndexGet) ||
-			has(access.ProjectKnowledgePassagesGet) || has(access.ElementsKnowledgePassagesGet) || has(access.RunsKnowledgePassagesGet) || has(access.WorkflowsKnowledgePassagesGet) ||
-			has(access.ProjectKnowledgeRevisionsGet) || has(access.ElementsKnowledgeRevisionsGet) || has(access.RunsKnowledgeRevisionsGet) || has(access.WorkflowsKnowledgeRevisionsGet) ||
+		canRead := has(access.KnowledgeGet) || has(access.KnowledgeRevisionsGet) || has(access.ProjectKnowledgeGet) || has(access.ElementsKnowledgeGet) ||
+			has(access.ProjectKnowledgeIndexGet) || has(access.ElementsKnowledgeIndexGet) ||
+			has(access.ProjectKnowledgePassagesGet) || has(access.ElementsKnowledgePassagesGet) ||
+			has(access.ProjectKnowledgeRevisionsGet) || has(access.ElementsKnowledgeRevisionsGet) ||
 			has(access.KnowledgeLookup) || has(access.KnowledgeSearch) ||
 			has(access.RunsActivityList) || has(access.RunsActivityKnowledgeGet)
-		canList := has(access.ProjectKnowledgeList) || has(access.ElementsKnowledgeList) || has(access.RunsKnowledgeList) || has(access.WorkflowsKnowledgeList) ||
+		canList := has(access.ProjectKnowledgeList) || has(access.ElementsKnowledgeList) ||
 			has(access.IndexesKnowledgeGet)
-		canDelete := has(access.ProjectKnowledgeDelete) || has(access.ElementsKnowledgeDelete) || has(access.RunsKnowledgeDelete) || has(access.WorkflowsKnowledgeDelete)
-		canExclude := has(access.ProjectKnowledgeExclude) || has(access.ElementsKnowledgeExclude) || has(access.RunsKnowledgeExclude) || has(access.WorkflowsKnowledgeExclude) ||
-			has(access.ProjectKnowledgeInclude) || has(access.ElementsKnowledgeInclude) || has(access.RunsKnowledgeInclude) || has(access.WorkflowsKnowledgeInclude)
+		canDelete := has(access.ProjectKnowledgeDelete) || has(access.ElementsKnowledgeDelete)
+		canExclude := has(access.ProjectKnowledgeExclude) || has(access.ElementsKnowledgeExclude) ||
+			has(access.ProjectKnowledgeInclude) || has(access.ElementsKnowledgeInclude)
 		authority.Operator = &knowledge.OperatorRights{
 			List: canList, Read: canRead,
 			Delete: canDelete, Exclude: canExclude,
@@ -44,8 +44,8 @@ func (p *corpusPort) OpenKnowledge(ctx context.Context, caller access.Caller, jo
 		if err != nil {
 			return api.KnowledgeSession{}, err
 		}
-		authority = knowledge.Access{Actor: attempt, Job: attempt, RunID: captured.RunID, Element: captured.Element, Workflow: captured.Workflow, Languages: captured.Languages}
-		authority.Read, authority.Write, err = knowledge.ResolveAccess(captured.Access, captured.RunID, captured.Element, captured.Workflow)
+		authority = knowledge.Access{Actor: attempt, Job: attempt, RunID: captured.RunID, Element: captured.Element, Languages: captured.Languages}
+		authority.Read, authority.Write, err = knowledge.ResolveAccess(captured.Access, captured.Element)
 		if err != nil {
 			return api.KnowledgeSession{}, err
 		}

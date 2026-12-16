@@ -59,17 +59,17 @@ func TestActivityVersions(t *testing.T) {
 	}
 }
 
-func TestActivityWorkflowScope(t *testing.T) {
-	s := open(t, filepath.Join(t.TempDir(), "workflow.db"))
+func TestActivityElementScope(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "element.db"))
 	writer := s.WithActor("run", "job")
-	for _, scope := range []corpus.Scope{{Kind: corpus.ProjectScope}, {Kind: corpus.RunScope, ID: "run"}, {Kind: corpus.WorkflowScope, ID: "Workflow_A"}, {Kind: corpus.WorkflowScope, ID: "other"}} {
+	for _, scope := range []corpus.Scope{{Kind: corpus.ProjectScope}, {Kind: corpus.ElementScope, Type: "intent", ID: "one"}, {Kind: corpus.ElementScope, Type: "intent", ID: "other"}} {
 		id := identity("notes")
 		id.Scope = scope
 		if _, err := writer.Create(t.Context(), id, publication("text"), "job"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	query := memories.ActivityQuery{RunID: "run", Scope: corpus.WorkflowScope, Limit: 1}
+	query := memories.ActivityQuery{RunID: "run", Scope: corpus.ElementScope, Limit: 1}
 	seen := map[string]bool{}
 	for {
 		page, err := s.Activity(t.Context(), query)
@@ -77,7 +77,7 @@ func TestActivityWorkflowScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, item := range page.Items {
-			if item.Scope.Kind != corpus.WorkflowScope || seen[item.Scope.ID] {
+			if item.Scope.Kind != corpus.ElementScope || seen[item.Scope.ID] {
 				t.Fatalf("unexpected activity: %+v", item)
 			}
 			seen[item.Scope.ID] = true
@@ -87,8 +87,8 @@ func TestActivityWorkflowScope(t *testing.T) {
 		}
 		query.Cursor = page.Next
 	}
-	if len(seen) != 2 || !seen["Workflow_A"] || !seen["other"] {
-		t.Fatalf("workflow activity: %v", seen)
+	if len(seen) != 2 || !seen["one"] || !seen["other"] {
+		t.Fatalf("element activity: %v", seen)
 	}
 	query.RunID, query.Cursor = "another-run", ""
 	page, err := s.Activity(t.Context(), query)

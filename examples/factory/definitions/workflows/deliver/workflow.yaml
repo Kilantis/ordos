@@ -33,10 +33,11 @@ workflow:
   access:
     read:
       objects: [project, element, run, input, workflow]
-      memory: [project]
+      memory: [project, element]
       knowledge: [project]
     write:
       objects: [run, element, output]
+      memory: [element]
       knowledge: [project]
       element: true
       entries: true

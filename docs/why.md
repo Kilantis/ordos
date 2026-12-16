@@ -14,7 +14,7 @@ runs those steps as shared workflows on a server, one per project.
 | Attention | An agent waits for its developer's answers. Following several in parallel means picking up each thread again with every reply. | The task is written once. The workflow runs its steps, and people step in at declared points: a state change, a comment, an entry awaiting their approval. |
 | Consistency | Prompts and checks can vary from one developer to the next, even with the same tools. | Every element goes through the same steps and checks. Each project declares its own workflows. |
 | Cost | Model choice and consumption can vary by developer and are not collected in one place. | Jobs report token usage per model. ordos totals it per run, element and period, with the prices in effect at the time. |
-| Learning | Each machine keeps its own history, so a pitfall found once may be found again. | Agents keep notes in shared memories, scoped to a run, an element, a workflow or the project. People read, correct or exclude them. |
+| Learning | Each machine keeps its own history, so a pitfall found once may be found again. | Agents keep notes in shared memories, scoped to an element or the project. People read, correct or exclude them. |
 | Access | The agent uses the developer's credentials and network access. A session leaves code behind, but not a record of what was checked or with which model. | Each job attempt runs in its own container with the secrets and resource scopes it declares. The run keeps its definitions version, logs and usage. |
 
 ## What stays on the workstation

@@ -12,13 +12,10 @@ type ScopeKind string
 const (
 	ProjectScope ScopeKind = "project"
 	ElementScope ScopeKind = "element"
-	RunScope     ScopeKind = "run"
-	// WorkflowScope belongs to one workflow, across its runs and versions.
-	WorkflowScope ScopeKind = "workflow"
 )
 
 type Scope struct {
-	Kind ScopeKind `json:"kind" enum:"project,element,run,workflow"`
+	Kind ScopeKind `json:"kind" enum:"project,element"`
 	Type string    `json:"type,omitempty"`
 	ID   string    `json:"id,omitempty"`
 }

@@ -34,6 +34,7 @@ import { Note } from "../parts/note";
 import { Pill, stateName } from "../parts/pill";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
+import { defaultScopes } from "./job-access";
 import { groupCommandLogs } from "./job-log";
 import type { CommandLog } from "./job-log";
 import {
@@ -339,11 +340,11 @@ function effectiveAccess(
   job: import("../api/api").WorkflowJob,
   canOutput: boolean,
 ) {
-  const scopes = ["project", "element", "run"];
   const read = {
-    objects: job.access?.read?.objects ?? [...scopes, "input", "assets"],
-    memory: job.access?.read?.memory ?? scopes,
-    knowledge: job.access?.read?.knowledge ?? scopes,
+    objects: job.access?.read?.objects ?? defaultScopes("objects", "read"),
+    memory: job.access?.read?.memory ?? defaultScopes("memory", "read"),
+    knowledge:
+      job.access?.read?.knowledge ?? defaultScopes("knowledge", "read"),
     secrets: [
       ...new Set([
         ...(job.access?.read?.secrets ?? []),
@@ -370,11 +371,12 @@ function effectiveAccess(
     ],
   };
   const write = {
-    objects: (job.access?.write?.objects ?? []).filter(
-      (scope) => scope !== "output" || canOutput,
-    ),
-    memory: job.access?.write?.memory ?? [],
-    knowledge: job.access?.write?.knowledge ?? [],
+    objects: (
+      job.access?.write?.objects ?? defaultScopes("objects", "write")
+    ).filter((scope) => scope !== "output" || canOutput),
+    memory: job.access?.write?.memory ?? defaultScopes("memory", "write"),
+    knowledge:
+      job.access?.write?.knowledge ?? defaultScopes("knowledge", "write"),
   };
   return { read, write };
 }

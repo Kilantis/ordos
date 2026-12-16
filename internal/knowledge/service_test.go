@@ -14,10 +14,10 @@ func TestServiceScopesAndKeys(t *testing.T) {
 		Read: corpus.Filter{
 			{Scope: element, Keys: []string{"summary"}},
 			{Scope: element, Keys: []string{"design"}},
-			{Scope: corpus.Scope{Kind: corpus.RunScope, ID: "own-run"}},
+			{Scope: corpus.Scope{Kind: corpus.ProjectScope}},
 		},
 	}, nil)
-	for _, kind := range []corpus.ScopeKind{corpus.ElementScope, corpus.RunScope} {
+	for _, kind := range []corpus.ScopeKind{corpus.ElementScope} {
 		scope, err := service.ResolveScope(corpus.Scope{Kind: kind})
 		if err != nil || scope.ID == "" {
 			t.Fatalf("resolve %s: %+v, %v", kind, scope, err)
@@ -39,7 +39,6 @@ func TestServiceScopesAndKeys(t *testing.T) {
 		{{AllScopes: true}},
 		{{Scope: corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "other"}}},
 		{{Scope: element, Keys: []string{"secret"}}},
-		{{Scope: corpus.Scope{Kind: corpus.RunScope, ID: "other-run"}}},
 	} {
 		if _, err := service.Filter(requested, nil, false); !errors.Is(err, corpus.ErrForbidden) {
 			t.Fatalf("filter %+v: %v", requested, err)
@@ -54,7 +53,7 @@ func TestServiceScopesAndKeys(t *testing.T) {
 func TestOperatorKnowledgePermissions(t *testing.T) {
 	service := NewService(nil, Access{Operator: &OperatorRights{List: true}}, nil)
 	filter, err := service.Filter(nil, nil, true)
-	if err != nil || !filter.Allows(corpus.Scope{Kind: corpus.RunScope, ID: "any"}, "summary") {
+	if err != nil || !filter.Allows(corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "any"}, "summary") {
 		t.Fatalf("operator listing: %+v, %v", filter, err)
 	}
 	if _, err = service.Filter(nil, nil, false); !errors.Is(err, corpus.ErrForbidden) {

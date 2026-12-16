@@ -212,8 +212,6 @@ export function Knowledge({ filters }: { filters: KnowledgeFilters }) {
               scope: next.scope as KnowledgeFilters["scope"],
               elementType: next.elementType,
               elementId: next.elementId,
-              runId: next.runId,
-              workflowId: next.workflowId,
             },
           })
         }

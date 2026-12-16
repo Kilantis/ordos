@@ -21,12 +21,13 @@ access:
 | Resource | Default read | Default write | Also declarable |
 |---|---|---|---|
 | `objects` | `project`, `element`, `run`, `input`, `assets` | None | `workflow` (read and write), `output` (write) |
-| `memory` | `project`, `element`, `run` | None | `workflow` |
-| `knowledge` | `project`, `element`, `run` | None | `workflow` |
+| `memory` | `project`, `element` | `element` | `project` (write) |
+| `knowledge` | `project` | None | `element` (read), `project` and `element` (write) |
 
-An explicit list replaces the default. `[]` denies the operation. `element`,
-`run` and `workflow` always mean this job's own element, run and workflow; the
-worker cannot name a neighbour's identity. Writes do not imply reads. A job can
+An explicit list replaces the default. `[]` denies the operation. Memory and
+knowledge have only the `project` and `element` scopes. `element`, `run` and
+`workflow` always mean this job's own element, run and workflow; the worker
+cannot name a neighbour's identity. Writes do not imply reads. A job can
 list elements without gaining access to their resources.
 
 `workflow` is never granted by default: a job declares it to read or write it.
@@ -459,7 +460,7 @@ browsing adds no worker activity.
 `GET /api/v1/runs/{run}/activity` requires `runs.activity.list`. Filters:
 
 - `resource`: `objects`, `knowledge` or `memories`.
-- `scope`: project, element, run or workflow; input, output and assets select objects.
+- `scope`: project or element for any resource; run, workflow, input, output and assets select objects.
 - `jobRunId`, `stepEntry` (one passage, including retries), `direction` (read/write).
 - `key` (exact match), `q` (case-insensitive key substring).
 - `entryId`: one knowledge entry's or memory's operations; `objectId`: one object's operations.

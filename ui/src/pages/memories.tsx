@@ -214,8 +214,6 @@ export function Memories({ filters }: { filters: MemoryFilters }) {
               scope: next.scope as MemoryFilters["scope"],
               elementType: next.elementType,
               elementId: next.elementId,
-              runId: next.runId,
-              workflowId: next.workflowId,
             },
           })
         }
@@ -596,7 +594,7 @@ const messages = defineMessages({
       `No memories in ${location}${filtered ? " match these filters" : ""}.`,
     clearFilters: "Clear filters",
     emptyHint:
-      "Memories saved by workflows or created here appear in their project, element or run scope.",
+      "Memories saved by workflows or created here appear in their project or element scope.",
     pages: "Memory pages",
     results: "Search results",
     searching: "Searching memories…",
@@ -650,7 +648,7 @@ const messages = defineMessages({
       `Aucune mémoire dans ${location}${filtered ? " ne correspond à ces filtres" : ""}.`,
     clearFilters: "Effacer les filtres",
     emptyHint:
-      "Les mémoires enregistrées par les workflows ou créées ici apparaissent dans leur portée : projet, élément ou run.",
+      "Les mémoires enregistrées par les workflows ou créées ici apparaissent dans leur portée : projet ou élément.",
     pages: "Pages de mémoires",
     results: "Résultats de recherche",
     searching: "Recherche dans les mémoires…",

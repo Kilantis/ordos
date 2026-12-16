@@ -204,13 +204,13 @@ func TestJob_JSON(t *testing.T) {
 				MaxRetryDelay: 5 * time.Minute,
 				MaskValues:    []string{"s3cret"},
 			},
-			want: `{"context":{"runId":"run-one","element":{"kind":""},"workflow":{"kind":""},"languages":{"exchange":"en","documentation":"en","additional":[]},"access":{}},"name":"build","attempt":2,"started":"2026-03-04T05:06:07Z","commands":["go build ./..."],` +
+			want: `{"context":{"runId":"run-one","element":{"kind":""},"languages":{"exchange":"en","documentation":"en","additional":[]},"access":{}},"name":"build","attempt":2,"started":"2026-03-04T05:06:07Z","commands":["go build ./..."],` +
 				`"maxRetryDelay":300000000000,"maskValues":["s3cret"]}`,
 		},
 		{
 			name: "empty job",
 			job:  protocol.Job{Name: "build", Attempt: 1, Started: began, MaxRetryDelay: time.Minute},
-			want: `{"context":{"runId":"","element":{"kind":""},"workflow":{"kind":""},"languages":{"exchange":"","documentation":"","additional":null},"access":{}},"name":"build","attempt":1,"started":"2026-03-04T05:06:07Z","maxRetryDelay":60000000000}`,
+			want: `{"context":{"runId":"","element":{"kind":""},"languages":{"exchange":"","documentation":"","additional":null},"access":{}},"name":"build","attempt":1,"started":"2026-03-04T05:06:07Z","maxRetryDelay":60000000000}`,
 		},
 	}
 

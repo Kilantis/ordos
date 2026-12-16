@@ -7,8 +7,6 @@ export interface EntryLocation {
   scope?: Scope["kind"];
   elementType?: string;
   elementId?: string;
-  runId?: string;
-  workflowId?: string;
 }
 
 export function entryScope(location: EntryLocation): Scope | undefined {
@@ -16,14 +14,7 @@ export function entryScope(location: EntryLocation): Scope | undefined {
   return {
     kind: location.scope,
     type: location.scope === "element" ? location.elementType : undefined,
-    id:
-      location.scope === "element"
-        ? location.elementId
-        : location.scope === "run"
-          ? location.runId
-          : location.scope === "workflow"
-            ? location.workflowId
-            : undefined,
+    id: location.scope === "element" ? location.elementId : undefined,
   };
 }
 
@@ -33,8 +24,6 @@ export function locationOfScope(scope: Scope): EntryLocation {
     scope: scope.kind,
     elementType: scope.kind === "element" ? scope.type : undefined,
     elementId: scope.kind === "element" ? scope.id : undefined,
-    runId: scope.kind === "run" ? scope.id : undefined,
-    workflowId: scope.kind === "workflow" ? scope.id : undefined,
   };
 }
 
@@ -44,10 +33,6 @@ export function scopePath(location: EntryLocation): string {
   switch (location.scope) {
     case "element":
       return `/elements/${encodeURIComponent(location.elementType ?? "")}/${encodeURIComponent(location.elementId ?? "")}`;
-    case "run":
-      return `/runs/${encodeURIComponent(location.runId ?? "")}`;
-    case "workflow":
-      return `/workflows/${encodeURIComponent(location.workflowId ?? "")}`;
     default:
       return "/project";
   }

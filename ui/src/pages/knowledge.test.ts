@@ -29,18 +29,18 @@ test("a long preview stops on a word and says it continues", () => {
   expect(preview).not.toContain("sente…");
 });
 
-test("entry scopes distinguish project, element and run", () => {
+test("entry scopes distinguish project and element", () => {
   expect(scopeLabel({ kind: "project" })).toBe("Project");
   expect(scopeLabel({ kind: "element", type: "intent", id: "42" })).toBe(
     "intent 42",
   );
-  expect(scopeLabel({ kind: "run", id: "r1" })).toBe("Run r1");
 });
 
 test("search prefixes replace the previous mode and preserve location filters", () => {
   const filters = {
-    scope: "run" as const,
-    runId: "r1",
+    scope: "element" as const,
+    elementType: "intent",
+    elementId: "42",
     q: "proxy",
     mode: "hybrid" as const,
   };
@@ -50,8 +50,9 @@ test("search prefixes replace the previous mode and preserve location filters", 
     { field: "language", value: "en" },
   ]);
   expect(next).toMatchObject({
-    scope: "run",
-    runId: "r1",
+    scope: "element",
+    elementType: "intent",
+    elementId: "42",
     q: "timeout",
     mode: "text",
     language: "en",
@@ -64,6 +65,6 @@ test("search prefixes replace the previous mode and preserve location filters", 
     q: undefined,
     mode: undefined,
     language: undefined,
-    runId: "r1",
+    elementId: "42",
   });
 });
