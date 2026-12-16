@@ -39,11 +39,12 @@ workflow:
       memory: [project]
       element: true
       entries: true
+  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 prompts:
   dream: {file: prompts/dream.md}
 steps:
   - name: dream
-    jobs: [dream]
+    jobs: [dream]      
 jobs:
   dream:
     timeout: 12m
@@ -56,7 +57,7 @@ jobs:
           if [ -n "$number" ]; then forge.py review-notes "$REPOSITORY" "$number" >/work/context/review-notes.md; else echo "No pull request." >/work/context/review-notes.md; fi
           memory.sh dump /work/context/memories || { echo "The memories could not be read; nothing to consolidate safely." >&2; exit 1; }
           ls /work/context/memories
-      - agent: agent.sh "$MODEL"
+      - agent: code-agent.sh  "$MODEL"
         input: stdin
         prompt: {prompt: dream}
       - run: |

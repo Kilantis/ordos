@@ -33,6 +33,7 @@ services:
     environment:
       <<: *addresses
       FACTORY_PASSWORD: ${FACTORY_PASSWORD:-}
+      CLAUDE_CONFIG_DIR: ${CLAUDE_CONFIG_DIR:-}
     volumes:
       - secrets:/run/factory
       - ./setup/setup.py:/opt/factory/setup.py:ro

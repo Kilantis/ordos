@@ -27,9 +27,11 @@ workflow:
       knowledge: [project]
     write:
       knowledge: [project]
+  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 steps:
   - name: publish
     jobs: [publish]
+
 jobs:
   publish:
     commands:

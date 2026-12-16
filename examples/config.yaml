@@ -47,12 +47,12 @@ driver:
     # network: ordos       # Existing network for job containers
     # socket: /var/run/docker.sock    # Docker daemon socket
     # labels: {team: example}         # Additional container labels
-    # tags:                           # Adapter settings selected by job runnerTags
-    #   claude:
-    #     mounts:
-    #       - source: /srv/ordos/auth/claude  # Path on the Docker daemon host
-    #         target: /home/agent/.claude
-    #         readOnly: false
+    tags:                           # Adapter settings selected by job runnerTags
+      localclaude:
+        mounts:
+          - source: /home/dthery/.claude-kilantis  # Path on the Docker daemon host
+            target: /home/agent/.claude
+            readOnly: false
 # Replace docker with kubernetes:
 #  kubernetes:
 #    kubeconfig: /etc/ordos/kubeconfig    # Omit for in-cluster credentials

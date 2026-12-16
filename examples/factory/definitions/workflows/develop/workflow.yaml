@@ -39,6 +39,7 @@ workflow:
       memory: [project]
       element: true
       entries: true
+  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 prompts:
   develop: {file: prompts/develop.md}
   fix: {file: prompts/fix.md}

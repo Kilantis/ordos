@@ -40,13 +40,14 @@ workflow:
       knowledge: [project]
       element: true
       entries: true
+  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 steps:
   - name: deliver
     jobs: [deliver]
     transitions:
       # Once delivered, the factory consolidates what it learned on this intent.
       - {on: delivered, workflow: dreaming}
-      - {on: stopped, end: true}
+      - {on: stopped, end: true} 
 jobs:
   deliver:
     timeout: 30m

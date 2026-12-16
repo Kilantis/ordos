@@ -44,12 +44,14 @@ workflow:
       memory: [project]
       element: true
       entries: true
+  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 prompts:
   answer: {file: prompts/answer.md}
   fix: {file: prompts/fix.md}
 steps:
   - name: answer
     jobs: [answer]
+
 jobs:
   answer:
     timeout: 50m

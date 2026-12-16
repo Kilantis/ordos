@@ -40,6 +40,7 @@ workflow:
       memory: [project]
       element: true
       entries: true
+  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 prompts:
   refine: {file: prompts/refine.md}
 steps:
@@ -54,7 +55,7 @@ jobs:
       - run: load_intent && memory.sh entries >/work/context/knowledge.txt && board.py intents >/work/context/intents.txt
       - run: show_intent "Refinement" && ordosw usage --count refinements=1 >/dev/null
       - run: clone && cd /work/src
-      - agent: agent.sh "$MODEL"
+      - agent: code-agent.sh  "$MODEL"
         input: stdin
         prompt: [{prompt: refine}, {prompt: memory}]
       - run: |

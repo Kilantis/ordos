@@ -1,9 +1,15 @@
 #!/bin/sh
 # Run Claude Code on the prompt read from standard input, in the current
-# directory, through OpenRouter, and report its token consumption to ordos with
-# ordosw when it is on the PATH. MODEL is an OpenRouter model id such as
-# anthropic/claude-sonnet-5.5; OPENROUTER_API_KEY holds the key. Background
-# calls use MODEL too unless ANTHROPIC_DEFAULT_HAIKU_MODEL names another id.
+# directory, and report its token consumption to ordos with ordosw when it is
+# on the PATH. MODEL is an OpenRouter model id such as
+# anthropic/claude-sonnet-5.5. Background calls use MODEL too unless
+# ANTHROPIC_DEFAULT_HAIKU_MODEL names another id.
+#
+# When the job mounts a logged-in Claude Code configuration at ~/.claude (the
+# localclaude runner tag with CLAUDE_CONFIG_DIR set), Claude Code uses that account
+# directly: MODEL becomes the Anthropic id, anthropic/claude-sonnet-5.5 becoming
+# claude-sonnet-5-5. Otherwise it goes through OpenRouter with the key in
+# OPENROUTER_API_KEY.
 # Usage: code-agent.sh MODEL [--continue]
 # --continue resumes the previous conversation in this directory, keeping its
 # context. When Claude Code fails, for example on a provider error, the
@@ -12,13 +18,19 @@
 set -u
 model="${1:?usage: code-agent.sh MODEL [--continue]}"
 shift
-: "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not set}"
 mkdir -p "$HOME/.agent"
 prompt=$(cat)
 
-export ANTHROPIC_BASE_URL=https://openrouter.ai/api
-export ANTHROPIC_AUTH_TOKEN="$OPENROUTER_API_KEY"
-export ANTHROPIC_API_KEY=""
+if [ -f "$HOME/.claude/.credentials.json" ]; then
+    echo "Claude Code uses the account mounted at $HOME/.claude." >&2
+    model=$(printf '%s' "$model" | sed -e 's|^anthropic/||' -e 's|\.|-|g')
+    unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+else
+    : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not set}"
+    export ANTHROPIC_BASE_URL=https://openrouter.ai/api
+    export ANTHROPIC_AUTH_TOKEN="$OPENROUTER_API_KEY"
+    export ANTHROPIC_API_KEY=""
+fi
 export ANTHROPIC_MODEL="$model"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$model"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$model"
