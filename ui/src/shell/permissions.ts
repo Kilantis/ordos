@@ -1,4 +1,4 @@
-import { identity } from "../api/api";
+import { identity, roles } from "../api/api";
 import { useApiQuery } from "./queries";
 
 export function usePermissions() {
@@ -7,6 +7,14 @@ export function usePermissions() {
     answer === undefined
       ? undefined
       : answer.ok && (answer.value.permissions ?? []).includes(permission);
+}
+
+// The role catalog, read only with iam.roles.list. `allowed` is undefined until
+// the identity is read; `answer` is withheld unless allowed, even when cached.
+export function useRoleCatalog() {
+  const allowed = usePermissions()("iam.roles.list");
+  const answer = useApiQuery(["roles"], roles, () => false, !allowed);
+  return { allowed, answer: allowed ? answer : undefined };
 }
 
 // The signed-in identity, as the server names it in draft authors and

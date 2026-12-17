@@ -71,7 +71,7 @@ Permissions are not inferred from the HTTP method.
 
 `mount` records the permission on the operation; `operatorGuard` authenticates
 and checks it before the handler runs. `mountAuthenticated` requires identity
-only, for operations such as reading one's own account or the role catalog.
+only, for operations such as reading one's own account or the permission catalog.
 Worker routes instead enforce the authenticated execution and captured job access.
 
 Cookie-authenticated requests using methods other than GET, HEAD and OPTIONS
@@ -623,7 +623,7 @@ characters; details, notes and comments at most 500. An element holds at most
 | `POST /auth/renew` | Renew a browser session. | *(authenticated)* |
 | `POST /auth/logout` | Log out. | *(authenticated)* |
 | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` | List/revoke the caller's own sessions. | *(authenticated)* |
-| `GET /iam/roles`, `GET /iam/roles/{name}` | Read builtin/custom role descriptors. | *(authenticated)* |
+| `GET /iam/roles`, `GET /iam/roles/{name}` | Read builtin/custom role descriptors. | `iam.roles.list` |
 | `GET /iam/permissions` | Read the full permission catalog with descriptions. | *(authenticated)* |
 | `PUT /iam/roles/{name}` | Create (`?allowMissing=true` required) or replace a custom role, within the caller's own ceiling. | `iam.roles.update` |
 | `DELETE /iam/roles/{name}` | Delete a custom role not currently assigned. | `iam.roles.delete` |

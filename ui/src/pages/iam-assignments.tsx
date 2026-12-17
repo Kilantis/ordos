@@ -1,4 +1,4 @@
-import { usePermissions } from "../shell/permissions";
+import { usePermissions, useRoleCatalog } from "../shell/permissions";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Table } from "../../../design-system/src/components/Table";
 import { Menu } from "../../../design-system/src/components/Menu";
@@ -18,7 +18,6 @@ import {
   createBinding,
   deleteBinding,
   putBinding,
-  roles as fetchRoles,
 } from "../api/api";
 import type { Binding, Federation } from "../api/api";
 import { errorMessage } from "../api/errors";
@@ -73,7 +72,7 @@ function principalLabel(
   return `${name} (${attribute}=${value})`;
 }
 
-const assignmentFilterFields = (roleNames: string[]) => {
+const assignmentFilterFields = (roleNames?: string[]) => {
   const text = messages[currentLanguage()];
   return [
     {
@@ -85,7 +84,7 @@ const assignmentFilterFields = (roleNames: string[]) => {
     {
       key: "role",
       label: text.role,
-      options: roleNames.map((name) => ({ value: name, label: name })),
+      options: roleNames?.map((name) => ({ value: name, label: name })),
     },
   ];
 };
@@ -114,10 +113,10 @@ export function Assignments(): ReactElement {
       ),
     () => false,
   );
-  const rolesAnswer = useApiQuery(["roles"], fetchRoles, () => false);
+  const { answer: rolesAnswer } = useRoleCatalog();
   const roleNames = rolesAnswer?.ok
     ? rolesAnswer.value.map((one) => one.name).sort()
-    : [];
+    : undefined;
   const federationsAnswer = useApiQuery(
     ["federations-all"],
     allFederations,

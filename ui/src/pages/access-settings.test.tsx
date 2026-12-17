@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import type { CredentialsSection, IamSection } from "./access-settings";
 import { Credentials, IAM } from "./access-settings";
+import { Navigation } from "../shell/navigation";
 import { withRouter } from "../testing/router";
 
 // jsdom does not implement the modal dialog the drawer opens.
@@ -265,8 +266,51 @@ const permissionsFixture = [
   },
 ];
 
+const roleEditor = { permissions: ["iam.roles.list", "iam.roles.update"] };
+
+test("the Roles link and direct page require iam.roles.list", async () => {
+  const calls = server({
+    "GET /api/v1/auth/me": { id: "alice", permissions: ["iam.roles.update"] },
+  });
+  const client = draw(
+    <>
+      <Navigation path="/iam/roles" />
+      <IAM section="roles" />
+    </>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "You do not have permission to view roles",
+  );
+  expect(screen.getByRole("link", { name: "Users" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Roles" })).toBeNull();
+  expect(calls.some((call) => call.path.startsWith("/api/v1/iam/"))).toBe(false);
+  client.clear();
+});
+
+test("iam.roles.list alone opens a read-only role catalog", async () => {
+  server({
+    "GET /api/v1/auth/me": { permissions: ["iam.roles.list"] },
+    "GET /api/v1/iam/roles": [
+      { name: "dev", builtin: false, permissions: ["runs.get"] },
+    ],
+  });
+  const client = draw(
+    <>
+      <Navigation path="/iam/roles" />
+      <IAM section="roles" />
+    </>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Open role dev" }));
+  expect(screen.getByRole("link", { name: "Roles" })).toBeTruthy();
+  expect(screen.getByText("runs.get")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit role" })).toBeNull();
+  client.clear();
+});
+
 test("a new role lists the available permissions", async () => {
   server({
+    "GET /api/v1/auth/me": roleEditor,
     "GET /api/v1/iam/roles": rolesFixture,
     "GET /api/v1/iam/permissions": permissionsFixture,
   });
@@ -293,6 +337,7 @@ test("roles display the complete server catalog without unsupported query contro
     permissions: [],
   }));
   const calls = server({
+    "GET /api/v1/auth/me": { permissions: ["iam.roles.list"] },
     "GET /api/v1/iam/roles": manyRoles,
     "GET /api/v1/iam/permissions": [],
   });
@@ -315,6 +360,7 @@ test("roles display the complete server catalog without unsupported query contro
 
 test("builtin role permissions are read-only and searchable", async () => {
   server({
+    "GET /api/v1/auth/me": roleEditor,
     "GET /api/v1/iam/roles": rolesFixture,
     "GET /api/v1/iam/permissions": permissionsFixture,
   });
@@ -339,6 +385,7 @@ test("builtin role permissions are read-only and searchable", async () => {
 
 test("a custom role is created with a chosen set of permissions", async () => {
   const calls = server({
+    "GET /api/v1/auth/me": roleEditor,
     "GET /api/v1/iam/roles": rolesFixture,
     "GET /api/v1/iam/permissions": permissionsFixture,
     "PUT /api/v1/iam/roles/release-approver": {
@@ -379,6 +426,7 @@ test("a custom role is created with a chosen set of permissions", async () => {
 
 test("builtin roles offer no edit or delete control", async () => {
   server({
+    "GET /api/v1/auth/me": roleEditor,
     "GET /api/v1/iam/roles": rolesFixture,
     "GET /api/v1/iam/permissions": permissionsFixture,
   });

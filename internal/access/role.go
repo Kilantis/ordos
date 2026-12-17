@@ -120,7 +120,7 @@ var rolePermissions = map[Role][]Permission{
 		RegistriesList, RegistriesUpdate, RegistriesDelete,
 		SigningKeysList, SigningKeysRotate, SigningKeysDelete,
 		WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,
-		IAMRolesUpdate, IAMRolesDelete,
+		IAMRolesList, IAMRolesUpdate, IAMRolesDelete,
 		FederationsList, FederationsGet, FederationsCreate, FederationsUpdate, FederationsDelete,
 	},
 	RoleUser: {

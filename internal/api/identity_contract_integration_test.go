@@ -49,6 +49,26 @@ func TestFederationMutationsReturnStoredRepresentation(t *testing.T) {
 	}
 }
 
+func TestRoleCatalogRequiresListPermission(t *testing.T) {
+	operator, identities := authenticationAPI(t)
+	user, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, roles: []access.Role{access.RoleUser}})
+	role := access.CustomRole{Name: "role-reader", Permissions: []access.Permission{access.IAMRolesList}}
+	if err := identities.PutRole(t.Context(), role, true); err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, roles: []access.Role{access.Role(role.Name)}})
+	for _, path := range []string{"/iam/roles", "/iam/roles/operator"} {
+		if got := authRequest(t, user, http.MethodGet, path, "", operatorHeaders()); got.Code != http.StatusForbidden {
+			t.Errorf("user GET %s: %d %s", path, got.Code, got.Body)
+		}
+		for _, server := range []*api.Server{operator, reader} {
+			if got := authRequest(t, server, http.MethodGet, path, "", operatorHeaders()); got.Code != http.StatusOK {
+				t.Errorf("with iam.roles.list GET %s: %d %s", path, got.Code, got.Body)
+			}
+		}
+	}
+}
+
 func TestCustomRoleRejectsUnknownPermissionAsInvalidInput(t *testing.T) {
 	server, identities := authenticationAPI(t)
 	response := authRequest(t, server, http.MethodPut, "/iam/roles/typo?allowMissing=true", `{"permissions":["runs.typo"]}`, operatorHeaders())

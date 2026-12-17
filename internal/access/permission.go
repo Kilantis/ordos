@@ -421,8 +421,8 @@ const (
 	WorkloadKeysRotate Permission = "workloadKeys.rotate"
 	WorkloadKeysDelete Permission = "workloadKeys.delete"
 
-	// IAMRolesUpdate and IAMRolesDelete gate PUT/DELETE /iam/roles/{name}. Reading
-	// roles and the permission catalog requires only authentication, not a permission.
+	// IAMRolesList covers both the role catalog and individual role definitions.
+	IAMRolesList   Permission = "iam.roles.list"
 	IAMRolesUpdate Permission = "iam.roles.update"
 	IAMRolesDelete Permission = "iam.roles.delete"
 
@@ -523,7 +523,7 @@ var permissions = []Permission{
 	RegistriesList, RegistriesUpdate, RegistriesDelete,
 	SigningKeysList, SigningKeysRotate, SigningKeysDelete,
 	WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,
-	IAMRolesUpdate, IAMRolesDelete,
+	IAMRolesList, IAMRolesUpdate, IAMRolesDelete,
 	FederationsList, FederationsGet, FederationsCreate, FederationsUpdate, FederationsDelete,
 }
 
