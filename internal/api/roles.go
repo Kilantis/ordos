@@ -34,11 +34,11 @@ type roleOutput struct{ Body access.RoleDescriptor }
 type permissionListOutput struct{ Body []access.PermissionDescriptor }
 
 func (s *Server) mountRoles(group huma.API) {
-	mountAuthenticated(group, huma.Operation{OperationID: "list-roles", Method: http.MethodGet, Path: "/iam/roles", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
+	mount(group, access.IAMRolesList, huma.Operation{OperationID: "list-roles", Method: http.MethodGet, Path: "/iam/roles", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
 		items, err := s.opts.Roles.ListRoles(ctx)
 		return &roleListOutput{Body: items}, s.rolesError(ctx, err)
 	})
-	mountAuthenticated(group, huma.Operation{OperationID: "read-role", Method: http.MethodGet, Path: "/iam/roles/{name}", Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*roleOutput, error) {
+	mount(group, access.IAMRolesList, huma.Operation{OperationID: "read-role", Method: http.MethodGet, Path: "/iam/roles/{name}", Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*roleOutput, error) {
 		item, err := s.opts.Roles.GetRole(ctx, in.Name)
 		return &roleOutput{Body: item}, s.rolesError(ctx, err)
 	})
@@ -142,6 +142,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.IAMBindingsRolesUpdate:      "Grant or revoke a role for principals.",
 		access.IAMBindingsRolesDelete:      "Revoke a role from every principal.",
 
+		access.IAMRolesList:   "List roles and read their permissions.",
 		access.IAMRolesUpdate: "Create or replace a custom role.",
 		access.IAMRolesDelete: "Delete a custom role.",
 

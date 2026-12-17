@@ -9,6 +9,7 @@ import { identity } from "../api/api";
 import { SectionIcon } from "./section-icon";
 import type { ReactElement } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
+import { usePermissions } from "./permissions";
 import { useApiQuery } from "./queries";
 
 /** Names of navigation sections and destinations. */
@@ -98,6 +99,7 @@ export interface Destination {
   path: string;
   label: Name;
   group: Name;
+  needs?: string;
   search?: Record<string, string>;
   // Other pages of the same destination, such as its tabs.
   pages?: string[];
@@ -135,7 +137,7 @@ export const destinations: Destination[] = [
   { path: "/iam/serviceAccounts", label: "serviceAccounts", group: "iam" },
   { path: "/iam/federations", label: "federations", group: "iam" },
   { path: "/iam/assignments", label: "assignments", group: "iam" },
-  { path: "/iam/roles", label: "roles", group: "iam" },
+  { path: "/iam/roles", label: "roles", group: "iam", needs: "iam.roles.list" },
   { path: "/variables", label: "variables", group: "project" },
   {
     path: "/credentials",
@@ -224,6 +226,7 @@ export function Navigation({
   const names = useMessages(destinationNames);
   const text = useMessages(messages);
   const selected = selectedDestination(path, search);
+  const can = usePermissions();
   const session = useApiQuery(["identity"], identity, () => false);
   const storageKey = session?.ok ? `ordos-navigation:${session.value.id}` : "";
   const [favorites, setFavorites] = useState<{ key: string; items: string[] }>({
@@ -242,6 +245,10 @@ export function Navigation({
       setExpanded((current) => ({ ...current, [selected.group]: true }));
   }, [selected]);
   const current = favorites.key === storageKey ? favorites.items : [];
+  const offered = destinations.filter(
+    (item) => !item.needs || can(item.needs),
+  );
+  const favoriteItems = offered.filter((item) => current.includes(destinationKey(item)));
   function favorite(item: Destination, enabled: boolean) {
     const id = destinationKey(item);
     const next = enabled
@@ -273,15 +280,13 @@ export function Navigation({
   }
   return (
     <NavigationList label={text.navigation}>
-      {current.length > 0 && (
+      {favoriteItems.length > 0 && (
         <NavSection
           label={text.favorites}
           defaultOpen
           icon={<span aria-hidden="true">☆</span>}
         >
-          {destinations
-            .filter((item) => current.includes(destinationKey(item)))
-            .map(link)}
+          {favoriteItems.map(link)}
         </NavSection>
       )}
       {groups.map((group) => (
@@ -295,7 +300,7 @@ export function Navigation({
             setExpanded((previous) => ({ ...previous, [group]: open }))
           }
         >
-          {destinations.filter((item) => item.group === group).map(link)}
+          {offered.filter((item) => item.group === group).map(link)}
         </NavSection>
       ))}
     </NavigationList>

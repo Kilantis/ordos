@@ -74,7 +74,7 @@ function server(routes: Record<string, unknown> = {}): Call[] {
         (method === "GET" && url.pathname === "/api/v1/iam/roles"
           ? rolesFixture
           : url.pathname === "/api/v1/auth/me"
-            ? { permissions: ["iam.bindings.principals.update", "iam.bindings.principals.delete"] }
+            ? { permissions: ["iam.roles.list", "iam.bindings.principals.update", "iam.bindings.principals.delete"] }
             : undefined);
       return new Response(
         JSON.stringify(
@@ -143,6 +143,28 @@ test("roles on an existing binding are edited through /iam/bindings", async () =
     JSON.stringify({ roles: ["viewer", "operator"] }),
   );
   expect(written?.headers.get("If-Match")).toBe('"ana-v1"');
+  client.clear();
+});
+
+test("assignment editors can enter role names without listing roles", async () => {
+  const calls = server({
+    "GET /api/v1/auth/me": { permissions: ["iam.bindings.principals.update"] },
+    "GET /api/v1/iam/bindings": [
+      { principal: "ana", kind: "user", roles: ["viewer"], etag: '"ana-v1"' },
+    ],
+  });
+  const client = draw();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit roles of ana" }));
+  fireEvent.change(await screen.findByLabelText(/one name per line/), {
+    target: { value: "viewer\nrelease manager" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save roles" }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.method === "PUT")?.body).toBe(
+      JSON.stringify({ roles: ["viewer", "release manager"] }),
+    ),
+  );
+  expect(calls.some((call) => call.path === "/api/v1/iam/roles")).toBe(false);
   client.clear();
 });
 
@@ -291,8 +313,8 @@ test("the role assignment filters narrow the list by principal and role, and res
   ];
   const fetch = vi.fn(async (path: string) => {
     const url = new URL(path, "http://localhost");
-    if (url.pathname === "/api/v1/iam/roles")
-      return new Response(JSON.stringify(rolesFixture));
+    if (url.pathname === "/api/v1/auth/me")
+      return new Response(JSON.stringify({ permissions: ["iam.bindings.list"] }));
     if (url.pathname !== "/api/v1/iam/bindings") return new Response("[]");
     const principal = url.searchParams.get("principal");
     const role = url.searchParams.get("role");
@@ -322,7 +344,7 @@ test("the role assignment filters narrow the list by principal and role, and res
 });
 
 test("a binding reader sees roles without mutation controls", async () => {
-  server({
+  const calls = server({
     "GET /api/v1/auth/me": { permissions: ["iam.bindings.list"] },
     "GET /api/v1/iam/bindings": [{ principal: "ana", kind: "user", roles: ["viewer"] }],
   });
@@ -341,5 +363,6 @@ test("a binding reader sees roles without mutation controls", async () => {
   expect(details.getByText("viewer")).toBeTruthy();
   expect(details.queryByRole("button", { name: "Save roles" })).toBeNull();
   expect(details.queryByRole("combobox")).toBeNull();
+  expect(calls.some((call) => call.path === "/api/v1/iam/roles")).toBe(false);
   client.clear();
 });

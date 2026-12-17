@@ -27,7 +27,6 @@ import {
   putSecret,
   registries,
   revokeSession,
-  roles as fetchRoles,
   rotateSigningKey,
   secretAudit,
   secrets,
@@ -56,7 +55,7 @@ import {
 import { PageActions, useTrail } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
 import { ConfigurationSource } from "./configuration-source";
-import { usePermissions } from "../shell/permissions";
+import { usePermissions, useRoleCatalog } from "../shell/permissions";
 import { Assignments } from "./iam-assignments";
 
 // The shell wires one route per section; each export draws that section only.
@@ -1068,8 +1067,19 @@ function Keys({
 }
 
 function Roles(): ReactElement {
+  const text = useMessages(messages);
+  const { allowed } = useRoleCatalog();
+  if (allowed === undefined) return <Note>{text.readingCatalog}</Note>;
+  if (!allowed) return <Note error>{text.rolesDenied}</Note>;
+  return <RoleCatalog />;
+}
+
+function RoleCatalog(): ReactElement {
+  const can = usePermissions();
+  const mayUpdate = can("iam.roles.update");
+  const mayDelete = can("iam.roles.delete");
   const cache = useQueryClient();
-  const rolesAnswer = useApiQuery(["roles"], fetchRoles, () => false);
+  const { answer: rolesAnswer } = useRoleCatalog();
   const permissionsAnswer = useApiQuery(
     ["permissions"],
     fetchPermissions,
@@ -1110,11 +1120,13 @@ function Roles(): ReactElement {
 
   return (
     <section className="admin-card admin-wide" aria-label={text.roles}>
-      <PageActions>
-        <Button variant="quiet" onClick={() => setCreating(true)}>
-          {text.addRole}
-        </Button>
-      </PageActions>
+      {mayUpdate && (
+        <PageActions>
+          <Button variant="quiet" onClick={() => setCreating(true)}>
+            {text.addRole}
+          </Button>
+        </PageActions>
+      )}
       {(rolesAnswer === undefined || permissionsAnswer === undefined) && (
         <Note>{text.readingCatalog}</Note>
       )}
@@ -1164,7 +1176,7 @@ function Roles(): ReactElement {
                 label: text.view,
                 onSelect: () => setEditing(role),
               },
-              ...(!role.builtin
+              ...(mayDelete && !role.builtin
                 ? [
                     {
                       key: "delete",
@@ -1183,8 +1195,9 @@ function Roles(): ReactElement {
         <Note>{text.noRolesConfigured}</Note>
       )}
 
-      {creating && (
+      {mayUpdate && creating && (
         <RoleDrawer
+          mayUpdate
           permissions={permissionList}
           permissionsReady={permissionsAnswer?.ok === true}
           onClose={() => setCreating(false)}
@@ -1199,6 +1212,7 @@ function Roles(): ReactElement {
         <RoleDrawer
           key={editing.name}
           existing={editing}
+          mayUpdate={mayUpdate === true && !editing.builtin}
           permissions={permissionList}
           permissionsReady={permissionsAnswer?.ok === true}
           onClose={() => setEditing(undefined)}
@@ -1220,12 +1234,14 @@ function Roles(): ReactElement {
 // narrows it rather than scrolling a long checkbox list.
 function RoleDrawer({
   existing,
+  mayUpdate,
   permissions: catalog,
   permissionsReady,
   onClose,
   onSaved,
 }: {
   existing?: RoleDescriptor;
+  mayUpdate: boolean;
   permissions: PermissionDescriptor[];
   permissionsReady: boolean;
   onClose: () => void;
@@ -1250,7 +1266,7 @@ function RoleDrawer({
     chosen.some((one) => !(existing?.permissions ?? []).includes(one));
 
   async function submit(): Promise<void> {
-    if (busy || existing?.builtin || !permissionsReady) return;
+    if (busy || !permissionsReady) return;
     if (name.trim() === "") {
       setError(text.nameRole);
       return;
@@ -1281,7 +1297,7 @@ function RoleDrawer({
       onClose={onClose}
       title={existing === undefined ? text.addARole : text.role(existing.name)}
     >
-      {!editing && existing ? (
+      {(!editing || !mayUpdate) && existing ? (
         <div className="drawer__b ds-detail iam-role-detail">
           <Properties
             columns={1}
@@ -1323,7 +1339,7 @@ function RoleDrawer({
                 </li>
               ))}
           </ul>
-          {!existing.builtin && (
+          {mayUpdate && (
             <div className="admin-actions">
               <Button variant="primary" onClick={() => setEditing(true)}>
                 {text.editRole}
@@ -2491,6 +2507,7 @@ const messages = defineMessages({
       `Delete the role ${name}? Remove its IAM assignments first.`,
     roleDeleted: (name: string) => `Role ${name} deleted.`,
     addRole: "Add role",
+    rolesDenied: "You do not have permission to view roles.",
     readingCatalog: "Reading the role and permission catalog.",
     openRole: (name: string) => `Open role ${name}`,
     type: "Type",
@@ -2689,6 +2706,7 @@ const messages = defineMessages({
       `Supprimer le rôle ${name} ? Retirez d'abord ses attributions IAM.`,
     roleDeleted: (name) => `Rôle ${name} supprimé.`,
     addRole: "Ajouter un rôle",
+    rolesDenied: "Vous n’avez pas la permission de consulter les rôles.",
     readingCatalog: "Lecture du catalogue des rôles et des permissions.",
     openRole: (name) => `Ouvrir le rôle ${name}`,
     type: "Type",

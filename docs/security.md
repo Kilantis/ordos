@@ -212,6 +212,7 @@ permissions for display; it is not a wildcard.
 | `secrets.update`, `secrets.delete`, `secrets.use` | Secret value replacement/deletion, and references in executable definitions. |
 | `signingKeys.list`, `workloadKeys.list` | Signing-key and workload-identity-key metadata, in their separate namespaces. |
 | `signingKeys.rotate/delete`, `workloadKeys.rotate/delete` | Hot rotation and retirement of signing keys and workload identity keys. |
+| `iam.roles.list` | List roles and read their permissions. Granted to `operator` by default. |
 | `iam.roles.update`, `iam.roles.delete` | Create/replace or delete a custom role. |
 | `federations.list/get` | Incoming federation configuration listing and detail. |
 | `federations.create/update/delete` | Incoming federation configuration administration. |
