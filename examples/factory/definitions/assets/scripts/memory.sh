@@ -141,12 +141,24 @@ change() {
     fail "cannot change memory $change_scope/$change_key"
 }
 
+# pages FAMILY SCOPE: the items of every page of a list, as JSON lines. A list
+# returns one page at a time, with the cursor of the next one.
+pages() {
+    cursor=
+    while :; do
+        page=$(ordosw "$1" list --scope "$2" ${cursor:+--cursor "$cursor"}) || return 1
+        printf '%s' "$page" | jq -c '.items[]' || return 1
+        cursor=$(printf '%s' "$page" | jq -r '.next // empty') || return 1
+        [ -n "$cursor" ] || return 0
+    done
+}
+
 # listing: the notes of both scopes, as JSON lines {scope, key, title}.
 listing() {
-    project=$(ordosw memory list --scope project) || fail "cannot list the memories"
-    element=$(ordosw memory list --scope element) || fail "cannot list the memories"
-    printf '%s' "$project" | jq -c '.items[] | {scope: "project", key, title: (.title // "")}'
-    printf '%s' "$element" | jq -c '.items[] | {scope: "element", key, title: (.title // "")}'
+    project=$(pages memory project) || fail "cannot list the memories"
+    element=$(pages memory element) || fail "cannot list the memories"
+    printf '%s' "$project" | jq -c '{scope: "project", key, title: (.title // "")}'
+    printf '%s' "$element" | jq -c '{scope: "element", key, title: (.title // "")}'
 }
 
 command="${1:-}"
@@ -221,7 +233,8 @@ search)
         || ordosw knowledge search --scope project --mode text --limit 8 "$*"
     ;;
 entries)
-    ordosw knowledge list --scope project | jq -r '.items[]? | "\(.key)\t\(.title // "")\t\(.source.url // "")"'
+    entries=$(pages knowledge project) || fail "cannot list the knowledge"
+    printf '%s' "$entries" | jq -r '"\(.key)\t\(.title // "")\t\(.source.url // "")"'
     ;;
 entry)
     ordosw knowledge get --scope project --key "$1" \

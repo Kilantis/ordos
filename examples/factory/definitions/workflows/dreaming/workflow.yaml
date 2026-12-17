@@ -64,6 +64,6 @@ jobs:
           [ -s /work/result/dream.md ] || { echo "The dream wrote no summary." >&2; exit 1; }
           { echo "**What the factory keeps from $INTENT**"; echo; cat /work/result/dream.md; } >/work/result/dream-comment.md
           say /work/result/dream-comment.md
-          count=$(ordosw memory list --scope project | jq '.items | length')
+          notes=$(memory.sh list) && count=$(printf '%s\n' "$notes" | grep -c '^project/') || count=${count:-?}
           track memory learning "Memory consolidated ($count note(s))" "" done "$(tr '\n' ' ' </work/result/dream.md | tr -s ' ' | cut -c1-280 | sed 's/^ *//; s/ *$//')"
           ordosw usage --count dreams=1 >/dev/null || true

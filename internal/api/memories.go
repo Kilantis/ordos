@@ -909,7 +909,7 @@ func (s *Server) mountJobMemoryFamily(group huma.API) {
 	}, func(ctx context.Context, in *jobMemoryListInput) (*memoryListOutput, error) {
 		// memoryList resolves the scope itself, through Select's own
 		// ResolveScope call; resolving it again here first would hand Select an
-		// already-resolved scope carrying a run/element ID, which a job may not
+		// already-resolved scope carrying an element ID, which a job may not
 		// supply directly (see Service.ResolveScope).
 		return s.memoryList(ctx, corpus.Scope{Kind: in.Scope}, in.MemoryListQuery)
 	})

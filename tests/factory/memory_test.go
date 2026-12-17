@@ -28,6 +28,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// listPage is how many memories a page of the fake ordosw's list holds, as
+// the server's default.
+const listPage = 50
+
 // storedMemory is one memory of the fake ordosw.
 type storedMemory struct {
 	ID       string `json:"id"`
@@ -73,13 +77,20 @@ func fakeOrdosw(args []string) int {
 	}
 	switch verb {
 	case "list":
+		// Like the server, a list returns pages of 50 memories and the
+		// cursor of the next page, here the position of its first memory.
 		items := []map[string]string{}
 		for _, name := range memoryKeys(dir) {
 			if m, _ := loadMemory(dir, name); !m.Deleted {
 				items = append(items, map[string]string{"key": name, "title": m.Title})
 			}
 		}
-		return printJSON(map[string]any{"items": items})
+		start, _ := strconv.Atoi(flags["cursor"])
+		end, next := min(start+listPage, len(items)), ""
+		if end < len(items) {
+			next = strconv.Itoa(end)
+		}
+		return printJSON(map[string]any{"items": items[start:end], "next": next})
 	case "get":
 		if tornRead(store) {
 			return refuse(409, "REVISION_CONFLICT", "the memory revision has changed")

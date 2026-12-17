@@ -1,8 +1,10 @@
 package memorysuite
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,6 +31,7 @@ func Scenarios(t *testing.T, open Open) {
 		{"ForgetRefusesChangeSinceRead", forgetRefusesChangeSinceRead},
 		{"DumpRemembersRevisions", dumpRemembersRevisions},
 		{"List", list},
+		{"ListAndDumpEveryPage", listAndDumpEveryPage},
 	}
 	for _, scope := range []string{"project", "element"} {
 		t.Run(scope, func(t *testing.T) {
@@ -200,6 +203,35 @@ func list(t *testing.T, j *job) {
 	want := j.label("pitfalls") + ": Title of pitfalls\n" + j.label("proofs") + ": Title of proofs\n"
 	if r.stdout != want {
 		t.Fatalf("list printed %q, want %q", r.stdout, want)
+	}
+}
+
+// pageNotes is more notes than one page of a list holds by default, 50.
+const pageNotes = 53
+
+// list and dump follow the list's pages to the last one.
+func listAndDumpEveryPage(t *testing.T, j *job) {
+	var want strings.Builder
+	keys := make([]string, pageNotes)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("note-%02d", i)
+	}
+	for _, key := range keys {
+		expect(t, j.write(key, "content of "+key), 0, "")
+		want.WriteString(j.label(key) + ": Title of " + key + "\n")
+	}
+	r := j.run("list")
+	expect(t, r, 0, "")
+	got := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	slices.Sort(got)
+	if strings.Join(got, "\n")+"\n" != want.String() {
+		t.Fatalf("list printed %d notes, want %d:\n%s", len(got), pageNotes, r.stdout)
+	}
+	dir := filepath.Join(j.work, "dump")
+	expect(t, j.otherJob().run("dump", dir), 0, "")
+	files, _ := filepath.Glob(filepath.Join(dir, j.scope, "*.md"))
+	if len(files) != pageNotes {
+		t.Fatalf("dump wrote %d notes, want %d", len(files), pageNotes)
 	}
 }
 
