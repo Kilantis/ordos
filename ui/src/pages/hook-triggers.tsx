@@ -398,12 +398,12 @@ export function HookTriggers({
       )}
       {view.choice === "current" &&
         opened?.source === "schedule" &&
-        publishedSchedule?.source === "schedule" &&
-        can("read-schedule") === true && (
+        before.triggers[active]?.source === "schedule" &&
+        can("schedules.get") === true && (
           <ScheduleOperations
             key={active}
             endpoint={active}
-            names={Object.keys(publishedSchedule.triggers).sort()}
+            names={Object.keys(before.triggers[active].triggers).sort()}
           />
         )}
       <TriggerEndpointsEditor

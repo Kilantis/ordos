@@ -13,7 +13,7 @@ import { errorMessage } from "../api/errors";
 import { Choice } from "../parts/field";
 import { Note } from "../parts/note";
 import { Pagination, usePageCursor } from "../parts/pagination";
-import { useAllowed } from "../shell/permissions";
+import { usePermissions } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import "./schedule-operations.css";
 
@@ -45,7 +45,7 @@ export function ScheduleOperations({
 
 function ScheduleDetail({ endpoint, trigger }: { endpoint: string; trigger: string }) {
   const text = useMessages(messages);
-  const can = useAllowed();
+  const can = usePermissions();
   const client = useQueryClient();
   const key = ["schedule-status", endpoint, trigger] as const;
   const answer = useApiQuery(key, () => readSchedule(endpoint, trigger), (result) => result.ok);
@@ -94,7 +94,7 @@ function ScheduleDetail({ endpoint, trigger }: { endpoint: string; trigger: stri
                 .join(", ")}
         </dd>
       </dl>
-      {can("set-schedule-state") === true && (
+      {can("schedules.state.update") === true && (
         <Button
           type="button"
           variant="outline"
@@ -105,7 +105,7 @@ function ScheduleDetail({ endpoint, trigger }: { endpoint: string; trigger: stri
         </Button>
       )}
       {failure && <Note error>{failure}</Note>}
-      {can("list-schedule-occurrences") === true && (
+      {can("schedules.history.list") === true && (
         <ScheduleHistory endpoint={endpoint} trigger={trigger} />
       )}
     </>
