@@ -235,6 +235,9 @@ hour, for 24 hours after the change.
 
 ### Schedule triggers
 
+The [daily maintenance example](../examples/factory/README.md#daily-maintenance-schedule)
+runs a single logging job at 08:00 in Europe/Paris.
+
 A trigger with source `schedule` evaluates its five-field crontab expression
 in its declared time zone. At each occurrence, ordos records the fixed
 `type/id` element and the workflow subscriptions published before the scheduled

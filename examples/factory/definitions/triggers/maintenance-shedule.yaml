@@ -1,0 +1,9 @@
+type: trigger
+id: maintenance-shedule
+definition:
+  source: schedule
+  triggers:
+    daily:
+      cron: "0 8 * * *"
+      timezone: Europe/Paris
+      element: maintenance/daily

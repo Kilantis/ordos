@@ -34,3 +34,6 @@ trigger, and a skill under `assets/skills/review/`. Its job declares the
 `workflow/assets/skills/`. Preview the assembled definitions with
 `ordos deploy examples/definitions --dry-run --output ./assembled`, then deploy and
 publish it with `ordos deploy examples/definitions --publish`.
+
+The factory includes a [daily maintenance schedule](factory/README.md#daily-maintenance-schedule)
+that starts a workflow with a single logging job.
