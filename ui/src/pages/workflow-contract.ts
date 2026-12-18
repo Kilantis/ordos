@@ -54,8 +54,7 @@ export function isTriggerDefinitions(
         objectValue[key] === undefined ||
         typeof objectValue[key] === "string",
     );
-  const entriesEndpoint = (endpoint: Record<string, unknown>): boolean =>
-    endpoint.source === "entries" &&
+  const internalEndpoint = (endpoint: Record<string, unknown>): boolean =>
     onlyKeys(endpoint, ["name", "source", "path", "proof", "triggers"]) &&
     optionalStrings(endpoint, ["name"]) &&
     (endpoint.path === undefined || endpoint.path === "") &&
@@ -63,7 +62,10 @@ export function isTriggerDefinitions(
       (object(endpoint.proof) &&
         onlyKeys(endpoint.proof, ["type"]) &&
         (endpoint.proof.type === undefined ||
-          endpoint.proof.type === ""))) &&
+          endpoint.proof.type === "")));
+  const entriesEndpoint = (endpoint: Record<string, unknown>): boolean =>
+    endpoint.source === "entries" &&
+    internalEndpoint(endpoint) &&
     object(endpoint.triggers) &&
     Object.values(endpoint.triggers).every(
       (trigger) =>
@@ -87,12 +89,32 @@ export function isTriggerDefinitions(
         ]) &&
         (trigger.identifier === undefined || trigger.identifier === ""),
     );
+  const scheduleEndpoint = (endpoint: Record<string, unknown>): boolean =>
+    endpoint.source === "schedule" &&
+    internalEndpoint(endpoint) &&
+    object(endpoint.triggers) &&
+    Object.values(endpoint.triggers).every(
+      (trigger) =>
+        object(trigger) &&
+        onlyKeys(trigger, [
+          "description",
+          "cron",
+          "timezone",
+          "element",
+          "when",
+          "identifier",
+        ]) &&
+        optionalStrings(trigger, ["description", "cron", "timezone", "element"]) &&
+        (trigger.when === undefined || trigger.when === "") &&
+        (trigger.identifier === undefined || trigger.identifier === ""),
+    );
   return (
     object(value) &&
     Object.values(value).every(
       (endpoint) =>
         object(endpoint) &&
         (entriesEndpoint(endpoint) ||
+          scheduleEndpoint(endpoint) ||
           (onlyKeys(endpoint, ["name", "path", "proof", "triggers"]) &&
             optionalStrings(endpoint, ["name"]) &&
             typeof endpoint.path === "string" &&

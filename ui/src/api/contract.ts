@@ -750,14 +750,14 @@ export interface EndpointDeclaration {
    * leading or trailing spaces. Omit for none.
    */
   name?: string;
-  /** Webhook: the endpoint path under /api/v1/hooks/; empty for the entries source. */
+  /** Webhook: the endpoint path under /api/v1/hooks/; empty for internal sources. */
   path: string;
   proof: ProofDeclaration;
   /**
-   * entries for triggers on the entries of elements, whose path and proof type are empty. Omission
-   * declares a webhook endpoint.
+   * entries for triggers on element entries, or schedule for recurring times. Omission declares a
+   * webhook endpoint.
    */
-  source?: "entries";
+  source?: "entries" | "schedule";
   triggers: { [key: string]: Trigger };
 }
 
@@ -2308,6 +2308,8 @@ export interface Transition {
 export interface Trigger {
   /** Optional expression selecting the event body; omission forwards the original body. */
   body?: string;
+  /** Schedule source: five-field crontab expression. */
+  cron?: string;
   /**
    * Optional expression returning a nonempty delivery key string. Scoped to the endpoint path,
    * trigger name and subscribing workflow. Renaming a trigger changes this identity; reordering
@@ -2319,12 +2321,14 @@ export interface Trigger {
    * Omit for none.
    */
   description?: string;
+  /** Schedule source: fixed element as type/id. */
+  element?: string;
   /** Entries source: the element type whose entries the trigger watches. */
   elementType?: string;
   /** Entries source: the key of the one entry the trigger watches; exclusive of section. */
   entry?: string;
   event?: string;
-  /** Webhook: expression returning the element as type/id; empty for the entries source. */
+  /** Webhook: expression returning the element as type/id; empty for internal sources. */
   identifier: string;
   /**
    * Entries source: all-done, when every selected entry with a state is done, failed or cancelled;
@@ -2334,6 +2338,8 @@ export interface Trigger {
   on?: string;
   /** Entries source: the section whose entries the trigger watches; exclusive of entry. */
   section?: string;
+  /** Schedule source: explicit IANA time zone, such as Europe/Paris or UTC. */
+  timezone?: string;
   /**
    * Boolean expression selecting requests. For the entries source, optional: it reads the entry
    * change as body and filters the changes the trigger's condition selects.

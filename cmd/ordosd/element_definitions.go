@@ -70,13 +70,21 @@ func (s *server) entriesTriggersTx(ctx context.Context, tx *sql.Tx, typ string) 
 	return triggers, nil
 }
 
-// checkEntriesTriggers refuses trigger definitions mixing the fields of
-// webhooks and of the entries source, and entries triggers naming an element
-// type or a section the element declarations do not declare.
-func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.HookEndpoint, declared map[string]definitions.ElementDeclaration) {
+// checkTriggerSources validates source-specific fields in published definitions.
+func checkTriggerSources(faults *definitions.Refusal, endpoints []definitions.HookEndpoint, declared map[string]definitions.ElementDeclaration) {
 	for _, endpoint := range endpoints {
 		definition := endpoint.Definition
 		field := "triggers." + endpoint.ID
+		if definition.Source == definitions.ScheduleSource {
+			checkScheduleDefinition(faults, field, definition)
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(definition.Triggers)) {
+			trigger := definition.Triggers[name]
+			if trigger.Cron != "" || trigger.Timezone != "" || trigger.Element != "" {
+				faults.Faults = append(faults.Faults, definitions.Fault{Field: field + ".triggers." + name, Want: "cron, timezone and element only with source schedule", Got: "schedule fields"})
+			}
+		}
 		switch definition.Source {
 		case "":
 			for _, name := range slices.Sorted(maps.Keys(definition.Triggers)) {
@@ -88,7 +96,7 @@ func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.H
 			continue
 		case definitions.EntriesSource:
 		default:
-			faults.Faults = append(faults.Faults, definitions.Fault{Field: field + ".source", Want: "entries, or no source for a webhook", Got: fmt.Sprintf("%q", definition.Source)})
+			faults.Faults = append(faults.Faults, definitions.Fault{Field: field + ".source", Want: "entries, schedule, or no source for a webhook", Got: fmt.Sprintf("%q", definition.Source)})
 			continue
 		}
 		proof := definition.Proof
@@ -141,7 +149,7 @@ func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.H
 // webhookEndpoints keeps the endpoints that receive webhooks.
 func webhookEndpoints(endpoints []definitions.HookEndpoint) []definitions.HookEndpoint {
 	return slices.DeleteFunc(slices.Clone(endpoints), func(endpoint definitions.HookEndpoint) bool {
-		return endpoint.Definition.Source == definitions.EntriesSource
+		return endpoint.Definition.Source != ""
 	})
 }
 

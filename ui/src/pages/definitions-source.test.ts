@@ -118,3 +118,22 @@ test("duplicate element declarations across project fragments are refused", () =
     ),
   ).toThrow("intent is defined twice");
 });
+
+test("schedule fields survive editing all definitions", () => {
+  const definitions = readDefinitionsYAML(`type: trigger
+id: maintenance
+definition:
+  source: schedule
+  triggers:
+    daily:
+      cron: "0 7 * * *"
+      timezone: Europe/Paris
+      element: maintenance/daily
+`);
+  expect(definitions.triggers.maintenance.triggers.daily).toMatchObject({
+    cron: "0 7 * * *",
+    timezone: "Europe/Paris",
+    element: "maintenance/daily",
+  });
+  expect(readDefinitionsYAML(definitionsYAML(definitions))).toEqual(definitions);
+});

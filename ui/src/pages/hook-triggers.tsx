@@ -96,7 +96,7 @@ export function applyTriggerSource(
   if (!active) {
     if (!isTriggerDefinitions(value))
       throw new Error(messages[currentLanguage()].expectedEndpoints);
-    return { hooks: withEntryDefaults(value), active: "" };
+    return { hooks: withInternalTriggerDefaults(value), active: "" };
   }
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error(messages[currentLanguage()].expectedEndpoint);
@@ -110,15 +110,15 @@ export function applyTriggerSource(
     throw new Error(messages[currentLanguage()].endpointExists(id));
   if (id !== active) delete next[active];
   next[id] = endpoint as unknown as EndpointSpec;
-  return { hooks: withEntryDefaults(next), active: id };
+  return { hooks: withInternalTriggerDefaults(next), active: id };
 }
 
-// Entry triggers omit webhook fields in files; keep the editor model complete.
-function withEntryDefaults(hooks: TriggerDefinitions): TriggerDefinitions {
+// Internal sources can omit webhook fields in YAML.
+function withInternalTriggerDefaults(hooks: TriggerDefinitions): TriggerDefinitions {
   return Object.fromEntries(
     Object.entries(hooks).map(([id, endpoint]) => [
       id,
-      endpoint.source === "entries"
+      endpoint.source
         ? {
             ...endpoint,
             path: endpoint.path ?? "",
@@ -654,7 +654,7 @@ export function TriggerEndpointsEditor({
           ))}
         </p>
       )}
-      {yamlOpen || hook?.source === "entries" ? (
+      {yamlOpen || hook?.source ? (
         <section className="ht-yaml" aria-label={text.yamlTitle(active)}>
           <YamlSourceEditor
             key={active}
