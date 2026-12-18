@@ -242,6 +242,13 @@ const (
 	TriggersCallsGet Permission = "triggers.calls.get"
 
 	// AssetsObjects{List,Get,Update,Delete} gate the asset-scope object
+	// SchedulesGet and SchedulesHistoryList expose live timing and delivery results.
+	SchedulesGet         Permission = "schedules.get"
+	SchedulesHistoryList Permission = "schedules.history.list"
+	// SchedulesStateUpdate permits pausing or resuming a published schedule.
+	SchedulesStateUpdate Permission = "schedules.state.update"
+
+	// AssetsObjects{List,Get,Update,Rename,Delete} gate the asset-scope object
 	// routes nested under /assets/objects, ordos files every job can
 	// read. They are the same grants as the other object scopes, on the
 	// same route shape.
@@ -391,6 +398,9 @@ var permissions = []Permission{
 	TriggersCallsList,
 	TriggersCallsGet,
 	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsDelete,
+	SchedulesGet, SchedulesHistoryList, SchedulesStateUpdate,
+	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsRename, AssetsObjectsDelete,
+	AssetsObjectsMetadataGet, AssetsObjectsMetadataUpdate,
 	IAMUsersList, IAMUsersGet, IAMUsersCreate, IAMUsersUpdate, IAMUsersResetPassword, IAMUsersDelete,
 	IAMUsersSessionsList, IAMUsersSessionsRevoke,
 	IAMServiceAccountsList, IAMServiceAccountsGet, IAMServiceAccountsCreate, IAMServiceAccountsUpdate, IAMServiceAccountsDelete,

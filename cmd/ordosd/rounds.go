@@ -33,6 +33,9 @@ func (s *server) runLoops(ctx context.Context) <-chan struct{} {
 		archiveWake := make(chan struct{}, 1)
 		archiveDone := s.runArchiver(archiveCtx, archiveWake)
 		defer func() { stopArchiver(); <-archiveDone }()
+		schedulesCtx, stopSchedules := context.WithCancel(ctx)
+		schedulesDone := s.runSchedules(schedulesCtx)
+		defer func() { stopSchedules(); <-schedulesDone }()
 		wakeArchiver := func() {
 			select {
 			case archiveWake <- struct{}{}:

@@ -405,7 +405,7 @@ func (s *server) validateDefinitions(ctx context.Context, tx *sql.Tx, snapshot d
 	if errors.As(definitions.CheckElementDeclarations(snapshot.Elements), &invalidElements) {
 		faults.Faults = append(faults.Faults, invalidElements.Faults...)
 	}
-	checkEntriesTriggers(&faults, snapshot.Endpoints, snapshot.Elements)
+	checkTriggerSources(&faults, snapshot.Endpoints, snapshot.Elements)
 	if _, err := compileHookEndpoints(snapshot, values); err != nil {
 		var refusal *definitions.Refusal
 		if !errors.As(err, &refusal) {

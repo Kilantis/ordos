@@ -63,6 +63,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
+import { ScheduleOperations } from "./schedule-operations";
 import { maxDescriptionChars } from "./workflow-info";
 import "./hook-triggers.css";
 
@@ -96,7 +97,7 @@ export function applyTriggerSource(
   if (!active) {
     if (!isTriggerDefinitions(value))
       throw new Error(messages[currentLanguage()].expectedEndpoints);
-    return { hooks: withEntryDefaults(value), active: "" };
+    return { hooks: withInternalTriggerDefaults(value), active: "" };
   }
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error(messages[currentLanguage()].expectedEndpoint);
@@ -110,15 +111,15 @@ export function applyTriggerSource(
     throw new Error(messages[currentLanguage()].endpointExists(id));
   if (id !== active) delete next[active];
   next[id] = endpoint as unknown as EndpointSpec;
-  return { hooks: withEntryDefaults(next), active: id };
+  return { hooks: withInternalTriggerDefaults(next), active: id };
 }
 
-// Entry triggers omit webhook fields in files; keep the editor model complete.
-function withEntryDefaults(hooks: TriggerDefinitions): TriggerDefinitions {
+// Internal sources can omit webhook fields in YAML.
+function withInternalTriggerDefaults(hooks: TriggerDefinitions): TriggerDefinitions {
   return Object.fromEntries(
     Object.entries(hooks).map(([id, endpoint]) => [
       id,
-      endpoint.source === "entries"
+      endpoint.source
         ? {
             ...endpoint,
             path: endpoint.path ?? "",
@@ -394,6 +395,16 @@ export function HookTriggers({
           </IconButton>
         </div>
       )}
+      {view.choice === "current" &&
+        opened?.source === "schedule" &&
+        before.triggers[active]?.source === "schedule" &&
+        can("schedules.get") === true && (
+          <ScheduleOperations
+            key={active}
+            endpoint={active}
+            names={Object.keys(before.triggers[active].triggers).sort()}
+          />
+        )}
       <TriggerEndpointsEditor
         key={`${generation}:${JSON.stringify(version ?? "current")}:${endpoint}`}
         active={active}
@@ -653,7 +664,7 @@ export function TriggerEndpointsEditor({
           ))}
         </p>
       )}
-      {yamlOpen || hook?.source === "entries" ? (
+      {yamlOpen || hook?.source ? (
         <section className="ht-yaml" aria-label={text.yamlTitle(active)}>
           <YamlSourceEditor
             key={active}

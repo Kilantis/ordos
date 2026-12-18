@@ -105,8 +105,8 @@ type EventSource struct {
 	Run       string `json:"run,omitempty"`
 	Step      string `json:"step,omitempty"`
 	StepEntry int    `json:"stepEntry,omitempty"`
-	Endpoint  string `json:"endpoint,omitempty" doc:"For a hook or entries event: the trigger definition."`
-	Trigger   string `json:"trigger,omitempty" doc:"For a hook or entries event: the trigger's name."`
+	Endpoint  string `json:"endpoint,omitempty" doc:"For a hook, entries or schedule event: the trigger definition."`
+	Trigger   string `json:"trigger,omitempty" doc:"For a hook, entries or schedule event: the trigger's name."`
 }
 
 // Transition records a prior cross-workflow transition.

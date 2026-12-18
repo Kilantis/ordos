@@ -181,6 +181,9 @@ A job execution belongs to exactly one run: naming it under another run answers
 |---|---|---|
 | `GET /triggers/calls` | Page received trigger call metadata and trigger results, without bodies/headers. | `triggers.calls.list` |
 | `GET /triggers/calls/{id}` | Read one received trigger call's full details, including body and headers. | `triggers.calls.get` |
+| `GET /triggers/schedules/{endpoint}/{trigger}` | Read the published schedule, subscribers, live pause state and next occurrence. | `schedules.get` |
+| `PUT /triggers/schedules/{endpoint}/{trigger}/state` | Set `{"paused":true}` to pause or `{"paused":false}` to resume at the next future occurrence. | `schedules.state.update` |
+| `GET /triggers/schedules/{endpoint}/{trigger}/occurrences` | Page recorded occurrences and their subscriber delivery results, newest first. | `schedules.history.list` |
 | `POST /hooks/...` | Public webhook receiver; path suffix is per-trigger configured. Own auth realm outside operator/job guards, kept under `/api/v1` for consistency. | (hook auth) |
 | `GET /project/status` | Admission state and execution counts. | `project.get` |
 | `POST /project:standby` | Stop admitting new work (`force` also stops active work). | `project.standby` |

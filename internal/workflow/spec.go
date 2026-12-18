@@ -134,7 +134,7 @@ type EventSource struct {
 	Step       string
 	StepEntry  int
 	// Endpoint and Trigger name the trigger definition and trigger that
-	// admitted a hook or entries event.
+	// admitted a hook, entries or schedule event.
 	Endpoint string `json:",omitempty"`
 	Trigger  string `json:",omitempty"`
 }

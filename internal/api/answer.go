@@ -11,6 +11,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/schedule"
 	"code.kilantis.com/ordos/internal/workflow"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -89,7 +90,7 @@ func translateProjectError(err error) *Failure {
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, definitions.ErrDraftChanged):
 		return Refuse(Conflict, err.Error())
-	case errors.Is(err, definitions.ErrNoHookEndpoint), errors.Is(err, definitions.ErrNoVersion):
+	case errors.Is(err, definitions.ErrNoHookEndpoint), errors.Is(err, definitions.ErrNoVersion), errors.Is(err, schedule.ErrNotFound):
 		return Refuse(NotFound, err.Error())
 	}
 	var refused *definitions.Refusal

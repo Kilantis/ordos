@@ -1,0 +1,15 @@
+type: workflow
+id: maintenance-log
+workflow:
+  name: Maintenance log
+  triggers:
+    - endpoint: maintenance-shedule
+      trigger: daily
+steps:
+  - name: log
+    jobs: [log]
+jobs:
+  log:
+    image: ordos-factory-worker:1
+    commands:
+      - run: printf '%s\n' 'Daily maintenance workflow ran.'

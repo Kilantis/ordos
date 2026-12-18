@@ -81,10 +81,12 @@ type Options struct {
 	Reporting           Reporting
 	// Elements reads and changes element records and entries. Optional: nil
 	// disables the element routes other than the element list.
-	Elements            Elements
-	ModelPrices         ModelPrices
-	Executions          Executions
-	TriggerCalls        TriggerCalls
+	Elements     Elements
+	ModelPrices  ModelPrices
+	Executions   Executions
+	TriggerCalls TriggerCalls
+	// Schedules serves live workflow schedule controls and history. Optional.
+	Schedules           Schedules
 	DefinitionsTriggers DefinitionsTriggers
 	Health              Health
 	// Selftest runs installation checks and reads their report.

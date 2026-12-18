@@ -177,7 +177,8 @@ Try it:
 | `variables.yaml` | The models, the Gitea owner and the repository. |
 | `triggers/board.yaml` | The board's webhooks, authenticated with the board's signed token. |
 | `triggers/gitea.yaml` | Gitea's pull request comments, signed with the shared secret `gitea-hook`. It finds the intent from the branch `intent/rooms-n`, or from a title starting with `ROOMS-n:`, and ignores the `factory` account. |
-| `workflows/` | `brainstorming`, `refine`, `intent-comments`, `develop`, `review-comments`, `deliver`, `dreaming` and `knowledge`, each with its prompts. |
+| `triggers/maintenance-shedule.yaml` | Starts the maintenance log workflow at 08:00 every day in Europe/Paris. |
+| `workflows/` | `brainstorming`, `refine`, `intent-comments`, `develop`, `review-comments`, `deliver`, `dreaming`, `knowledge` and `maintenance-log`. |
 | `assets/scripts/` | What jobs run: `agent.sh` (opencode), `code-agent.sh` (Claude Code), `board.py` (the board's API), `forge.py` (Gitea's API and Git), `memory.sh` (knowledge and memory: `write` and `forget` change only the revision the job read, and refuse with status 3 a note changed since), `steps.sh` (shared steps). |
 
 Jobs start in `ordos-factory-worker:1` and fetch the scripts from the
@@ -189,6 +190,26 @@ The setup stores these in ordos: the secrets `openrouter-api-key`,
 variables `board-url`, `app-url` and `forge-url` (addresses people open),
 `board-api`, `app-api` and `forge-api` (addresses jobs call), and
 `ordos-board-ca`.
+
+### Daily maintenance schedule
+
+The factory setup publishes [`maintenance-shedule`](definitions/triggers/maintenance-shedule.yaml)
+and its subscriber [`maintenance-log`](definitions/workflows/maintenance-log/workflow.yaml)
+with the other definitions. Every day at 08:00 in `Europe/Paris`, ordos queues
+a run on `maintenance/daily`. The job uses the factory worker image and
+writes `Daily maintenance workflow ran.` to its log.
+
+In the published **Definitions → Triggers → maintenance-shedule** view, check
+the next occurrence and open a run from its occurrence history. To see the
+log immediately, use the ordos CLI connected to the factory.
+
+```sh
+ordos run start maintenance-log --element maintenance --id daily
+```
+
+Open that run's `log` job to see the message. An existing factory on an
+older ordos build can load these definitions after rebuilding from this
+checkout with `docker compose up -d --build` in `examples/factory`.
 
 ### Change the models
 
