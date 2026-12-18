@@ -186,6 +186,11 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	return definitionServerWithDatabase(t, database, configure...)
+}
+
+func definitionServerWithDatabase(t *testing.T, database *db.Database, configure ...func(*api.Options)) *server {
+	t.Helper()
 	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema, objectsSchema} {
 		name, files, err := schema()
 		if err != nil {
@@ -273,7 +278,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Engine: &enginePort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Objects: &objectsPort{server: s}, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Variables: s.vault, Workers: &workers{}, Log: s.log,
+	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Engine: &enginePort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Schedules: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Objects: &objectsPort{server: s}, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Variables: s.vault, Workers: &workers{}, Log: s.log,
 		Reporting: reporter, Elements: &elementsPort{server: s, reports: reporter}}
 	for _, change := range configure {
 		change(&options)

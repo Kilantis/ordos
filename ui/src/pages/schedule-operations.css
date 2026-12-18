@@ -1,0 +1,20 @@
+.schedule-operations {
+  margin: var(--sienna-space-3) var(--sienna-gutter);
+}
+
+.schedule-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sienna-space-2) var(--sienna-space-4);
+}
+
+.schedule-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.schedule-history {
+  display: grid;
+  gap: var(--sienna-space-3);
+  overflow-wrap: anywhere;
+}

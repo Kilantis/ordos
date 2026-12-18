@@ -38,6 +38,8 @@ import type {
   RoleDescriptor,
   Run,
   RunList,
+  ScheduleStatus,
+  ScheduleOccurrencePage,
   SecretAudit,
   SecretMetadata,
   SelftestReport,
@@ -552,6 +554,34 @@ export async function stopWorkflow(workflow: string): Promise<ApiResult<void>> {
       responseFormat: "none",
     },
   );
+}
+
+function schedulePath(endpoint: string, trigger: string): string {
+  return `/triggers/schedules/${encodeURIComponent(endpoint)}/${encodeURIComponent(trigger)}`;
+}
+
+export function readSchedule(endpoint: string, trigger: string) {
+  return get<ScheduleStatus>(schedulePath(endpoint, trigger));
+}
+
+export function setSchedulePaused(
+  endpoint: string,
+  trigger: string,
+  paused: boolean,
+) {
+  return mutate<ScheduleStatus>("PUT", schedulePath(endpoint, trigger) + "/state", {
+    body: { paused },
+  });
+}
+
+export function scheduleHistory(
+  endpoint: string,
+  trigger: string,
+  page: PageRequest,
+) {
+  return get<ScheduleOccurrencePage>(schedulePath(endpoint, trigger) + "/occurrences", {
+    query: { limit: page.limit, cursor: page.cursor },
+  });
 }
 
 export function hookDeliveryPage(

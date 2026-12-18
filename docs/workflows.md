@@ -233,6 +233,41 @@ and not attempted again. A transient failure, such as an unavailable database,
 is attempted again after one minute, then at doubling intervals up to one
 hour, for 24 hours after the change.
 
+### Schedule triggers
+
+The [daily maintenance example](../examples/factory/README.md#daily-maintenance-schedule)
+runs a single logging job at 08:00 in Europe/Paris.
+
+A trigger with source `schedule` evaluates its five-field crontab expression
+in its declared time zone. At each occurrence, ordos records the fixed
+`type/id` element and the workflow subscriptions published before the scheduled
+instant. It queues a separate run for each subscriber, using the subscription's
+start step when given. Admission, capacity and element reopening follow the
+usual run rules. Schedule events have source kind `schedule` and carry the
+absolute `scheduledAt` timestamp and configured `timezone` in their inline
+content. They have no aggregation name.
+
+On restart, ordos considers only future occurrences for new delivery. While
+running, ordos can record an occurrence during its scheduled minute. An
+occurrence already stored can finish delivery after that minute, including
+after a restart. Each delivery uses a stable admission identity for its
+schedule, scheduled instant and workflow. A permanent refusal for one
+subscriber is recorded independently of the other subscribers. Transient
+failures retry after a minute, with the delay doubling up to an hour.
+
+Open a schedule under **Definitions → Triggers** in the published view to
+see its next occurrence, time zone and subscribers. An operator can pause or
+resume the schedule there or [through the API](api.md). The state applies to
+the trigger definition ID and schedule name and survives publication and
+restart. A paused schedule has no next occurrence. Resuming starts at the
+next future occurrence and leaves any previously recorded deliveries eligible
+to finish.
+
+The occurrence history shows the scheduled time with its local offset and
+each subscriber's delivery status. An admitted delivery links to its run.
+A refused delivery shows its reason. The history API can also read recorded
+occurrences of a schedule removed from the published definitions.
+
 ## Queue order and capacity
 
 `maxConcurrentJobs` limits simultaneous attempts in creation, startup and execution,

@@ -61,7 +61,7 @@ const (
 	ProofNone ProofType = "none"
 )
 
-// Trigger selects requests for its subscribing workflows.
+// Trigger declares when to start its subscribing workflows.
 type Trigger struct {
 	// Description is optional text for people; requests never read it.
 	Description string `json:"description,omitempty" maxLength:"200" doc:"Short text saying what the trigger reacts to: at most 200 characters of UTF-8 without NUL. Omit for none."`
@@ -70,7 +70,7 @@ type Trigger struct {
 	// it.
 	When string `json:"when" doc:"Boolean expression selecting requests. For the entries source, optional: it reads the entry change as body and filters the changes the trigger's condition selects."`
 	// Identifier is an expression returning the work as <type>/<id>.
-	Identifier string `json:"identifier" doc:"Webhook: expression returning the element as type/id; empty for the entries source."`
+	Identifier string `json:"identifier" doc:"Webhook: expression returning the element as type/id; empty for internal sources."`
 	// Event names the event to submit for workflow aggregation.
 	Event string `json:"event,omitempty"`
 	// Body optionally selects the JSON value sent to the run. Authentication
@@ -84,6 +84,9 @@ type Trigger struct {
 	Section     string `json:"section,omitempty" doc:"Entries source: the section whose entries the trigger watches; exclusive of entry."`
 	Entry       string `json:"entry,omitempty" doc:"Entries source: the key of the one entry the trigger watches; exclusive of section."`
 	On          string `json:"on,omitempty" doc:"Entries source: all-done, when every selected entry with a state is done, failed or cancelled; any-failed, when one becomes failed; changed, at each creation, change, deletion, approval or refusal of a selected entry."`
+	Cron        string `json:"cron,omitempty" doc:"Schedule source: five-field crontab expression."`
+	Timezone    string `json:"timezone,omitempty" doc:"Schedule source: explicit IANA time zone, such as Europe/Paris or UTC."`
+	Element     string `json:"element,omitempty" doc:"Schedule source: fixed element as type/id."`
 }
 
 // Endpoints contains validated endpoints and compiled trigger expressions.
