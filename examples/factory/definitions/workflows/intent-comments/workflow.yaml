@@ -28,6 +28,7 @@ workflow:
     REPOSITORY: {variable: repository}
     FORGE_TOKEN: {secret: gitea-token}
     OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    CLAUDE_CODE_OAUTH_TOKEN: {secret: claude-code-oauth-token}
     GIT_AUTHOR_NAME: Factory
     GIT_AUTHOR_EMAIL: factory@rooms.localhost
     MODEL_COMMENTS: {variable: model-comments}
@@ -44,7 +45,6 @@ workflow:
       memory: [element]
       element: true
       entries: true
-  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 prompts:
   answer: {file: prompts/answer.md}
   fix: {file: prompts/fix.md}

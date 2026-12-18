@@ -33,7 +33,6 @@ services:
     environment:
       <<: *addresses
       FACTORY_PASSWORD: ${FACTORY_PASSWORD:-}
-      CLAUDE_CONFIG_DIR: ${CLAUDE_CONFIG_DIR:-}
     volumes:
       - secrets:/run/factory
       - ./setup/setup.py:/opt/factory/setup.py:ro
@@ -185,6 +184,7 @@ services:
     environment:
       <<: *addresses
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env (see .env.example)}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     volumes:
       - secrets:/run/factory
       - type: volume

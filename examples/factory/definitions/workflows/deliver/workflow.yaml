@@ -41,7 +41,6 @@ workflow:
       knowledge: [project]
       element: true
       entries: true
-  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 steps:
   - name: deliver
     jobs: [deliver]

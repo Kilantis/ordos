@@ -9,9 +9,8 @@ Environment (see .env.example): ORDOS_URL, BOARD_URL, GIT_URL and APP_URL are
 the addresses people open; ORDOS_PORT and BOARD_PORT the ports ordos and the
 board listen on; TLS is native (ordos and the board serve HTTPS with their own
 certificate authorities) or proxy (they serve HTTP behind a reverse proxy that
-terminates TLS). CLAUDE_CONFIG_DIR, when set, is an absolute directory on the
-Docker host mounted as the Claude Code configuration of jobs that request the
-localclaude runner tag.
+terminates TLS). CLAUDE_CODE_OAUTH_TOKEN, when set, is the Claude account token
+Claude Code uses instead of OpenRouter.
 
 Files, in the secrets volume mounted at /run/factory:
   setup/password            the password of every account the setup creates
@@ -53,10 +52,6 @@ ORDOS_PORT = os.environ.get("ORDOS_PORT") or "8444"
 BOARD_PORT = os.environ.get("BOARD_PORT") or "8443"
 NATIVE_TLS = (os.environ.get("TLS") or "native") != "proxy"
 SCHEME = "https" if NATIVE_TLS else "http"
-# A Docker host directory mounted at $HOME/.claude in jobs tagged localclaude.
-CLAUDE_CONFIG_DIR = (os.environ.get("CLAUDE_CONFIG_DIR") or "").rstrip("/")
-# Jobs run in /work, which is also their HOME.
-JOB_HOME = "/work"
 # Addresses inside the Compose network.
 ORDOS_INTERNAL = f"{SCHEME}://ordos:{ORDOS_PORT}"
 BOARD_INTERNAL = f"{SCHEME}://board:{BOARD_PORT}"
@@ -168,21 +163,6 @@ def init():
     log("Secrets ready")
 
 
-def runner_tags():
-    """The localclaude runner tag: a mount of CLAUDE_CONFIG_DIR, or nothing when unset."""
-    if not CLAUDE_CONFIG_DIR:
-        return "    tags:\n      localclaude: {}  # CLAUDE_CONFIG_DIR is not set\n"
-    if not CLAUDE_CONFIG_DIR.startswith("/"):
-        sys.exit(f"CLAUDE_CONFIG_DIR must be an absolute path, got {CLAUDE_CONFIG_DIR}")
-    return f"""    tags:
-      localclaude:
-        mounts:
-          - source: {json.dumps(CLAUDE_CONFIG_DIR)}  # On the Docker host
-            target: {JOB_HOME}/.claude
-            readOnly: false
-"""
-
-
 def write_configurations():
     """ordos's and the board's config.yaml, from the environment, at every start."""
     tls = "" if NATIVE_TLS else "https: false  # A reverse proxy terminates TLS\n"
@@ -199,7 +179,7 @@ store:
 driver:
   docker:
     network: ordos-factory
-{runner_tags()}""")
+""")
     extra = "https:\n  additional-hosts: [board]  # The name job containers use\n" if NATIVE_TLS else tls
     (SECRETS / "board/config.yaml").write_text(f"""# Written by the init service from .env; see the board's docs/configuration.md.
 listen: 0.0.0.0:{BOARD_PORT}
@@ -494,6 +474,8 @@ def setup():
     openrouter = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not openrouter:
         sys.exit("OPENROUTER_API_KEY is empty: set it in .env")
+    # Jobs read the secret whether it is set or not; none selects OpenRouter.
+    claude_token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() or "none"
 
     log("Waiting for ordos and the board")
     wait("ordos", lambda: fetch_ca(ORDOS_INTERNAL) is not None)
@@ -517,6 +499,7 @@ def setup():
     gitea_token, hook_secret = setup_gitea(password)
 
     put_secret(ordos, "openrouter-api-key", openrouter)
+    put_secret(ordos, "claude-code-oauth-token", claude_token)
     put_secret(ordos, "gitea-token", gitea_token)
     put_secret(ordos, "gitea-hook", hook_secret)
     variables = {
@@ -525,7 +508,7 @@ def setup():
     }
     for name, value in variables.items():
         put_variable(ordos, name, value)
-    log("ordos: secrets openrouter-api-key, gitea-token, gitea-hook; variables " + ", ".join(variables))
+    log("ordos: secrets openrouter-api-key, claude-code-oauth-token, gitea-token, gitea-hook; variables " + ", ".join(variables))
 
     deploy_definitions()
     marker = STATE / "knowledge-started"

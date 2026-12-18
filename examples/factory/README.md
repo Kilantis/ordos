@@ -205,9 +205,9 @@ Each task has its variable in [`definitions/variables.yaml`](definitions/variabl
 
 opencode takes any OpenRouter model id with the prefix `openrouter/`. Claude
 Code takes an Anthropic model id from OpenRouter, without prefix. When
-`CLAUDE_CONFIG_DIR` in `.env` names a logged-in Claude Code configuration, the
-jobs that request the `localclaude` runner tag mount it and Claude Code uses that
-account instead of OpenRouter, with the same model ids. Edit the file, then
+`CLAUDE_CODE_OAUTH_TOKEN` in `.env` holds a Claude account token, printed by
+`claude setup-token`, Claude Code uses that account instead of OpenRouter, with
+the same model ids. Edit the file, then
 deploy again:
 
 ```sh

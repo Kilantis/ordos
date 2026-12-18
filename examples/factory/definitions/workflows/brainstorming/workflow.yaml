@@ -27,6 +27,7 @@ workflow:
     REPOSITORY: {variable: repository}
     FORGE_TOKEN: {secret: gitea-token}
     OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    CLAUDE_CODE_OAUTH_TOKEN: {secret: claude-code-oauth-token}
     MODEL: {variable: model-brainstorming}
   files:
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
@@ -40,7 +41,6 @@ workflow:
       memory: [element]
       element: true
       entries: true
-  runnerTags: [localclaude]  # Mounts the local Claude Code account, see CLAUDE_CONFIG_DIR
 prompts:
   brainstorming: {file: prompts/brainstorming.md}
 steps:

@@ -5,9 +5,9 @@
 # anthropic/claude-sonnet-5.5. Background calls use MODEL too unless
 # ANTHROPIC_DEFAULT_HAIKU_MODEL names another id.
 #
-# When the job mounts a logged-in Claude Code configuration at ~/.claude (the
-# localclaude runner tag with CLAUDE_CONFIG_DIR set), Claude Code uses that account
-# directly: MODEL becomes the Anthropic id, anthropic/claude-sonnet-5.5 becoming
+# When CLAUDE_CODE_OAUTH_TOKEN holds a Claude account token (from
+# claude setup-token) rather than none, Claude Code uses that account directly:
+# MODEL becomes the Anthropic id, anthropic/claude-sonnet-5.5 becoming
 # claude-sonnet-5-5. Otherwise it goes through OpenRouter with the key in
 # OPENROUTER_API_KEY.
 # Usage: code-agent.sh MODEL [--continue]
@@ -21,11 +21,15 @@ shift
 mkdir -p "$HOME/.agent"
 prompt=$(cat)
 
-if [ -f "$HOME/.claude/.credentials.json" ]; then
-    echo "Claude Code uses the account mounted at $HOME/.claude." >&2
+if [ "${CLAUDE_CODE_OAUTH_TOKEN:-none}" != none ]; then
+    echo "Claude Code uses the Claude account of CLAUDE_CODE_OAUTH_TOKEN." >&2
+    export CLAUDE_CODE_OAUTH_TOKEN
     model=$(printf '%s' "$model" | sed -e 's|^anthropic/||' -e 's|\.|-|g')
     unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+    # The token replaces the login; this configuration skips the first-run setup.
+    [ -f "$HOME/.claude.json" ] || echo '{"hasCompletedOnboarding": true}' >"$HOME/.claude.json"
 else
+    unset CLAUDE_CODE_OAUTH_TOKEN
     : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not set}"
     export ANTHROPIC_BASE_URL=https://openrouter.ai/api
     export ANTHROPIC_AUTH_TOKEN="$OPENROUTER_API_KEY"
