@@ -2,9 +2,9 @@
 
 Status: Draft for discussion
 
-Implementation covers publication and validation of schedule definitions and
-subscriptions. The delivery, recovery and operator controls below describe
-the proposed runtime behavior.
+Implementation covers publication, validation, scheduled run admission and
+recovery. The next occurrence display, pause and resume controls, and
+operator access to occurrence history remain proposals.
 
 Operators can publish a daily maintenance schedule in ordos. Workflows subscribe to the schedule and receive a run for a fixed element at each occurrence. Several workflows can subscribe to the same schedule. When ordos resumes after an outage, it skips missed occurrences.
 
@@ -41,7 +41,7 @@ triggers:
 
 ### Delivery and recovery
 
-- Each occurrence records its scheduled instant and the subscribers eligible when it is recorded. Each eligible workflow gets its own request through normal run admission. Capacity limits can delay the start of a run. One subscriber's refusal does not prevent the others from receiving their runs.
+- Each occurrence records its scheduled instant and the subscribers published before the scheduled instant. Each eligible workflow gets its own request through normal run admission. Capacity limits can delay the start of a run. One subscriber's refusal does not prevent the others from receiving their runs.
 - The run's input event identifies the schedule and carries `scheduledAt` as an absolute timestamp, along with the configured time zone. Delivery retries use the same occurrence identity. Ordos admits at most one run for the same schedule, scheduled instant and workflow, including after a restart. Separate scheduled occurrences can each admit a run even when an earlier run is still queued.
 - On startup, the scheduler starts from the next future occurrence. During ordinary operation, the proposed eligibility window ends one minute after the scheduled instant. Once that minute has elapsed, an occurrence that was never recorded is skipped. This window tolerates a short scheduling delay without creating a backlog after a stall.
 - An occurrence already recorded before a pause or outage remains eligible to finish delivery. Runs already admitted remain in their normal lifecycle. The occurrence history shows the scheduled instant and each subscriber's delivery status, with a run ID when admitted and a reason when finally refused. Runs remain distinguishable from the occurrence that requested them.

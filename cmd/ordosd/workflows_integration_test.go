@@ -186,6 +186,11 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	return definitionServerWithDatabase(t, database, configure...)
+}
+
+func definitionServerWithDatabase(t *testing.T, database *db.Database, configure ...func(*api.Options)) *server {
+	t.Helper()
 	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema, objectsSchema} {
 		name, files, err := schema()
 		if err != nil {

@@ -892,7 +892,7 @@ export interface EventEntry {
 }
 
 export interface EventSource {
-  /** For a hook or entries event: the trigger definition. */
+  /** For a hook, entries or schedule event: the trigger definition. */
   endpoint?: string;
   id?: string;
   kind: string;
@@ -900,7 +900,7 @@ export interface EventSource {
   run?: string;
   step?: string;
   stepEntry?: number;
-  /** For a hook or entries event: the trigger's name. */
+  /** For a hook, entries or schedule event: the trigger's name. */
   trigger?: string;
   workflow?: string;
 }
