@@ -277,6 +277,40 @@ func TestMemoryReadAgainAfterTornRead(t *testing.T) {
 	}
 }
 
+// A creation refused because another job created the key meanwhile says so,
+// even when the note is replaced while memory.sh looks at it.
+func TestMemoryCreatedSinceReadDuringTornRead(t *testing.T) {
+	t.Parallel()
+	p := openFake(t).(*fakeProject)
+	script := filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh")
+	seen := t.TempDir()
+	run := func(env []string, args ...string) (int, string) {
+		cmd := exec.Command("sh", append([]string{script}, args...)...)
+		cmd.Env = append(append(p.Job(t), "MEMORY_SEEN_DIR="+seen, "TMPDIR="+t.TempDir()), env...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if exit, ok := err.(*exec.ExitError); ok {
+			return exit.ExitCode(), stderr.String()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return 0, stderr.String()
+	}
+	if code, stderr := run(nil, "read", "--project", "pitfalls"); code != 0 {
+		t.Fatalf("read: status %d, %s", code, stderr)
+	}
+	saveMemory(scopeDir(p.store, "project", ""), "pitfalls", storedMemory{ID: "mem-pitfalls", Revision: 1, Title: "Pitfalls", Content: "careful"})
+	file := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(file, []byte("mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stderr := run([]string{"FAKE_ORDOSW_TORN_READS=2"}, "write", "--project", "pitfalls", "Pitfalls", file)
+	if want := "memory project/pitfalls was created since you read it"; code != 3 || !strings.Contains(stderr, want) {
+		t.Fatalf("write: status %d, stderr %q; want status 3 and %q", code, stderr, want)
+	}
+}
+
 func readCalls(store string) string {
 	data, _ := os.ReadFile(filepath.Join(store, "calls.log"))
 	return string(data)

@@ -86,22 +86,28 @@ seen() {
     if [ -f "$seen_dir/$1/$2" ]; then cat "$seen_dir/$1/$2"; fi
 }
 
-# fetch SCOPE KEY: print the note's JSON, empty when it does not exist, and
-# remember the revision returned. ordos refuses a read during which the
-# note was replaced; fetch then reads it again, up to 5 times.
-fetch() {
+# peek SCOPE KEY: print the note's JSON, empty when it does not exist. ordos
+# refuses a read during which the note was replaced; peek then reads it again,
+# up to 5 times. Any other failure returns nonzero.
+peek() {
     errors=$(mktemp)
     tries=1
     until json=$(ordosw memory get --scope "$1" --key "$2" --ignore-missing 2>"$errors"); do
         if [ "$tries" -ge 5 ] || ! grep -q 'REVISION_CONFLICT' "$errors"; then
             cat "$errors" >&2
             rm -f "$errors"
-            fail "cannot read memory $1/$2"
+            return 1
         fi
         tries=$((tries + 1))
     done
     cat "$errors" >&2
     rm -f "$errors"
+    printf '%s' "$json"
+}
+
+# fetch SCOPE KEY: peek at the note and remember the revision returned.
+fetch() {
+    json=$(peek "$1" "$2") || fail "cannot read memory $1/$2"
     etag=$(printf '%s' "$json" | jq -r '.etag // empty')
     remember "$1" "$2" "${etag:-absent}"
     printf '%s' "$json"
@@ -113,8 +119,11 @@ write_refused() {
         refuse "memory $1/$2 changed since you read it: run 'memory.sh read $1/$2', merge your change into it, and write again"
     fi
     # Creating over an existing key, active or deleted, requires its revision.
+    # The note is looked at without remembering its revision: the job has not
+    # read its content. When it cannot be looked at, the refusal is reported
+    # as a failure.
     if grep -q -e 'MEMORY_EXISTS' -e 'PRECONDITION_REQUIRED' "$3"; then
-        current=$(ordosw memory get --scope "$1" --key "$2" --ignore-missing 2>/dev/null) || current=
+        current=$(peek "$1" "$2" 2>/dev/null) || return 0
         if [ -n "$(printf '%s' "$current" | jq -r '.etag // empty' 2>/dev/null)" ]; then
             refuse "memory $1/$2 was created since you read it: run 'memory.sh read $1/$2', merge your change into it, and write again"
         fi
