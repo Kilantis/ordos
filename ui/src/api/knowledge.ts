@@ -52,6 +52,9 @@ export function knowledgeOperation(
           ? "workflows"
           : "project";
   return `${knowledgeVerbs[verb]}-${owner}-knowledge` as const;
+): string {
+  const owner = scope === "element" ? "elements" : "project";
+  return `${owner}.knowledge.${verb}`;
 }
 export function bareKnowledgeOperation(
   verb: "get" | "search" | "reindex" | "lookup",
@@ -93,8 +96,6 @@ export function knowledgeRoute(location: KnowledgeLocation, key: string) {
       scope: location.scope,
       elementType: location.elementType,
       elementId: location.elementId,
-      runId: location.runId,
-      workflowId: location.workflowId,
     },
   };
 }
@@ -110,8 +111,6 @@ export function knowledgePage(
     scope: _scope,
     elementType: _elementType,
     elementId: _elementId,
-    runId: _runId,
-    workflowId: _workflowId,
     ...query
   } = filters;
   return get<KnowledgePageListItem>(base(filters), {

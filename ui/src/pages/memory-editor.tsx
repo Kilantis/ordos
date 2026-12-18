@@ -61,12 +61,7 @@ export function MemoryEditor({
   const [scope, setScope] = useState<Scope>({
     kind: location.scope ?? "project",
     type: location.elementType,
-    id:
-      location.scope === "element"
-        ? location.elementId
-        : location.scope === "workflow"
-          ? location.workflowId
-          : location.runId,
+    id: location.scope === "element" ? location.elementId : undefined,
   });
   const [loading, setLoading] = useState(
     Boolean(initial && initial.memory.state !== "deleted"),
@@ -244,7 +239,7 @@ export function MemoryEditor({
                 <Choice
                   label={text.scope}
                   value={scope.kind}
-                  options={["project", "element", "run", "workflow"]}
+                  options={["project", "element"]}
                   optionLabel={text.scopeKind}
                   set={(kind) => {
                     dirty.current = true;
@@ -258,15 +253,9 @@ export function MemoryEditor({
                     set={(type) => setScope({ ...scope, type })}
                   />
                 )}
-                {scope.kind !== "project" && (
+                {scope.kind === "element" && (
                   <Text
-                    label={
-                      scope.kind === "run"
-                        ? text.runId
-                        : scope.kind === "workflow"
-                          ? text.workflowId
-                          : text.elementId
-                    }
+                    label={text.elementId}
                     value={scope.id ?? ""}
                     set={(id) => setScope({ ...scope, id })}
                   />
@@ -448,9 +437,7 @@ const messages = defineMessages({
     scope: "Memory scope",
     scopeKind: (kind: string) => kind,
     elementType: "Element type",
-    runId: "Run ID",
     elementId: "Element ID",
-    workflowId: "Workflow ID",
     title: "Title",
     language: "Language",
     languageHint: "Leave blank to use the ordos documentation language.",
@@ -494,9 +481,7 @@ const messages = defineMessages({
           ? "élément"
           : kind,
     elementType: "Type d'élément",
-    runId: "ID du run",
     elementId: "ID de l'élément",
-    workflowId: "ID du workflow",
     title: "Titre",
     language: "Langue",
     languageHint:

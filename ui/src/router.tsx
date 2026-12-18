@@ -732,16 +732,11 @@ function listSearch(search: Record<string, unknown>): MemoryFilters {
 function locationSearch(search: Record<string, unknown>): KnowledgeLocation {
   return {
     scope:
-      search.scope === "project" ||
-      search.scope === "element" ||
-      search.scope === "run" ||
-      search.scope === "workflow"
+      search.scope === "project" || search.scope === "element"
         ? search.scope
         : undefined,
     elementType: searchValue(search.elementType) || undefined,
     elementId: searchValue(search.elementId) || undefined,
-    runId: searchValue(search.runId) || undefined,
-    workflowId: searchValue(search.workflowId) || undefined,
   };
 }
 const newMemory = createRoute({

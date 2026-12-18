@@ -74,7 +74,6 @@ type Access struct {
 	Job         string
 	RunID       string
 	Element     corpus.Scope
-	Workflow    corpus.Scope
 	Languages   corpus.Languages
 	Read, Write corpus.Filter
 	Operator    *OperatorRights
@@ -314,19 +313,15 @@ func (s *Service) ResolveScope(scope corpus.Scope) (corpus.Scope, error) {
 		return scope, scope.Validate()
 	}
 	if scope.ID != "" || scope.Type != "" {
-		return corpus.Scope{}, &corpus.ValidationError{Field: "scope", Problem: "job scopes cannot supply run, element or workflow IDs"}
+		return corpus.Scope{}, &corpus.ValidationError{Field: "scope", Problem: "job scopes cannot supply element IDs"}
 	}
 	switch scope.Kind {
 	case corpus.ProjectScope:
 		return scope, nil
 	case corpus.ElementScope:
 		return s.access.Element, nil
-	case corpus.RunScope:
-		return corpus.Scope{Kind: corpus.RunScope, ID: s.access.RunID}, nil
-	case corpus.WorkflowScope:
-		return s.access.Workflow, nil
 	default:
-		return corpus.Scope{}, &corpus.ValidationError{Field: "scope", Problem: "must be project, element, run or workflow"}
+		return corpus.Scope{}, &corpus.ValidationError{Field: "scope", Problem: "must be project or element"}
 	}
 }
 

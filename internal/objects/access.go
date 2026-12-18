@@ -56,11 +56,16 @@ func ReadScopes(scopes, defaults []Scope) []Scope {
 	return slices.Clone(defaults)
 }
 
-// KnowledgeScopes are the memory and knowledge scopes a job reads when it
-// declares none. CorpusScopes adds the scopes a job may declare.
-func KnowledgeScopes() []Scope { return []Scope{Project, Element, Run} }
+// MemoryReadScopes, MemoryWriteScopes and KnowledgeReadScopes are the scopes a
+// job gets when it declares none; a job declaring none gets no knowledge
+// write. CorpusScopes are the memory and knowledge scopes a job may declare.
+func MemoryReadScopes() []Scope { return []Scope{Project, Element} }
 
-func CorpusScopes() []Scope { return []Scope{Project, Element, Run, Workflow} }
+func MemoryWriteScopes() []Scope { return []Scope{Element} }
+
+func KnowledgeReadScopes() []Scope { return []Scope{Project} }
+
+func CorpusScopes() []Scope { return []Scope{Project, Element} }
 
 func (a Access) ObjectsRead() []Scope {
 	return ReadScopes(a.Read.Objects, []Scope{Project, Element, Run, Input, Assets})
@@ -75,7 +80,7 @@ func (a Access) ObjectsWrite(producer bool) []Scope {
 }
 
 func (a Access) Validate(producer bool) error {
-	writes := CorpusScopes()
+	writes := []Scope{Project, Element, Run, Workflow}
 	if producer {
 		writes = append(writes, Output)
 	}
@@ -96,6 +101,9 @@ func (a Access) Validate(producer bool) error {
 			seen := make(map[Scope]bool)
 			for _, scope := range operation.scopes {
 				if !slices.Contains(operation.allowed, scope) {
+					if resource.name != "objects" && (scope == Run || scope == Workflow) {
+						return fmt.Errorf("access.%s.%s: scope %q is not allowed; run and workflow notes belong to element", operation.name, resource.name, scope)
+					}
 					return fmt.Errorf("access.%s.%s: scope %q is not allowed", operation.name, resource.name, scope)
 				}
 				if seen[scope] {

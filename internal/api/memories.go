@@ -433,8 +433,8 @@ type memoryBarePermissions struct {
 
 func (s *Server) mountMemories(group huma.API, worker bool) {
 	memoryPermissions := struct {
-		Project, Elements, Runs, Workflows memoryFamilyPermissions
-		Bare                               memoryBarePermissions
+		Project, Elements memoryFamilyPermissions
+		Bare              memoryBarePermissions
 	}{
 		Project: memoryFamilyPermissions{
 			List: access.ProjectMemoriesList, Get: access.ProjectMemoriesGet, Update: access.ProjectMemoriesUpdate,
@@ -448,18 +448,6 @@ func (s *Server) mountMemories(group huma.API, worker bool) {
 			Include: access.ElementsMemoriesInclude, IndexGet: access.ElementsMemoriesIndexGet,
 			PassagesGet: access.ElementsMemoriesPassagesGet, RevisionsGet: access.ElementsMemoriesRevisionsGet,
 		},
-		Runs: memoryFamilyPermissions{
-			List: access.RunsMemoriesList, Get: access.RunsMemoriesGet, Update: access.RunsMemoriesUpdate,
-			Delete: access.RunsMemoriesDelete, Exclude: access.RunsMemoriesExclude,
-			Include: access.RunsMemoriesInclude, IndexGet: access.RunsMemoriesIndexGet,
-			PassagesGet: access.RunsMemoriesPassagesGet, RevisionsGet: access.RunsMemoriesRevisionsGet,
-		},
-		Workflows: memoryFamilyPermissions{
-			List: access.WorkflowsMemoriesList, Get: access.WorkflowsMemoriesGet, Update: access.WorkflowsMemoriesUpdate,
-			Delete: access.WorkflowsMemoriesDelete, Exclude: access.WorkflowsMemoriesExclude,
-			Include: access.WorkflowsMemoriesInclude, IndexGet: access.WorkflowsMemoriesIndexGet,
-			PassagesGet: access.WorkflowsMemoriesPassagesGet, RevisionsGet: access.WorkflowsMemoriesRevisionsGet,
-		},
 		Bare: memoryBarePermissions{Get: access.MemoriesGet, RevisionsGet: access.MemoriesRevisionsGet, Lookup: access.MemoriesLookup, Search: access.MemoriesSearch, Reindex: access.MemoriesReindex},
 	}
 	if worker {
@@ -469,8 +457,6 @@ func (s *Server) mountMemories(group huma.API, worker bool) {
 
 	s.mountProjectMemoryFamily(group, memoryPermissions.Project)
 	s.mountElementsMemoryFamily(group, memoryPermissions.Elements)
-	s.mountRunsMemoryFamily(group, memoryPermissions.Runs)
-	s.mountWorkflowsMemoryFamily(group, memoryPermissions.Workflows)
 	s.mountBareMemoryFamily(group, memoryPermissions.Bare)
 	s.mountMemoryMaintenance(group)
 }
@@ -789,334 +775,6 @@ func (s *Server) mountElementsMemoryFamily(group huma.API, p memoryFamilyPermiss
 	})
 }
 
-// --- run scope: /api/v1/runs/{run}/memories/... ---
-
-type runsMemoryListInput struct {
-	RunPathInput
-	MemoryListQuery
-}
-type runsMemoryKeyInput struct {
-	RunPathInput
-	ObjectKeyInput
-}
-type runsMemoryGetInput struct {
-	RunPathInput
-	ObjectKeyInput
-	Revision int64 `query:"revision" minimum:"0"`
-	Offset   int64 `query:"offset" minimum:"0"`
-	Limit    int   `query:"limit" minimum:"4"`
-}
-type runsMemoryMetadataInput struct {
-	RunPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-	Body    memories.Metadata
-}
-type runsMemoryPutInput struct {
-	RunPathInput
-	ObjectKeyInput
-	IfMatch      string `header:"If-Match"`
-	AllowMissing bool   `query:"allowMissing"`
-	Body         memories.Publication
-}
-type runsMemoryMutationInput struct {
-	RunPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-}
-type runsMemoryPassageInput struct {
-	RunPathInput
-	ObjectKeyInput
-	Passage  string `path:"passage" maxLength:"27"`
-	Revision int64  `query:"revision" required:"true" minimum:"1"`
-}
-type runsMemoryRevisionInput struct {
-	RunPathInput
-	ObjectKeyInput
-	Revision int64 `path:"revision" minimum:"1"`
-}
-
-func (s *Server) mountRunsMemoryFamily(group huma.API, p memoryFamilyPermissions) {
-	prefix := "/runs/{run}/memories"
-	mw := huma.Middlewares{s.memoryRequest()}
-	runScope := func(in RunPathInput) corpus.Scope { return corpus.Scope{Kind: corpus.RunScope, ID: in.Run} }
-
-	mount(group, p.List, huma.Operation{
-		OperationID: "list-runs-memories", Summary: "List a run's memories",
-		Method: http.MethodGet, Path: prefix, Errors: refusals, Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryListInput) (*memoryListOutput, error) {
-		return s.memoryList(ctx, runScope(in.RunPathInput), in.MemoryListQuery)
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "head-runs-memories", Summary: "Read a run-scope memory's metadata",
-		Method: http.MethodHead, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryKeyInput) (*memoryMetaOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryHead(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key})
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "read-runs-memories", Summary: "Read a run-scope memory",
-		Description: "Metadata plus a page of content in one response.",
-		Method:      http.MethodGet, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryGetInput) (*memoryGetOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryGet(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.Revision, in.Offset, in.Limit)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "update-runs-memories", Summary: "Update a run-scope memory's metadata",
-		Description: "The body carries metadata only; content is replaced through PUT.",
-		Method:      http.MethodPatch, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryMetadataInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryPatchMetadata(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, in.Body)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "write-runs-memories", Summary: "Create or replace a run-scope memory",
-		Description: "Fails with 404 unless it already exists, or allowMissing=true is given to create it.",
-		Method:      http.MethodPut, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryPutInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryPut(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, in.AllowMissing, in.Body)
-	})
-	mount(group, p.Delete, huma.Operation{
-		OperationID: "delete-runs-memories", Summary: "Delete a run-scope memory",
-		Method: http.MethodDelete, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryMutationInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryDelete(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch)
-	})
-	mount(group, p.Exclude, huma.Operation{
-		OperationID: "exclude-runs-memories", Summary: "Hide a run-scope memory from search, keep it stored",
-		Method: http.MethodPost, Path: prefix + "/{key}:exclude", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryMutationInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryState(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, memories.Exclude)
-	})
-	mount(group, p.Include, huma.Operation{
-		OperationID: "include-runs-memories", Summary: "Reverse excluding a run-scope memory",
-		Method: http.MethodPost, Path: prefix + "/{key}:include", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryMutationInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryState(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, memories.Include)
-	})
-	mount(group, p.IndexGet, huma.Operation{
-		OperationID: "read-runs-memories-index", Summary: "Read a run-scope memory's indexing state",
-		Method: http.MethodGet, Path: prefix + "/{key}/index", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryKeyInput) (*memoryIndexOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryIndexGet(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key})
-	})
-	mount(group, p.PassagesGet, huma.Operation{
-		OperationID: "read-runs-memories-passage", Summary: "Read an exact passage of a run-scope memory",
-		Method: http.MethodGet, Path: prefix + "/{key}/passages/{passage}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryPassageInput) (*memoryContentOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryPassageGet(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.Passage, in.Revision)
-	})
-	mount(group, p.RevisionsGet, huma.Operation{
-		OperationID: "read-runs-memories-revision", Summary: "Read a retained revision of a run-scope memory",
-		Method: http.MethodGet, Path: prefix + "/{key}/revisions/{revision}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsMemoryRevisionInput) (*memoryRevisionOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryRevisionGet(ctx, memories.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.Revision)
-	})
-}
-
-// --- workflow scope: /api/v1/workflows/{workflow}/memories/... ---
-
-type workflowsMemoryListInput struct {
-	WorkflowPathInput
-	MemoryListQuery
-}
-type workflowsMemoryKeyInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-}
-type workflowsMemoryGetInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	Revision int64 `query:"revision" minimum:"0"`
-	Offset   int64 `query:"offset" minimum:"0"`
-	Limit    int   `query:"limit" minimum:"4"`
-}
-type workflowsMemoryMetadataInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-	Body    memories.Metadata
-}
-type workflowsMemoryPutInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	IfMatch      string `header:"If-Match"`
-	AllowMissing bool   `query:"allowMissing"`
-	Body         memories.Publication
-}
-type workflowsMemoryMutationInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-}
-type workflowsMemoryPassageInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	Passage  string `path:"passage" maxLength:"27"`
-	Revision int64  `query:"revision" required:"true" minimum:"1"`
-}
-type workflowsMemoryRevisionInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	Revision int64 `path:"revision" minimum:"1"`
-}
-
-func (s *Server) mountWorkflowsMemoryFamily(group huma.API, p memoryFamilyPermissions) {
-	prefix := "/workflows/{workflow}/memories"
-	mw := huma.Middlewares{s.memoryRequest()}
-	workflowScope := func(in WorkflowPathInput) corpus.Scope {
-		return corpus.Scope{Kind: corpus.WorkflowScope, ID: in.Workflow}
-	}
-
-	mount(group, p.List, huma.Operation{
-		OperationID: "list-workflows-memories", Summary: "List a workflow's memories",
-		Method: http.MethodGet, Path: prefix, Errors: refusals, Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryListInput) (*memoryListOutput, error) {
-		return s.memoryList(ctx, workflowScope(in.WorkflowPathInput), in.MemoryListQuery)
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "head-workflows-memories", Summary: "Read a workflow-scope memory's metadata",
-		Method: http.MethodHead, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryKeyInput) (*memoryMetaOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryHead(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key})
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "read-workflows-memories", Summary: "Read a workflow-scope memory",
-		Description: "Metadata plus a page of content in one response.",
-		Method:      http.MethodGet, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryGetInput) (*memoryGetOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryGet(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.Revision, in.Offset, in.Limit)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "update-workflows-memories", Summary: "Update a workflow-scope memory's metadata",
-		Description: "The body carries metadata only; content is replaced through PUT.",
-		Method:      http.MethodPatch, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryMetadataInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryPatchMetadata(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, in.Body)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "write-workflows-memories", Summary: "Create or replace a workflow-scope memory",
-		Description: "Fails with 404 unless it already exists, or allowMissing=true is given to create it.",
-		Method:      http.MethodPut, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryPutInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryPut(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, in.AllowMissing, in.Body)
-	})
-	mount(group, p.Delete, huma.Operation{
-		OperationID: "delete-workflows-memories", Summary: "Delete a workflow-scope memory",
-		Method: http.MethodDelete, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryMutationInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryDelete(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch)
-	})
-	mount(group, p.Exclude, huma.Operation{
-		OperationID: "exclude-workflows-memories", Summary: "Hide a workflow-scope memory from search, keep it stored",
-		Method: http.MethodPost, Path: prefix + "/{key}:exclude", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryMutationInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryState(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, memories.Exclude)
-	})
-	mount(group, p.Include, huma.Operation{
-		OperationID: "include-workflows-memories", Summary: "Reverse excluding a workflow-scope memory",
-		Method: http.MethodPost, Path: prefix + "/{key}:include", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryMutationInput) (*memoryWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryState(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, memories.Include)
-	})
-	mount(group, p.IndexGet, huma.Operation{
-		OperationID: "read-workflows-memories-index", Summary: "Read a workflow-scope memory's indexing state",
-		Method: http.MethodGet, Path: prefix + "/{key}/index", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryKeyInput) (*memoryIndexOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryIndexGet(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key})
-	})
-	mount(group, p.PassagesGet, huma.Operation{
-		OperationID: "read-workflows-memories-passage", Summary: "Read an exact passage of a workflow-scope memory",
-		Method: http.MethodGet, Path: prefix + "/{key}/passages/{passage}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryPassageInput) (*memoryContentOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryPassageGet(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.Passage, in.Revision)
-	})
-	mount(group, p.RevisionsGet, huma.Operation{
-		OperationID: "read-workflows-memories-revision", Summary: "Read a retained revision of a workflow-scope memory",
-		Method: http.MethodGet, Path: prefix + "/{key}/revisions/{revision}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsMemoryRevisionInput) (*memoryRevisionOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.memoryRevisionGet(ctx, memories.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.Revision)
-	})
-}
-
 // --- bare, cross-scope: /api/v1/memories:* ---
 
 type memoryLookupInput struct {
@@ -1192,9 +850,9 @@ func (s *Server) mountBareMemoryFamily(group huma.API, p memoryBarePermissions) 
 
 // --- job-scoped: /api/v1/jobRuns/{jobRun}/memories/... ---
 
-// JobMemoryScopeInput selects a scope; run and element IDs come from the job token.
+// JobMemoryScopeInput selects a scope; the element identity comes from the job token.
 type JobMemoryScopeInput struct {
-	Scope corpus.ScopeKind `query:"scope" enum:"project,element,run,workflow" required:"true"`
+	Scope corpus.ScopeKind `query:"scope" enum:"project,element" required:"true"`
 }
 
 func (in JobMemoryScopeInput) resolve(service *memories.Service) (corpus.Scope, error) {
@@ -1251,7 +909,7 @@ func (s *Server) mountJobMemoryFamily(group huma.API) {
 	}, func(ctx context.Context, in *jobMemoryListInput) (*memoryListOutput, error) {
 		// memoryList resolves the scope itself, through Select's own
 		// ResolveScope call; resolving it again here first would hand Select an
-		// already-resolved scope carrying a run/element ID, which a job may not
+		// already-resolved scope carrying an element ID, which a job may not
 		// supply directly (see Service.ResolveScope).
 		return s.memoryList(ctx, corpus.Scope{Kind: in.Scope}, in.MemoryListQuery)
 	})

@@ -164,4 +164,16 @@ test("element owners are browsed with the element listing, without the run listi
   page({ scope: "element" });
   expect(screen.queryByRole("button", { name: /issue\/first/ })).toBeNull();
   expect(screen.getByText(/Browsing is unavailable/)).toBeTruthy();
+test("run and workflow scopes are offered for objects only", () => {
+  page({ scope: "project" }, "memories");
+  fireEvent.click(screen.getByRole("combobox", { name: "Scope" }));
+  expect(
+    screen.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["All scopes", "Project", "Element"]);
+  cleanup();
+  page({ scope: "project" });
+  fireEvent.click(screen.getByRole("combobox", { name: "Scope" }));
+  expect(
+    screen.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["Project", "Assets", "Element", "Run", "Workflow"]);
 });

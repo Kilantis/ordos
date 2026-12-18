@@ -40,8 +40,6 @@ type Command struct {
 	id          string
 	elementType string
 	elementID   string
-	runID       string
-	workflowID  string
 
 	file          string
 	entryFile     string
@@ -81,12 +79,10 @@ func New(verb string, worker bool, flags *flag.FlagSet) (*Command, error) {
 	}
 	switch verb {
 	case "list", "get", "put", "delete", "exclude", "include", "index", "search":
-		flags.StringVar(&c.scope, "scope", "", "knowledge entry scope: project, element, run or workflow")
+		flags.StringVar(&c.scope, "scope", "", "knowledge entry scope: project or element")
 		if !worker {
 			flags.StringVar(&c.elementType, "element-type", "", "element type for element scope")
 			flags.StringVar(&c.elementID, "element-id", "", "element ID for element scope")
-			flags.StringVar(&c.runID, "run-id", "", "run ID for run scope")
-			flags.StringVar(&c.workflowID, "workflow-id", "", "workflow ID for workflow scope")
 		}
 	}
 	if verb == "get" || verb == "put" || verb == "delete" || verb == "exclude" || verb == "include" || verb == "index" {
@@ -154,20 +150,20 @@ func New(verb string, worker bool, flags *flag.FlagSet) (*Command, error) {
 }
 
 // identitySegments nests operator routes under their scope. Worker routes
-// carry the scope kind in a query; the server supplies the run and element IDs.
+// carry the scope kind in a query; the server supplies the element identity.
 func (c *Command) identitySegments() ([]string, error) {
 	if c.worker {
 		if c.scope == "" {
 			return nil, fmt.Errorf("--scope is required")
 		}
-		if c.scope != "project" && c.scope != "element" && c.scope != "run" && c.scope != "workflow" {
-			return nil, fmt.Errorf("--scope must be project, element, run or workflow")
+		if c.scope != "project" && c.scope != "element" {
+			return nil, fmt.Errorf("--scope must be project or element")
 		}
 		return []string{family}, nil
 	}
 	switch c.scope {
 	case "project":
-		if c.elementType != "" || c.elementID != "" || c.runID != "" || c.workflowID != "" {
+		if c.elementType != "" || c.elementID != "" {
 			return nil, fmt.Errorf("identity options do not match --scope")
 		}
 		return []string{"project", family}, nil
@@ -175,30 +171,11 @@ func (c *Command) identitySegments() ([]string, error) {
 		if c.elementType == "" || c.elementID == "" {
 			return nil, fmt.Errorf("--element-type and --element-id are required for element scope")
 		}
-		if c.runID != "" || c.workflowID != "" {
-			return nil, fmt.Errorf("identity options do not match --scope")
-		}
 		return []string{"elements", c.elementType, c.elementID, family}, nil
-	case "run":
-		if c.runID == "" {
-			return nil, fmt.Errorf("--run-id is required for run scope")
-		}
-		if c.elementType != "" || c.elementID != "" || c.workflowID != "" {
-			return nil, fmt.Errorf("identity options do not match --scope")
-		}
-		return []string{"runs", c.runID, family}, nil
-	case "workflow":
-		if c.workflowID == "" {
-			return nil, fmt.Errorf("--workflow-id is required for workflow scope")
-		}
-		if c.elementType != "" || c.elementID != "" || c.runID != "" {
-			return nil, fmt.Errorf("identity options do not match --scope")
-		}
-		return []string{"workflows", c.workflowID, family}, nil
 	case "":
 		return nil, fmt.Errorf("--scope is required")
 	default:
-		return nil, fmt.Errorf("--scope must be project, element, run or workflow")
+		return nil, fmt.Errorf("--scope must be project or element")
 	}
 }
 
@@ -364,18 +341,12 @@ func (c *Command) selectedScope() (corpus.Scope, error) {
 	if c.scope == "element" {
 		scope.Type, scope.ID = c.elementType, c.elementID
 	}
-	if c.scope == "run" {
-		scope.ID = c.runID
-	}
-	if c.scope == "workflow" {
-		scope.ID = c.workflowID
-	}
-	if c.scope != "element" && (c.elementType != "" || c.elementID != "") || c.scope != "run" && c.runID != "" || c.scope != "workflow" && c.workflowID != "" {
+	if c.scope != "element" && (c.elementType != "" || c.elementID != "") {
 		return scope, fmt.Errorf("identity options do not match --scope")
 	}
 	if c.worker {
-		if scope.Kind != corpus.ProjectScope && scope.Kind != corpus.ElementScope && scope.Kind != corpus.RunScope && scope.Kind != corpus.WorkflowScope {
-			return scope, fmt.Errorf("--scope must be project, element, run or workflow")
+		if scope.Kind != corpus.ProjectScope && scope.Kind != corpus.ElementScope {
+			return scope, fmt.Errorf("--scope must be project or element")
 		}
 		return scope, nil
 	}
@@ -387,7 +358,7 @@ func (c *Command) filters() (url.Values, error) {
 		if _, err := c.selectedScope(); err != nil {
 			return nil, err
 		}
-	} else if c.elementType != "" || c.elementID != "" || c.runID != "" || c.workflowID != "" {
+	} else if c.elementType != "" || c.elementID != "" {
 		return nil, fmt.Errorf("identity options require --scope")
 	}
 	q := url.Values{}

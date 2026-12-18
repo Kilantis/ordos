@@ -61,7 +61,7 @@ func (s *Store) Activity(ctx context.Context, q memories.ActivityQuery) (corpus.
 		switch q.Scope {
 		case corpus.ProjectScope:
 			where = append(where, "scope='project'")
-		case corpus.ElementScope, corpus.RunScope, corpus.WorkflowScope:
+		case corpus.ElementScope:
 			where = append(where, "scope GLOB ?")
 			args = append(args, string(q.Scope)+"/*")
 		default:

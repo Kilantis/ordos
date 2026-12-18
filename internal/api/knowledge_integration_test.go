@@ -79,7 +79,7 @@ func (b *corpusBackend) OpenMemories(_ context.Context, caller access.Caller, jo
 	} else {
 		authority.Actor, authority.Job, authority.RunID = job.Execution, job.Execution, "own-run"
 		authority.Element = corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "own"}
-		authority.Write = corpus.Filter{{Scope: corpus.Scope{Kind: corpus.RunScope, ID: "own-run"}}}
+		authority.Write = corpus.Filter{{Scope: authority.Element}}
 		if !b.writeOnly {
 			authority.Read = authority.Write
 		}
@@ -227,12 +227,12 @@ func TestKnowledgeWorkerScopeAndWriteOnly(t *testing.T) {
 	headers := map[string]string{"Authorization": "Bearer " + token}
 	key := key64("notes")
 	base := "/api/v1/jobRuns/attempt/memories/" + key
-	status, created := requestJSON(t, server, "PUT", base+"?scope=run&allowMissing=true", `{"title":"private","mediaType":"text/plain","content":"private"}`, headers)
+	status, created := requestJSON(t, server, "PUT", base+"?scope=element&allowMissing=true", `{"title":"private","mediaType":"text/plain","content":"private"}`, headers)
 	if status != 200 {
 		t.Fatalf("worker create %d: %+v", status, created)
 	}
 	id := created["id"].(string)
-	status, index := requestJSON(t, server, "GET", base+"/index?scope=run", "", headers)
+	status, index := requestJSON(t, server, "GET", base+"/index?scope=element", "", headers)
 	if status != 200 || index["state"] != "pending" || index["error"] != nil || index["attempts"] != nil {
 		t.Fatalf("write-only indexing state %d: %+v", status, index)
 	}
@@ -240,16 +240,16 @@ func TestKnowledgeWorkerScopeAndWriteOnly(t *testing.T) {
 	if status != 200 || stat["etag"] == nil || stat["title"] != nil {
 		t.Fatalf("stat %d: %+v", status, stat)
 	}
-	status, _ = requestJSON(t, server, "GET", base+"?scope=run", "", headers)
+	status, _ = requestJSON(t, server, "GET", base+"?scope=element", "", headers)
 	if status != 403 {
 		t.Fatalf("write-only read: %d", status)
 	}
 	// Read access is checked before lookup: an absent key does not reveal itself.
-	status, _ = requestJSON(t, server, "GET", strings.Replace(base, key, key64("absent"), 1)+"?scope=run", "", headers)
+	status, _ = requestJSON(t, server, "GET", strings.Replace(base, key, key64("absent"), 1)+"?scope=element", "", headers)
 	if status != 403 {
 		t.Fatalf("write-only read of an absent key: %d", status)
 	}
-	status, _ = requestJSON(t, server, "GET", "/api/v1/jobRuns/other/memories/"+key+"?scope=run", "", headers)
+	status, _ = requestJSON(t, server, "GET", "/api/v1/jobRuns/other/memories/"+key+"?scope=element", "", headers)
 	if status != 403 {
 		t.Fatalf("other attempt: %d", status)
 	}
@@ -423,12 +423,12 @@ func TestWorkerOtherResourceFamilyWithWriteOnlyAccess(t *testing.T) {
 	key := key64("notes")
 	memoryBase := "/api/v1/jobRuns/attempt/memories/" + key
 	knowledgeBase := "/api/v1/jobRuns/attempt/knowledge/" + key
-	status, created := requestJSON(t, server, "PUT", memoryBase+"?scope=run&allowMissing=true", `{"mediaType":"text/plain","content":"initial"}`, headers)
+	status, created := requestJSON(t, server, "PUT", memoryBase+"?scope=element&allowMissing=true", `{"mediaType":"text/plain","content":"initial"}`, headers)
 	if status != 200 {
 		t.Fatalf("create: %d %+v", status, created)
 	}
 	etag := created["etag"].(string)
-	status, _ = requestJSON(t, server, "GET", memoryBase+"?scope=run", "", headers)
+	status, _ = requestJSON(t, server, "GET", memoryBase+"?scope=element", "", headers)
 	if status != 403 {
 		t.Fatalf("write-only read: %d", status)
 	}
@@ -441,12 +441,12 @@ func TestWorkerOtherResourceFamilyWithWriteOnlyAccess(t *testing.T) {
 			// missing grant, not the missing field.
 			payload = `{"source":{"name":"ordos-board","id":"topic-1"},"mediaType":"text/plain","content":"updated"}`
 		}
-		status, result := requestJSON(t, server, method, knowledgeBase+"?scope=run", payload, headers)
+		status, result := requestJSON(t, server, method, knowledgeBase+"?scope=element", payload, headers)
 		if status != 404 {
 			t.Fatalf("opposite resource family %s: %d %+v", method, status, result)
 		}
 	}
-	status, updated := requestJSON(t, server, "PUT", memoryBase+"?scope=run", replacement, headers)
+	status, updated := requestJSON(t, server, "PUT", memoryBase+"?scope=element", replacement, headers)
 	if status != 200 {
 		t.Fatalf("write-only replacement: %d %+v", status, updated)
 	}
@@ -501,13 +501,13 @@ func TestRunActivityReportsWorkerCorpusReadsAndWrites(t *testing.T) {
 	operator := map[string]string{"Authorization": "Bearer the-key"}
 	key := key64("plan")
 	base := "/api/v1/jobRuns/attempt/memories/" + key
-	status, created := requestJSON(t, server, "PUT", base+"?scope=run&allowMissing=true", `{"title":"Plan","mediaType":"text/plain","content":"unique content"}`, worker)
+	status, created := requestJSON(t, server, "PUT", base+"?scope=element&allowMissing=true", `{"title":"Plan","mediaType":"text/plain","content":"unique content"}`, worker)
 	if status != 200 {
 		t.Fatalf("create: %d %+v", status, created)
 	}
 	// The list records one read-direction row; the merged GET records two,
 	// one for the metadata and one for the content page.
-	for _, path := range []string{"/api/v1/jobRuns/attempt/memories?scope=run", base + "?scope=run"} {
+	for _, path := range []string{"/api/v1/jobRuns/attempt/memories?scope=element", base + "?scope=element"} {
 		if status, response := requestJSON(t, server, "GET", path, "", worker); status != 200 {
 			t.Fatalf("read: %d %+v", status, response)
 		}

@@ -19,18 +19,18 @@ func (p *corpusPort) OpenMemories(ctx context.Context, caller access.Caller, job
 		// Routes check individual scoped permissions before opening this
 		// service; these flags are the coarser, scope-agnostic rights the
 		// memories package itself authorizes against.
-		canRead := has(access.MemoriesGet) || has(access.MemoriesRevisionsGet) || has(access.ProjectMemoriesGet) || has(access.ElementsMemoriesGet) || has(access.RunsMemoriesGet) || has(access.WorkflowsMemoriesGet) ||
-			has(access.ProjectMemoriesIndexGet) || has(access.ElementsMemoriesIndexGet) || has(access.RunsMemoriesIndexGet) || has(access.WorkflowsMemoriesIndexGet) ||
-			has(access.ProjectMemoriesPassagesGet) || has(access.ElementsMemoriesPassagesGet) || has(access.RunsMemoriesPassagesGet) || has(access.WorkflowsMemoriesPassagesGet) ||
-			has(access.ProjectMemoriesRevisionsGet) || has(access.ElementsMemoriesRevisionsGet) || has(access.RunsMemoriesRevisionsGet) || has(access.WorkflowsMemoriesRevisionsGet) ||
+		canRead := has(access.MemoriesGet) || has(access.MemoriesRevisionsGet) || has(access.ProjectMemoriesGet) || has(access.ElementsMemoriesGet) ||
+			has(access.ProjectMemoriesIndexGet) || has(access.ElementsMemoriesIndexGet) ||
+			has(access.ProjectMemoriesPassagesGet) || has(access.ElementsMemoriesPassagesGet) ||
+			has(access.ProjectMemoriesRevisionsGet) || has(access.ElementsMemoriesRevisionsGet) ||
 			has(access.MemoriesLookup) || has(access.MemoriesSearch) ||
 			has(access.RunsActivityGet)
 		canWrite := has(access.ProjectMemoriesUpdate) || has(access.ElementsMemoriesUpdate) || has(access.RunsMemoriesUpdate) || has(access.WorkflowsMemoriesUpdate)
 		canList := has(access.ProjectMemoriesList) || has(access.ElementsMemoriesList) || has(access.RunsMemoriesList) || has(access.WorkflowsMemoriesList) ||
 			has(access.IndexesMemoriesGet)
-		canDelete := has(access.ProjectMemoriesDelete) || has(access.ElementsMemoriesDelete) || has(access.RunsMemoriesDelete) || has(access.WorkflowsMemoriesDelete)
-		canExclude := has(access.ProjectMemoriesExclude) || has(access.ElementsMemoriesExclude) || has(access.RunsMemoriesExclude) || has(access.WorkflowsMemoriesExclude) ||
-			has(access.ProjectMemoriesInclude) || has(access.ElementsMemoriesInclude) || has(access.RunsMemoriesInclude) || has(access.WorkflowsMemoriesInclude)
+		canDelete := has(access.ProjectMemoriesDelete) || has(access.ElementsMemoriesDelete)
+		canExclude := has(access.ProjectMemoriesExclude) || has(access.ElementsMemoriesExclude) ||
+			has(access.ProjectMemoriesInclude) || has(access.ElementsMemoriesInclude)
 		authority.Operator = &memories.OperatorRights{
 			List: canList, Read: canRead, Write: canWrite,
 			Delete: canDelete, Exclude: canExclude,
@@ -41,8 +41,8 @@ func (p *corpusPort) OpenMemories(ctx context.Context, caller access.Caller, job
 		if err != nil {
 			return api.MemorySession{}, err
 		}
-		authority = memories.Access{Actor: attempt, Job: attempt, RunID: captured.RunID, Element: captured.Element, Workflow: captured.Workflow, Languages: captured.Languages}
-		authority.Read, authority.Write, err = memories.ResolveAccess(captured.Access, captured.RunID, captured.Element, captured.Workflow)
+		authority = memories.Access{Actor: attempt, Job: attempt, RunID: captured.RunID, Element: captured.Element, Languages: captured.Languages}
+		authority.Read, authority.Write, err = memories.ResolveAccess(captured.Access, captured.Element)
 		if err != nil {
 			return api.MemorySession{}, err
 		}

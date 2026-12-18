@@ -75,8 +75,13 @@ export function ResourceLocation({
               { value: "project", label: text.project },
               ...(isObjects ? [{ value: "assets", label: text.assets }] : []),
               { value: "element", label: text.element },
-              { value: "run", label: text.run },
-              { value: "workflow", label: text.workflow },
+              // Run and workflow storage holds objects only.
+              ...(isObjects
+                ? [
+                    { value: "run", label: text.run },
+                    { value: "workflow", label: text.workflow },
+                  ]
+                : []),
             ]}
             onValueChange={(next) => {
               setChoosing(false);
@@ -126,6 +131,7 @@ export function ResourceLocation({
         ) : (
           <OwnerPicker
             key={scope}
+            resource={resource}
             value={value}
             onChange={(next) => {
               setChoosing(false);
@@ -196,9 +202,11 @@ function WorkflowPicker({
   );
 }
 function OwnerPicker({
+  resource,
   value,
   onChange,
 }: {
+  resource: Resource;
   value: ObjectLocation;
   onChange: (value: ObjectLocation) => void;
 }) {
@@ -236,7 +244,11 @@ function OwnerPicker({
       {
         <>
           <p className="resource-location__help">
-            {element ? text.chooseFromElements : text.chooseFromRuns}
+            {!element
+              ? text.chooseFromRuns
+              : resource === "objects"
+                ? text.chooseFromObjectElements
+                : text.chooseFromElements}
           </p>
           {!can(element ? "query-elements" : "list-runs") ? (
             <p className="resource-location__help">{text.noBrowsing}</p>
@@ -367,6 +379,8 @@ const messages = defineMessages({
     currentLocation: "Current location",
     changeOwner: "Change owner",
     chooseFromElements:
+      "Choose from elements with workflow runs, or use Enter an ID.",
+    chooseFromObjectElements:
       "Choose from elements with workflow runs, or use Enter an ID. Object locations without runs may still contain files.",
     chooseFromRuns:
       "Choose from workflow runs, or use Enter an ID. Object locations without runs may still contain files.",
@@ -408,6 +422,8 @@ const messages = defineMessages({
     currentLocation: "Emplacement actuel",
     changeOwner: "Changer de propriétaire",
     chooseFromElements:
+      "Choisissez parmi les éléments ayant des runs de workflow, ou utilisez Saisir un ID.",
+    chooseFromObjectElements:
       "Choisissez parmi les éléments ayant des runs de workflow, ou utilisez Saisir un ID. Les emplacements d'objets sans run peuvent quand même contenir des fichiers.",
     chooseFromRuns:
       "Choisissez parmi les runs de workflow, ou utilisez Saisir un ID. Les emplacements d'objets sans run peuvent quand même contenir des fichiers.",

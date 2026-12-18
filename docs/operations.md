@@ -744,7 +744,7 @@ workflows. This section is the command reference.
 
 Knowledge and memories are two separate resources with two parallel command
 families — `ordos knowledge ...` and `ordos memories ...` — each addressed by a
-`project`, `element`, `run` or `workflow` `--scope`, plus a `--key` for anything keyed.
+`project` or `element` `--scope`, plus a `--key` for anything keyed.
 
 A knowledge entry is a copy of external material and carries the source it was
 copied from: `--source` and `--source-id` are required when publishing one,
@@ -762,8 +762,7 @@ ordos memories put --scope project --key conventions --file conventions.md --eta
 ordos memories exclude --scope project --key conventions --etag '"ETAG_FROM_STAT"'
 ```
 
-For an element scope, add `--element-type`/`--element-id`; for a run scope,
-add `--run-id`; for a workflow scope, add `--workflow-id`. Keep the ETag exactly as returned, including its quotes. A
+For an element scope, add `--element-type`/`--element-id`. Keep the ETag exactly as returned, including its quotes. A
 stale ETag produces `REVISION_CONFLICT`; refresh the entry and decide
 whether to retry. The CLI never substitutes a newer ETag automatically.
 Knowledge and memory `get` commands include the HTTP `etag` in their JSON output.
@@ -830,20 +829,19 @@ retry them explicitly after correcting their content or language. Model loading
 failures leave entries pending and retry automatically without consuming their
 per-entry attempts. Loading retries back off from two seconds to one minute;
 the healthy index stays open.
-A job can use `ordosw knowledge index --scope run --key KEY` with read or write access;
+A job can use `ordosw knowledge index --scope element --key KEY` with read or write access;
 it receives only indexing state and indexed revision, without global statistics.
 
-For operator element scopes, supply `--element-type` and `--element-id`; for run
-scopes, supply `--run-id`. Jobs use `ordosw knowledge` and `ordosw memory` with the
+For operator element scopes, supply `--element-type` and `--element-id`. Jobs use `ordosw knowledge` and `ordosw memory` with the
 same read, search and publication commands, but only pick the scope *kind*
-with `--scope project|element|run|workflow`; the job's own bound element/run/workflow
-identity is substituted server-side regardless, so the `--element-type`/
-`--element-id`/`--run-id`/`--workflow-id` options are unavailable to a job. The job's
+with `--scope project|element`; the element of the job's run is substituted
+server-side regardless, so the `--element-type`/`--element-id` options are
+unavailable to a job. The job's
 `access.read` and `access.write` scope lists control knowledge and memory access. A write-only job can use `stat` (resolve an opaque ID to its address)
 and publish with an ETag but cannot read content or metadata.
 
 `ordosw knowledge get` and `ordosw memory get` fail on an absent entry with a message
-naming its scope and key, such as `knowledge: run/notes: knowledge entry not found`.
+naming its scope and key, such as `knowledge: element/notes: knowledge entry not found`.
 With `--ignore-missing`, they print that message followed by `, skipped` on
 standard error, write nothing to standard output and succeed. A scope or key
 outside the job's read access is refused rather than reported absent, so the
@@ -862,8 +860,8 @@ state and no reopen step; republishing at the same scope/key with the required E
 a knowledge entry withdraws it: the text goes and the source identity stays
 reserved. An operator exclusion remains effective; a worker's own withdrawal
 cannot undo it. Excluded content is hidden from jobs; operators can still inspect it. A completed job loses
-knowledge and memory access. Run memories and references to the revisions the
-job read remain available afterward.
+knowledge and memory access. The memories it wrote and references to the
+revisions it read remain available afterward.
 
 SQLite stores current content, administrative state and read references for both
 resources, in one table set each. The native indexes are reconstructible;

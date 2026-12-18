@@ -4,7 +4,8 @@
 //
 // The same scenarios run against the fake ordosw of tests/factory and against
 // the real server in cmd/ordosd, so the fake cannot drift from the server's
-// revision rules unnoticed.
+// revision rules unnoticed. The scenarios of element notes shared by several
+// jobs run on stores that implement ElementProject.
 package memorysuite
 
 import (
@@ -20,7 +21,7 @@ import (
 	"time"
 )
 
-// Memory is a project memory as ordos holds it.
+// Memory is a memory as ordos holds it.
 type Memory struct {
 	Content  string
 	Revision int64
@@ -29,16 +30,27 @@ type Memory struct {
 
 // Project is one project memory store that jobs share.
 type Project interface {
-	// Job returns the environment of a new job on these memories: ordosw on
-	// PATH and what it needs to reach ordos.
+	// Job returns the environment of a new job on these memories, on an
+	// element of its own: ordosw on PATH and what it needs to reach ordos.
 	Job(t *testing.T) []string
 	// Unreachable returns ENV changed so that ordos cannot be reached.
 	Unreachable(env []string) []string
-	// Stored returns the memory KEY as ordos holds it.
+	// Stored returns the project memory KEY as ordos holds it.
 	Stored(t *testing.T, key string) (Memory, bool)
 	// Requests counts the memory requests that reached ordos, and among them
 	// those that change a memory.
 	Requests() (all, mutations int)
+}
+
+// ElementProject is a Project whose jobs may run on a chosen element, as the
+// jobs of one intent and its dream do, and read and write its element notes.
+type ElementProject interface {
+	Project
+	// JobOn returns the environment of a new job on ELEMENT, such as
+	// "intent/rooms-12".
+	JobOn(t *testing.T, element string) []string
+	// StoredOn returns the element memory KEY of ELEMENT as ordos holds it.
+	StoredOn(t *testing.T, element, key string) (Memory, bool)
 }
 
 // Open returns a new, empty project memory store for one test.
@@ -55,31 +67,76 @@ var script = func() string {
 }()
 
 // job is one factory job: its own record of the revisions it has read, on a
-// project memory store that other jobs may change.
+// memory store that other jobs may change. Its helpers address the notes of
+// one scope: project notes, or the element notes of the element it runs on.
 type job struct {
 	t       *testing.T
 	project Project
 	env     []string
 	work    string
 	down    bool
+	scope   string // project or element
+	element string // the element chosen for the job; empty when Job placed it
 }
 
+// newJob is a job on an element of its own, addressing project notes.
 func newJob(t *testing.T, project Project) *job {
+	t.Helper()
+	return startJob(t, project, project.Job(t), "project", "")
+}
+
+// jobOn is a job on ELEMENT addressing the notes of SCOPE. It skips the test
+// when PROJECT cannot place jobs on an element.
+func jobOn(t *testing.T, project Project, element, scope string) *job {
+	t.Helper()
+	p, ok := project.(ElementProject)
+	if !ok {
+		t.Skip("this memory store cannot place jobs on a chosen element")
+	}
+	return startJob(t, project, p.JobOn(t, element), scope, element)
+}
+
+func startJob(t *testing.T, project Project, env []string, scope, element string) *job {
 	t.Helper()
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Fatal("memory.sh needs jq on PATH")
 	}
 	work := t.TempDir()
-	env := append(project.Job(t),
+	env = append(env,
 		"MEMORY_SEEN_DIR="+filepath.Join(work, "seen"),
 		"TMPDIR="+t.TempDir(),
 	)
-	return &job{t: t, project: project, env: env, work: work}
+	return &job{t: t, project: project, env: env, work: work, scope: scope, element: element}
 }
 
-// otherJob is another job on the same project memories, with its own record
-// of revisions.
-func (j *job) otherJob() *job { return newJob(j.t, j.project) }
+// otherJob is another job on the same memories, with its own record of
+// revisions: on the same element when the job's element was chosen.
+func (j *job) otherJob() *job {
+	if j.element != "" {
+		return jobOn(j.t, j.project, j.element, j.scope)
+	}
+	return newJob(j.t, j.project)
+}
+
+// in is the same job addressing the notes of SCOPE, with the same record of
+// revisions.
+func (j *job) in(scope string) *job {
+	c := *j
+	c.scope = scope
+	return &c
+}
+
+// name is how the job names the note KEY on memory.sh's command line: a bare
+// key for an element note, project/KEY for a project note.
+func (j *job) name(key string) string {
+	if j.scope == "project" {
+		return "project/" + key
+	}
+	return key
+}
+
+// label is how memory.sh reports the note KEY: SCOPE/KEY.
+func (j *job) label(key string) string { return j.scope + "/" + key }
 
 type result struct {
 	code           int
@@ -145,13 +202,23 @@ func writeFile(dir, content string) (string, error) {
 	return f.Name(), err
 }
 
-// write runs memory.sh write KEY with CONTENT.
+// write runs memory.sh write KEY with CONTENT, with --project for a project
+// note.
 func (j *job) write(key, content string) result {
 	j.t.Helper()
+	if j.scope == "project" {
+		return j.run("write", "--project", key, "Title of "+key, j.file(content))
+	}
 	return j.run("write", key, "Title of "+key, j.file(content))
 }
 
-func (j *job) stored(key string) (Memory, bool) { return j.project.Stored(j.t, key) }
+// stored returns the note KEY of the job's scope as ordos holds it.
+func (j *job) stored(key string) (Memory, bool) {
+	if j.scope == "project" {
+		return j.project.Stored(j.t, key)
+	}
+	return j.project.(ElementProject).StoredOn(j.t, j.element, key)
+}
 
 func (j *job) mutations() int {
 	_, n := j.project.Requests()

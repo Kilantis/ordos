@@ -24,6 +24,7 @@ workflow:
     REPOSITORY: {variable: repository}
     FORGE_TOKEN: {secret: gitea-token}
     OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    CLAUDE_CODE_OAUTH_TOKEN: {secret: claude-code-oauth-token}
     GIT_AUTHOR_NAME: Factory
     GIT_AUTHOR_EMAIL: factory@rooms.localhost
     MODEL: {variable: model-code}
@@ -32,11 +33,11 @@ workflow:
   access:
     read:
       objects: [project, element, run, input, workflow]
-      memory: [project]
+      memory: [project, element]
       knowledge: [project]
     write:
       objects: [run, element]
-      memory: [project]
+      memory: [element]
       element: true
       entries: true
 prompts:

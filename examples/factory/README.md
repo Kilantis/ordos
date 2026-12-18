@@ -204,8 +204,11 @@ Each task has its variable in [`definitions/variables.yaml`](definitions/variabl
 | `model-dream` | Dreaming | `openrouter/anthropic/claude-haiku-5.5` |
 
 opencode takes any OpenRouter model id with the prefix `openrouter/`. Claude
-Code takes an Anthropic model id from OpenRouter, without prefix. Edit the
-file, then deploy again:
+Code takes an Anthropic model id from OpenRouter, without prefix. When
+`CLAUDE_CODE_OAUTH_TOKEN` in `.env` holds a Claude account token, printed by
+`claude setup-token`, Claude Code uses that account instead of OpenRouter, with
+the same model ids. Edit the file, then
+deploy again:
 
 ```sh
 docker compose up -d

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"code.kilantis.com/ordos/tests/factory/memorysuite"
@@ -27,7 +28,11 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// storedMemory is one project memory of the fake ordosw.
+// listPage is how many memories a page of the fake ordosw's list holds, as
+// the server's default.
+const listPage = 50
+
+// storedMemory is one memory of the fake ordosw.
 type storedMemory struct {
 	ID       string `json:"id"`
 	Revision int    `json:"revision"`
@@ -40,10 +45,12 @@ func (m storedMemory) etag() string { return fmt.Sprintf(`"%s:%d"`, m.ID, m.Revi
 
 // fakeOrdosw answers the memory commands memory.sh uses, with the server's
 // revision rules and ordosw's error format. FAKE_ORDOSW_STORE holds one JSON
-// file per key; FAKE_ORDOSW_DOWN makes every call fail as when ordos cannot be
-// reached; FAKE_ORDOSW_TORN_READS=N refuses the first N reads as when the
-// memory is replaced while it is read. Each call is appended to
-// FAKE_ORDOSW_STORE/calls.log.
+// file per key: project memories in project/, element memories in
+// element/TYPE/ID/ for the job's element FAKE_ORDOSW_ELEMENT, as the server
+// binds the element scope to the job's run element. FAKE_ORDOSW_DOWN makes
+// every call fail as when ordos cannot be reached; FAKE_ORDOSW_TORN_READS=N
+// refuses the first N reads as when the memory is replaced while it is read.
+// Each call is appended to FAKE_ORDOSW_STORE/calls.log.
 func fakeOrdosw(args []string) int {
 	store := os.Getenv("FAKE_ORDOSW_STORE")
 	logCall(store, args)
@@ -56,25 +63,34 @@ func fakeOrdosw(args []string) int {
 		return 2
 	}
 	verb, flags := args[1], parseFlags(args[2:])
-	if flags["scope"] != "project" {
-		fmt.Fprintln(os.Stderr, "fake ordosw: --scope project expected")
+	scope := flags["scope"]
+	if scope != "project" && scope != "element" {
+		fmt.Fprintln(os.Stderr, "fake ordosw: --scope project or --scope element expected")
 		return 2
 	}
+	dir := scopeDir(store, scope, os.Getenv("FAKE_ORDOSW_ELEMENT"))
 	key := flags["key"]
-	memory, exists := loadMemory(store, key)
+	memory, exists := loadMemory(dir, key)
 	refuse := func(status int, code, message string) int {
 		fmt.Fprintf(os.Stderr, "memory: project HTTP %d %s: %s: request permanently rejected\n", status, code, message)
 		return 1
 	}
 	switch verb {
 	case "list":
+		// Like the server, a list returns pages of 50 memories and the
+		// cursor of the next page, here the position of its first memory.
 		items := []map[string]string{}
-		for _, name := range memoryKeys(store) {
-			if m, _ := loadMemory(store, name); !m.Deleted {
+		for _, name := range memoryKeys(dir) {
+			if m, _ := loadMemory(dir, name); !m.Deleted {
 				items = append(items, map[string]string{"key": name, "title": m.Title})
 			}
 		}
-		return printJSON(map[string]any{"items": items})
+		start, _ := strconv.Atoi(flags["cursor"])
+		end, next := min(start+listPage, len(items)), ""
+		if end < len(items) {
+			next = strconv.Itoa(end)
+		}
+		return printJSON(map[string]any{"items": items[start:end], "next": next})
 	case "get":
 		if tornRead(store) {
 			return refuse(409, "REVISION_CONFLICT", "the memory revision has changed")
@@ -82,7 +98,7 @@ func fakeOrdosw(args []string) int {
 		// Deleted memories are not readable by jobs.
 		if !exists || memory.Deleted {
 			if _, ok := flags["ignore-missing"]; ok {
-				fmt.Fprintf(os.Stderr, "memory: project/%s: memory not found, skipped\n", key)
+				fmt.Fprintf(os.Stderr, "memory: %s/%s: memory not found, skipped\n", scope, key)
 				return 0
 			}
 			return refuse(404, "MEMORY_NOT_FOUND", "memory not found")
@@ -111,7 +127,7 @@ func fakeOrdosw(args []string) int {
 			memory.Revision++
 		}
 		memory.Title, memory.Content, memory.Deleted = flags["title"], string(data), false
-		saveMemory(store, key, memory)
+		saveMemory(dir, key, memory)
 		return printJSON(map[string]any{"key": key, "revision": memory.Revision, "etag": memory.etag()})
 	case "delete":
 		switch {
@@ -122,7 +138,7 @@ func fakeOrdosw(args []string) int {
 		}
 		memory.Revision++
 		memory.Deleted = true
-		saveMemory(store, key, memory)
+		saveMemory(dir, key, memory)
 		return printJSON(map[string]any{"key": key, "revision": memory.Revision, "etag": memory.etag()})
 	}
 	fmt.Fprintf(os.Stderr, "fake ordosw: unsupported verb %q\n", verb)
@@ -169,8 +185,20 @@ func logCall(store string, args []string) {
 	fmt.Fprintln(f, strings.Join(args, " "))
 }
 
-func memoryKeys(store string) []string {
-	matches, _ := filepath.Glob(filepath.Join(store, "*.json"))
+// scopeDir is the directory of the memories of SCOPE: project/, or the
+// directory of ELEMENT under element/.
+func scopeDir(store, scope, element string) string {
+	if scope == "project" {
+		return filepath.Join(store, "project")
+	}
+	if element == "" {
+		panic("fake ordosw: element scope without FAKE_ORDOSW_ELEMENT")
+	}
+	return filepath.Join(store, "element", filepath.FromSlash(element))
+}
+
+func memoryKeys(dir string) []string {
+	matches, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	keys := make([]string, 0, len(matches))
 	for _, match := range matches {
 		keys = append(keys, strings.TrimSuffix(filepath.Base(match), ".json"))
@@ -179,9 +207,9 @@ func memoryKeys(store string) []string {
 	return keys
 }
 
-func loadMemory(store, key string) (storedMemory, bool) {
+func loadMemory(dir, key string) (storedMemory, bool) {
 	var m storedMemory
-	data, err := os.ReadFile(filepath.Join(store, key+".json"))
+	data, err := os.ReadFile(filepath.Join(dir, key+".json"))
 	if err != nil {
 		return m, false
 	}
@@ -191,12 +219,15 @@ func loadMemory(store, key string) (storedMemory, bool) {
 	return m, true
 }
 
-func saveMemory(store, key string, m storedMemory) {
+func saveMemory(dir, key string, m storedMemory) {
 	data, err := json.Marshal(m)
 	if err != nil {
 		panic(err)
 	}
-	if err := os.WriteFile(filepath.Join(store, key+".json"), data, 0o600); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, key+".json"), data, 0o600); err != nil {
 		panic(err)
 	}
 }
@@ -226,8 +257,8 @@ func TestMemoryReadAgainAfterTornRead(t *testing.T) {
 		{torn: 5, code: 1, gets: 5, stderr: "REVISION_CONFLICT: the memory revision has changed"},
 	} {
 		p := openFake(t).(*fakeProject)
-		saveMemory(p.store, "pitfalls", storedMemory{ID: "mem-pitfalls", Revision: 1, Title: "Pitfalls", Content: "careful"})
-		cmd := exec.Command("sh", filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh"), "read", "pitfalls")
+		saveMemory(scopeDir(p.store, "project", ""), "pitfalls", storedMemory{ID: "mem-pitfalls", Revision: 1, Title: "Pitfalls", Content: "careful"})
+		cmd := exec.Command("sh", filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh"), "read", "--project", "pitfalls")
 		cmd.Env = append(p.Job(t), "MEMORY_SEEN_DIR="+t.TempDir(), "TMPDIR="+t.TempDir(), "FAKE_ORDOSW_TORN_READS="+strconv.Itoa(c.torn))
 		var stdout, stderr strings.Builder
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -246,18 +277,62 @@ func TestMemoryReadAgainAfterTornRead(t *testing.T) {
 	}
 }
 
+// A creation refused because another job created the key meanwhile says so,
+// even when the note is replaced while memory.sh looks at it.
+func TestMemoryCreatedSinceReadDuringTornRead(t *testing.T) {
+	t.Parallel()
+	p := openFake(t).(*fakeProject)
+	script := filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh")
+	seen := t.TempDir()
+	run := func(env []string, args ...string) (int, string) {
+		cmd := exec.Command("sh", append([]string{script}, args...)...)
+		cmd.Env = append(append(p.Job(t), "MEMORY_SEEN_DIR="+seen, "TMPDIR="+t.TempDir()), env...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if exit, ok := err.(*exec.ExitError); ok {
+			return exit.ExitCode(), stderr.String()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return 0, stderr.String()
+	}
+	if code, stderr := run(nil, "read", "--project", "pitfalls"); code != 0 {
+		t.Fatalf("read: status %d, %s", code, stderr)
+	}
+	saveMemory(scopeDir(p.store, "project", ""), "pitfalls", storedMemory{ID: "mem-pitfalls", Revision: 1, Title: "Pitfalls", Content: "careful"})
+	file := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(file, []byte("mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stderr := run([]string{"FAKE_ORDOSW_TORN_READS=2"}, "write", "--project", "pitfalls", "Pitfalls", file)
+	if want := "memory project/pitfalls was created since you read it"; code != 3 || !strings.Contains(stderr, want) {
+		t.Fatalf("write: status %d, stderr %q; want status 3 and %q", code, stderr, want)
+	}
+}
+
 func readCalls(store string) string {
 	data, _ := os.ReadFile(filepath.Join(store, "calls.log"))
 	return string(data)
 }
 
-// fakeProject is the project memory store of the fake ordosw: one directory
-// that every job of the project shares.
-type fakeProject struct{ store string }
+// fakeProject is the memory store of the fake ordosw: one directory that
+// every job of the project shares.
+type fakeProject struct {
+	store string
+	jobs  atomic.Int64
+}
 
 func openFake(t *testing.T) memorysuite.Project { return &fakeProject{store: t.TempDir()} }
 
+// Job places each job on an element of its own, as each job of the server's
+// suite is the attempt of its own run.
 func (p *fakeProject) Job(t *testing.T) []string {
+	t.Helper()
+	return p.JobOn(t, fmt.Sprintf("intent/job-%d", p.jobs.Add(1)))
+}
+
+func (p *fakeProject) JobOn(t *testing.T, element string) []string {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
@@ -270,13 +345,22 @@ func (p *fakeProject) Job(t *testing.T) []string {
 	return append(os.Environ(),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_ORDOSW_STORE="+p.store,
+		"FAKE_ORDOSW_ELEMENT="+element,
 	)
 }
 
 func (p *fakeProject) Unreachable(env []string) []string { return append(env, "FAKE_ORDOSW_DOWN=1") }
 
 func (p *fakeProject) Stored(_ *testing.T, key string) (memorysuite.Memory, bool) {
-	m, ok := loadMemory(p.store, key)
+	return stored(scopeDir(p.store, "project", ""), key)
+}
+
+func (p *fakeProject) StoredOn(_ *testing.T, element, key string) (memorysuite.Memory, bool) {
+	return stored(scopeDir(p.store, "element", element), key)
+}
+
+func stored(dir, key string) (memorysuite.Memory, bool) {
+	m, ok := loadMemory(dir, key)
 	return memorysuite.Memory{Content: m.Content, Revision: int64(m.Revision), Deleted: m.Deleted}, ok
 }
 

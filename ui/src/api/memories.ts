@@ -51,6 +51,9 @@ export function memoriesOperation(
           ? "workflows"
           : "project";
   return `${memoriesVerbs[verb]}-${owner}-memories` as const;
+): string {
+  const owner = scope === "element" ? "elements" : "project";
+  return `${owner}.memories.${verb}`;
 }
 export function bareMemoriesOperation(
   verb: "get" | "search" | "reindex" | "lookup",
@@ -92,8 +95,6 @@ export function memoryRoute(location: MemoryLocation, key: string) {
       scope: location.scope,
       elementType: location.elementType,
       elementId: location.elementId,
-      runId: location.runId,
-      workflowId: location.workflowId,
     },
   };
 }
@@ -109,8 +110,6 @@ export function memoryPage(
     scope: _scope,
     elementType: _elementType,
     elementId: _elementId,
-    runId: _runId,
-    workflowId: _workflowId,
     ...query
   } = filters;
   return get<MemoryPageListItem>(base(filters), {

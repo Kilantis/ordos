@@ -432,8 +432,8 @@ type knowledgeBarePermissions struct {
 
 func (s *Server) mountKnowledge(group huma.API, worker bool) {
 	knowledgePermissions := struct {
-		Project, Elements, Runs, Workflows knowledgeFamilyPermissions
-		Bare                               knowledgeBarePermissions
+		Project, Elements knowledgeFamilyPermissions
+		Bare              knowledgeBarePermissions
 	}{
 		Project: knowledgeFamilyPermissions{
 			List: access.ProjectKnowledgeList, Get: access.ProjectKnowledgeGet, Update: access.ProjectKnowledgeUpdate,
@@ -447,18 +447,6 @@ func (s *Server) mountKnowledge(group huma.API, worker bool) {
 			Include: access.ElementsKnowledgeInclude, IndexGet: access.ElementsKnowledgeIndexGet,
 			PassagesGet: access.ElementsKnowledgePassagesGet, RevisionsGet: access.ElementsKnowledgeRevisionsGet,
 		},
-		Runs: knowledgeFamilyPermissions{
-			List: access.RunsKnowledgeList, Get: access.RunsKnowledgeGet, Update: access.RunsKnowledgeUpdate,
-			Delete: access.RunsKnowledgeDelete, Exclude: access.RunsKnowledgeExclude,
-			Include: access.RunsKnowledgeInclude, IndexGet: access.RunsKnowledgeIndexGet,
-			PassagesGet: access.RunsKnowledgePassagesGet, RevisionsGet: access.RunsKnowledgeRevisionsGet,
-		},
-		Workflows: knowledgeFamilyPermissions{
-			List: access.WorkflowsKnowledgeList, Get: access.WorkflowsKnowledgeGet, Update: access.WorkflowsKnowledgeUpdate,
-			Delete: access.WorkflowsKnowledgeDelete, Exclude: access.WorkflowsKnowledgeExclude,
-			Include: access.WorkflowsKnowledgeInclude, IndexGet: access.WorkflowsKnowledgeIndexGet,
-			PassagesGet: access.WorkflowsKnowledgePassagesGet, RevisionsGet: access.WorkflowsKnowledgeRevisionsGet,
-		},
 		Bare: knowledgeBarePermissions{Get: access.KnowledgeGet, RevisionsGet: access.KnowledgeRevisionsGet, Lookup: access.KnowledgeLookup, Search: access.KnowledgeSearch, Reindex: access.KnowledgeReindex},
 	}
 	if worker {
@@ -468,8 +456,6 @@ func (s *Server) mountKnowledge(group huma.API, worker bool) {
 
 	s.mountProjectKnowledgeFamily(group, knowledgePermissions.Project)
 	s.mountElementsKnowledgeFamily(group, knowledgePermissions.Elements)
-	s.mountRunsKnowledgeFamily(group, knowledgePermissions.Runs)
-	s.mountWorkflowsKnowledgeFamily(group, knowledgePermissions.Workflows)
 	s.mountBareKnowledgeFamily(group, knowledgePermissions.Bare)
 	s.mountKnowledgeMaintenance(group)
 }
@@ -788,334 +774,6 @@ func (s *Server) mountElementsKnowledgeFamily(group huma.API, p knowledgeFamilyP
 	})
 }
 
-// --- run scope: /api/v1/runs/{run}/knowledge/... ---
-
-type runsKnowledgeListInput struct {
-	RunPathInput
-	KnowledgeListQuery
-}
-type runsKnowledgeKeyInput struct {
-	RunPathInput
-	ObjectKeyInput
-}
-type runsKnowledgeGetInput struct {
-	RunPathInput
-	ObjectKeyInput
-	Revision int64 `query:"revision" minimum:"0"`
-	Offset   int64 `query:"offset" minimum:"0"`
-	Limit    int   `query:"limit" minimum:"4"`
-}
-type runsKnowledgeMetadataInput struct {
-	RunPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-	Body    knowledge.Metadata
-}
-type runsKnowledgePutInput struct {
-	RunPathInput
-	ObjectKeyInput
-	IfMatch      string `header:"If-Match"`
-	AllowMissing bool   `query:"allowMissing"`
-	Body         knowledge.Publication
-}
-type runsKnowledgeMutationInput struct {
-	RunPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-}
-type runsKnowledgePassageInput struct {
-	RunPathInput
-	ObjectKeyInput
-	Passage  string `path:"passage" maxLength:"27"`
-	Revision int64  `query:"revision" required:"true" minimum:"1"`
-}
-type runsKnowledgeRevisionInput struct {
-	RunPathInput
-	ObjectKeyInput
-	Revision int64 `path:"revision" minimum:"1"`
-}
-
-func (s *Server) mountRunsKnowledgeFamily(group huma.API, p knowledgeFamilyPermissions) {
-	prefix := "/runs/{run}/knowledge"
-	mw := huma.Middlewares{s.knowledgeRequest()}
-	runScope := func(in RunPathInput) corpus.Scope { return corpus.Scope{Kind: corpus.RunScope, ID: in.Run} }
-
-	mount(group, p.List, huma.Operation{
-		OperationID: "list-runs-knowledge", Summary: "List a run's knowledge entries",
-		Method: http.MethodGet, Path: prefix, Errors: refusals, Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeListInput) (*knowledgeListOutput, error) {
-		return s.knowledgeList(ctx, runScope(in.RunPathInput), in.KnowledgeListQuery)
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "head-runs-knowledge", Summary: "Read a run-scope knowledge entry's metadata",
-		Method: http.MethodHead, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeKeyInput) (*knowledgeMetaOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeHead(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key})
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "read-runs-knowledge", Summary: "Read a run-scope knowledge entry",
-		Description: "Metadata plus a page of content in one response.",
-		Method:      http.MethodGet, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeGetInput) (*knowledgeGetOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeGet(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.Revision, in.Offset, in.Limit)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "update-runs-knowledge", Summary: "Update a run-scope knowledge entry's metadata",
-		Description: "The body carries metadata only; content is replaced through PUT.",
-		Method:      http.MethodPatch, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeMetadataInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgePatchMetadata(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, in.Body)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "write-runs-knowledge", Summary: "Create or replace a run-scope knowledge entry",
-		Description: "Fails with 404 unless it already exists, or allowMissing=true is given to create it.",
-		Method:      http.MethodPut, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgePutInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgePut(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, in.AllowMissing, in.Body)
-	})
-	mount(group, p.Delete, huma.Operation{
-		OperationID: "delete-runs-knowledge", Summary: "Delete a run-scope knowledge entry",
-		Method: http.MethodDelete, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeMutationInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeDelete(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch)
-	})
-	mount(group, p.Exclude, huma.Operation{
-		OperationID: "exclude-runs-knowledge", Summary: "Hide a run-scope knowledge entry from search, keep it stored",
-		Method: http.MethodPost, Path: prefix + "/{key}:exclude", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeMutationInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeState(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, knowledge.Exclude)
-	})
-	mount(group, p.Include, huma.Operation{
-		OperationID: "include-runs-knowledge", Summary: "Reverse excluding a run-scope knowledge entry",
-		Method: http.MethodPost, Path: prefix + "/{key}:include", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeMutationInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeState(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.IfMatch, knowledge.Include)
-	})
-	mount(group, p.IndexGet, huma.Operation{
-		OperationID: "read-runs-knowledge-index", Summary: "Read a run-scope knowledge entry's indexing state",
-		Method: http.MethodGet, Path: prefix + "/{key}/index", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeKeyInput) (*knowledgeIndexOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeIndexGet(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key})
-	})
-	mount(group, p.PassagesGet, huma.Operation{
-		OperationID: "read-runs-knowledge-passage", Summary: "Read an exact passage of a run-scope knowledge entry",
-		Method: http.MethodGet, Path: prefix + "/{key}/passages/{passage}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgePassageInput) (*knowledgeContentOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgePassageGet(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.Passage, in.Revision)
-	})
-	mount(group, p.RevisionsGet, huma.Operation{
-		OperationID: "read-runs-knowledge-revision", Summary: "Read a retained revision of a run-scope knowledge entry",
-		Method: http.MethodGet, Path: prefix + "/{key}/revisions/{revision}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *runsKnowledgeRevisionInput) (*knowledgeRevisionOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeRevisionGet(ctx, knowledge.Identity{Scope: runScope(in.RunPathInput), Key: key}, in.Revision)
-	})
-}
-
-// --- workflow scope: /api/v1/workflows/{workflow}/knowledge/... ---
-
-type workflowsKnowledgeListInput struct {
-	WorkflowPathInput
-	KnowledgeListQuery
-}
-type workflowsKnowledgeKeyInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-}
-type workflowsKnowledgeGetInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	Revision int64 `query:"revision" minimum:"0"`
-	Offset   int64 `query:"offset" minimum:"0"`
-	Limit    int   `query:"limit" minimum:"4"`
-}
-type workflowsKnowledgeMetadataInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-	Body    knowledge.Metadata
-}
-type workflowsKnowledgePutInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	IfMatch      string `header:"If-Match"`
-	AllowMissing bool   `query:"allowMissing"`
-	Body         knowledge.Publication
-}
-type workflowsKnowledgeMutationInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	IfMatch string `header:"If-Match"`
-}
-type workflowsKnowledgePassageInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	Passage  string `path:"passage" maxLength:"27"`
-	Revision int64  `query:"revision" required:"true" minimum:"1"`
-}
-type workflowsKnowledgeRevisionInput struct {
-	WorkflowPathInput
-	ObjectKeyInput
-	Revision int64 `path:"revision" minimum:"1"`
-}
-
-func (s *Server) mountWorkflowsKnowledgeFamily(group huma.API, p knowledgeFamilyPermissions) {
-	prefix := "/workflows/{workflow}/knowledge"
-	mw := huma.Middlewares{s.knowledgeRequest()}
-	workflowScope := func(in WorkflowPathInput) corpus.Scope {
-		return corpus.Scope{Kind: corpus.WorkflowScope, ID: in.Workflow}
-	}
-
-	mount(group, p.List, huma.Operation{
-		OperationID: "list-workflows-knowledge", Summary: "List a workflow's knowledge entries",
-		Method: http.MethodGet, Path: prefix, Errors: refusals, Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeListInput) (*knowledgeListOutput, error) {
-		return s.knowledgeList(ctx, workflowScope(in.WorkflowPathInput), in.KnowledgeListQuery)
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "head-workflows-knowledge", Summary: "Read a workflow-scope knowledge entry's metadata",
-		Method: http.MethodHead, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeKeyInput) (*knowledgeMetaOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeHead(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key})
-	})
-	mount(group, p.Get, huma.Operation{
-		OperationID: "read-workflows-knowledge", Summary: "Read a workflow-scope knowledge entry",
-		Description: "Metadata plus a page of content in one response.",
-		Method:      http.MethodGet, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeGetInput) (*knowledgeGetOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeGet(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.Revision, in.Offset, in.Limit)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "update-workflows-knowledge", Summary: "Update a workflow-scope knowledge entry's metadata",
-		Description: "The body carries metadata only; content is replaced through PUT.",
-		Method:      http.MethodPatch, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeMetadataInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgePatchMetadata(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, in.Body)
-	})
-	mount(group, p.Update, huma.Operation{
-		OperationID: "write-workflows-knowledge", Summary: "Create or replace a workflow-scope knowledge entry",
-		Description: "Fails with 404 unless it already exists, or allowMissing=true is given to create it.",
-		Method:      http.MethodPut, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgePutInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgePut(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, in.AllowMissing, in.Body)
-	})
-	mount(group, p.Delete, huma.Operation{
-		OperationID: "delete-workflows-knowledge", Summary: "Delete a workflow-scope knowledge entry",
-		Method: http.MethodDelete, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeMutationInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeDelete(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch)
-	})
-	mount(group, p.Exclude, huma.Operation{
-		OperationID: "exclude-workflows-knowledge", Summary: "Hide a workflow-scope knowledge entry from search, keep it stored",
-		Method: http.MethodPost, Path: prefix + "/{key}:exclude", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeMutationInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeState(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, knowledge.Exclude)
-	})
-	mount(group, p.Include, huma.Operation{
-		OperationID: "include-workflows-knowledge", Summary: "Reverse excluding a workflow-scope knowledge entry",
-		Method: http.MethodPost, Path: prefix + "/{key}:include", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeMutationInput) (*knowledgeWriteOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeState(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.IfMatch, knowledge.Include)
-	})
-	mount(group, p.IndexGet, huma.Operation{
-		OperationID: "read-workflows-knowledge-index", Summary: "Read a workflow-scope knowledge entry's indexing state",
-		Method: http.MethodGet, Path: prefix + "/{key}/index", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeKeyInput) (*knowledgeIndexOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeIndexGet(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key})
-	})
-	mount(group, p.PassagesGet, huma.Operation{
-		OperationID: "read-workflows-knowledge-passage", Summary: "Read an exact passage of a workflow-scope knowledge entry",
-		Method: http.MethodGet, Path: prefix + "/{key}/passages/{passage}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgePassageInput) (*knowledgeContentOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgePassageGet(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.Passage, in.Revision)
-	})
-	mount(group, p.RevisionsGet, huma.Operation{
-		OperationID: "read-workflows-knowledge-revision", Summary: "Read a retained revision of a workflow-scope knowledge entry",
-		Method: http.MethodGet, Path: prefix + "/{key}/revisions/{revision}", Errors: corpusOpErrors(), Middlewares: mw,
-	}, func(ctx context.Context, in *workflowsKnowledgeRevisionInput) (*knowledgeRevisionOutput, error) {
-		key, err := decodeObjectKey(in.Key)
-		if err != nil {
-			return nil, err
-		}
-		return s.knowledgeRevisionGet(ctx, knowledge.Identity{Scope: workflowScope(in.WorkflowPathInput), Key: key}, in.Revision)
-	})
-}
-
 // --- bare, cross-scope: /api/v1/knowledge:* ---
 
 type knowledgeLookupInput struct {
@@ -1191,9 +849,9 @@ func (s *Server) mountBareKnowledgeFamily(group huma.API, p knowledgeBarePermiss
 
 // --- job-scoped: /api/v1/jobRuns/{jobRun}/knowledge/... ---
 
-// JobKnowledgeScopeInput selects a scope; run and element IDs come from the job token.
+// JobKnowledgeScopeInput selects a scope; the element identity comes from the job token.
 type JobKnowledgeScopeInput struct {
-	Scope corpus.ScopeKind `query:"scope" enum:"project,element,run,workflow" required:"true"`
+	Scope corpus.ScopeKind `query:"scope" enum:"project,element" required:"true"`
 }
 
 func (in JobKnowledgeScopeInput) resolve(service *knowledge.Service) (corpus.Scope, error) {
@@ -1250,7 +908,7 @@ func (s *Server) mountJobKnowledgeFamily(group huma.API) {
 	}, func(ctx context.Context, in *jobKnowledgeListInput) (*knowledgeListOutput, error) {
 		// knowledgeList resolves the scope itself, through Select's own
 		// ResolveScope call; resolving it again here first would hand Select an
-		// already-resolved scope carrying a run/element ID, which a job may not
+		// already-resolved scope carrying an element ID, which a job may not
 		// supply directly (see Service.ResolveScope).
 		return s.knowledgeList(ctx, corpus.Scope{Kind: in.Scope}, in.KnowledgeListQuery)
 	})

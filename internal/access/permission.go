@@ -26,34 +26,15 @@ const (
 	ProjectKnowledgePassagesGet  Permission = "project.knowledge.passages.get"
 	ProjectKnowledgeRevisionsGet Permission = "project.knowledge.revisions.get"
 
-	ElementsKnowledgeList          Permission = "elements.knowledge.list"
-	ElementsKnowledgeGet           Permission = "elements.knowledge.get"
-	ElementsKnowledgeUpdate        Permission = "elements.knowledge.update"
-	ElementsKnowledgeDelete        Permission = "elements.knowledge.delete"
-	ElementsKnowledgeExclude       Permission = "elements.knowledge.exclude"
-	ElementsKnowledgeInclude       Permission = "elements.knowledge.include"
-	ElementsKnowledgeIndexGet      Permission = "elements.knowledge.index.get"
-	ElementsKnowledgePassagesGet   Permission = "elements.knowledge.passages.get"
-	ElementsKnowledgeRevisionsGet  Permission = "elements.knowledge.revisions.get"
-	WorkflowsKnowledgeList         Permission = "workflows.knowledge.list"
-	WorkflowsKnowledgeGet          Permission = "workflows.knowledge.get"
-	WorkflowsKnowledgeUpdate       Permission = "workflows.knowledge.update"
-	WorkflowsKnowledgeDelete       Permission = "workflows.knowledge.delete"
-	WorkflowsKnowledgeExclude      Permission = "workflows.knowledge.exclude"
-	WorkflowsKnowledgeInclude      Permission = "workflows.knowledge.include"
-	WorkflowsKnowledgeIndexGet     Permission = "workflows.knowledge.index.get"
-	WorkflowsKnowledgePassagesGet  Permission = "workflows.knowledge.passages.get"
-	WorkflowsKnowledgeRevisionsGet Permission = "workflows.knowledge.revisions.get"
-
-	RunsKnowledgeList         Permission = "runs.knowledge.list"
-	RunsKnowledgeGet          Permission = "runs.knowledge.get"
-	RunsKnowledgeUpdate       Permission = "runs.knowledge.update"
-	RunsKnowledgeDelete       Permission = "runs.knowledge.delete"
-	RunsKnowledgeExclude      Permission = "runs.knowledge.exclude"
-	RunsKnowledgeInclude      Permission = "runs.knowledge.include"
-	RunsKnowledgeIndexGet     Permission = "runs.knowledge.index.get"
-	RunsKnowledgePassagesGet  Permission = "runs.knowledge.passages.get"
-	RunsKnowledgeRevisionsGet Permission = "runs.knowledge.revisions.get"
+	ElementsKnowledgeList         Permission = "elements.knowledge.list"
+	ElementsKnowledgeGet          Permission = "elements.knowledge.get"
+	ElementsKnowledgeUpdate       Permission = "elements.knowledge.update"
+	ElementsKnowledgeDelete       Permission = "elements.knowledge.delete"
+	ElementsKnowledgeExclude      Permission = "elements.knowledge.exclude"
+	ElementsKnowledgeInclude      Permission = "elements.knowledge.include"
+	ElementsKnowledgeIndexGet     Permission = "elements.knowledge.index.get"
+	ElementsKnowledgePassagesGet  Permission = "elements.knowledge.passages.get"
+	ElementsKnowledgeRevisionsGet Permission = "elements.knowledge.revisions.get"
 
 	KnowledgeGet          Permission = "knowledge.get"
 	KnowledgeRevisionsGet Permission = "knowledge.revisions.get"
@@ -71,34 +52,15 @@ const (
 	ProjectMemoriesPassagesGet  Permission = "project.memories.passages.get"
 	ProjectMemoriesRevisionsGet Permission = "project.memories.revisions.get"
 
-	ElementsMemoriesList          Permission = "elements.memories.list"
-	ElementsMemoriesGet           Permission = "elements.memories.get"
-	ElementsMemoriesUpdate        Permission = "elements.memories.update"
-	ElementsMemoriesDelete        Permission = "elements.memories.delete"
-	ElementsMemoriesExclude       Permission = "elements.memories.exclude"
-	ElementsMemoriesInclude       Permission = "elements.memories.include"
-	ElementsMemoriesIndexGet      Permission = "elements.memories.index.get"
-	ElementsMemoriesPassagesGet   Permission = "elements.memories.passages.get"
-	ElementsMemoriesRevisionsGet  Permission = "elements.memories.revisions.get"
-	WorkflowsMemoriesList         Permission = "workflows.memories.list"
-	WorkflowsMemoriesGet          Permission = "workflows.memories.get"
-	WorkflowsMemoriesUpdate       Permission = "workflows.memories.update"
-	WorkflowsMemoriesDelete       Permission = "workflows.memories.delete"
-	WorkflowsMemoriesExclude      Permission = "workflows.memories.exclude"
-	WorkflowsMemoriesInclude      Permission = "workflows.memories.include"
-	WorkflowsMemoriesIndexGet     Permission = "workflows.memories.index.get"
-	WorkflowsMemoriesPassagesGet  Permission = "workflows.memories.passages.get"
-	WorkflowsMemoriesRevisionsGet Permission = "workflows.memories.revisions.get"
-
-	RunsMemoriesList         Permission = "runs.memories.list"
-	RunsMemoriesGet          Permission = "runs.memories.get"
-	RunsMemoriesUpdate       Permission = "runs.memories.update"
-	RunsMemoriesDelete       Permission = "runs.memories.delete"
-	RunsMemoriesExclude      Permission = "runs.memories.exclude"
-	RunsMemoriesInclude      Permission = "runs.memories.include"
-	RunsMemoriesIndexGet     Permission = "runs.memories.index.get"
-	RunsMemoriesPassagesGet  Permission = "runs.memories.passages.get"
-	RunsMemoriesRevisionsGet Permission = "runs.memories.revisions.get"
+	ElementsMemoriesList         Permission = "elements.memories.list"
+	ElementsMemoriesGet          Permission = "elements.memories.get"
+	ElementsMemoriesUpdate       Permission = "elements.memories.update"
+	ElementsMemoriesDelete       Permission = "elements.memories.delete"
+	ElementsMemoriesExclude      Permission = "elements.memories.exclude"
+	ElementsMemoriesInclude      Permission = "elements.memories.include"
+	ElementsMemoriesIndexGet     Permission = "elements.memories.index.get"
+	ElementsMemoriesPassagesGet  Permission = "elements.memories.passages.get"
+	ElementsMemoriesRevisionsGet Permission = "elements.memories.revisions.get"
 
 	MemoriesGet          Permission = "memories.get"
 	MemoriesRevisionsGet Permission = "memories.revisions.get"
@@ -387,12 +349,6 @@ var permissions = []Permission{
 	ElementsKnowledgeList, ElementsKnowledgeGet, ElementsKnowledgeUpdate,
 	ElementsKnowledgeDelete, ElementsKnowledgeExclude, ElementsKnowledgeInclude,
 	ElementsKnowledgeIndexGet, ElementsKnowledgePassagesGet, ElementsKnowledgeRevisionsGet,
-	WorkflowsKnowledgeList, WorkflowsKnowledgeGet, WorkflowsKnowledgeUpdate,
-	WorkflowsKnowledgeDelete, WorkflowsKnowledgeExclude, WorkflowsKnowledgeInclude,
-	WorkflowsKnowledgeIndexGet, WorkflowsKnowledgePassagesGet, WorkflowsKnowledgeRevisionsGet,
-	RunsKnowledgeList, RunsKnowledgeGet, RunsKnowledgeUpdate,
-	RunsKnowledgeDelete, RunsKnowledgeExclude, RunsKnowledgeInclude,
-	RunsKnowledgeIndexGet, RunsKnowledgePassagesGet, RunsKnowledgeRevisionsGet,
 	KnowledgeGet, KnowledgeRevisionsGet, KnowledgeLookup, KnowledgeSearch, KnowledgeReindex,
 	ProjectMemoriesList, ProjectMemoriesGet, ProjectMemoriesUpdate,
 	ProjectMemoriesDelete, ProjectMemoriesExclude, ProjectMemoriesInclude,
@@ -400,12 +356,6 @@ var permissions = []Permission{
 	ElementsMemoriesList, ElementsMemoriesGet, ElementsMemoriesUpdate,
 	ElementsMemoriesDelete, ElementsMemoriesExclude, ElementsMemoriesInclude,
 	ElementsMemoriesIndexGet, ElementsMemoriesPassagesGet, ElementsMemoriesRevisionsGet,
-	WorkflowsMemoriesList, WorkflowsMemoriesGet, WorkflowsMemoriesUpdate,
-	WorkflowsMemoriesDelete, WorkflowsMemoriesExclude, WorkflowsMemoriesInclude,
-	WorkflowsMemoriesIndexGet, WorkflowsMemoriesPassagesGet, WorkflowsMemoriesRevisionsGet,
-	RunsMemoriesList, RunsMemoriesGet, RunsMemoriesUpdate,
-	RunsMemoriesDelete, RunsMemoriesExclude, RunsMemoriesInclude,
-	RunsMemoriesIndexGet, RunsMemoriesPassagesGet, RunsMemoriesRevisionsGet,
 	MemoriesGet, MemoriesRevisionsGet, MemoriesLookup, MemoriesSearch, MemoriesReindex,
 	IndexesKnowledgeGet, IndexesMemoriesGet,
 	AuditsKnowledgeGet, AuditsMemoriesGet, AuditsSecretsGet,

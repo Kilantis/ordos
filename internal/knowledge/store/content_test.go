@@ -142,7 +142,7 @@ func TestOperatorSearchFiltersAndJobScope(t *testing.T) {
 		p := publication("notes", "network constraints")
 		p.Language = item.language
 		p.Source = knowledge.Source{Name: item.source, ID: item.key}
-		create(t, s, knowledge.Identity{Scope: corpus.Scope{Kind: corpus.RunScope, ID: "other-run"}, Key: item.key}, p)
+		create(t, s, knowledge.Identity{Scope: corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "other"}, Key: item.key}, p)
 	}
 	operator := knowledge.NewService(s, knowledge.Access{Operator: &knowledge.OperatorRights{List: true, Read: true}}, nil)
 	page, err := operator.List(t.Context(), knowledge.ListQuery{Sources: []string{"tracker"}, Languages: []string{"FR"}, Limit: 1})
@@ -153,10 +153,10 @@ func TestOperatorSearchFiltersAndJobScope(t *testing.T) {
 	if err != nil || len(matches.Results) != 1 || matches.Results[0].Key != "french" || matches.Results[0].Score <= 0 {
 		t.Fatalf("filtered operator search: %+v %v", matches, err)
 	}
-	job := knowledge.NewService(s, knowledge.Access{Read: corpus.Filter{{Scope: corpus.Scope{Kind: corpus.RunScope, ID: "own-run"}}}}, nil)
+	job := knowledge.NewService(s, knowledge.Access{Read: corpus.Filter{{Scope: corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "own"}}}}, nil)
 	matches, err = job.Search(t.Context(), knowledge.SearchQuery{Text: "network", Limit: 1}, "text")
 	if err != nil || len(matches.Results) != 0 {
-		t.Fatalf("another run's knowledge entry: %+v %v", matches, err)
+		t.Fatalf("another element's knowledge entry: %+v %v", matches, err)
 	}
 }
 

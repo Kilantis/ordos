@@ -51,6 +51,10 @@ func TestAccessRejectsInvalidScopeAuthority(t *testing.T) {
 		{Access{Read: ReadAccess{Memory: []Scope{Input}}}, true},
 		{Access{Write: WriteAccess{Knowledge: []Scope{Output}}}, true},
 		{Access{Read: ReadAccess{Objects: []Scope{Run, Run}}}, true},
+		{Access{Read: ReadAccess{Memory: []Scope{Run}}}, true},
+		{Access{Write: WriteAccess{Memory: []Scope{Workflow}}}, true},
+		{Access{Read: ReadAccess{Knowledge: []Scope{Workflow}}}, true},
+		{Access{Write: WriteAccess{Knowledge: []Scope{Run}}}, true},
 	} {
 		if err := tc.a.Validate(tc.producer); err == nil {
 			t.Fatalf("accepted %+v", tc)
@@ -58,6 +62,22 @@ func TestAccessRejectsInvalidScopeAuthority(t *testing.T) {
 	}
 	if err := (Access{Write: WriteAccess{Objects: []Scope{Output}}}).Validate(true); err != nil {
 		t.Fatal(err)
+	}
+	// Objects keep their run and workflow scopes.
+	objects := Access{Read: ReadAccess{Objects: []Scope{Run, Workflow}}, Write: WriteAccess{Objects: []Scope{Run, Workflow}}}
+	if err := objects.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	corpus := Access{
+		Read:  ReadAccess{Memory: []Scope{Project, Element}, Knowledge: []Scope{Project, Element}},
+		Write: WriteAccess{Memory: []Scope{Project, Element}, Knowledge: []Scope{Project, Element}},
+	}
+	if err := corpus.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	err := (Access{Write: WriteAccess{Memory: []Scope{Run}}}).Validate(false)
+	if err == nil || !strings.Contains(err.Error(), "belong to element") {
+		t.Fatalf("former scope refusal: %v", err)
 	}
 }
 

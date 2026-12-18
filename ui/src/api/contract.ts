@@ -1146,7 +1146,6 @@ export interface JobContext {
   element: Scope;
   languages: Languages;
   runId: string;
-  workflow: Scope;
 }
 
 export interface JobList {
@@ -2047,7 +2046,7 @@ export interface RunWorkflowStep {
 
 export interface Scope {
   id?: string;
-  kind: "project" | "element" | "run" | "workflow";
+  kind: "project" | "element";
   type?: string;
 }
 

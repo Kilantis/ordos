@@ -40,7 +40,7 @@ func TestPublicationRetainsSuppliedETag(t *testing.T) {
 		}
 		return &http.Response{Body: io.NopCloser(strings.NewReader(`{"changed":true}`))}, nil
 	}
-	_, err := execute(t, true, []string{"put", "--scope", "run", "--key", "notes", "--file", "-", "--etag", `"original"`}, "notes", send)
+	_, err := execute(t, true, []string{"put", "--scope", "element", "--key", "notes", "--file", "-", "--etag", `"original"`}, "notes", send)
 	if err != nil || calls != 1 {
 		t.Fatalf("calls=%d: %v", calls, err)
 	}
@@ -52,12 +52,12 @@ func TestMemoryCommandRejectsUnsafeInputsBeforeSending(t *testing.T) {
 		return nil, nil
 	}
 	for _, args := range [][]string{
-		{"put", "--scope", "run", "--key", "notes", "--file", "-"},
-		{"put", "--scope", "run", "--key", "notes", "--file", "-", "--create", "--etag", "old"},
+		{"put", "--scope", "element", "--key", "notes", "--file", "-"},
+		{"put", "--scope", "element", "--key", "notes", "--file", "-", "--create", "--etag", "old"},
 		{"stat"},
 		{"put", "--memory-file", "-", "--create", "--title", "override"},
-		{"delete", "--scope", "run"},
-		{"exclude", "--scope", "run", "--key", "notes"},
+		{"delete", "--scope", "element"},
+		{"exclude", "--scope", "element", "--key", "notes"},
 	} {
 		if _, err := execute(t, true, args, "{}", send); err == nil {
 			t.Fatalf("accepted %v", args)
@@ -71,7 +71,7 @@ func TestMemoryCommandRejectsUnsafeInputsBeforeSending(t *testing.T) {
 		// A memory has no source: naming one is an unknown field, not a hint.
 		`{"source":{"name":"handbook","id":"ch1"},"mediaType":"text/plain","content":"x"}`,
 	} {
-		if _, err := execute(t, true, []string{"put", "--scope", "run", "--key", "notes", "--memory-file", "-", "--create"}, input, send); err == nil {
+		if _, err := execute(t, true, []string{"put", "--scope", "element", "--key", "notes", "--memory-file", "-", "--create"}, input, send); err == nil {
 			t.Fatalf("accepted %q", input)
 		}
 	}
@@ -85,13 +85,13 @@ func TestNoSourceFlags(t *testing.T) {
 		return nil, nil
 	}
 	for _, name := range []string{"--source", "--source-id", "--source-url", "--source-version"} {
-		args := []string{"put", "--scope", "run", "--key", "notes", "--file", "-", "--create", name, "value"}
+		args := []string{"put", "--scope", "element", "--key", "notes", "--file", "-", "--create", name, "value"}
 		if _, err := execute(t, true, args, "notes", send); err == nil {
 			t.Fatalf("accepted %s", name)
 		}
 	}
 	for _, args := range [][]string{
-		{"list", "--scope", "run", "--source", "handbook"},
+		{"list", "--scope", "element", "--source", "handbook"},
 		{"search", "topic", "--source", "handbook"},
 	} {
 		if _, err := execute(t, true, args, "", send); err == nil {
@@ -115,7 +115,7 @@ func TestGetAssemblesMultiplePages(t *testing.T) {
 		}
 		return &http.Response{Body: io.NopCloser(strings.NewReader(`{"id":"mem","revision":2,"content":{"id":"mem","revision":2,"offset":3,"content":"est","totalBytes":6}}`))}, nil
 	}
-	out, err := execute(t, true, []string{"get", "--scope", "run", "--key", "notes"}, "", send)
+	out, err := execute(t, true, []string{"get", "--scope", "element", "--key", "notes"}, "", send)
 	if err != nil || calls != 2 || !strings.Contains(out, `"content":"newest"`) || !strings.Contains(out, `"etag":"\"mem:2\""`) {
 		t.Fatalf("multi-page get: out=%q calls=%d err=%v", out, calls, err)
 	}
@@ -130,10 +130,10 @@ func TestPassageCommandKeepsCitation(t *testing.T) {
 		}
 		return &http.Response{Body: io.NopCloser(strings.NewReader(`{"id":"mem","revision":7,"offset":2,"content":"🌍","totalBytes":20}`))}, nil
 	}
-	if _, err := execute(t, true, []string{"get", "--scope", "run", "--key", "notes", "--passage", "2.6"}, "", send); err == nil || calls != 0 {
+	if _, err := execute(t, true, []string{"get", "--scope", "element", "--key", "notes", "--passage", "2.6"}, "", send); err == nil || calls != 0 {
 		t.Fatal("passage read without revision")
 	}
-	out, err := execute(t, true, []string{"get", "--scope", "run", "--key", "notes", "--passage", "2.6", "--revision", "7"}, "", send)
+	out, err := execute(t, true, []string{"get", "--scope", "element", "--key", "notes", "--passage", "2.6", "--revision", "7"}, "", send)
 	if err != nil || calls != 1 || !strings.Contains(out, "🌍") {
 		t.Fatalf("passage command: %q %v", out, err)
 	}
@@ -158,7 +158,7 @@ func TestGetRejectsBrokenPagesAndCitations(t *testing.T) {
 				}
 				return &http.Response{Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			}
-			args := []string{"get", "--scope", "run", "--key", "entry", "--revision", "7"}
+			args := []string{"get", "--scope", "element", "--key", "entry", "--revision", "7"}
 			if tc.passage {
 				args = append(args, "--passage", "0.4")
 			}
@@ -180,7 +180,7 @@ func TestGetContentByteLimits(t *testing.T) {
 				}
 				return &http.Response{Body: io.NopCloser(strings.NewReader(`{"id":"entry","revision":1,"content":{"id":"entry","revision":1,"offset":0,"content":"x","totalBytes":1}}`))}, nil
 			}
-			out, err := execute(t, true, []string{"get", "--scope", "run", "--key", "entry", "--max-bytes", maxBytes}, "", send)
+			out, err := execute(t, true, []string{"get", "--scope", "element", "--key", "entry", "--max-bytes", maxBytes}, "", send)
 			if err != nil || !strings.Contains(out, `"content":"x"`) {
 				t.Fatalf("output=%q error=%v", out, err)
 			}

@@ -117,7 +117,7 @@ test("the French scope choice names the project scope", () => {
 });
 
 test.each([
-  ["Memory scope", "workflow"],
+  ["Memory scope", "element"],
   ["Format", "text/plain"],
 ])("changing only %s protects the unsaved draft", (label, option) => {
   const cancel = vi.fn();

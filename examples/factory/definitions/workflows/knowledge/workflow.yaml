@@ -30,6 +30,7 @@ workflow:
 steps:
   - name: publish
     jobs: [publish]
+
 jobs:
   publish:
     commands:

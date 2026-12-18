@@ -82,7 +82,7 @@ func runActivityAPI(t *testing.T) (*api.Server, map[string]string) {
 	if status, body := requestJSON(t, server, "PUT", entry, `{"source":{"name":"ordos-board","id":"topic-1"},"mediaType":"text/plain","content":"Summary"}`, worker); status != 200 && status != 201 {
 		t.Fatalf("publish knowledge entry: %d %+v", status, body)
 	}
-	memory := "/api/v1/jobRuns/attempt/memories/" + key64("plan") + "?scope=run&allowMissing=true"
+	memory := "/api/v1/jobRuns/attempt/memories/" + key64("plan") + "?scope=element&allowMissing=true"
 	if status, body := requestJSON(t, server, "PUT", memory, `{"mediaType":"text/plain","content":"Plan"}`, worker); status != 200 && status != 201 {
 		t.Fatalf("write memory: %d %+v", status, body)
 	}
@@ -259,12 +259,20 @@ func TestRunActivityScopeFilter(t *testing.T) {
 		resource, scope string
 		want            int
 	}{
-		{"knowledge", "project", 1}, {"knowledge", "run", 0},
-		{"memories", "run", 1}, {"memories", "project", 0},
+		{"knowledge", "project", 1}, {"knowledge", "element", 0},
+		{"memories", "element", 1}, {"memories", "project", 0},
 	} {
 		rows, _ := activityPage(t, server, headers, "?resource="+tc.resource+"&scope="+tc.scope)
 		if len(rows) != tc.want {
 			t.Fatalf("%s/%s: %+v", tc.resource, tc.scope, rows)
+		}
+	}
+	// Run and workflow remain object scopes only.
+	for _, resource := range []string{"knowledge", "memories"} {
+		for _, scope := range []string{"run", "workflow"} {
+			if status, body := requestJSON(t, server, "GET", "/api/v1/runs/own-run/activity?resource="+resource+"&scope="+scope, "", headers); status != 400 {
+				t.Fatalf("%s/%s: %d %+v", resource, scope, status, body)
+			}
 		}
 	}
 }

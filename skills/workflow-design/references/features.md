@@ -49,8 +49,8 @@ command.
 - **Environment and files**: literal text, `{variable: name}`,
   `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
   Environment and files.
-- **Access**: read and write scopes per resource; writes are never granted by
-  default. formats.md, Resource access and job context.
+- **Access**: read and write scopes per resource; element memory is the only
+  default write. formats.md, Resource access and job context.
 - **Context**: `ordosw context` prints the job's identity, its permissions and the
   run's languages (the language used with people and those of the documents).
   configuration.md, Dynamic settings.

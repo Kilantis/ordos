@@ -105,14 +105,15 @@ test("knowledge ordering stays server-side and does not change relevance search"
     .mockResolvedValue(Response.json({ items: [], next: "" }));
   vi.stubGlobal("fetch", fetch);
   const filters = {
-    scope: "run" as const,
-    runId: "run-42",
+    scope: "element" as const,
+    elementType: "issue",
+    elementId: "42",
     sort: "updated" as const,
     order: "desc" as const,
   };
   await knowledgePage(filters, "page-token", 25);
   const url = new URL(fetch.mock.calls[0][0], "https://project.test");
-  expect(url.pathname).toBe("/api/v1/runs/run-42/knowledge");
+  expect(url.pathname).toBe("/api/v1/elements/issue/42/knowledge");
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
     sort: "updated",
     order: "desc",
@@ -120,7 +121,7 @@ test("knowledge ordering stays server-side and does not change relevance search"
     limit: "25",
   });
   expect(url.searchParams.has("scope")).toBe(false);
-  expect(url.searchParams.has("runId")).toBe(false);
+  expect(url.searchParams.has("elementId")).toBe(false);
   await searchKnowledge({ ...filters, q: "routing" });
   const search = new URL(fetch.mock.calls[1][0], "https://project.test");
   expect(search.pathname).toBe("/api/v1/knowledge:search");
@@ -128,7 +129,7 @@ test("knowledge ordering stays server-side and does not change relevance search"
   expect(body).toMatchObject({
     query: "routing",
     mode: "hybrid",
-    scopes: [{ kind: "run", id: "run-42" }],
+    scopes: [{ kind: "element", type: "issue", id: "42" }],
   });
   expect(body).not.toHaveProperty("sort");
   expect(body).not.toHaveProperty("order");

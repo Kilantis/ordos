@@ -51,7 +51,7 @@ func memoryProjects(t *testing.T) memorysuite.Open {
 }
 
 // memoryProject is a server whose jobs may read and write the project
-// memories. Each job is the running attempt of its own run.
+// memories and those of their element. Each job is the running attempt of its own run.
 type memoryProject struct {
 	s         *server
 	job       definitions.Job
@@ -102,7 +102,8 @@ secrets-file: %[1]s/secrets.yaml
 		t.Fatal(err)
 	}
 	t.Cleanup(s.close)
-	grants := objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{objects.Project}}, Write: objects.WriteAccess{Memory: []objects.Scope{objects.Project}}}
+	scopes := []objects.Scope{objects.Project, objects.Element}
+	grants := objects.Access{Read: objects.ReadAccess{Memory: scopes}, Write: objects.WriteAccess{Memory: scopes}}
 	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: grants}
 	spec := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "work", Jobs: []workflow.Job[definitions.Job]{{Name: "code", Spec: job}}}}}
 	if err := s.engine.AddWorkflow(t.Context(), "factory", spec); err != nil {
@@ -125,8 +126,23 @@ secrets-file: %[1]s/secrets.yaml
 
 func (p *memoryProject) Job(t *testing.T) []string {
 	t.Helper()
+	return p.jobOn(t, workflow.Element{Type: "intent", ID: fmt.Sprintf("own-%d", p.jobs.Add(1))})
+}
+
+// JobOn starts a job on ELEMENT, such as "intent/rooms-12".
+func (p *memoryProject) JobOn(t *testing.T, element string) []string {
+	t.Helper()
+	kind, id, ok := strings.Cut(element, "/")
+	if !ok {
+		t.Fatalf("element %q is not TYPE/ID", element)
+	}
+	return p.jobOn(t, workflow.Element{Type: kind, ID: id})
+}
+
+func (p *memoryProject) jobOn(t *testing.T, element workflow.Element) []string {
+	t.Helper()
 	name := fmt.Sprintf("agent-%d", p.jobs.Add(1))
-	run, err := p.s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "factory", Element: workflow.Element{Type: "intent", ID: name}})
+	run, err := p.s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "factory", Element: element})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +176,22 @@ func (p *memoryProject) Unreachable(env []string) []string {
 
 func (p *memoryProject) Stored(t *testing.T, key string) (memorysuite.Memory, bool) {
 	t.Helper()
-	m, err := p.s.memories.Lookup(t.Context(), memories.Identity{Scope: corpus.Scope{Kind: corpus.ProjectScope}, Key: key})
+	return p.stored(t, corpus.Scope{Kind: corpus.ProjectScope}, key)
+}
+
+// StoredOn returns the element memory KEY of ELEMENT, such as "intent/rooms-12".
+func (p *memoryProject) StoredOn(t *testing.T, element, key string) (memorysuite.Memory, bool) {
+	t.Helper()
+	kind, id, ok := strings.Cut(element, "/")
+	if !ok {
+		t.Fatalf("element %q is not TYPE/ID", element)
+	}
+	return p.stored(t, corpus.Scope{Kind: corpus.ElementScope, Type: kind, ID: id}, key)
+}
+
+func (p *memoryProject) stored(t *testing.T, scope corpus.Scope, key string) (memorysuite.Memory, bool) {
+	t.Helper()
+	m, err := p.s.memories.Lookup(t.Context(), memories.Identity{Scope: scope, Key: key})
 	if errors.Is(err, corpus.ErrNotFound) {
 		return memorysuite.Memory{}, false
 	}
