@@ -32,14 +32,7 @@ export function knowledgePermission(
   verb: "list" | "get" | "update" | "delete" | "exclude" | "include",
   scope: EntryLocation["scope"] = "project",
 ): string {
-  const owner =
-    scope === "element"
-      ? "elements"
-      : scope === "run"
-        ? "runs"
-        : scope === "workflow"
-          ? "workflows"
-          : "project";
+  const owner = scope === "element" ? "elements" : "project";
   return `${owner}.knowledge.${verb}`;
 }
 export function bareKnowledgePermission(
@@ -82,8 +75,6 @@ export function knowledgeRoute(location: KnowledgeLocation, key: string) {
       scope: location.scope,
       elementType: location.elementType,
       elementId: location.elementId,
-      runId: location.runId,
-      workflowId: location.workflowId,
     },
   };
 }
@@ -99,8 +90,6 @@ export function knowledgePage(
     scope: _scope,
     elementType: _elementType,
     elementId: _elementId,
-    runId: _runId,
-    workflowId: _workflowId,
     ...query
   } = filters;
   return get<KnowledgePageListItem>(base(filters), {

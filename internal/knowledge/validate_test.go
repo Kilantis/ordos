@@ -9,15 +9,20 @@ import (
 )
 
 func TestValidation(t *testing.T) {
-	for _, scope := range []corpus.Scope{{Kind: "project"}, {Kind: "element", Type: "intent", ID: "42"}, {Kind: "run", ID: "abc123"}, {Kind: "element", Type: "a--", ID: "-b"}} {
+	for _, scope := range []corpus.Scope{{Kind: "project"}, {Kind: "element", Type: "intent", ID: "42"}, {Kind: "element", Type: "a--", ID: "-b"}} {
 		parsed, err := corpus.ParseScope(scope.String())
 		if err != nil || parsed != scope {
 			t.Fatalf("scope %v: got %v, %v", scope, parsed, err)
 		}
 	}
-	for _, scope := range []corpus.Scope{{Kind: "project", ID: "42"}, {Kind: "element", Type: "intent", ID: "../42"}, {Kind: "run", Type: "intent", ID: "run"}, {Kind: "other"}} {
+	for _, scope := range []corpus.Scope{{Kind: "project", ID: "42"}, {Kind: "element", Type: "intent", ID: "../42"}, {Kind: "run", ID: "abc123"}, {Kind: "workflow", ID: "build"}, {Kind: "other"}} {
 		if !errors.Is(scope.Validate(), corpus.ErrInvalid) {
 			t.Errorf("accepted scope: %+v", scope)
+		}
+	}
+	for _, stored := range []string{"run/abc123", "workflow/build"} {
+		if _, err := corpus.ParseScope(stored); !errors.Is(err, corpus.ErrInvalid) {
+			t.Errorf("parsed former scope %q", stored)
 		}
 	}
 	limits := corpus.DefaultLimits()

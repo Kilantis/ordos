@@ -15,12 +15,12 @@ consult, what to record and where.
 
 | Scope | Lives for | Record |
 |---|---|---|
-| `run` | This run, every step and retry | Facts the next step needs: what you verified, commands that work, pitfalls, where results are. |
-| `element` | This element (intent, topic…), across runs | Decisions and their reasons, rejected alternatives, open points, what a reviewer asked and how you answered. |
-| `workflow` | This workflow, across its elements and runs | Verified lessons specific to this workflow. Requires explicit scope access. |
+| `element` | This element (intent, topic…), across runs | Notes for the next agent: what you verified, commands that work, pitfalls, where results are; decisions and their reasons, rejected alternatives, open points, what a reviewer asked and how you answered. |
 | `project` | Every element of the project | Habits and conventions that apply to all future work, one per entry. |
 
-`run`, `element` and `workflow` always mean your own; you cannot reach a neighbour's.
+`element` always means your own element; you cannot reach a neighbour's. By
+default a job reads both scopes and writes `element`; a consolidation workflow
+promotes element notes that hold for every item to project habits.
 `ordosw context` shows which scopes this job may read and write. A scope you cannot
 write is still worth reading.
 
@@ -29,13 +29,12 @@ write is still worth reading.
 ```sh
 ordosw memory list --scope project
 ordosw memory list --scope element
-ordosw memory list --scope run
 ordosw memory search "deployment history" --mode hybrid
 ordosw memory get --scope project --key habit-date-format
 ```
 
 List project habits and read the ones that concern your task. Read this
-element's and this run's notes. Search when the subject may have been met
+element's notes. Search when the subject may have been met
 elsewhere. Memories are hints from earlier work: the code, the request and
 explicit human instructions take precedence. When a memory turns out to be
 wrong, correct it.
@@ -43,7 +42,7 @@ wrong, correct it.
 ## Recording
 
 ```sh
-ordosw memory put --scope run --key notes-for-review --title "Notes for reviewers" --file notes.md --create
+ordosw memory put --scope element --key notes-for-review --title "Notes for reviewers" --file notes.md --create
 ordosw memory get --scope element --key decisions > current.json
 ordosw memory put --scope element --key decisions --title "Design decisions" --file decisions.md --etag "$(jq -r .etag current.json)"
 ```

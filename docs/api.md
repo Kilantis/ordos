@@ -429,17 +429,16 @@ memory listing has no source filter, and memory search takes no `sources`.
 
 Both are addressed by scope+key, nested under their real parent per scope
 exactly like objects: `/project/knowledge` for the top-level scope,
-`/elements/{type}/{id}/knowledge` for element scope, `/runs/{run}/knowledge`
-for run scope, `/workflows/{workflow}/knowledge` for workflow scope — and the
-identical four for `/memories`. The route itself names the resource; no query
-parameter selects between them. `{key}` is base64url (RFC 4648 §5, unpadded),
+`/elements/{type}/{id}/knowledge` for element scope — and the identical two
+for `/memories`. Knowledge and memories have no run or workflow scope. The
+route itself names the resource; no query parameter selects between them. `{key}` is base64url (RFC 4648 §5, unpadded),
 the same convention objects use. The two have the same route shape per scope,
 so only one row per verb is listed below — read `{scope}` as whichever of the
-four bases applies, and `{family}` as `knowledge` or `memories`.
+two bases applies, and `{family}` as `knowledge` or `memories`.
 
 | Route | Purpose | Permission (per scope, per family) |
 |---|---|---|
-| `GET /{scope}/{family}` | List metadata with optional key, state, language and indexing-state filters; knowledge also supports a source filter. Key matching is exact. | `project.knowledge.list` / `elements.knowledge.list` / `runs.knowledge.list` / `workflows.knowledge.list` (and the `memories` equivalents) |
+| `GET /{scope}/{family}` | List metadata with optional key, state, language and indexing-state filters; knowledge also supports a source filter. Key matching is exact. | `project.knowledge.list` / `elements.knowledge.list` (and the `memories` equivalents) |
 | `GET /{scope}/{family}/{key}` | Metadata plus a page of content in one response; `?revision=&offset=&limit=` page through content past the first page (`offset>0` requires the revision an earlier page reported, so a page sequence cannot straddle a concurrent replace). `HEAD` on the same path returns the metadata alone as headers (`ETag`, and `X-Knowledge-Revision`/`X-Knowledge-State` or `X-Memory-Revision`/`X-Memory-State`), no body. | `*.get` |
 | `PUT /{scope}/{family}/{key}` | Create (`?allowMissing=true` required) or replace at its current revision (`If-Match` required). This is the only way to create — there is no `POST` create route. | `*.update` |
 | `PATCH /{scope}/{family}/{key}` | Update the metadata at its current revision (`If-Match` required). The body is the metadata envelope — the same fields `PUT` carries beside `content`, with no `content` of its own — so the stored text is left untouched. | `*.update` |
@@ -476,12 +475,11 @@ span scopes or resolve an opaque reference rather than addressing one item:
 | `GET /audits/knowledge` (`/audits/memories`) | Page the mutation journal, narrowed to one item by `?entry=` and `?memory=` respectively. | `audits.knowledge.get` / `audits.memories.get` |
 
 Workers address knowledge entries and memories by scope and base64url-encoded key under
-`/{jobRun}/{family}/...`, flattened (no project/elements/runs path
-nesting): a job's own run and element identity come from its token, so scope
-is a `?scope=project|element|run|workflow` query parameter instead, matching how
-the job object routes bind `ObjectTarget` — the job can pick the scope *kind* but
-never a specific run, element or workflow ID, which the server always substitutes from the
-token. `/{jobRun}/{family}:lookup` and `:search` provide lookup and search.
+`/{jobRun}/{family}/...`, flattened (no project/elements path nesting): a
+job's run and element identity come from its token, so scope is a
+`?scope=project|element` query parameter instead, matching how the job object
+routes bind `ObjectTarget` — the job can pick the scope *kind* but never a
+specific element, which the server always substitutes from the token. `/{jobRun}/{family}:lookup` and `:search` provide lookup and search.
 Reindexing is an operator action.
 
 ### Global reads and historical revisions

@@ -87,3 +87,32 @@ test("inherited secrets and scope lists can be explicitly denied then restored",
   fireEvent.change(screen.getByLabelText("Secrets read mode"), { target: { value: "default" } });
   expect((screen.getByLabelText("Secret 1") as HTMLInputElement).value).toBe("token");
 });
+
+test("memory and knowledge offer project and element scopes with their own defaults", () => {
+  render(<Editor />);
+  const checked = (label: string) =>
+    (screen.getByLabelText(label) as HTMLInputElement).checked;
+  const offered = (group: string) =>
+    Array.from(
+      screen.getByRole("group", { name: group }).querySelectorAll("input"),
+    ).map((input) => input.getAttribute("aria-label"));
+  expect(offered("Memory read scopes")).toEqual(["Memory read project", "Memory read element"]);
+  expect(offered("Knowledge write scopes")).toEqual(["Knowledge write project", "Knowledge write element"]);
+  expect(checked("Memory read project")).toBe(true);
+  expect(checked("Memory read element")).toBe(true);
+  expect(checked("Memory write project")).toBe(false);
+  expect(checked("Memory write element")).toBe(true);
+  expect(checked("Knowledge read project")).toBe(true);
+  expect(checked("Knowledge read element")).toBe(false);
+  expect(checked("Knowledge write project")).toBe(false);
+  expect(checked("Knowledge write element")).toBe(false);
+  expect(checked("Objects read run")).toBe(true);
+  expect(checked("Objects read workflow")).toBe(false);
+  fireEvent.change(screen.getByLabelText("Memory write mode"), { target: { value: "custom" } });
+  expect(screen.getByLabelText("Saved access").textContent).toBe('{"write":{"memory":["element"]}}');
+});
+
+test("an imported run memory grant is shown as not allowed", () => {
+  render(<Editor initial={{ read: { memory: ["run"] } }} />);
+  expect(screen.getByText("run (not allowed)")).toBeDefined();
+});

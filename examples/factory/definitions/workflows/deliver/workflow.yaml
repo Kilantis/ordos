@@ -33,10 +33,11 @@ workflow:
   access:
     read:
       objects: [project, element, run, input, workflow]
-      memory: [project]
+      memory: [project, element]
       knowledge: [project]
     write:
       objects: [run, element, output]
+      memory: [element]
       knowledge: [project]
       element: true
       entries: true
@@ -46,7 +47,7 @@ steps:
     transitions:
       # Once delivered, the factory consolidates what it learned on this intent.
       - {on: delivered, workflow: dreaming}
-      - {on: stopped, end: true}
+      - {on: stopped, end: true} 
 jobs:
   deliver:
     timeout: 30m

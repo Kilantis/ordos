@@ -31,14 +31,7 @@ export function memoriesPermission(
   verb: "list" | "get" | "update" | "delete" | "exclude" | "include",
   scope: EntryLocation["scope"] = "project",
 ): string {
-  const owner =
-    scope === "element"
-      ? "elements"
-      : scope === "run"
-        ? "runs"
-        : scope === "workflow"
-          ? "workflows"
-          : "project";
+  const owner = scope === "element" ? "elements" : "project";
   return `${owner}.memories.${verb}`;
 }
 export function bareMemoriesPermission(
@@ -81,8 +74,6 @@ export function memoryRoute(location: MemoryLocation, key: string) {
       scope: location.scope,
       elementType: location.elementType,
       elementId: location.elementId,
-      runId: location.runId,
-      workflowId: location.workflowId,
     },
   };
 }
@@ -98,8 +89,6 @@ export function memoryPage(
     scope: _scope,
     elementType: _elementType,
     elementId: _elementId,
-    runId: _runId,
-    workflowId: _workflowId,
     ...query
   } = filters;
   return get<MemoryPageListItem>(base(filters), {

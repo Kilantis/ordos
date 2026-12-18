@@ -176,7 +176,7 @@ export function RunResources({
                 label: text.scope,
                 options: (current === "objects"
                   ? ["project", "workflow", "element", "run", "input", "output", "assets"]
-                  : ["project", "workflow", "element", "run"]
+                  : ["project", "element"]
                 ).map((value) => ({ value, label: value })),
               },
               {

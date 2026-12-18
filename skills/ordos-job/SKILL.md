@@ -9,8 +9,9 @@ Use `ordosw context` to inspect this job's identity, languages and permissions.
 Commands also see `ORDOS_ELEMENT_TYPE`, `ORDOS_ELEMENT_ID`, `ORDOS_RUN_ID`, `ORDOS_WORKFLOW`,
 `ORDOS_STEP`, `ORDOS_JOB` and `ORDOS_ATTEMPT`.
 `project` is shared; `element`, `run` and `workflow` refer only to your
-current identities. `workflow` is kept across all the runs of your workflow,
-and is available only when the job declares it in its access.
+current identities. Memory and knowledge have only the `project` and `element`
+scopes. The `workflow` object scope is kept across all the runs of your
+workflow, and is available only when the job declares it in its access.
 The workdir and its `.ordos/` ETag records disappear after this job. Produce the
 artifacts a later job needs and follow the workflow's publication contract: some
 agents publish objects themselves, while others write local files for job scripts
@@ -20,9 +21,7 @@ to upload. Do not include credentials in published resources.
 
 | Resource | Holds |
 |---|---|
-| Run memory | A concise handoff needed by the next job when artifacts do not already carry it. |
-| Element memory | Decisions, verified conclusions and unresolved blockers needed by later runs of this element. |
-| Workflow memory | Reusable lessons specific to this workflow, across elements. |
+| Element memory | A concise handoff for the next job when artifacts do not already carry it; decisions, verified conclusions and unresolved blockers needed by later runs of this element. |
 | Project memory (global) | Verified project-wide knowledge useful across elements and workflows. |
 | Knowledge | Copies of reference material, each with its source. |
 | `run/` objects | Files the next steps of this run need. |
@@ -160,14 +159,14 @@ Knowledge entries and memories are published by scope and key, with ETags:
 ```sh
 # A new durable decision, after checking for an existing entry on this subject.
 ordosw memory put --scope element --key summary --title "Element decisions" --file summary.md --create
-ordosw memory get --scope workflow --key test-prerequisites > memory.json
+ordosw memory get --scope element --key test-prerequisites > memory.json
 jq -r '.content.content' memory.json > lesson.md
 # Edit lesson.md, keeping the useful parts of the existing lesson.
 jq --rawfile content lesson.md \
   '{title, mediaType, language, refs, content: $content}' memory.json > updated-memory.json
-ordosw memory put --scope workflow --key test-prerequisites \
+ordosw memory put --scope element --key test-prerequisites \
   --memory-file updated-memory.json --etag "$(jq -r '.etag' memory.json)"
-ordosw memory get --scope workflow --key test-prerequisites
+ordosw memory get --scope element --key test-prerequisites
 ordosw knowledge put --scope project --key handbook --file handbook.md \
   --source handbook --source-id v4 --create
 ```

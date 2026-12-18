@@ -10,11 +10,45 @@ import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 type Resource = "objects" | "memory" | "knowledge";
 type ResourceScopes = NonNullable<JobAccess["write"]>;
 type Scope = NonNullable<ResourceScopes["objects"]>[number];
-const nestedScopes: Scope[] = ["project", "element", "run"];
-// The storage of the job's workflow: offered for every resource, never
-// granted by default.
+const objectNested: Scope[] = ["project", "element", "run"];
+// The storage of the job's workflow: offered for objects, never granted by
+// default.
 const workflowScope: Scope = "workflow";
-const objectReads: Scope[] = [...nestedScopes, "input", "assets"];
+const objectReads: Scope[] = [...objectNested, "input", "assets"];
+// Memories and knowledge live in the project or an element only.
+const entryScopes: Scope[] = ["project", "element"];
+
+// The scopes a job may declare for a resource and operation.
+export function allowedScopes(
+  resource: Resource,
+  operation: "read" | "write",
+  canOutput: boolean,
+): Scope[] {
+  if (resource !== "objects") return entryScopes;
+  return operation === "read"
+    ? [...objectReads, workflowScope]
+    : [
+        ...objectNested,
+        workflowScope,
+        ...(canOutput ? ["output" as Scope] : []),
+      ];
+}
+
+// The scopes a job receives when it declares nothing for a resource and
+// operation; an explicit empty list grants none.
+export function defaultScopes(
+  resource: Resource,
+  operation: "read" | "write",
+): Scope[] {
+  switch (resource) {
+    case "objects":
+      return operation === "read" ? objectReads : [];
+    case "memory":
+      return operation === "read" ? entryScopes : ["element"];
+    case "knowledge":
+      return operation === "read" ? ["project"] : [];
+  }
+}
 
 export function JobAccessEditor({
   access,
@@ -51,21 +85,10 @@ export function JobAccessEditor({
           <fieldset key={resource} className="job-access-resource">
             <legend>{title}</legend>
             {(["read", "write"] as const).map((operation) => {
-              const allowed =
-                resource === "objects"
-                  ? operation === "read"
-                    ? [...objectReads, workflowScope]
-                    : [
-                        ...nestedScopes,
-                        workflowScope,
-                        ...(canOutput ? ["output" as Scope] : []),
-                      ]
-                  : [...nestedScopes, workflowScope];
+              const allowed = allowedScopes(resource, operation, canOutput);
               const defaults =
                 inherited[operation]?.[resource] ??
-                (operation === "read"
-                  ? allowed.filter((scope) => scope !== workflowScope)
-                  : []);
+                defaultScopes(resource, operation);
               const configured = access[operation]?.[resource];
               const effective = configured ?? defaults;
               const choices = [...new Set([...allowed, ...effective])];
@@ -228,7 +251,7 @@ export function JobAccessEditor({
 const messages = defineMessages({
   en: {
     intro:
-      "Element and run mean this job’s element and run. Workflow storage is shared across its runs and needs an explicit grant. workflow/assets/ contains read-only assets from the run’s version. Custom scopes replace inherited scopes; an empty selection denies access.",
+      "Element and run mean this job’s element and run. Memory and knowledge use the project and element scopes only. Workflow object storage is shared across its runs and needs an explicit grant. workflow/assets/ contains read-only assets from the run’s version. Custom scopes replace inherited scopes; an empty selection denies access.",
     objects: "Objects",
     memory: "Memory",
     knowledge: "Knowledge",
@@ -259,7 +282,7 @@ const messages = defineMessages({
   },
   fr: {
     intro:
-      "Element et run désignent ceux de ce job. Le stockage workflow est partagé entre ses runs et exige une permission explicite. workflow/assets/ contient les assets de la version du run, en lecture seule. Les portées personnalisées remplacent les portées héritées ; une sélection vide refuse l'accès.",
+      "Element et run désignent ceux de ce job. La mémoire et les connaissances utilisent uniquement les portées project et element. Le stockage d'objets workflow est partagé entre ses runs et exige une permission explicite. workflow/assets/ contient les assets de la version du run, en lecture seule. Les portées personnalisées remplacent les portées héritées ; une sélection vide refuse l'accès.",
     objects: "Objets",
     memory: "Mémoire",
     knowledge: "Connaissances",

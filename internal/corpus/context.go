@@ -6,7 +6,6 @@ import "code.kilantis.com/ordos/internal/objects"
 type JobContext struct {
 	RunID     string         `json:"runId"`
 	Element   Scope          `json:"element"`
-	Workflow  Scope          `json:"workflow"`
 	Languages Languages      `json:"languages"`
 	Access    objects.Access `json:"access"`
 }

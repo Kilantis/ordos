@@ -9,7 +9,7 @@ import (
 )
 
 // Agents plays several agents that read, merge and write the same project
-// memory at once with memory.sh, on a new project from OPEN for each case.
+// note at once with memory.sh, on a new project from OPEN for each case.
 // OPEN must serve concurrent requests with the server's atomic revision
 // checks.
 func Agents(t *testing.T, open Open) {
@@ -51,7 +51,7 @@ func (a *agent) note(n int) string { return fmt.Sprintf("- %s note %d\n", a.name
 
 // read reads the shared memory and merges the agent's next note into it.
 func (a *agent) read() error {
-	r, err := a.exec("read", sharedKey)
+	r, err := a.exec("read", "--project", sharedKey)
 	if err == nil && r.code != 0 {
 		err = fmt.Errorf("status %d: %s", r.code, r.stderr)
 	}
@@ -66,7 +66,7 @@ func (a *agent) read() error {
 // write writes the merged content. It reports whether the write was
 // accepted; a refusal must be a revision refusal, which asks for a new read.
 func (a *agent) write(path string) (bool, error) {
-	r, err := a.exec("write", sharedKey, "Habits", path)
+	r, err := a.exec("write", "--project", sharedKey, "Habits", path)
 	switch {
 	case err != nil:
 		return false, fmt.Errorf("%s write: %w", a.name, err)

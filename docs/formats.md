@@ -370,11 +370,13 @@ access:
     cache: true
 ```
 
-For each resource, an omitted `read` allows `project`, the current `element` and
-`run`. Objects also allow `input` and `assets`. An explicit list
-replaces these defaults; `[]` denies all reads. The current `workflow`, its
-storage shared by all its runs and versions, is never a default: declare it to
-read or write it. Writes always require an explicit list, including objects `output`.
+An omitted `read` allows objects `project`, the current `element`, `run`,
+`input` and `assets`; memory `project` and the current `element`; and knowledge
+`project`. An omitted `write` allows memory in the current `element` and nothing
+else. An explicit list replaces these defaults; `[]` denies the operation. The
+current `workflow`, the object storage shared by all its runs and versions, is
+never a default: declare it to read or write it. Other writes, including objects
+`output`, require an explicit list.
 For example, `write.objects: [run]` allows run files but not action or attachment
 publication. Secrets are also denied by default: `read.secrets` lists configured
 secret names available on demand; an injection declaration grants its named secret.
@@ -382,8 +384,9 @@ secret names available on demand; an injection declaration grants its named secr
 Input and assets are read-only for workers. Output is
 write-only and cannot be granted to before or ordinary parallel jobs. There are
 no per-key rules or local-path mappings. Asset administration uses separate
-operator permissions. Knowledge and memory accept only `project`, `element`,
-`run` and `workflow`; writing a scope does not imply reading it.
+operator permissions. Knowledge and memory accept only `project` and
+`element`; writing a scope does not imply reading it. A recorded run whose
+access names `run` or `workflow` for memory or knowledge reads it as `element`.
 
 `access.read.cache`/`access.write.cache` grant the job-scoped build/tool cache. Unlike the
 other resources, cache is a single boolean, not a scope list: there is no

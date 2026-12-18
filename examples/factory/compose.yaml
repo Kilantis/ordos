@@ -184,6 +184,7 @@ services:
     environment:
       <<: *addresses
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env (see .env.example)}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     volumes:
       - secrets:/run/factory
       - type: volume

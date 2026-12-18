@@ -9,7 +9,8 @@ Environment (see .env.example): ORDOS_URL, BOARD_URL, GIT_URL and APP_URL are
 the addresses people open; ORDOS_PORT and BOARD_PORT the ports ordos and the
 board listen on; TLS is native (ordos and the board serve HTTPS with their own
 certificate authorities) or proxy (they serve HTTP behind a reverse proxy that
-terminates TLS).
+terminates TLS). CLAUDE_CODE_OAUTH_TOKEN, when set, is the Claude account token
+Claude Code uses instead of OpenRouter.
 
 Files, in the secrets volume mounted at /run/factory:
   setup/password            the password of every account the setup creates
@@ -288,12 +289,14 @@ def bind(client, principal, roles):
 
 def setup_ordos(ordos, board_ca):
     role(ordos, "board-hook", [])
+    # The board lists the intents' queued, running and paused runs on its Runs page.
+    role(ordos, "board-reader", ["elements.list"])
     federation(ordos, {
         "id": "board", "name": "ordos-board", "issuer": BOARD, "audiences": [ORDOS],
         **({"caBundle": board_ca} if board_ca else {}), "attributes": [{"name": "issuer", "value": "{{iss}}"}],
         "subject": {"value": "{{sub}}"}, "enabled": True,
     })
-    bind(ordos, f"fed:board:issuer:{BOARD}", ["board-hook"])
+    bind(ordos, f"fed:board:issuer:{BOARD}", ["board-hook", "board-reader"])
     # The setup's own service account, for the CLI.
     credentials = STATE / "ordos-credentials.json"
     if ordos.call("GET", "/iam/serviceAccounts/factory-setup", allow=(404,)) is None:
@@ -473,6 +476,8 @@ def setup():
     openrouter = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not openrouter:
         sys.exit("OPENROUTER_API_KEY is empty: set it in .env")
+    # Jobs read the secret whether it is set or not; none selects OpenRouter.
+    claude_token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() or "none"
 
     log("Waiting for ordos and the board")
     wait("ordos", lambda: fetch_ca(ORDOS_INTERNAL) is not None)
@@ -496,6 +501,7 @@ def setup():
     gitea_token, hook_secret = setup_gitea(password)
 
     put_secret(ordos, "openrouter-api-key", openrouter)
+    put_secret(ordos, "claude-code-oauth-token", claude_token)
     put_secret(ordos, "gitea-token", gitea_token)
     put_secret(ordos, "gitea-hook", hook_secret)
     variables = {
@@ -504,7 +510,7 @@ def setup():
     }
     for name, value in variables.items():
         put_variable(ordos, name, value)
-    log("ordos: secrets openrouter-api-key, gitea-token, gitea-hook; variables " + ", ".join(variables))
+    log("ordos: secrets openrouter-api-key, claude-code-oauth-token, gitea-token, gitea-hook; variables " + ", ".join(variables))
 
     deploy_definitions()
     marker = STATE / "knowledge-started"

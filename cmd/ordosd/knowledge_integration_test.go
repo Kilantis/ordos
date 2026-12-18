@@ -29,7 +29,7 @@ store:
 driver:
   docker:
 `)
-	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{objects.Run}}, Write: objects.WriteAccess{Memory: []objects.Scope{objects.Run}}}}
+	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{objects.Element}}, Write: objects.WriteAccess{Memory: []objects.Scope{objects.Element}}}}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "code", Jobs: []workflow.Job[definitions.Job]{{Name: "code", Spec: job}}}}}
 	if err := s.engine.AddWorkflow(t.Context(), "build", definition); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ driver:
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := memories.Identity{Scope: corpus.Scope{Kind: corpus.RunScope, ID: run.ID}, Key: "notes"}
+	id := memories.Identity{Scope: corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "one"}, Key: "notes"}
 	publication := memories.Publication{Metadata: memories.Metadata{MediaType: "text/plain"}, Text: "retained notes"}
 	written, err := session.Service.Create(t.Context(), id, publication)
 	if err != nil {
@@ -105,10 +105,11 @@ driver:
 	}
 }
 
-// A workflow-scope memory belongs to the run's workflow: a job of another run
-// of that workflow reads it once it declares the scope, and a job that does
-// not declare it is refused.
-func TestMemory_WorkflowScopeIsSharedByTheWorkflowsRuns(t *testing.T) {
+// An element memory belongs to the run's element: with the default access, a
+// job writes it and a job of a later run of the same element reads it, while a
+// job of another element cannot, and a job declaring no memory write cannot
+// write.
+func TestMemory_ElementScopeIsSharedByTheElementsRuns(t *testing.T) {
 	s := openFixture(t, `listen: 127.0.0.1:0
 api-url: https://ordos.example.com
 project-id: ordos
@@ -121,14 +122,13 @@ store:
 driver:
   docker:
 `)
-	declared := objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{objects.Workflow}}, Write: objects.WriteAccess{Memory: []objects.Scope{objects.Workflow}}}
-	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: declared}
+	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "code", Jobs: []workflow.Job[definitions.Job]{{Name: "code", Spec: job}}}}}
 	if err := s.engine.AddWorkflow(t.Context(), "build", definition); err != nil {
 		t.Fatal(err)
 	}
 	port := &corpusPort{server: s}
-	open := func(element string, permissions objects.Access) api.MemorySession {
+	open := func(name, element string, permissions objects.Access) api.MemorySession {
 		t.Helper()
 		run, err := s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "build", Element: workflow.Element{Type: "intent", ID: element}})
 		if err != nil {
@@ -137,7 +137,7 @@ driver:
 		now := time.Now().UTC()
 		spec := job
 		spec.Access = permissions
-		attempt := workflow.JobRun[definitions.Job]{ID: "attempt-" + element, Spec: workflow.JobRunSpec[definitions.Job]{RunID: run.ID, WorkflowID: "build", StepName: "code", StepEntry: 1, JobName: "code", Attempt: 1, Element: run.Spec.Element, Job: spec}, Status: workflow.JobRunStatus{State: workflow.JobRunRunning, StateSince: now, StartedAt: now}}
+		attempt := workflow.JobRun[definitions.Job]{ID: "attempt-" + name, Spec: workflow.JobRunSpec[definitions.Job]{RunID: run.ID, WorkflowID: "build", StepName: "code", StepEntry: 1, JobName: "code", Attempt: 1, Element: run.Spec.Element, Job: spec}, Status: workflow.JobRunStatus{State: workflow.JobRunRunning, StateSince: now, StartedAt: now}}
 		if err := s.workflows.CreateJobRuns(t.Context(), []workflow.JobRun[definitions.Job]{attempt}); err != nil {
 			t.Fatal(err)
 		}
@@ -147,21 +147,29 @@ driver:
 		}
 		return session
 	}
-	writer := open("one", declared)
-	scope, err := writer.Service.ResolveScope(corpus.Scope{Kind: corpus.WorkflowScope})
-	if err != nil || scope != (corpus.Scope{Kind: corpus.WorkflowScope, ID: "build"}) {
-		t.Fatalf("job workflow scope = %+v, %v", scope, err)
+	writer := open("first", "one", objects.Access{})
+	scope, err := writer.Service.ResolveScope(corpus.Scope{Kind: corpus.ElementScope})
+	if err != nil || scope != (corpus.Scope{Kind: corpus.ElementScope, Type: "intent", ID: "one"}) {
+		t.Fatalf("job element scope = %+v, %v", scope, err)
 	}
-	identity := memories.Identity{Scope: scope, Key: "lessons"}
-	if _, err := writer.Service.Create(t.Context(), identity, memories.Publication{Metadata: memories.Metadata{MediaType: "text/plain"}, Text: "kept across runs"}); err != nil {
+	identity := memories.Identity{Scope: scope, Key: "decisions"}
+	publication := memories.Publication{Metadata: memories.Metadata{MediaType: "text/plain"}, Text: "kept across runs"}
+	if _, err := writer.Service.Create(t.Context(), identity, publication); err != nil {
 		t.Fatal(err)
 	}
-	reader := open("two", declared)
-	if memory, err := reader.Service.GetByIdentity(t.Context(), identity); err != nil || memory.Key != "lessons" {
-		t.Fatalf("another run of the workflow: %+v, %v", memory, err)
+	if _, err := writer.Service.Create(t.Context(), memories.Identity{Scope: corpus.Scope{Kind: corpus.ProjectScope}, Key: "habits"}, publication); err == nil {
+		t.Fatal("the default access wrote project memory")
 	}
-	undeclared := open("three", objects.Access{})
-	if _, err := undeclared.Service.GetByIdentity(t.Context(), identity); err == nil {
-		t.Fatal("a job read the workflow scope without declaring it")
+	reader := open("second", "one", objects.Access{})
+	if memory, err := reader.Service.GetByIdentity(t.Context(), identity); err != nil || memory.Key != "decisions" {
+		t.Fatalf("a later run of the element: %+v, %v", memory, err)
+	}
+	other := open("other", "two", objects.Access{})
+	if _, err := other.Service.GetByIdentity(t.Context(), identity); err == nil {
+		t.Fatal("a job read another element's memory")
+	}
+	readOnly := open("read-only", "one", objects.Access{Write: objects.WriteAccess{Memory: []objects.Scope{}}})
+	if _, err := readOnly.Service.Create(t.Context(), memories.Identity{Scope: scope, Key: "more"}, publication); err == nil {
+		t.Fatal("a job declaring no memory write wrote")
 	}
 }

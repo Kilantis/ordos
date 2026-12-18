@@ -75,10 +75,7 @@ export function KnowledgeEntryPage({
     loaded?.value.scope.kind === (location.scope ?? "project") &&
     (location.scope !== "element" ||
       (loaded.value.scope.type === location.elementType &&
-        loaded.value.scope.id === location.elementId)) &&
-    (location.scope !== "run" || loaded.value.scope.id === location.runId) &&
-    (location.scope !== "workflow" ||
-      loaded.value.scope.id === location.workflowId);
+        loaded.value.scope.id === location.elementId));
   const current = metadata?.ok
     ? metadata
     : (

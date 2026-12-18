@@ -234,7 +234,7 @@ and leaves a trace for later steps, later runs and people.
 Before working, the agent reads:
 
 - the task's input events and the results needed from earlier steps and runs;
-- relevant journal entries and workflow/project lessons, found with
+- the element's notes and relevant project lessons, found with
   `ordosw memory search "topic" --mode hybrid` and read when applicable.
 
 Do not require every agent to read the entire journal or all prior artifacts.
@@ -248,8 +248,10 @@ write memory: they decide what is useful to retain and how to consolidate it.
 Jobs without an agent leave their results in logs, objects and the external
 systems they update; do not add scripts or commands that write these facts into
 memory. An agent can later consult this evidence and record what matters.
-New reusable lessons go to workflow memory, or project memory when they apply
-across workflows. Keep ticket details in the element journal. Integrate a new
+Notes for the next agent and new lessons go to element memory; keep ticket
+details there too. A consolidation workflow, such as a successor run on the
+same element after delivery, merges what holds beyond the item into project
+memory and withdraws the element notes it consolidated. Integrate a new
 fact or correction into an existing lesson rather than appending a run history;
 preserve useful content and replace outdated claims. No new information means
 no memory write. ordos-job skill explains retrieval and safe updates;
@@ -262,9 +264,11 @@ The prompt says what to read, what to record and where, with the key
 conventions; "use the memory when useful" is not enough. Do not go further and
 list every command or every entry: a prompt that scripts each move makes the
 agent less effective at its task. Leave it to judge what is relevant and what
-is important. The agent skill `ordos-job`, published
-in `assets/skills/`, explains the commands. Grant the scopes in `access`: writes
-and the `workflow` scope are never granted by default.
+is important. The agent skill `ordos-job`, published in `assets/skills/`,
+explains the commands. Grant the scopes in `access`: by default a job reads
+project and element memory and project knowledge, and writes element memory.
+Other writes and the objects `workflow` scope are never granted by default; a
+consolidation job declares `write.memory: [project, element]`.
 
 Keep prompt texts in `prompts/` files. Put what several workflows share in
 project prompts or context rather than copying it into each job.

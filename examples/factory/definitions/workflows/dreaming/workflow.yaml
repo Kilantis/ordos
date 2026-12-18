@@ -2,8 +2,8 @@ type: workflow
 id: dreaming
 workflow:
   name: Dreaming
-  description: After a delivery, consolidates what the intent taught into the agents' memory.
-  # One dream at a time: each rewrites the shared memory.
+  description: After a delivery, consolidates the intent's notes and what it taught into the agents' project memory.
+  # One dream at a time: each rewrites the shared project memory.
   concurrencyGroup: dreaming
   maxConcurrentRuns: 1
   reopens: false
@@ -25,6 +25,7 @@ workflow:
     REPOSITORY: {variable: repository}
     FORGE_TOKEN: {secret: gitea-token}
     OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    CLAUDE_CODE_OAUTH_TOKEN: {secret: claude-code-oauth-token}
     GIT_AUTHOR_EMAIL: factory@rooms.localhost
     MODEL: {variable: model-dream}
   files:
@@ -32,18 +33,18 @@ workflow:
   access:
     read:
       objects: [project, element, run, input, workflow]
-      memory: [project]
+      memory: [project, element]
       knowledge: [project]
     write:
       objects: [run]
-      memory: [project]
+      memory: [project, element]
       element: true
       entries: true
 prompts:
   dream: {file: prompts/dream.md}
 steps:
   - name: dream
-    jobs: [dream]
+    jobs: [dream]      
 jobs:
   dream:
     timeout: 12m
@@ -55,14 +56,14 @@ jobs:
           number=$(forge.py pull-requests "$REPOSITORY" "$BRANCH" | jq -r '[.[] | select(.state == "merged")][0].number // empty')
           if [ -n "$number" ]; then forge.py review-notes "$REPOSITORY" "$number" >/work/context/review-notes.md; else echo "No pull request." >/work/context/review-notes.md; fi
           memory.sh dump /work/context/memories || { echo "The memories could not be read; nothing to consolidate safely." >&2; exit 1; }
-          ls /work/context/memories
-      - agent: agent.sh "$MODEL"
+          ls /work/context/memories/project /work/context/memories/element
+      - agent: code-agent.sh  "$MODEL"
         input: stdin
         prompt: {prompt: dream}
       - run: |
           [ -s /work/result/dream.md ] || { echo "The dream wrote no summary." >&2; exit 1; }
           { echo "**What the factory keeps from $INTENT**"; echo; cat /work/result/dream.md; } >/work/result/dream-comment.md
           say /work/result/dream-comment.md
-          count=$(ordosw memory list --scope project | jq '.items | length')
+          notes=$(memory.sh list) && count=$(printf '%s\n' "$notes" | grep -c '^project/') || count=${count:-?}
           track memory learning "Memory consolidated ($count note(s))" "" done "$(tr '\n' ' ' </work/result/dream.md | tr -s ' ' | cut -c1-280 | sed 's/^ *//; s/ *$//')"
           ordosw usage --count dreams=1 >/dev/null || true
