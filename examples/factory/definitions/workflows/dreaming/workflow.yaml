@@ -54,7 +54,7 @@ jobs:
       - run: |
           number=$(forge.py pull-requests "$REPOSITORY" "$BRANCH" | jq -r '[.[] | select(.state == "merged")][0].number // empty')
           if [ -n "$number" ]; then forge.py review-notes "$REPOSITORY" "$number" >/work/context/review-notes.md; else echo "No pull request." >/work/context/review-notes.md; fi
-          memory.sh dump /work/context/memories
+          memory.sh dump /work/context/memories || { echo "The memories could not be read; nothing to consolidate safely." >&2; exit 1; }
           ls /work/context/memories
       - agent: agent.sh "$MODEL"
         input: stdin

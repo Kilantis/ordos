@@ -1,0 +1,291 @@
+//go:build integration
+
+// Package factory tests the shell scripts of the factory example in
+// examples/factory.
+package factory_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"code.kilantis.com/ordos/tests/factory/memorysuite"
+)
+
+// The test binary is also the fake ordosw: memory.sh finds it on PATH through
+// a symlink named ordosw.
+func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "ordosw" {
+		os.Exit(fakeOrdosw(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+// storedMemory is one project memory of the fake ordosw.
+type storedMemory struct {
+	ID       string `json:"id"`
+	Revision int    `json:"revision"`
+	Title    string `json:"title"`
+	Content  string `json:"content"`
+	Deleted  bool   `json:"deleted"`
+}
+
+func (m storedMemory) etag() string { return fmt.Sprintf(`"%s:%d"`, m.ID, m.Revision) }
+
+// fakeOrdosw answers the memory commands memory.sh uses, with the server's
+// revision rules and ordosw's error format. FAKE_ORDOSW_STORE holds one JSON
+// file per key; FAKE_ORDOSW_DOWN makes every call fail as when ordos cannot be
+// reached; FAKE_ORDOSW_TORN_READS=N refuses the first N reads as when the
+// memory is replaced while it is read. Each call is appended to
+// FAKE_ORDOSW_STORE/calls.log.
+func fakeOrdosw(args []string) int {
+	store := os.Getenv("FAKE_ORDOSW_STORE")
+	logCall(store, args)
+	if os.Getenv("FAKE_ORDOSW_DOWN") != "" {
+		fmt.Fprintln(os.Stderr, "memory: calling project API: dial tcp: connection refused")
+		return 1
+	}
+	if len(args) < 2 || args[0] != "memory" {
+		fmt.Fprintf(os.Stderr, "fake ordosw: unsupported call %q\n", args)
+		return 2
+	}
+	verb, flags := args[1], parseFlags(args[2:])
+	if flags["scope"] != "project" {
+		fmt.Fprintln(os.Stderr, "fake ordosw: --scope project expected")
+		return 2
+	}
+	key := flags["key"]
+	memory, exists := loadMemory(store, key)
+	refuse := func(status int, code, message string) int {
+		fmt.Fprintf(os.Stderr, "memory: project HTTP %d %s: %s: request permanently rejected\n", status, code, message)
+		return 1
+	}
+	switch verb {
+	case "list":
+		items := []map[string]string{}
+		for _, name := range memoryKeys(store) {
+			if m, _ := loadMemory(store, name); !m.Deleted {
+				items = append(items, map[string]string{"key": name, "title": m.Title})
+			}
+		}
+		return printJSON(map[string]any{"items": items})
+	case "get":
+		if tornRead(store) {
+			return refuse(409, "REVISION_CONFLICT", "the memory revision has changed")
+		}
+		// Deleted memories are not readable by jobs.
+		if !exists || memory.Deleted {
+			if _, ok := flags["ignore-missing"]; ok {
+				fmt.Fprintf(os.Stderr, "memory: project/%s: memory not found, skipped\n", key)
+				return 0
+			}
+			return refuse(404, "MEMORY_NOT_FOUND", "memory not found")
+		}
+		return printJSON(map[string]any{
+			"key": key, "title": memory.Title, "etag": memory.etag(),
+			"content": map[string]string{"content": memory.Content},
+		})
+	case "put":
+		data, err := os.ReadFile(flags["file"])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "memory:", err)
+			return 1
+		}
+		_, create := flags["create"]
+		switch {
+		case !exists && !create:
+			return refuse(404, "NOT_FOUND", "memory not found")
+		case !exists:
+			memory = storedMemory{ID: "mem-" + key, Revision: 1}
+		case create || flags["etag"] == "":
+			return refuse(428, "PRECONDITION_REQUIRED", "If-Match is required")
+		case flags["etag"] != memory.etag():
+			return refuse(412, "REVISION_CONFLICT", "the memory revision has changed")
+		default:
+			memory.Revision++
+		}
+		memory.Title, memory.Content, memory.Deleted = flags["title"], string(data), false
+		saveMemory(store, key, memory)
+		return printJSON(map[string]any{"key": key, "revision": memory.Revision, "etag": memory.etag()})
+	case "delete":
+		switch {
+		case !exists:
+			return refuse(404, "MEMORY_NOT_FOUND", "memory not found")
+		case flags["etag"] != memory.etag():
+			return refuse(412, "REVISION_CONFLICT", "the memory revision has changed")
+		}
+		memory.Revision++
+		memory.Deleted = true
+		saveMemory(store, key, memory)
+		return printJSON(map[string]any{"key": key, "revision": memory.Revision, "etag": memory.etag()})
+	}
+	fmt.Fprintf(os.Stderr, "fake ordosw: unsupported verb %q\n", verb)
+	return 2
+}
+
+// tornRead reports whether this read is one of the first
+// FAKE_ORDOSW_TORN_READS, counted in FAKE_ORDOSW_STORE/torn-reads.
+func tornRead(store string) bool {
+	limit, _ := strconv.Atoi(os.Getenv("FAKE_ORDOSW_TORN_READS"))
+	counter := filepath.Join(store, "torn-reads")
+	data, _ := os.ReadFile(counter)
+	count, _ := strconv.Atoi(string(data))
+	if count >= limit {
+		return false
+	}
+	if err := os.WriteFile(counter, []byte(strconv.Itoa(count+1)), 0o600); err != nil {
+		panic(err)
+	}
+	return true
+}
+
+// parseFlags reads --name value pairs; the boolean flags have no value.
+func parseFlags(args []string) map[string]string {
+	flags := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		name := strings.TrimPrefix(args[i], "--")
+		if name == "create" || name == "ignore-missing" || i+1 == len(args) {
+			flags[name] = ""
+			continue
+		}
+		flags[name] = args[i+1]
+		i++
+	}
+	return flags
+}
+
+func logCall(store string, args []string) {
+	f, err := os.OpenFile(filepath.Join(store, "calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, strings.Join(args, " "))
+}
+
+func memoryKeys(store string) []string {
+	matches, _ := filepath.Glob(filepath.Join(store, "*.json"))
+	keys := make([]string, 0, len(matches))
+	for _, match := range matches {
+		keys = append(keys, strings.TrimSuffix(filepath.Base(match), ".json"))
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func loadMemory(store, key string) (storedMemory, bool) {
+	var m storedMemory
+	data, err := os.ReadFile(filepath.Join(store, key+".json"))
+	if err != nil {
+		return m, false
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		panic(err)
+	}
+	return m, true
+}
+
+func saveMemory(store, key string, m storedMemory) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(store, key+".json"), data, 0o600); err != nil {
+		panic(err)
+	}
+}
+
+func printJSON(value any) int {
+	if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// TestMemoryScript plays memory.sh's scenarios against the fake ordosw. The
+// same scenarios run against the server in cmd/ordosd.
+func TestMemoryScript(t *testing.T) {
+	memorysuite.Scenarios(t, openFake)
+}
+
+// A read refused because the memory was replaced meanwhile is read again, a
+// bounded number of times.
+func TestMemoryReadAgainAfterTornRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		torn, code, gets int
+		stdout, stderr   string
+	}{
+		{torn: 2, code: 0, gets: 3, stdout: "careful\n"},
+		{torn: 5, code: 1, gets: 5, stderr: "REVISION_CONFLICT: the memory revision has changed"},
+	} {
+		p := openFake(t).(*fakeProject)
+		saveMemory(p.store, "pitfalls", storedMemory{ID: "mem-pitfalls", Revision: 1, Title: "Pitfalls", Content: "careful"})
+		cmd := exec.Command("sh", filepath.Join("..", "..", "examples", "factory", "definitions", "assets", "scripts", "memory.sh"), "read", "pitfalls")
+		cmd.Env = append(p.Job(t), "MEMORY_SEEN_DIR="+t.TempDir(), "TMPDIR="+t.TempDir(), "FAKE_ORDOSW_TORN_READS="+strconv.Itoa(c.torn))
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		code := 0
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		gets := strings.Count(readCalls(p.store), "memory get ")
+		if code != c.code || gets != c.gets || stdout.String() != c.stdout || !strings.Contains(stderr.String(), c.stderr) {
+			t.Fatalf("%d torn reads: status %d after %d reads, stdout %q, stderr %q; want status %d after %d reads, stdout %q, stderr with %q",
+				c.torn, code, gets, stdout.String(), stderr.String(), c.code, c.gets, c.stdout, c.stderr)
+		}
+	}
+}
+
+func readCalls(store string) string {
+	data, _ := os.ReadFile(filepath.Join(store, "calls.log"))
+	return string(data)
+}
+
+// fakeProject is the project memory store of the fake ordosw: one directory
+// that every job of the project shares.
+type fakeProject struct{ store string }
+
+func openFake(t *testing.T) memorysuite.Project { return &fakeProject{store: t.TempDir()} }
+
+func (p *fakeProject) Job(t *testing.T) []string {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(executable, filepath.Join(bin, "ordosw")); err != nil {
+		t.Fatal(err)
+	}
+	return append(os.Environ(),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_ORDOSW_STORE="+p.store,
+	)
+}
+
+func (p *fakeProject) Unreachable(env []string) []string { return append(env, "FAKE_ORDOSW_DOWN=1") }
+
+func (p *fakeProject) Stored(_ *testing.T, key string) (memorysuite.Memory, bool) {
+	m, ok := loadMemory(p.store, key)
+	return memorysuite.Memory{Content: m.Content, Revision: int64(m.Revision), Deleted: m.Deleted}, ok
+}
+
+func (p *fakeProject) Requests() (all, mutations int) {
+	for call := range strings.Lines(readCalls(p.store)) {
+		all++
+		if strings.HasPrefix(call, "memory put ") || strings.HasPrefix(call, "memory delete ") {
+			mutations++
+		}
+	}
+	return all, mutations
+}

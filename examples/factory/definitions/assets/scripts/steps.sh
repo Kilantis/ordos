@@ -14,7 +14,15 @@ clone() {
 load_intent() {
     board.py intent "$INTENT" >/work/context/intent.json || return 1
     board.py comments "$INTENT" >/work/context/comments.json || return 1
-    memory.sh list >/work/context/memories.txt || true
+    load_memories
+}
+
+# load_memories: the agents' memory index into /work/context/memories.txt. When
+# ordos cannot list the memories, the file says so instead of looking empty.
+load_memories() {
+    memory.sh list >/work/context/memories.txt && return 0
+    echo "MEMORY UNAVAILABLE: the memories could not be listed. Do not write memories in this job." >/work/context/memories.txt
+    echo "The memories could not be listed; agents are told not to write any." >&2
 }
 
 # say FILE: comment FILE on the intent, as the current workflow.

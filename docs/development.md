@@ -29,6 +29,7 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 | `design-system/` | A copy of Sienna, the shared design system. Change Sienna, not this copy. |
 | `skills/`, `agents/` | Project skills and agent roles kept as source material. |
 | `examples/` | Configuration and secrets templates. |
+| `tests/` | End-to-end smoke tests and tests of the examples' scripts. |
 | `docs/` | Project documentation. |
 | `build/<platform>/ordos/` | Generated binaries and prepared resources, ignored by Git. |
 
@@ -292,6 +293,22 @@ go test -tags 'integration,ordosprobe' -run '^$' ./internal/runner/...
 Do not report that command as a successful live probe. Timing-sensitive probes
 can also fail because image pulls or the test host exceed their observation
 windows; inspect the recorded error and runtime state.
+
+## Example script tests
+
+`tests/factory/memorysuite` holds the scenarios of the factory example's
+`memory.sh`: one job and its neighbors reading, writing and forgetting project
+memories, and agents writing the same memory at once. `tests/factory` plays the
+scenarios against a fake `ordosw` that applies the server's revision rules;
+`cmd/ordosd` plays them, and the concurrent agents, with the real `ordosw`
+against the server, so the fake cannot drift from it unnoticed. They are
+integration tests, run by `./run.sh ordos test integration`, and need `sh`,
+`jq` and the Go toolchain to build `ordosw`:
+
+```sh
+go test -tags integration ./tests/factory
+go test -tags integration -run TestFactoryMemory ./cmd/ordosd
+```
 
 ## End-to-end smoke tests
 

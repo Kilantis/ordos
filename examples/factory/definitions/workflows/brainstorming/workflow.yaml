@@ -52,7 +52,7 @@ jobs:
       - objects: get workflow/assets/ /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: board.py human-pending topic "$ORDOS_ELEMENT_ID" || { echo "The newest message is the factory's own; nothing to answer."; exit 0; }
-      - run: board.py topic "$ORDOS_ELEMENT_ID" >/work/context/topic.json && board.py intents >/work/context/intents.txt && memory.sh list >/work/context/memories.txt && memory.sh entries >/work/context/knowledge.txt
+      - run: board.py topic "$ORDOS_ELEMENT_ID" >/work/context/topic.json && board.py intents >/work/context/intents.txt && load_memories && memory.sh entries >/work/context/knowledge.txt
       - run: |
           TOPIC_URL=$(board.py topic-url "$ORDOS_ELEMENT_ID")
           ordosw elements set --title "Brainstorming: $(jq -r .title /work/context/topic.json | cut -c1-80)" --link "$TOPIC_URL"

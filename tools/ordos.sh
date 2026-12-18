@@ -63,7 +63,7 @@ runChecks() {
 integrationTests() {
 	cd "$here"
 	# An empty match set is valid here. The caller reports it explicitly.
-	grep -rl '^//go:build integration' --include='*_test.go' cmd internal 2>/dev/null |
+	grep -rl '^//go:build integration' --include='*_test.go' cmd internal tests 2>/dev/null |
 		xargs grep -h '^func Test' 2>/dev/null |
 		sed -n 's/^func \(Test[A-Za-z0-9_]*\)(t \*testing\.T).*/\1/p' |
 		sort -u |
