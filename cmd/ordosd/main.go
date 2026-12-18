@@ -452,6 +452,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Logs:                &logsPort{server: s},
 		TriggerCalls:        &triggerCallsPort{receiver: s.receiver},
 		DefinitionsTriggers: s.definitionsStore,
+		Schedules:           s.definitionsStore,
 		Health:              &healthPort{server: s},
 		CA:                  &caPort{server: s},
 		Selftest:            &selftestPort{server: s},

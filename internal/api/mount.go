@@ -26,6 +26,9 @@ func (s *Server) mountUserAPI() {
 	s.mountDefinitionsTriggers(group)
 	s.mountDefinitions(group)
 	s.mountTriggerCalls(group)
+	if s.opts.Schedules != nil {
+		s.mountSchedules(group)
+	}
 	s.mountUsage(group)
 	s.mountReporting(group)
 	s.mountElements(group)

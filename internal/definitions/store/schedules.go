@@ -15,7 +15,7 @@ import (
 // to future occurrences.
 func (s *Store) ScheduleDefinitionsAt(ctx context.Context, at time.Time) ([]definitions.HookEndpoint, map[schedule.Trigger][]schedule.Subscriber, error) {
 	var endpoints []definitions.HookEndpoint
-	subscribers := make(map[schedule.Trigger][]schedule.Subscriber)
+	var subscribers map[schedule.Trigger][]schedule.Subscriber
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
 		var version int64
 		// Compare against the start of the minute without an RFC3339 suffix.
@@ -33,24 +33,36 @@ func (s *Store) ScheduleDefinitionsAt(ctx context.Context, at time.Time) ([]defi
 		if err != nil || len(endpoints) == 0 {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT w.workflow_id, json_extract(t.value, '$.Endpoint'), json_extract(t.value, '$.Trigger'),"+
-			" coalesce(json_extract(t.value, '$.Step'), '') FROM "+s.prefix+"definitions_version_workflows w,"+
-			" json_each(json_extract(w.spec, '$.Triggers')) t WHERE w.version = ? ORDER BY w.workflow_id, CAST(t.key AS INTEGER)", version)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var key schedule.Trigger
-			var subscriber schedule.Subscriber
-			if err := rows.Scan(&subscriber.Workflow, &key.Endpoint, &key.Name, &subscriber.Step); err != nil {
-				return err
-			}
-			subscribers[key] = append(subscribers[key], subscriber)
-		}
-		return rows.Err()
+		subscribers, err = s.scheduleSubscribers(ctx, tx, version, nil)
+		return err
 	})
 	return endpoints, subscribers, err
+}
+
+func (s *Store) scheduleSubscribers(ctx context.Context, tx *sql.Tx, version int64, key *schedule.Trigger) (map[schedule.Trigger][]schedule.Subscriber, error) {
+	query := "SELECT w.workflow_id, json_extract(t.value, '$.Endpoint'), json_extract(t.value, '$.Trigger')," +
+		" coalesce(json_extract(t.value, '$.Step'), '') FROM " + s.prefix + "definitions_version_workflows w," +
+		" json_each(json_extract(w.spec, '$.Triggers')) t WHERE w.version = ?"
+	args := []any{version}
+	if key != nil {
+		query += " AND json_extract(t.value, '$.Endpoint') = ? AND json_extract(t.value, '$.Trigger') = ?"
+		args = append(args, key.Endpoint, key.Name)
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY w.workflow_id, CAST(t.key AS INTEGER)", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	subscribers := make(map[schedule.Trigger][]schedule.Subscriber)
+	for rows.Next() {
+		var trigger schedule.Trigger
+		var subscriber schedule.Subscriber
+		if err := rows.Scan(&subscriber.Workflow, &trigger.Endpoint, &trigger.Name, &subscriber.Step); err != nil {
+			return nil, err
+		}
+		subscribers[trigger] = append(subscribers[trigger], subscriber)
+	}
+	return subscribers, rows.Err()
 }
 
 func (s *Store) scheduleEndpoints(ctx context.Context, tx *sql.Tx, version int64) ([]definitions.HookEndpoint, error) {
@@ -72,7 +84,8 @@ func (s *Store) scheduleEndpoints(ctx context.Context, tx *sql.Tx, version int64
 }
 
 // RecordScheduleOccurrences atomically records each occurrence with its entire
-// subscriber list. A repeated observation keeps the existing delivery rows.
+// subscriber list. The write checks the live pause state before adding any
+// occurrence. A repeated observation keeps the existing delivery rows.
 func (s *Store) RecordScheduleOccurrences(ctx context.Context, occurrences []schedule.Occurrence) error {
 	if len(occurrences) == 0 {
 		return nil
@@ -81,9 +94,11 @@ func (s *Store) RecordScheduleOccurrences(ctx context.Context, occurrences []sch
 		for _, occurrence := range occurrences {
 			var id int64
 			err := tx.QueryRowContext(ctx, "INSERT INTO "+s.prefix+"schedule_occurrences"+
-				" (endpoint, trigger_name, scheduled_at, timezone, element_type, element_id) VALUES (?, ?, ?, ?, ?, ?)"+
+				" (endpoint, trigger_name, scheduled_at, timezone, element_type, element_id) SELECT ?, ?, ?, ?, ?, ?"+
+				" WHERE NOT EXISTS (SELECT 1 FROM "+s.prefix+"schedule_state WHERE endpoint = ? AND trigger_name = ? AND (paused = 1 OR changed_at >= ?))"+
 				" ON CONFLICT (endpoint, trigger_name, scheduled_at) DO NOTHING RETURNING id",
-				occurrence.Endpoint, occurrence.Name, occurrence.At.Unix(), occurrence.Timezone, occurrence.Element.Type, occurrence.Element.ID).Scan(&id)
+				occurrence.Endpoint, occurrence.Name, occurrence.At.Unix(), occurrence.Timezone, occurrence.Element.Type, occurrence.Element.ID,
+				occurrence.Endpoint, occurrence.Name, occurrence.At.Unix()).Scan(&id)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}

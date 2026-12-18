@@ -2014,6 +2014,52 @@ export interface RunWorkflowStep {
   stepEntry: number;
 }
 
+export interface ScheduleDelivery {
+  /** Final refusal reason. */
+  reason?: string;
+  /** Run ID for an admitted delivery. */
+  run?: string;
+  status: "pending" | "retrying" | "admitted" | "refused";
+  step?: string;
+  workflow: string;
+}
+
+export interface ScheduleOccurrence {
+  deliveries: ScheduleDelivery[];
+  element: Element;
+  id: string;
+  scheduledAt: string;
+  timezone: string;
+}
+
+export interface ScheduleOccurrencePage {
+  items: ScheduleOccurrence[];
+  next?: string;
+}
+
+export interface ScheduleStateInputBody {
+  /** Set true to pause or false to resume. Previously recorded occurrences finish normal delivery. */
+  paused: boolean;
+}
+
+export interface ScheduleStatus {
+  cron: string;
+  element: string;
+  /**
+   * Next future occurrence as an absolute timestamp. Omitted while paused or when the cron
+   * expression has no upcoming occurrence.
+   */
+  nextAt?: string;
+  paused: boolean;
+  subscribers: ScheduleSubscriber[];
+  timezone: string;
+}
+
+export interface ScheduleSubscriber {
+  step?: string;
+  workflow: string;
+}
+
 export interface Scope {
   id?: string;
   kind: "project" | "element";

@@ -252,6 +252,19 @@ schedule, scheduled instant and workflow. A permanent refusal for one
 subscriber is recorded independently of the other subscribers. Transient
 failures retry after a minute, with the delay doubling up to an hour.
 
+Open a schedule under **Definitions → Triggers** in the published view to
+see its next occurrence, time zone and subscribers. An operator can pause or
+resume the schedule there or [through the API](api.md). The state applies to
+the trigger definition ID and schedule name and survives publication and
+restart. A paused schedule has no next occurrence. Resuming starts at the
+next future occurrence and leaves any previously recorded deliveries eligible
+to finish.
+
+The occurrence history shows the scheduled time with its local offset and
+each subscriber's delivery status. An admitted delivery links to its run.
+A refused delivery shows its reason. The history API can also read recorded
+occurrences of a schedule removed from the published definitions.
+
 ## Queue order and capacity
 
 `maxConcurrentJobs` limits simultaneous attempts in creation, startup and execution,

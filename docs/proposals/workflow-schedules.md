@@ -1,10 +1,6 @@
 # Workflow schedules
 
-Status: Draft for discussion
-
-Implementation covers publication, validation, scheduled run admission and
-recovery. The next occurrence display, pause and resume controls, and
-operator access to occurrence history remain proposals.
+Status: Implemented. See [schedule triggers](../workflows.md#schedule-triggers).
 
 Operators can publish a daily maintenance schedule in ordos. Workflows subscribe to the schedule and receive a run for a fixed element at each occurrence. Several workflows can subscribe to the same schedule. When ordos resumes after an outage, it skips missed occurrences.
 
@@ -43,12 +39,12 @@ triggers:
 
 - Each occurrence records its scheduled instant and the subscribers published before the scheduled instant. Each eligible workflow gets its own request through normal run admission. Capacity limits can delay the start of a run. One subscriber's refusal does not prevent the others from receiving their runs.
 - The run's input event identifies the schedule and carries `scheduledAt` as an absolute timestamp, along with the configured time zone. Delivery retries use the same occurrence identity. Ordos admits at most one run for the same schedule, scheduled instant and workflow, including after a restart. Separate scheduled occurrences can each admit a run even when an earlier run is still queued.
-- On startup, the scheduler starts from the next future occurrence. During ordinary operation, the proposed eligibility window ends one minute after the scheduled instant. Once that minute has elapsed, an occurrence that was never recorded is skipped. This window tolerates a short scheduling delay without creating a backlog after a stall.
+- On startup, the scheduler starts from the next future occurrence. During ordinary operation, the eligibility window ends one minute after the scheduled instant. Once that minute has elapsed, an occurrence that was never recorded is skipped. This window tolerates a short scheduling delay without creating a backlog after a stall.
 - An occurrence already recorded before a pause or outage remains eligible to finish delivery. Runs already admitted remain in their normal lifecycle. The occurrence history shows the scheduled instant and each subscriber's delivery status, with a run ID when admitted and a reason when finally refused. Runs remain distinguishable from the occurrence that requested them.
 
-## Proof scenarios to run
+## Proof scenarios
 
-These are planned scenarios. Record the observations from a running implementation in the [proof format](../proof.md#format). The dates and times below are synthetic. A controlled clock can advance between steps.
+Record observations from the running implementation in the [proof format](../proof.md#format). The dates and times below are synthetic. A controlled clock can advance between steps.
 
 | Scenario | Actions in order | Expected evidence |
 | --- | --- | --- |
@@ -60,8 +56,11 @@ These are planned scenarios. Record the observations from a running implementati
 | Cross daylight-saving transitions | With a separate `30 2 * * *` schedule in `Europe/Paris`, cross 02:30 on March 29 and October 25, 2026. | March 29 produces no occurrence at 02:30. October 25 produces two, at `2026-10-25T00:30:00Z` and `2026-10-25T01:30:00Z`. History distinguishes the two instants. |
 | Isolate an admission refusal | Record an occurrence for two subscribers. Cause a final admission refusal for one while the other can be admitted. Inspect history after delivery finishes. | The occurrence retains the refusal reason for one subscriber and the run ID for the other. The successful subscriber has exactly one run. |
 
-## Decisions for review
+## Implementation decisions
 
-- Choose whether pause and resume use definition publication or a live operator action. The proof should exercise the chosen control through its normal entry point.
-- Confirm the one-minute eligibility window for transient scheduling delays and the policy of firing twice during a repeated local time.
-- Choose how operators inspect schedules and occurrences. The proposal requires access to the next occurrence, subscribers and delivery results. The API and UI shape are open.
+- Pause and resume are live actions on the schedule's published identity.
+- Ordos records new occurrences during their scheduled minute and starts from
+  future occurrences after restart or resume. Each repeated local time has a
+  separate occurrence per UTC instant.
+- Schedule status and history are available in the published Triggers view
+  and through the API.

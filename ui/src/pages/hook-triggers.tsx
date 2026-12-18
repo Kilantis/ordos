@@ -63,6 +63,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
+import { ScheduleOperations } from "./schedule-operations";
 import { maxDescriptionChars } from "./workflow-info";
 import "./hook-triggers.css";
 
@@ -397,6 +398,16 @@ export function HookTriggers({
           </IconButton>
         </div>
       )}
+      {view.choice === "current" &&
+        opened?.source === "schedule" &&
+        before.triggers[active]?.source === "schedule" &&
+        can("schedules.get") === true && (
+          <ScheduleOperations
+            key={active}
+            endpoint={active}
+            names={Object.keys(before.triggers[active].triggers).sort()}
+          />
+        )}
       <TriggerEndpointsEditor
         key={`${generation}:${JSON.stringify(version ?? "current")}:${endpoint}`}
         active={active}
