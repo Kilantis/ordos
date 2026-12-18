@@ -59,6 +59,12 @@ Good practice:
 - Update an entry rather than adding a near-duplicate. Updates carry the ETag
   of the revision read; a conflict means someone else changed it, so read
   again and merge.
+- Keep the ETag of the read you merged into until you write. A script that
+  fetches a fresh ETag just before its update overwrites whatever changed
+  since the agent read the entry, without a conflict.
+- Report a failed read or list. An agent that receives an empty list when
+  ordos could not answer assumes there is no memory and may rewrite existing
+  keys from nothing.
 - Treat memories as hints. The request, people's decisions and the code take
   precedence. When a memory proves wrong, correct it.
 - Never record credentials, tokens or personal data.
@@ -80,7 +86,9 @@ workflow can consolidate them: read the memories an item produced, merge them
 into the project's habits, and withdraw what no longer applies. The factory
 example's `dreaming` workflow runs after each delivery as a successor run. It
 uses its own concurrency group, so only one consolidation rewrites the shared
-memory at a time.
+memory at a time. Other workflows can still write the same keys meanwhile: the
+consolidation updates each entry with the ETag it read, and on a conflict
+reads it again and merges.
 
 ## Knowledge
 

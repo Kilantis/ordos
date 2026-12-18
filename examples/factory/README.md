@@ -178,7 +178,7 @@ Try it:
 | `triggers/board.yaml` | The board's webhooks, authenticated with the board's signed token. |
 | `triggers/gitea.yaml` | Gitea's pull request comments, signed with the shared secret `gitea-hook`. It finds the intent from the branch `intent/rooms-n`, or from a title starting with `ROOMS-n:`, and ignores the `factory` account. |
 | `workflows/` | `brainstorming`, `refine`, `intent-comments`, `develop`, `review-comments`, `deliver`, `dreaming` and `knowledge`, each with its prompts. |
-| `assets/scripts/` | What jobs run: `agent.sh` (opencode), `code-agent.sh` (Claude Code), `board.py` (the board's API), `forge.py` (Gitea's API and Git), `memory.sh` (knowledge and memory), `steps.sh` (shared steps). |
+| `assets/scripts/` | What jobs run: `agent.sh` (opencode), `code-agent.sh` (Claude Code), `board.py` (the board's API), `forge.py` (Gitea's API and Git), `memory.sh` (knowledge and memory: `write` and `forget` change only the revision the job read, and refuse with status 3 a note changed since), `steps.sh` (shared steps). |
 
 Jobs start in `ordos-factory-worker:1` and fetch the scripts from the
 definitions' assets. Comments written by the factory start nothing: jobs answer
