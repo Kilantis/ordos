@@ -289,12 +289,14 @@ def bind(client, principal, roles):
 
 def setup_ordos(ordos, board_ca):
     role(ordos, "board-hook", [])
+    # The board lists the intents' queued, running and paused runs on its Runs page.
+    role(ordos, "board-reader", ["elements.list"])
     federation(ordos, {
         "id": "board", "name": "ordos-board", "issuer": BOARD, "audiences": [ORDOS],
         **({"caBundle": board_ca} if board_ca else {}), "attributes": [{"name": "issuer", "value": "{{iss}}"}],
         "subject": {"value": "{{sub}}"}, "enabled": True,
     })
-    bind(ordos, f"fed:board:issuer:{BOARD}", ["board-hook"])
+    bind(ordos, f"fed:board:issuer:{BOARD}", ["board-hook", "board-reader"])
     # The setup's own service account, for the CLI.
     credentials = STATE / "ordos-credentials.json"
     if ordos.call("GET", "/iam/serviceAccounts/factory-setup", allow=(404,)) is None:
