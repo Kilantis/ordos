@@ -21,7 +21,8 @@
 # read and dump remember the revision of each memory they return. write and
 # forget change only that revision: a note someone changed since, or one this
 # job never read, is refused with status 3, so read it again, merge, and write
-# again. A new key needs no read. Failures to reach ordos exit nonzero.
+# again. A new key needs no read. A memory replaced while it is read is read
+# again. Failures to reach ordos exit nonzero.
 set -eu
 
 # The revisions this job has read: one file per key, holding the memory's
@@ -54,9 +55,21 @@ seen() {
 }
 
 # fetch KEY: print the memory's JSON, empty when it does not exist, and
-# remember the revision returned.
+# remember the revision returned. ordos refuses a read during which the
+# memory was replaced; fetch then reads it again, up to 5 times.
 fetch() {
-    json=$(ordosw memory get --scope project --key "$1" --ignore-missing) || fail "cannot read memory $1"
+    errors=$(mktemp)
+    tries=1
+    until json=$(ordosw memory get --scope project --key "$1" --ignore-missing 2>"$errors"); do
+        if [ "$tries" -ge 5 ] || ! grep -q 'REVISION_CONFLICT' "$errors"; then
+            cat "$errors" >&2
+            rm -f "$errors"
+            fail "cannot read memory $1"
+        fi
+        tries=$((tries + 1))
+    done
+    cat "$errors" >&2
+    rm -f "$errors"
     etag=$(printf '%s' "$json" | jq -r '.etag // empty')
     remember "$1" "${etag:-absent}"
     printf '%s' "$json"
@@ -182,7 +195,7 @@ know)
     echo "knowledge $key saved"
     ;;
 *)
-    sed -n '2,24p' "$0"
+    sed -n '2,25p' "$0"
     exit 2
     ;;
 esac
