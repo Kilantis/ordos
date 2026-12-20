@@ -20,7 +20,7 @@ import type {
 } from "../api/api";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useDraftWatch } from "./definitions-sync";
 import {
   currentLanguage,
@@ -161,7 +161,7 @@ export function draftBehind(
 export function useDefinitionsView(
   param: VersionParam | undefined,
 ): DefinitionsView {
-  const can = usePermissions();
+  const can = useAllowed();
   const draftId = draftOf(param);
   const draftAnswer = useApiQuery(
     ["draft", draftId],
@@ -173,7 +173,7 @@ export function useDefinitionsView(
     ["drafts"],
     listDrafts,
     () => false,
-    can("definitions.drafts.list") !== true,
+    can("list-definitions-drafts") !== true,
   );
   useDraftWatch(draftId);
   const publishedAnswer = useApiQuery(
@@ -181,7 +181,7 @@ export function useDefinitionsView(
     definitions,
     () => false,
   );
-  const listing = can("definitions.versions.list") === true;
+  const listing = can("list-definitions-versions") === true;
   const pages = useInfiniteQuery({
     queryKey: ["definitions-versions"],
     queryFn: ({ pageParam }) => definitionsVersions({ cursor: pageParam }),
@@ -285,12 +285,12 @@ export function useDefinitionsView(
 export function usePublishedChanges(
   kind: "workflows" | "triggers",
 ): Map<string, DefinitionsVersionSummary> | undefined {
-  const can = usePermissions();
+  const can = useAllowed();
   const allowed =
     can(
       kind === "workflows"
-        ? "definitions.workflows.list"
-        : "definitions.triggers.list",
+        ? "list-definitions-workflows"
+        : "list-definitions-triggers",
     ) === true;
   const workflows = useApiQuery(
     ["published-workflows"],

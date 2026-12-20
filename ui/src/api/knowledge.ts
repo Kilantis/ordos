@@ -25,13 +25,24 @@ import type {
   IndexStatus,
   Scope,
 } from "./contract";
+import type { OperationId } from "./contract";
 export type { KnowledgeEnvelope };
 export { editorBytes as knowledgeEditorBytes };
 
-export function knowledgePermission(
-  verb: "list" | "get" | "update" | "delete" | "exclude" | "include",
+// The operations on knowledge, by the verb the interface offers; each
+// scope has its own.
+const knowledgeVerbs = {
+  list: "list",
+  get: "read",
+  update: "write",
+  delete: "delete",
+  exclude: "exclude",
+  include: "include",
+} as const;
+export function knowledgeOperation(
+  verb: keyof typeof knowledgeVerbs,
   scope: EntryLocation["scope"] = "project",
-): string {
+): OperationId {
   const owner =
     scope === "element"
       ? "elements"
@@ -40,15 +51,15 @@ export function knowledgePermission(
         : scope === "workflow"
           ? "workflows"
           : "project";
-  return `${owner}.knowledge.${verb}`;
+  return `${knowledgeVerbs[verb]}-${owner}-knowledge` as const;
 }
-export function bareKnowledgePermission(
+export function bareKnowledgeOperation(
   verb: "get" | "search" | "reindex" | "lookup",
-): string {
-  return `knowledge.${verb}`;
+): OperationId {
+  return `knowledge-${verb}` as const;
 }
-export const knowledgeAuditPermission = "audits.knowledge.get";
-export const knowledgeIndexPermission = "indexes.knowledge.get";
+export const knowledgeAuditOperation: OperationId = "audit-knowledge";
+export const knowledgeIndexOperation: OperationId = "knowledge-index-status";
 
 // KnowledgeLocation addresses a knowledge entry's scope-nested collection.
 export type KnowledgeLocation = EntryLocation;

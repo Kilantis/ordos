@@ -36,10 +36,18 @@ vi.mock("../shell/actions", () => ({
   useTrail: () => {},
   PageActions: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("../shell/permissions", () => ({
-  usePermissions: () => (permission: string) =>
-    state.permissions.includes(permission),
-}));
+vi.mock("../shell/permissions", async () => {
+  const { operationPermissions } = await import("../api/contract");
+  return {
+    useAllowed:
+      () =>
+      (...operations: (keyof typeof operationPermissions)[]) =>
+        operations.every((one) => {
+          const permission = operationPermissions[one];
+          return permission === null || state.permissions.includes(permission);
+        }),
+  };
+});
 vi.mock("../shell/queries", () => ({
   useApiQuery: (
     key: unknown[],

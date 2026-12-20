@@ -173,7 +173,10 @@ local Chromium and writes one picture per page under `tmp/look/`.
 
 `npm --prefix ui run contract` writes `ui/src/api/contract.ts` from the Go route
 declarations. It runs a local generator without starting a server or opening a
-database. The interface uses the server's field names directly.
+database. The interface uses the server's field names directly. It also lists
+each operation's `x-ordos-permission` as `operationPermissions`: the interface
+decides what it shows from the operations it calls (`useAllowed` in
+`ui/src/shell/permissions.ts`), never from permission names of its own.
 
 ## Ordinary checks and tests
 

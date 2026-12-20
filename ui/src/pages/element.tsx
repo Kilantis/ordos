@@ -30,7 +30,7 @@ import { Note } from "../parts/note";
 import { stateName } from "../parts/pill";
 import { useTrail } from "../shell/actions";
 import { useTitle } from "../shell/heading";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
 import { Files } from "./files";
@@ -125,13 +125,13 @@ function ElementView({
   back: ElementListSearch;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [statusDialog, setStatusDialog] = useState(false);
   const tab = search.tab ?? "overview";
   const closed = detail.status === "closed";
-  const mayChangeStatus = can(closed ? "elements.open" : "elements.close");
+  const mayChangeStatus = can(closed ? "open-element" : "close-element");
 
   async function refresh(): Promise<void> {
     await cache.invalidateQueries({

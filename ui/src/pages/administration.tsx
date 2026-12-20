@@ -7,7 +7,7 @@ import { errorMessage } from "../api/errors";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import "./administration.css";
 import { Execution, InstallationCheck, Scheduling } from "./execution-settings";
 import { ConfigurationTransfer } from "./configuration-transfer";
@@ -52,7 +52,7 @@ export function Administration({
 // Status, admission and the installation check: what an operator looks at to
 // decide whether ordos is healthy and taking work.
 function Installation({ status }: { status: ProjectStatus }): ReactElement {
-  const can = usePermissions();
+  const can = useAllowed();
   const counts = useApiQuery(["counted"], runCounts, () => true);
   const unavailable = status.components.filter((component) => !component.up);
   const text = useMessages(messages);
@@ -85,7 +85,7 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
         </dl>
         {status.components.length === 0 && <p>{text.noHealth}</p>}
       </section>
-      {can("project.selftest") === true && <InstallationCheck />}
+      {can("start-selftest") === true && <InstallationCheck />}
       <Scheduling status={status} />
       <section className="card admin-card" aria-labelledby="capacity-title">
         <h2 id="capacity-title">{text.capacity}</h2>
@@ -107,7 +107,7 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
           {text.changeSettings} <span aria-hidden="true">→</span>
         </Link>
       </section>
-      {can("settings.get") === true && <ConfigurationTransfer />}
+      {can("read-settings") === true && <ConfigurationTransfer />}
       <section
         className="card admin-card admin-wide"
         aria-labelledby="attention-title"

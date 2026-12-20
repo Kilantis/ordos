@@ -3,7 +3,7 @@ import { Plus } from "../../../design-system/src/components/icons";
 import { FilterBar } from "../../../design-system/src/components/FilterBar";
 import { SearchField } from "../../../design-system/src/components/SearchField";
 import { Button } from "../../../design-system/src/components/Button";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { PageActions } from "../shell/actions";
 import { ConfirmDialog } from "../../../design-system/src/components/Dialog";
 import { IconButton } from "../../../design-system/src/components/IconButton";
@@ -179,8 +179,8 @@ export function HookTriggers({
   // YAML waiting for correction: merges wait.
   const [held, setHeld] = useState(false);
   const text = useMessages(messages);
-  const can = usePermissions();
-  const readOnly = view.readOnly || can("definitions.drafts.update") !== true;
+  const can = useAllowed();
+  const readOnly = view.readOnly || can("save-definitions-draft") !== true;
   const editor = useRef<EditorHandle | null>(null);
   const upstream = useMemo(
     () =>

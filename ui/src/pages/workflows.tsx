@@ -27,7 +27,7 @@ import type { ReactElement, RefObject } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { Definitions, TriggerSubscription } from "../api/api";
 import { PageActions } from "../shell/actions";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { Note } from "../parts/note";
 import { Text } from "../parts/field";
 import { DefinitionId } from "../parts/definition-label";
@@ -91,7 +91,7 @@ export function Workflows({
   changes?: boolean;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
   const [generation, setGeneration] = useState(0);
@@ -112,7 +112,7 @@ export function Workflows({
     text: string;
     error: boolean;
   }>();
-  const readOnly = view.readOnly || can("definitions.drafts.update") !== true;
+  const readOnly = view.readOnly || can("save-definitions-draft") !== true;
   const editor = useRef<EditorHandle | null>(null);
   const upstream = useMemo(
     () =>
@@ -244,7 +244,7 @@ export function Workflows({
     );
   const before = view.published!;
   const current = editable!;
-  const canChange = !readOnly && !!can("definitions.drafts.update");
+  const canChange = !readOnly && !!can("save-definitions-draft");
   // The number of the published version shown, when known.
   const shownNumber =
     typeof view.choice === "number" ? view.choice : view.version?.version;

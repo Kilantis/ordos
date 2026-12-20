@@ -4,8 +4,9 @@ import { Button } from "../../../design-system/src/components/Button";
 import { apiUrl } from "../api/http";
 import { objectsPage } from "../api/objects";
 import type { ObjectLocation } from "../api/objects";
+import type { OperationId } from "../api/contract";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { PageActionsSlot } from "../shell/actions";
 import { useRegisteredEditor } from "./definitions-actions";
 import type { Definitions } from "../api/api";
@@ -56,12 +57,10 @@ export function exportUrl(
 const countLimit = 1000;
 
 // The permission to read the assets of the draft or of a version.
-export function assetsReadPermission(
+export function assetsListOperation(
   target: { draft: string } | { version: number },
-): string {
-  return "draft" in target
-    ? "definitions.drafts.get"
-    : "definitions.versions.get";
+): OperationId {
+  return "draft" in target ? "list-draft-assets" : "list-version-assets";
 }
 
 // The number of asset files, or a lower bound past one listing page. A
@@ -69,9 +68,9 @@ export function assetsReadPermission(
 function useAssetCount(
   target: { draft: string } | { version: number } | undefined,
 ): string | undefined {
-  const can = usePermissions();
+  const can = useAllowed();
   const allowed =
-    target !== undefined && can(assetsReadPermission(target)) === true;
+    target !== undefined && can(assetsListOperation(target)) === true;
   const answer = useApiQuery(
     ["objects", "count", target],
     () =>

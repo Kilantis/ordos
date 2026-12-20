@@ -1,4 +1,4 @@
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Table } from "../../../design-system/src/components/Table";
 import { Menu } from "../../../design-system/src/components/Menu";
@@ -97,9 +97,9 @@ const assignmentFilterFields = (roleNames: string[]) => {
 // uniformly, through /iam/bindings.
 export function Assignments(): ReactElement {
   const cache = useQueryClient();
-  const can = usePermissions();
-  const canWrite = can("iam.bindings.principals.update");
-  const canDelete = can("iam.bindings.principals.delete");
+  const can = useAllowed();
+  const canWrite = can("replace-principal-bindings");
+  const canDelete = can("delete-principal-bindings");
   const text = useMessages(messages);
   const [principal, setPrincipal] = useState("");
   const [role, setRole] = useState("");

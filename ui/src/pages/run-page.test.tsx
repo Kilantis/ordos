@@ -13,7 +13,18 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("../shell/actions", () => ({ useTrail: () => {} }));
 vi.mock("../shell/heading", () => ({ useTitle: () => {} }));
 vi.mock("../shell/workflow-names", () => ({ useWorkflowNames: () => new Map() }));
-vi.mock("../shell/permissions", () => ({ usePermissions: () => (grant: string) => state.permissions.includes(grant) }));
+vi.mock("../shell/permissions", async () => {
+  const { operationPermissions } = await import("../api/contract");
+  return {
+    useAllowed:
+      () =>
+      (...operations: (keyof typeof operationPermissions)[]) =>
+        operations.every((one) => {
+          const permission = operationPermissions[one];
+          return permission === null || state.permissions.includes(permission);
+        }),
+  };
+});
 vi.mock("../shell/queries", () => ({
   useApiQuery: (key: string[]) => key[0] === "run" ? {
     ok: true,

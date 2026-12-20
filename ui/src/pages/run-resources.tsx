@@ -17,7 +17,7 @@ import type { ResourceKind } from "../api/resource-activity";
 import { errorMessage } from "../api/errors";
 import { formatBytes, formatDateTime } from "../format";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { FilterTags } from "../parts/filter-tags";
 import type { FilterTag } from "../parts/filter-tags";
 import { Pagination, usePageCursor } from "../parts/pagination";
@@ -63,12 +63,12 @@ export function RunResources({
   active: boolean;
 }) {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const [kind, setKind] = useState<ResourceKind>("objects");
   const [tags, setTags] = useState<FilterTag[]>([]);
   const [selected, setSelected] = useState<RunActivityItem>();
   const [group, setGroup] = useState<RunActivityItem>();
-  const tabs = can("runs.activity.list")
+  const tabs = can("list-run-activity")
     ? [
         { key: "objects", label: text.objects },
         { key: "knowledge", label: text.knowledge },
@@ -135,7 +135,7 @@ export function RunResources({
     <section className="run-resources" aria-label={text.resourceActivity}>
       {!allowed ? (
         <Note>
-          {can("runs.activity.list") === undefined
+          {can("list-run-activity") === undefined
             ? text.loadingPermissions
             : text.noInspectPermission}
         </Note>
@@ -322,9 +322,16 @@ export function OperationDetails({
   const frame = useRef<HTMLDialogElement>(null);
   const [diff, setDiff] = useState(false);
   const [chosen, setChosen] = useState(item);
-  const can = usePermissions();
-  const canRead = can(`runs.activity.${item.resource}.get`) === true;
-  const canReadMetadata = can("runs.activity.objects.metadata.get") === true;
+  const can = useAllowed();
+  const canRead =
+    can(
+      item.resource === "objects"
+        ? "read-run-activity-content"
+        : item.resource === "memories"
+          ? "read-run-activity-memory"
+          : "read-run-activity-knowledge",
+    ) === true;
+  const canReadMetadata = can("read-run-activity-metadata") === true;
   const canView = item.objects ? canRead || canReadMetadata : canRead;
   const canCompare = canRead && (!item.objects || canReadMetadata);
   const showDiffAction =

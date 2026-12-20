@@ -20,7 +20,7 @@ import {
 } from "../api/element-page";
 import { formatDateTime, formatRelative } from "../format";
 import { Note } from "../parts/note";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
 import { authorName } from "./element";
@@ -229,7 +229,7 @@ function EntryRow({
   refresh: () => Promise<void>;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const names = useWorkflowNames();
   const [showHistory, setShowHistory] = useState(false);
   const [refusing, setRefusing] = useState(false);
@@ -239,7 +239,7 @@ function EntryRow({
   const decidable =
     entry.state === "open" &&
     entry.who === "person" &&
-    can("elements.entries.approve");
+    can("approve-element-entry");
 
   async function approve(): Promise<void> {
     setBusy(true);

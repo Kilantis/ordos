@@ -4,7 +4,7 @@ import { Picker } from "../../../design-system/src/components/Picker";
 import { elementPage, runPage } from "../api/api";
 import type { ObjectLocation } from "../api/objects";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import {
   useWorkflowNames,
   workflowChoice,
@@ -203,7 +203,7 @@ function OwnerPicker({
   onChange: (value: ObjectLocation) => void;
 }) {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const names = useWorkflowNames();
   const element = value.scope === "element";
   const [type, setType] = useState(value.elementType ?? "");
@@ -214,13 +214,13 @@ function OwnerPicker({
     ["resource-owners", "elements", query, position.cursor, position.limit],
     () => elementPage(query, position),
     () => false,
-    !element || !can("runs.list"),
+    !element || !can("query-elements"),
   );
   const runs = useApiQuery(
     ["resource-owners", "runs", position.cursor, position.limit],
     () => runPage({}, position),
     () => false,
-    element || !can("runs.list"),
+    element || !can("list-runs"),
   );
   const answer = element ? elements : runs;
   function select(ownerId: string, ownerType?: string) {
@@ -238,7 +238,7 @@ function OwnerPicker({
           <p className="resource-location__help">
             {element ? text.chooseFromElements : text.chooseFromRuns}
           </p>
-          {!can("runs.list") ? (
+          {!can(element ? "query-elements" : "list-runs") ? (
             <p className="resource-location__help">{text.noBrowsing}</p>
           ) : (
             <>
@@ -371,7 +371,7 @@ const messages = defineMessages({
     chooseFromRuns:
       "Choose from workflow runs, or use Enter an ID. Object locations without runs may still contain files.",
     noBrowsing:
-      "Run browsing is unavailable with your permissions. Enter an identity to continue.",
+      "Browsing is unavailable with your permissions. Enter an identity to continue.",
     findElement: "Find an element",
     typeOrId: "Type or ID",
     loading: "Loading owners…",
@@ -412,7 +412,7 @@ const messages = defineMessages({
     chooseFromRuns:
       "Choisissez parmi les runs de workflow, ou utilisez Saisir un ID. Les emplacements d'objets sans run peuvent quand même contenir des fichiers.",
     noBrowsing:
-      "La consultation des runs n'est pas disponible avec vos permissions. Saisissez un identifiant pour continuer.",
+      "La consultation n'est pas disponible avec vos permissions. Saisissez un identifiant pour continuer.",
     findElement: "Rechercher un élément",
     typeOrId: "Type ou ID",
     loading: "Chargement des propriétaires…",

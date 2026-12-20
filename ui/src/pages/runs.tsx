@@ -1,4 +1,4 @@
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { RunPipeline, useRunClock } from "../parts/run-pipeline";
 import { isRunTerminal } from "../api/run-summary";
 import { Expand } from "../../../design-system/src/components/icons";
@@ -113,7 +113,7 @@ export function RunList({
   const navigate = useNavigate();
   const runSearch = useRunNavigationSearch();
   const cache = useQueryClient();
-  const can = usePermissions();
+  const can = useAllowed();
   const [starting, setStarting] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState([
     "id",
@@ -335,7 +335,7 @@ export function RunList({
   return (
     <div className="runs-page">
       <PageActions>
-        {can("runs.create") && (
+        {can("start-run") && (
           <Button
             variant="quiet"
             icon={<span aria-hidden="true">+</span>}
@@ -490,7 +490,7 @@ export function RunList({
           </Preview>
         )}
       </PreviewLayout>
-      {starting && can("runs.create") && (
+      {starting && can("start-run") && (
         <StartRunDialog close={() => setStarting(false)} />
       )}
     </div>

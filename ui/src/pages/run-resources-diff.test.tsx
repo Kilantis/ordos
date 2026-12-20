@@ -8,9 +8,20 @@ import { ObjectDiff, EntryDiff, OperationDetails } from "./run-resources";
 import { withRouter } from "../testing/router";
 
 const permissionState = vi.hoisted(() => ({ grants: [] as string[] }));
-vi.mock("../shell/permissions", () => ({
-  usePermissions: () => (name: string) => permissionState.grants.includes(name),
-}));
+vi.mock("../shell/permissions", async () => {
+  const { operationPermissions } = await import("../api/contract");
+  return {
+    useAllowed:
+      () =>
+      (...operations: (keyof typeof operationPermissions)[]) =>
+        operations.every((one) => {
+          const permission = operationPermissions[one];
+          return (
+            permission === null || permissionState.grants.includes(permission)
+          );
+        }),
+  };
+});
 if (!HTMLDialogElement.prototype.showModal)
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;

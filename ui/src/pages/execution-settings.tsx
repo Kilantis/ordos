@@ -23,7 +23,7 @@ import { errorMessage } from "../api/errors";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { PageActions } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
 import { ConfigurationSource } from "./configuration-source";
@@ -271,7 +271,7 @@ function mergePatch(into: Patch, one: Patch): Patch {
 // holds the settings themselves.
 export function Execution(): ReactElement {
   const cache = useQueryClient();
-  const can = usePermissions();
+  const can = useAllowed();
   const answer = useApiQuery(["settings"], settings, () => true);
   const text = useMessages(messages);
   const { yaml, showYaml, editStateChanged, guard } = useConfigurationEditor();
@@ -285,7 +285,7 @@ export function Execution(): ReactElement {
         <ConfigurationSource
           onEditStateChange={editStateChanged}
           subject="execution"
-          editable={can("settings.update") === true}
+          editable={can("update-settings") === true}
           applied={() => {
             void cache.invalidateQueries({ queryKey: ["settings"] });
             void cache.invalidateQueries({ queryKey: ["standing"] });
@@ -298,7 +298,7 @@ export function Execution(): ReactElement {
       )}
       {!yaml && answer !== undefined && answer.ok && (
         <Policy
-          editable={can("settings.update") === true}
+          editable={can("update-settings") === true}
           onEditStateChange={editStateChanged}
           settings={answer.value}
           changed={async () => {
@@ -468,7 +468,7 @@ export function Scheduling({
 }: {
   status: ProjectStatus;
 }): ReactElement {
-  const can = usePermissions();
+  const can = useAllowed();
   const cache = useQueryClient();
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<ApiError | undefined>(undefined);
@@ -503,7 +503,7 @@ export function Scheduling({
         variant="outline"
         type="button"
         disabled={
-          updating || !can(status.paused ? "project.resume" : "project.standby")
+          updating || !can(status.paused ? "resume-project" : "stand-by")
         }
         onClick={() => void toggleStandby()}
       >

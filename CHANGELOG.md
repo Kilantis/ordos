@@ -7,3 +7,10 @@ Notable changes to this project are listed here. The format follows
 ## [Unreleased]
 
 No version has been released yet.
+
+### Changed
+
+- The interface shows pages, controls and fields from the API operations they
+  call and the permission the API contract gives each. The navigation offers
+  only the pages the caller may read, and a page opened by its address without
+  its permission shows a refusal.

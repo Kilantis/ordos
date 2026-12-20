@@ -15,8 +15,8 @@ import {
   reindexMemories,
   searchMemories,
   locationOf,
-  memoriesPermission,
-  bareMemoriesPermission,
+  memoriesOperation,
+  bareMemoriesOperation,
 } from "../api/memories";
 import type { MemoryFilters } from "../api/memories";
 import { errorMessage } from "../api/errors";
@@ -26,7 +26,7 @@ import { Pagination, usePageCursor } from "../parts/pagination";
 import { FilterTags } from "../parts/filter-tags";
 import type { FilterFieldOption, FilterTag } from "../parts/filter-tags";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import {
   ResourceLocation,
   locationReady,
@@ -133,7 +133,7 @@ export function applyMemoryTags(
 export function Memories({ filters }: { filters: MemoryFilters }) {
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const signature = JSON.stringify(filters);
   const position = usePageCursor(signature);
@@ -146,8 +146,8 @@ export function Memories({ filters }: { filters: MemoryFilters }) {
       : filters;
   const allowed = can(
     searching
-      ? bareMemoriesPermission("search")
-      : memoriesPermission("list", filters.scope),
+      ? bareMemoriesOperation("search")
+      : memoriesOperation("list", filters.scope),
   );
   const invalidSearch =
     searching &&
@@ -158,7 +158,7 @@ export function Memories({ filters }: { filters: MemoryFilters }) {
     ["memories", filters, position.cursor, position.limit],
     () => memoryPage(filters, position.cursor, position.limit),
     () => false,
-    searching || !identified || !can(memoriesPermission("list", filters.scope)),
+    searching || !identified || !can(memoriesOperation("list", filters.scope)),
   );
   const search = useApiQuery(
     ["memory-search", filters],
@@ -167,7 +167,7 @@ export function Memories({ filters }: { filters: MemoryFilters }) {
     !searching ||
       !identified ||
       invalidSearch ||
-      !can(bareMemoriesPermission("search")),
+      !can(bareMemoriesOperation("search")),
   );
 
   async function refresh() {
@@ -191,7 +191,7 @@ export function Memories({ filters }: { filters: MemoryFilters }) {
         >
           {text.indexSettings}
         </Link>
-        {can(memoriesPermission("update", filters.scope)) && (
+        {can(memoriesOperation("update", filters.scope)) && (
           <Link
             className="ds-button ds-button--quiet"
             to="/memories/new"
@@ -425,7 +425,7 @@ function MemoryRow({
   onDone: (message: string) => Promise<void>;
 }) {
   const navigate = useNavigate();
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -480,7 +480,7 @@ function MemoryRow({
   ];
   if (
     can(
-      memoriesPermission(
+      memoriesOperation(
         item.state === "excluded" ? "include" : "exclude",
         item.scope.kind,
       ),
@@ -494,7 +494,7 @@ function MemoryRow({
       onSelect: () =>
         void act(item.state === "excluded" ? "include" : "exclude"),
     });
-  if (can(bareMemoriesPermission("reindex")) && item.state === "active")
+  if (can(bareMemoriesOperation("reindex")) && item.state === "active")
     actions.push({
       key: "reindex",
       label: text.reindex,
@@ -502,7 +502,7 @@ function MemoryRow({
       onSelect: () => void act("reindex"),
     });
   if (
-    can(memoriesPermission("delete", item.scope.kind)) &&
+    can(memoriesOperation("delete", item.scope.kind)) &&
     item.state !== "deleted"
   )
     actions.push({
@@ -540,7 +540,7 @@ function MemoryRow({
 }
 
 function MemoryPreview({ item }: { item: MemoryListItem }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const location = locationOf(item.scope);
   const readable =
     item.state === "active" &&
@@ -559,7 +559,7 @@ function MemoryPreview({ item }: { item: MemoryListItem }) {
         previewBytes,
       ),
     () => false,
-    !readable || !can(memoriesPermission("get", item.scope.kind)),
+    !readable || !can(memoriesOperation("get", item.scope.kind)),
   );
   if (!readable || !answer?.ok) return null;
   const text = previewText(answer.value.content);

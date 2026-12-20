@@ -6,7 +6,7 @@ import { AssetChanges, readAssetStates } from "./definitions-asset-changes";
 
 vi.mock("../api/objects", () => ({ objectsPage: vi.fn() }));
 vi.mock("../shell/permissions", () => ({
-  usePermissions: () => () => true,
+  useAllowed: () => () => true,
 }));
 afterEach(() => {
   cleanup();

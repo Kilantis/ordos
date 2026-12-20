@@ -16,14 +16,14 @@ import { changeSettings, settings } from "../api/api";
 import {
   knowledgeStatus,
   reindexKnowledge,
-  bareKnowledgePermission,
-  knowledgeIndexPermission,
+  bareKnowledgeOperation,
+  knowledgeIndexOperation,
 } from "../api/knowledge";
 import {
   memoryStatus,
   reindexMemories,
-  bareMemoriesPermission,
-  memoryIndexPermission,
+  bareMemoriesOperation,
+  memoryIndexOperation,
 } from "../api/memories";
 import { errorMessage } from "../api/errors";
 import {
@@ -36,7 +36,7 @@ import { Note } from "../parts/note";
 import { Text } from "../parts/field";
 import { indexStateLabel } from "./entry-card";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { PageActions } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
 import { ConfigurationSource } from "./configuration-source";
@@ -47,31 +47,31 @@ import {
 
 // Knowledge and memories have separate indexes, status and settings.
 export function SearchIndexSettings() {
-  const can = usePermissions();
+  const can = useAllowed();
   const cache = useQueryClient();
   const { yaml, showYaml, editStateChanged, guard } = useConfigurationEditor();
   const config = useApiQuery(
     ["settings"],
     settings,
     () => false,
-    !can("settings.get"),
+    !can("read-settings"),
   );
   const knowledge = useIndexStatus(
     "knowledge",
     knowledgeStatus,
-    !can(knowledgeIndexPermission),
+    !can(knowledgeIndexOperation),
   );
   const memories = useIndexStatus(
     "memories",
     memoryStatus,
-    !can(memoryIndexPermission),
+    !can(memoryIndexOperation),
   );
   const text = useMessages(messages);
   const names = useMessages(resourceNames);
   return (
     <div className="admin-layout search-index-settings">
       {guard}
-      {can("settings.get") === true && (
+      {can("read-settings") === true && (
         <PageActions>
           <ModeSwitch yaml={yaml} show={showYaml} />
         </PageActions>
@@ -80,7 +80,7 @@ export function SearchIndexSettings() {
         <ConfigurationSource
           onEditStateChange={editStateChanged}
           subject="indexing"
-          editable={can("settings.update") === true}
+          editable={can("update-settings") === true}
           applied={() =>
             void cache.invalidateQueries({ queryKey: ["settings"] })
           }
@@ -94,9 +94,9 @@ export function SearchIndexSettings() {
             empty={text.noKnowledge}
             listTo="/knowledge"
             state={knowledge}
-            canRead={can(knowledgeIndexPermission)}
+            canRead={can(knowledgeIndexOperation)}
             rebuild={() => reindexKnowledge()}
-            canRebuild={can(bareKnowledgePermission("reindex")) === true}
+            canRebuild={can(bareKnowledgeOperation("reindex")) === true}
           />
           <IndexCard
             title={text.memoryIndex}
@@ -104,9 +104,9 @@ export function SearchIndexSettings() {
             empty={text.noMemories}
             listTo="/memories"
             state={memories}
-            canRead={can(memoryIndexPermission)}
+            canRead={can(memoryIndexOperation)}
             rebuild={() => reindexMemories()}
-            canRebuild={can(bareMemoriesPermission("reindex")) === true}
+            canRebuild={can(bareMemoriesOperation("reindex")) === true}
           />
           {config && !config.ok && (
             <Note error>{errorMessage(config.error)}</Note>
@@ -120,7 +120,7 @@ export function SearchIndexSettings() {
                   ? knowledge.status.value.engine.languages
                   : undefined
               }
-              writable={can("settings.update") === true}
+              writable={can("update-settings") === true}
             />
           )}
         </>

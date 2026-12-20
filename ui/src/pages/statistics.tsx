@@ -23,7 +23,7 @@ import { Card } from "../parts/card";
 import { Note } from "../parts/note";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import {
   currentLanguage,
   currentLocale,
@@ -150,7 +150,7 @@ function StatisticsContent({
 }: {
   statistics: StatisticsData;
 }): ReactElement {
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const names = useWorkflowNames();
   const total = countRuns(statistics.runs);
@@ -162,7 +162,7 @@ function StatisticsContent({
       <div className="stats-sections">
         <Card label={text.byModel} aside={formatCosts(statistics.usage.costs)}>
           <ModelUsage groups={statistics.byModel} />
-          {can("models.list") && (
+          {can("list-models") && (
             <Link className="ds-button ds-button--quiet" to="/model-prices">
               {text.modelPrices}
             </Link>

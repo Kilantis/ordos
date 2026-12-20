@@ -4,7 +4,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Execution } from "./execution-settings";
 
 const state = vi.hoisted(() => ({ writable: false }));
-vi.mock("../shell/permissions", () => ({ usePermissions: () => () => state.writable }));
+vi.mock("../shell/permissions", async () => {
+  const { operationPermissions } = await import("../api/contract");
+  return {
+    useAllowed:
+      () =>
+      (...operations: (keyof typeof operationPermissions)[]) =>
+        state.writable ||
+        operations.every((one) => operationPermissions[one] !== "settings.update"),
+  };
+});
 vi.mock("./configuration-editor", () => ({
   useConfigurationEditor: () => ({ yaml: false, showYaml: vi.fn(), editStateChanged: vi.fn(), guard: null }),
 }));

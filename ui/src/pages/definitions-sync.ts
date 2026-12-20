@@ -19,7 +19,7 @@ import type {
 } from "../api/api";
 import { errorMessage } from "../api/errors";
 import { formatMoment, formatWhen } from "../format";
-import { useIdentityId, usePermissions } from "../shell/permissions";
+import { useIdentityId, useAllowed } from "../shell/permissions";
 import { definitionChanges, sameDefinition } from "./definitions-draft";
 import {
   conflictKey,
@@ -446,7 +446,7 @@ export function useDraftEditing({
   editor: RefObject<EditorHandle | null>;
 }) {
   const queryClient = useQueryClient();
-  const can = usePermissions();
+  const can = useAllowed();
   const me = useIdentityId();
   const typing = useTyping();
   const [base, setBaseState] = useState<DraftBase>();
@@ -455,7 +455,7 @@ export function useDraftEditing({
   const conflictsRef = useRef<PendingConflict[]>([]);
   const [notice, setNotice] = useState<string>();
   const [panel, setPanel] = useState(false);
-  const listVersions = can("definitions.versions.list") === true;
+  const listVersions = can("list-definitions-versions") === true;
 
   function setBase(next: DraftBase | undefined): void {
     baseRef.current = next;

@@ -594,8 +594,11 @@ Provenance and reference links accept only absolute HTTP(S) URLs and open withou
 an opener or referrer. Relative and other-scheme links remain text. The server
 does not fetch a source URL when an operator opens a knowledge entry.
 
-The interface uses effective permissions from `/auth/me` to hide unavailable
-actions. The API independently authorizes every read and mutation. Memory edits
+The interface hides the pages, controls and fields whose API operations the
+caller may not call. Each names the operations it calls; the contract gives the
+permission each operation requires, and `/auth/me` the caller's effective
+permissions. A page opened by its address without its operation shows a
+refusal. The API independently authorizes every read and mutation. Memory edits
 send the ETag obtained from the server; a conflict never triggers an automatic
 retry with a newer ETag. Drafts stay in the current page, not browser storage.
 

@@ -4,8 +4,8 @@ import type { ApiResult } from "../api/http";
 import { errorMessage } from "../api/errors";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
-import { assetsLocation, assetsReadPermission } from "./definitions-tabs";
+import { useAllowed } from "../shell/permissions";
+import { assetsLocation, assetsListOperation } from "./definitions-tabs";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
 type Target = { draft: string } | { version: number };
@@ -53,10 +53,10 @@ export function AssetChanges({
   after: Target;
 }): ReactElement | null {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const allowed =
-    can(assetsReadPermission(after)) === true &&
-    (before === undefined || can(assetsReadPermission(before)) === true);
+    can(assetsListOperation(after)) === true &&
+    (before === undefined || can(assetsListOperation(before)) === true);
   const earlier = useApiQuery(
     ["objects", "states", before],
     () => readAssetStates(before!),

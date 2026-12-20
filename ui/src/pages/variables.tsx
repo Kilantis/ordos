@@ -25,14 +25,14 @@ import { Drawer } from "../parts/drawer";
 import { Note } from "../parts/note";
 import { Pagination, usePageCursor } from "../parts/pagination";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 
 export function Variables() {
   const cache = useQueryClient();
   const text = useMessages(messages);
-  const can = usePermissions();
-  const canWrite = can("variables.update");
-  const canDelete = can("variables.delete");
+  const can = useAllowed();
+  const canWrite = can("put-variable");
+  const canDelete = can("delete-variable");
   const [filter, setFilter] = useState("");
   const [order, setOrder] = useState<"asc" | "desc">("asc");
   const position = usePageCursor(`variables:${filter}:${order}`);
