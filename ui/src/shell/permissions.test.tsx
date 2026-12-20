@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -10,23 +11,48 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { operationPermissions } from "../api/contract";
-import { DestinationGuard, Navigation, destinations } from "./navigation";
-import { useAllowed } from "./permissions";
+import { Navigation } from "./navigation";
+import { PageAccess } from "./page-access";
+import { pageAllowed, useAllowed } from "./permissions";
+import type { RouteAccess } from "./permissions";
 
-const location = vi.hoisted(() => ({ pathname: "/", search: {} }));
+const routing = vi.hoisted(() => ({
+  pathname: "/",
+  search: {} as Record<string, unknown>,
+  matches: [] as { staticData: RouteAccess }[],
+}));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children, ...props }: { to: string; children?: ReactNode }) => (
     <a href={to} {...props}>
       {children}
     </a>
   ),
-  useLocation: () => location,
+  useLocation: () => routing,
+  useMatches: () => routing.matches,
+  useRouter: () => ({
+    routesByPath: {
+      "/runs": { options: { staticData: { access: "list-runs" } } },
+      "/iam/users": { options: { staticData: { access: "list-users" } } },
+      "/credentials": {
+        options: {
+          staticData: {
+            access: (search: Record<string, unknown>) =>
+              search.section === "registries"
+                ? "list-registries"
+                : "list-secrets",
+          },
+        },
+      },
+    },
+  }),
 }));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  location.pathname = "/";
+  routing.pathname = "/";
+  routing.search = {};
+  routing.matches = [];
 });
 
 function signedIn(permissions: string[]) {
@@ -66,14 +92,32 @@ test("operations are allowed from the permissions the contract declares for them
   expect(result.current("current-identity")).toBe(true);
 });
 
-test("every destination names an operation of the contract", () => {
-  for (const destination of destinations)
-    if (destination.operation)
-      expect(operationPermissions).toHaveProperty(destination.operation);
+test("a page access is one operation, one of several, or chosen by its search", async () => {
+  signedIn(["elements.memories.list"]);
+  const { result } = renderHook(() => useAllowed(), { wrapper });
+  const memories = {
+    anyOf: ["list-project-memories", "list-elements-memories"] as const,
+  };
+  const byScope = (search: Record<string, unknown>) =>
+    search.scope === "element"
+      ? ("list-elements-memories" as const)
+      : ("list-project-memories" as const);
+  expect(pageAllowed(result.current, { anyOf: [...memories.anyOf] }, {})).toBe(
+    undefined,
+  );
+  await waitFor(() =>
+    expect(
+      pageAllowed(result.current, { anyOf: [...memories.anyOf] }, {}),
+    ).toBe(true),
+  );
+  expect(pageAllowed(result.current, "list-project-memories", {})).toBe(false);
+  expect(pageAllowed(result.current, byScope, { scope: "element" })).toBe(true);
+  expect(pageAllowed(result.current, byScope, {})).toBe(false);
+  expect(pageAllowed(result.current, undefined, {})).toBe(true);
 });
 
-test("navigation offers only the pages whose operation the caller may call", async () => {
-  signedIn(["runs.list"]);
+test("navigation offers only the pages whose route may open", async () => {
+  signedIn(["runs.list", "registries.list"]);
   render(<Navigation path="/" />, { wrapper });
   const navigation = await screen.findByRole("navigation", {
     name: "ordos navigation",
@@ -82,22 +126,30 @@ test("navigation offers only the pages whose operation the caller may call", asy
   expect(
     within(navigation).getByRole("link", { name: "Overview" }),
   ).toBeTruthy();
+  fireEvent.click(within(navigation).getByRole("button", { name: "IAM" }));
+  fireEvent.click(within(navigation).getByRole("button", { name: "Project" }));
   expect(
-    within(navigation).queryByRole("link", { name: "Statistics" }),
-  ).toBeNull();
+    within(navigation).getByRole("link", { name: "Identity federations" }),
+  ).toBeTruthy();
   expect(within(navigation).queryByRole("link", { name: "Users" })).toBeNull();
   expect(
-    within(navigation).queryByRole("link", { name: "Variables" }),
+    within(navigation).getByRole("link", { name: "Registries" }),
+  ).toBeTruthy();
+  expect(
+    within(navigation).queryByRole("link", { name: "Secrets" }),
   ).toBeNull();
 });
 
-test("a page opened by its address without its operation shows a refusal", async () => {
+test("a page opened by its address without its access shows a refusal", async () => {
   signedIn(["runs.list"]);
-  location.pathname = "/iam/users";
+  routing.matches = [
+    { staticData: {} },
+    { staticData: { access: "list-users" } },
+  ];
   render(
-    <DestinationGuard>
+    <PageAccess>
       <p>user list</p>
-    </DestinationGuard>,
+    </PageAccess>,
     { wrapper },
   );
   expect((await screen.findByRole("alert")).textContent).toBe(
@@ -106,24 +158,31 @@ test("a page opened by its address without its operation shows a refusal", async
   expect(screen.queryByText("user list")).toBeNull();
 });
 
-test("a page whose operation is allowed, or below a destination, is shown", async () => {
-  signedIn(["iam.users.list"]);
-  location.pathname = "/iam/users";
+test("a page opens when its access is allowed or when it declares none", async () => {
+  signedIn(["registries.list"]);
+  routing.search = { section: "registries" };
+  routing.matches = [
+    {
+      staticData: {
+        access: (search) =>
+          search.section === "registries" ? "list-registries" : "list-secrets",
+      },
+    },
+  ];
   render(
-    <DestinationGuard>
-      <p>user list</p>
-    </DestinationGuard>,
+    <PageAccess>
+      <p>registries</p>
+    </PageAccess>,
     { wrapper },
   );
-  await screen.findByText("user list");
+  await screen.findByText("registries");
   cleanup();
-  signedIn([]);
-  location.pathname = "/runs/run-1";
+  routing.matches = [{ staticData: {} }];
   render(
-    <DestinationGuard>
-      <p>one run</p>
-    </DestinationGuard>,
+    <PageAccess>
+      <p>overview</p>
+    </PageAccess>,
     { wrapper },
   );
-  expect(screen.getByText("one run")).toBeTruthy();
+  expect(screen.getByText("overview")).toBeTruthy();
 });

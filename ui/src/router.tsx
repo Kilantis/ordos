@@ -77,6 +77,7 @@ import { SignIn, signInPath } from "./pages/sign-in";
 import { Statistics } from "./pages/statistics";
 import { readStatisticsInterval } from "./pages/statistics-period";
 import type { RouteHeading } from "./shell/heading";
+import type { RouteAccess } from "./shell/permissions";
 import { useHeading } from "./shell/heading";
 import { Shell } from "./shell/shell";
 
@@ -197,8 +198,9 @@ const runs = createRoute({
     elementId: searchValue(search.elementId) || undefined,
   }),
   staticData: {
+    access: "list-runs",
     heading: () => messages[currentLanguage()].runs,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const oneRun = createRoute({
@@ -243,8 +245,9 @@ const oneRun = createRoute({
   }),
   // The run page updates its title after loading.
   staticData: {
+    access: "read-run",
     heading: () => messages[currentLanguage()].run,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const oneAttempt = createRoute({
@@ -313,8 +316,9 @@ const statistics = createRoute({
     ...readStatisticsInterval(search),
   }),
   staticData: {
+    access: "query-run-statistics",
     heading: () => messages[currentLanguage()].statistics,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // The two sides of a comparison: a draft (d:<id>), a version (v<n>) or
@@ -398,8 +402,9 @@ const received = createRoute({
   path: "/received",
   component: Hooks,
   staticData: {
+    access: "list-trigger-calls",
     heading: () => messages[currentLanguage()].hooks,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const elements = createRoute({
@@ -409,8 +414,9 @@ const elements = createRoute({
   validateSearch: (search: Record<string, unknown>): ElementListSearch =>
     readElementListSearch(search),
   staticData: {
+    access: "query-elements",
     heading: () => messages[currentLanguage()].elements,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const oneElement = createRoute({
@@ -427,8 +433,9 @@ const oneElement = createRoute({
     tab: readElementTab(search.tab),
   }),
   staticData: {
+    access: "read-element",
     heading: () => messages[currentLanguage()].elements,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const hookTriggers = createRoute({
@@ -616,8 +623,10 @@ const files = createRoute({
     order: searchValue(search.order) === "desc" ? "desc" : undefined,
   }),
   staticData: {
+    access: (search) =>
+      search.scope === "assets" ? "list-assets-objects" : undefined,
     heading: () => messages[currentLanguage()].objects,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const knowledge = createRoute({
@@ -743,8 +752,9 @@ const modelPrices = createRoute({
   path: "/model-prices",
   component: ModelPrices,
   staticData: {
+    access: "list-models",
     heading: () => messages[currentLanguage()].modelPrices,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const administration = createRoute({
@@ -800,8 +810,9 @@ const iamUsers = createRoute({
   path: "/iam/users",
   component: IAMUsers,
   staticData: {
+    access: "list-users",
     heading: () => messages[currentLanguage()].users,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamServiceAccounts = createRoute({
@@ -809,8 +820,9 @@ const iamServiceAccounts = createRoute({
   path: "/iam/serviceAccounts",
   component: IAMServiceAccounts,
   staticData: {
+    access: "list-service-accounts",
     heading: () => messages[currentLanguage()].serviceAccounts,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamFederations = createRoute({
@@ -818,8 +830,9 @@ const iamFederations = createRoute({
   path: "/iam/federations",
   component: IAMFederations,
   staticData: {
+    access: "list-federations",
     heading: () => messages[currentLanguage()].federations,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamAssignments = createRoute({
@@ -827,8 +840,9 @@ const iamAssignments = createRoute({
   path: "/iam/assignments",
   component: IAMAssignments,
   staticData: {
+    access: "list-iam-bindings",
     heading: () => messages[currentLanguage()].iam,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamRoles = createRoute({
@@ -836,16 +850,18 @@ const iamRoles = createRoute({
   path: "/iam/roles",
   component: IAMRoles,
   staticData: {
+    access: "list-roles",
     heading: () => messages[currentLanguage()].roles,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const projectVariables = createRoute({
   getParentRoute: () => framed,
   path: "/variables",
   component: Variables,
   staticData: {
+    access: "list-variables",
     heading: () => messages[currentLanguage()].variables,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const credentials = createRoute({
   getParentRoute: () => framed,
@@ -860,8 +876,14 @@ const credentials = createRoute({
         : "secrets",
   }),
   staticData: {
+    access: (search) =>
+      search.section === "audit"
+        ? "list-secret-audit"
+        : search.section === "registries"
+          ? "list-registries"
+          : "list-secrets",
     heading: () => messages[currentLanguage()].credentials,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const signingKeys = createRoute({
   getParentRoute: () => framed,

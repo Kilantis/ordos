@@ -7,11 +7,10 @@ import {
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { identity } from "../api/api";
 import { SectionIcon } from "./section-icon";
-import type { ReactElement, ReactNode } from "react";
-import { Link, useLocation } from "@tanstack/react-router";
-import type { OperationId } from "../api/contract";
-import { Note } from "../parts/note";
-import { useAllowed } from "./permissions";
+import type { ReactElement } from "react";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import type { AnyRoute, AnyRouter } from "@tanstack/react-router";
+import { pageAllowed, useAllowed } from "./permissions";
 import { useApiQuery } from "./queries";
 
 /** Names of navigation sections and destinations. */
@@ -87,13 +86,11 @@ const messages = defineMessages({
     navigation: "ordos navigation",
     favorites: "Favorites",
     favorite: (name: string) => `Favorite ${name}`,
-    denied: "You do not have permission to view this page.",
   },
   fr: {
     navigation: "Navigation d'ordos",
     favorites: "Favoris",
     favorite: (name) => `Mettre ${name} en favori`,
-    denied: "Vous n’avez pas la permission de consulter cette page.",
   },
 });
 
@@ -104,34 +101,16 @@ export interface Destination {
   label: Name;
   group: Name;
   search?: Record<string, string>;
-  // The operation the page reads: the page is offered only to callers who
-  // may call it.
-  operation?: OperationId;
   // Other pages of the same destination, such as its tabs.
   pages?: string[];
 }
 
 export const destinations: Destination[] = [
   { path: "/", label: "overview", group: "dashboard" },
-  { path: "/runs", label: "runs", group: "dashboard", operation: "list-runs" },
-  {
-    path: "/statistics",
-    label: "statistics",
-    group: "dashboard",
-    operation: "query-run-statistics",
-  },
-  {
-    path: "/received",
-    label: "received",
-    group: "dashboard",
-    operation: "list-trigger-calls",
-  },
-  {
-    path: "/elements",
-    label: "elements",
-    group: "dashboard",
-    operation: "query-elements",
-  },
+  { path: "/runs", label: "runs", group: "dashboard" },
+  { path: "/statistics", label: "statistics", group: "dashboard" },
+  { path: "/received", label: "received", group: "dashboard" },
+  { path: "/elements", label: "elements", group: "dashboard" },
   {
     path: "/workflows",
     label: "definitions",
@@ -150,57 +129,33 @@ export const destinations: Destination[] = [
     search: { scope: "assets" },
     label: "assets",
     group: "workflows",
-    operation: "list-assets-objects",
   },
   { path: "/memories", label: "memories", group: "content" },
   { path: "/knowledge", label: "knowledge", group: "content" },
   { path: "/files", label: "objects", group: "content" },
-  { path: "/iam/users", label: "users", group: "iam", operation: "list-users" },
-  {
-    path: "/iam/serviceAccounts",
-    label: "serviceAccounts",
-    group: "iam",
-    operation: "list-service-accounts",
-  },
-  {
-    path: "/iam/federations",
-    label: "federations",
-    group: "iam",
-    operation: "list-federations",
-  },
-  {
-    path: "/iam/assignments",
-    label: "assignments",
-    group: "iam",
-    operation: "list-iam-bindings",
-  },
-  { path: "/iam/roles", label: "roles", group: "iam", operation: "list-roles" },
-  {
-    path: "/variables",
-    label: "variables",
-    group: "project",
-    operation: "list-variables",
-  },
+  { path: "/iam/users", label: "users", group: "iam" },
+  { path: "/iam/serviceAccounts", label: "serviceAccounts", group: "iam" },
+  { path: "/iam/federations", label: "federations", group: "iam" },
+  { path: "/iam/assignments", label: "assignments", group: "iam" },
+  { path: "/iam/roles", label: "roles", group: "iam" },
+  { path: "/variables", label: "variables", group: "project" },
   {
     path: "/credentials",
     search: { section: "secrets" },
     label: "secrets",
     group: "project",
-    operation: "list-secrets",
   },
   {
     path: "/credentials",
     search: { section: "registries" },
     label: "registries",
     group: "project",
-    operation: "list-registries",
   },
   {
     path: "/credentials",
     search: { section: "audit" },
     label: "audit",
     group: "project",
-    operation: "list-secret-audit",
   },
   {
     path: "/administration",
@@ -220,12 +175,7 @@ export const destinations: Destination[] = [
     label: "searchIndex",
     group: "configuration",
   },
-  {
-    path: "/model-prices",
-    label: "modelPrices",
-    group: "configuration",
-    operation: "list-models",
-  },
+  { path: "/model-prices", label: "modelPrices", group: "configuration" },
   { path: "/signingKeys", label: "signingKeys", group: "configuration" },
 ];
 
@@ -278,8 +228,15 @@ export function Navigation({
   const selected = selectedDestination(path, search);
   const session = useApiQuery(["identity"], identity, () => false);
   const can = useAllowed();
+  const router = useRouter();
+  // A destination is offered when the page it opens may open.
   const offered = destinations.filter(
-    (item) => !item.operation || can(item.operation),
+    (item) =>
+      pageAllowed(
+        can,
+        routeAt(router, item.path)?.options.staticData?.access,
+        item.search ?? {},
+      ) === true,
   );
   const storageKey = session?.ok ? `ordos-navigation:${session.value.id}` : "";
   const [favorites, setFavorites] = useState<{ key: string; items: string[] }>({
@@ -358,23 +315,6 @@ export function Navigation({
   );
 }
 
-/**
- * The page at a destination's own address, or a refusal when the caller may
- * not call the operation the destination reads.
- */
-export function DestinationGuard({
-  children,
-}: {
-  children: ReactNode;
-}): ReactNode {
-  const { pathname, search } = useLocation();
-  const text = useMessages(messages);
-  const can = useAllowed();
-  const destination = selectedDestination(pathname, search);
-  const operation =
-    destination?.path === pathname ? destination.operation : undefined;
-  if (operation === undefined) return children;
-  const allowed = can(operation);
-  if (allowed === undefined) return null;
-  return allowed ? children : <Note error>{text.denied}</Note>;
+function routeAt(router: AnyRouter, path: string): AnyRoute | undefined {
+  return (router.routesByPath as Record<string, AnyRoute | undefined>)[path];
 }

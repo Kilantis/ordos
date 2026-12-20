@@ -16,7 +16,8 @@ import {
 import { clearPagePositions } from "../parts/pagination";
 import { Breadcrumbs } from "./breadcrumbs";
 import { ChangePasswordDrawer } from "./change-password";
-import { DestinationGuard, Navigation } from "./navigation";
+import { Navigation } from "./navigation";
+import { PageAccess } from "./page-access";
 import { ThemeSwitch } from "./theme";
 
 export function Shell({ children }: { children?: ReactNode }): ReactElement {
@@ -36,7 +37,7 @@ export function Shell({ children }: { children?: ReactNode }): ReactElement {
           version={import.meta.env.VITE_BUILD_VERSION ?? "dev"}
         >
           <div className="page">
-            <DestinationGuard>{children}</DestinationGuard>
+            <PageAccess>{children}</PageAccess>
           </div>
         </AppShell>
       </PageActionsProvider>

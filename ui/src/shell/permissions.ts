@@ -22,6 +22,37 @@ export function useAllowed() {
   };
 }
 
+/** What opening a page requires: one operation, or at least one of several. */
+export type PageAccess = OperationId | { anyOf: OperationId[] };
+
+/**
+ * A route's access, declared once on the route: the navigation offers the
+ * page and the page opens only when it is allowed. A route whose sections are
+ * chosen by search parameters declares it from them.
+ */
+export interface RouteAccess {
+  access?:
+    PageAccess | ((search: Record<string, unknown>) => PageAccess | undefined);
+}
+
+declare module "@tanstack/react-router" {
+  interface StaticDataRouteOption extends RouteAccess {}
+}
+
+/** Whether a page may open; true when it declares no access. */
+export function pageAllowed(
+  can: ReturnType<typeof useAllowed>,
+  declared: RouteAccess["access"],
+  search: Record<string, unknown>,
+): boolean | undefined {
+  const access = typeof declared === "function" ? declared(search) : declared;
+  if (access === undefined) return true;
+  if (typeof access === "string") return can(access);
+  const answers = access.anyOf.map((operation) => can(operation));
+  if (answers.includes(true)) return true;
+  return answers.includes(undefined) ? undefined : false;
+}
+
 // The signed-in identity, as the server names it in draft authors and
 // presence; undefined until read.
 export function useIdentityId(): string | undefined {
