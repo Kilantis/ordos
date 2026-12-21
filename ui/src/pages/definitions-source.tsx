@@ -299,7 +299,7 @@ export function DefinitionsSource({
   });
   const leaveGuard = useLeaveGuard(editable && dirty, save, reset);
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -325,7 +325,7 @@ export function DefinitionsSource({
     <>
       {leaveGuard}
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}

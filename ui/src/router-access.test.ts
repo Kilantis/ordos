@@ -36,7 +36,10 @@ test("an administration section requires the read it shows", () => {
     router.routesByPath["/administration"].options.staticData?.access;
   const status = holding(["project.get"]);
   expect(pageAllowed(status, access, {})).toBe(true);
-  expect(pageAllowed(status, access, { section: "execution" })).toBe(true);
+  expect(pageAllowed(status, access, { section: "execution" })).toBe(false);
+  expect(
+    pageAllowed(holding(["settings.get"]), access, { section: "execution" }),
+  ).toBe(true);
   expect(pageAllowed(status, access, { section: "search-index" })).toBe(false);
   expect(pageAllowed(holding([]), access, { section: "access" })).toBe(true);
   expect(
@@ -66,4 +69,33 @@ test("every page of the application declares its access", () => {
     )
     .map((route) => route.fullPath);
   expect(undeclared).toEqual([]);
+});
+
+test("object search works across scopes and browsing needs a listing", () => {
+  const access = router.routesByPath["/files"].options.staticData?.access;
+  expect(pageAllowed(holding([]), access, {})).toBe(false);
+  expect(
+    pageAllowed(holding(["objects.search"]), access, {
+      scope: "assets",
+      q: "log",
+    }),
+  ).toBe(true);
+  expect(
+    pageAllowed(holding(["assets.objects.list"]), access, {
+      scope: "assets",
+      q: "log",
+    }),
+  ).toBe(false);
+  expect(pageAllowed(holding(["runs.objects.list"]), access, {})).toBe(true);
+});
+
+test("current assets need the version list, a numbered version does not", () => {
+  const access =
+    router.routesByPath["/definition-assets"].options.staticData?.access;
+  const versions = holding(["definitions.versions.get"]);
+  expect(pageAllowed(versions, access, {})).toBe(false);
+  expect(pageAllowed(versions, access, { version: 3 })).toBe(true);
+  expect(
+    pageAllowed(holding(["definitions.drafts.get"]), access, { draft: "d1" }),
+  ).toBe(true);
 });

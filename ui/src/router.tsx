@@ -355,9 +355,9 @@ function comparedSides(search: Record<string, unknown>): {
 // current definitions, according to its address.
 function definitionsAccess(current: OperationId): RouteAccess["access"] {
   return (search) =>
-    search.draft !== undefined
+    readDraftParam(search.draft) !== undefined
       ? "read-definitions-draft"
-      : search.version !== undefined && search.version !== "published"
+      : typeof readVersionParam(search.version) === "number"
         ? "read-definitions-version"
         : current;
 }
@@ -628,7 +628,17 @@ const definitionAssets = createRoute({
   }),
   staticData: {
     access: (search) =>
-      search.draft !== undefined ? "list-draft-assets" : "list-version-assets",
+      readDraftParam(search.draft) !== undefined
+        ? "list-draft-assets"
+        : typeof readVersionParam(search.version) === "number"
+          ? "list-version-assets"
+          : {
+              allOf: [
+                "list-version-assets",
+                "list-definitions-versions",
+                "read-published-definitions",
+              ],
+            },
     heading: () => messages[currentLanguage()].definitionAssets,
   } satisfies RouteHeading & RouteAccess,
 });
@@ -654,8 +664,20 @@ const files = createRoute({
     order: searchValue(search.order) === "desc" ? "desc" : undefined,
   }),
   staticData: {
-    access: (search) =>
-      search.scope === "assets" ? "list-assets-objects" : undefined,
+    access: (search) => {
+      if (searchValue(search.q)) return "search-objects";
+      if (search.scope === "assets") return "list-assets-objects";
+      // The location picker can switch scopes or start a global search.
+      return {
+        anyOf: [
+          "list-project-objects",
+          "list-elements-objects",
+          "list-runs-objects",
+          "list-workflows-objects",
+          "search-objects",
+        ],
+      };
+    },
     heading: () => messages[currentLanguage()].objects,
   } satisfies RouteHeading & RouteAccess,
 });
@@ -814,9 +836,11 @@ const administration = createRoute({
               memoryIndexOperation,
             ],
           }
-        : search.section === "access"
-          ? undefined
-          : "read-project-status",
+        : search.section === "execution"
+          ? "read-settings"
+          : search.section === "access"
+            ? undefined
+            : "read-project-status",
     heading: () => messages[currentLanguage()].administration,
   } satisfies RouteHeading & RouteAccess,
 });

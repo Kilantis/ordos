@@ -20,6 +20,7 @@ func TestDefinitionsDrafts_ViewerCannotMutate(t *testing.T) {
 	server, _ := newTestServer(t, f)
 	for _, request := range []struct{ method, path, body string }{
 		{http.MethodPost, "/api/v1/definitions/drafts", ""},
+		{http.MethodPatch, "/api/v1/definitions/drafts/draft", `{"etag":"1","definitions":{"variables":{"zone":"a"}}}`},
 		{http.MethodPut, "/api/v1/definitions/drafts/draft", `{"definitions":{"workflows":{},"triggers":{}}}`},
 		{http.MethodPost, "/api/v1/definitions/drafts/draft:validate", ""},
 		{http.MethodPost, "/api/v1/definitions/drafts/draft:publish", ""},
@@ -235,5 +236,29 @@ func TestDefinitionsDrafts_StaleEditsDescribeTheCurrentRevision(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDefinitionsDrafts_PatchRequiresTheRevisionItRead(t *testing.T) {
+	drafts := &editingPort{}
+	f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts}
+	server, _ := newTestServer(t, f)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"etag":"2","definitions":{"variables":{"zone":"a"}}}`, http.StatusConflict},
+		{`{"etag":"stale","definitions":{"variables":{"zone":"a"}}}`, http.StatusConflict},
+		{`{"etag":"1"}`, http.StatusBadRequest},
+		{`{"etag":"1","definitions":null}`, http.StatusBadRequest},
+		{`{"definitions":{}}`, http.StatusBadRequest},
+	} {
+		status, _ := requestJSON(t, server, http.MethodPatch, "/api/v1/definitions/drafts/draft-1", tc.body, operatorHeaders())
+		if status != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.body, status, tc.want)
+		}
+	}
+	if len(drafts.authors) != 0 {
+		t.Fatal("invalid patch reached SaveDraft")
 	}
 }

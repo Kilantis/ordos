@@ -53,7 +53,7 @@ export function DefinitionAssets({
       });
   }, [view.redirect, prefix, navigate]);
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -85,7 +85,7 @@ export function DefinitionAssets({
   return (
     <>
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}

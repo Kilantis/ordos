@@ -103,7 +103,14 @@ export function DefinitionsTabs({
   shown?: Definitions;
 }): ReactElement {
   const text = useMessages(messages);
+  const can = useAllowed();
   const assets = useAssetCount(assetsTarget(view));
+  const canListAssets =
+    view.choice === "draft"
+      ? can("list-draft-assets")
+      : view.choice === "current"
+        ? can("list-version-assets", "list-definitions-versions")
+        : can("list-version-assets");
   const search = versionSearch(version);
   const count = (n: number | string | undefined) =>
     n === undefined ? null : (
@@ -147,7 +154,8 @@ export function DefinitionsTabs({
             text.endpoints,
             shown && Object.keys(shown.triggers).length,
           )}
-          {link("/definition-assets", "assets", text.assets, assets)}
+          {canListAssets &&
+            link("/definition-assets", "assets", text.assets, assets)}
           {link(
             "/definition-variables",
             "variables",

@@ -29,6 +29,7 @@ function schemaType(schema, indent = "  ") {
   }
   if (kind === "integer" || kind === "number") return "number";
   if (kind === "boolean") return "boolean";
+  if (kind === "null") return "null";
   if (kind === "string") return "string";
   return "unknown";
 }

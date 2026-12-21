@@ -61,7 +61,11 @@ function setup(
         return Response.json({
           id: "operator",
           csrf: "token",
-          permissions: ["definitions.drafts.publish"],
+          permissions: [
+            "definitions.drafts.publish",
+            "definitions.drafts.get",
+            "definitions.get",
+          ],
         });
       if (target.pathname === "/api/v1/definitions/drafts/draft-1") {
         const served = current();

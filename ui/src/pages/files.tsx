@@ -113,8 +113,6 @@ export function Files({ location }: { location: FileLocation }) {
           location={location}
           canWrite={!!can(objectOperation(scope, "update"))}
           canDelete={!!can(objectOperation(scope, "delete"))}
-          // Labelling is its own grant: a reader who may not replace an
-          // object may still be allowed to describe it, and the reverse.
           canLabel={!!can(objectOperation(scope, "metadata.update"))}
           // A rename removes the old key, so the server asks for the scope's
           // delete grant alongside its rename grant.

@@ -176,6 +176,7 @@ export function RunList({
     ["published-workflows"],
     listWorkflows,
     () => false,
+    !can("list-definitions-workflows"),
   );
   const workflowIds = (
     workflowQuery !== undefined && workflowQuery.ok ? workflowQuery.value : []

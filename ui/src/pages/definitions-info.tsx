@@ -31,7 +31,7 @@ export function DefinitionsInfo({
       void navigate({ to: "/definition-info", search: {}, replace: true });
   }, [view.redirect, navigate]);
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -57,7 +57,7 @@ export function DefinitionsInfo({
   return (
     <>
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}

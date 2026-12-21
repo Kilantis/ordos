@@ -179,10 +179,11 @@ each operation's `x-ordos-permission` as `operationPermissions`.
 The interface decides what it shows from the operations it calls, never from
 permission names of its own (`ui/src/shell/permissions.ts`):
 
-- A page declares its access on its route (`staticData.access`): the operation
-  of its main read, at least one of several (`anyOf`), or a choice from its
-  search parameters. The navigation offers the page and the page opens only
-  when the access is allowed; otherwise the page shows a refusal.
+- Each route declares the operations needed to open its page in
+  `staticData.access`. It can require one operation, all of a set (`allOf`),
+  or any of a set (`anyOf`). The choice can depend on search parameters.
+  Navigation hides inaccessible pages. Direct links show an access denied
+  message when the caller lacks the required permissions.
   `router-access.test.ts` fails when an application page declares none,
   except memories and knowledge.
 - A control is shown when the caller may call the operation it triggers.

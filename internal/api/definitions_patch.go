@@ -15,8 +15,8 @@ import (
 // DraftPatch changes some definitions of a draft and leaves the others as
 // they are.
 type DraftPatch struct {
-	ETag        string           `json:"etag" doc:"ETag read with the draft."`
-	Definitions DefinitionsPatch `json:"definitions"`
+	ETag        string            `json:"etag" doc:"ETag read with the draft."`
+	Definitions *DefinitionsPatch `json:"definitions"`
 }
 
 // DefinitionsPatch names the definitions to change. In each map, an entry
@@ -29,6 +29,16 @@ type DefinitionsPatch struct {
 	Prompts   map[string]*string                          `json:"prompts,omitempty" doc:"Prompts of the project to set by name; null removes one."`
 	Context   *definitions.Prompt                         `json:"context,omitempty" doc:"Replaces the context of the project; an empty list removes it."`
 	Elements  map[string]*definitions.ElementDeclaration  `json:"elements,omitempty" doc:"Element type declarations to set by type; null removes one."`
+}
+
+// A null map value deletes a definition, including entries whose schema is a reference.
+func (DefinitionsPatch) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	for _, field := range schema.Properties {
+		if value, ok := field.AdditionalProperties.(*huma.Schema); ok {
+			field.AdditionalProperties = &huma.Schema{AnyOf: []*huma.Schema{value, {Type: "null"}}}
+		}
+	}
+	return schema
 }
 
 // Drafts allow incomplete domain values, but misspelled fields must not vanish
@@ -54,12 +64,23 @@ func (s *Server) mountDraftPatch(group huma.API) {
 }
 
 func (s *Server) patchDraft(ctx context.Context, in *patchDraftInput) (*draftOutput, error) {
+	patch := in.Body.Definitions
+	if patch == nil {
+		return nil, Refuse(InvalidArgument, "provide a definitions object")
+	}
+	if in.Body.ETag == "" {
+		return nil, Refuse(InvalidArgument, "provide the etag read with this draft")
+	}
 	draft, err := s.opts.DefinitionsDrafts.GetDraft(ctx, in.ID)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read definitions draft", err)
 	}
+	if in.Body.ETag != draft.ETag {
+		return nil, translateProjectError(&definitions.DraftChangedError{
+			Revision: draft.Revision, Author: draft.Author, SavedAt: draft.SavedAt,
+		})
+	}
 	changed := draft.Definitions
-	patch := in.Body.Definitions
 	changed.Workflows = patchEntries(changed.Workflows, patch.Workflows)
 	changed.Triggers = patchEntries(changed.Triggers, patch.Triggers)
 	changed.Variables = patchEntries(changed.Variables, patch.Variables)
@@ -74,10 +95,9 @@ func (s *Server) patchDraft(ctx context.Context, in *patchDraftInput) (*draftOut
 	if changed.Triggers == nil {
 		changed.Triggers = map[string]definitions.EndpointDeclaration{}
 	}
-	// The save checks etag against the current revision, so a draft changed
-	// since it was read here is refused rather than overwritten.
+	// Save against the snapshot used to build the patch, even if another writer intervenes.
 	caller, _ := CallerOf(ctx)
-	saved, err := s.opts.DefinitionsDrafts.SaveDraft(ctx, in.ID, changed, in.Body.ETag, caller.ID)
+	saved, err := s.opts.DefinitionsDrafts.SaveDraft(ctx, in.ID, changed, draft.ETag, caller.ID)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "patch definitions draft", err)
 	}

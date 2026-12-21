@@ -422,15 +422,15 @@ export interface DefinitionsPatch {
     prompt: string;
   })[];
   /** Element type declarations to set by type; null removes one. */
-  elements?: { [key: string]: ElementDeclaration };
+  elements?: { [key: string]: ElementDeclaration | null };
   /** Prompts of the project to set by name; null removes one. */
-  prompts?: { [key: string]: string };
+  prompts?: { [key: string]: string | null };
   /** Trigger endpoints to set by name; null removes one. */
-  triggers?: { [key: string]: EndpointDeclaration };
+  triggers?: { [key: string]: EndpointDeclaration | null };
   /** Text variables to set by name; null removes one. */
-  variables?: { [key: string]: string };
+  variables?: { [key: string]: string | null };
   /** Workflows to set by name; null removes one. */
-  workflows?: { [key: string]: WorkflowSpec };
+  workflows?: { [key: string]: WorkflowSpec | null };
 }
 
 export interface DefinitionsTriggersListOutputBody {

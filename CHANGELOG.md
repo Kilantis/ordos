@@ -10,10 +10,15 @@ No version has been released yet.
 
 ### Changed
 
-- The interface shows pages, controls and fields from the API operations they
-  call and the permission the API contract gives each. A page declares on its
-  route what opening it requires: the navigation offers only pages that may
-  open, and a page opened by its address without that access shows a refusal.
+- The interface uses the API contract to show the pages and actions available
+  to the signed-in user. Opening a restricted page directly shows an access
+  denied message.
+- Review custom roles before upgrading. A role that could only revoke a
+  principal's assignments can now grant roles and replace all assignments
+  with `iam.bindings.update`, subject to the caller's grant limits. A role
+  that could read or label files' metadata can now read or replace their
+  contents (`objects.metadata.get` becomes `objects.get`, and the same for
+  each object scope and for `metadata.update`).
 - Operations on the same data share one permission. Reading a resource covers
   its metadata, export, files and revisions, and changing a draft covers every
   change to it. Custom roles holding a merged permission hold the permission
@@ -50,4 +55,3 @@ No version has been released yet.
 
 - `GET /definitions/drafts/{id}/revisions/{revision}`. Draft revisions still
   number each saved change and refuse stale writes.
-

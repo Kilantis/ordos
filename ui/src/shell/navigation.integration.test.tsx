@@ -8,6 +8,7 @@ test("section navigation keeps its hierarchy and compact sections open their lin
   const navigation = await screen.findByRole("navigation", {
     name: "ordos navigation",
   });
+  await within(navigation).findByRole("link", { name: "Overview" });
   for (const name of [
     "Dashboard",
     "Workflows",
@@ -18,8 +19,6 @@ test("section navigation keeps its hierarchy and compact sections open their lin
   ]) {
     expect(within(navigation).getByRole("heading", { name })).toBeTruthy();
   }
-  // Destinations are offered once the session's permissions are read.
-  await within(navigation).findByRole("link", { name: "Overview" });
   const dashboard = within(navigation).getByRole("button", {
     name: "Dashboard",
   });

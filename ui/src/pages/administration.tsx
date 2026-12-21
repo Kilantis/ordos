@@ -22,12 +22,19 @@ export function Administration({
 }: {
   section: AdminSection;
 }): ReactElement {
-  const answer = useApiQuery(["standing"], projectStatus, () => true);
+  const answer = useApiQuery(
+    ["standing"],
+    projectStatus,
+    () => true,
+    section !== "overview",
+  );
   const text = useMessages(messages);
   return (
     <div className="administration">
       {section === "search-index" ? (
         <SearchIndexSettings />
+      ) : section === "execution" ? (
+        <Execution />
       ) : section === "access" ? (
         <Moved />
       ) : (
@@ -36,13 +43,7 @@ export function Administration({
           {answer !== undefined && !answer.ok && (
             <Note error>{errorMessage(answer.error)}</Note>
           )}
-          {answer !== undefined &&
-            answer.ok &&
-            (section === "overview" ? (
-              <Installation status={answer.value} />
-            ) : (
-              <Execution />
-            ))}
+          {answer?.ok && <Installation status={answer.value} />}
         </>
       )}
     </div>
@@ -53,7 +54,13 @@ export function Administration({
 // decide whether ordos is healthy and taking work.
 function Installation({ status }: { status: ProjectStatus }): ReactElement {
   const can = useAllowed();
-  const counts = useApiQuery(["counted"], runCounts, () => true);
+  const shortcutsAllowed = can("list-runs") === true;
+  const counts = useApiQuery(
+    ["counted"],
+    runCounts,
+    () => true,
+    !shortcutsAllowed || !can("query-run-statistics"),
+  );
   const unavailable = status.components.filter((component) => !component.up);
   const text = useMessages(messages);
   return (
@@ -99,37 +106,41 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
           max={Math.max(1, status.capacity)}
         />
         <p>{status.paused ? text.standby : text.accepting}</p>
-        <Link
-          className="admin-text-link"
-          to="/administration"
-          search={{ section: "execution" }}
-        >
-          {text.changeSettings} <span aria-hidden="true">→</span>
-        </Link>
+        {can("read-settings") && (
+          <Link
+            className="admin-text-link"
+            to="/administration"
+            search={{ section: "execution" }}
+          >
+            {text.changeSettings} <span aria-hidden="true">→</span>
+          </Link>
+        )}
       </section>
       {can("read-settings") === true && <ConfigurationTransfer />}
-      <section
-        className="card admin-card admin-wide"
-        aria-labelledby="attention-title"
-      >
-        <h2 id="attention-title">{text.shortcuts}</h2>
-        <div className="admin-shortcuts">
-          {(["failed", "queued", "paused"] as const).map((state) => (
-            <Link key={state} to="/runs" search={{ state: state }}>
-              <span>
-                {text[shortcuts[state].title]}
-                <small>{text[shortcuts[state].detail]}</small>
-              </span>
-              <strong>
-                {counts === undefined || !counts.ok
-                  ? "—"
-                  : (counts.value[state] ?? 0)}{" "}
-                ↗
-              </strong>
-            </Link>
-          ))}
-        </div>
-      </section>
+      {shortcutsAllowed && (
+        <section
+          className="card admin-card admin-wide"
+          aria-labelledby="attention-title"
+        >
+          <h2 id="attention-title">{text.shortcuts}</h2>
+          <div className="admin-shortcuts">
+            {(["failed", "queued", "paused"] as const).map((state) => (
+              <Link key={state} to="/runs" search={{ state: state }}>
+                <span>
+                  {text[shortcuts[state].title]}
+                  <small>{text[shortcuts[state].detail]}</small>
+                </span>
+                <strong>
+                  {counts === undefined || !counts.ok
+                    ? "—"
+                    : (counts.value[state] ?? 0)}{" "}
+                  ↗
+                </strong>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

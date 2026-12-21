@@ -121,7 +121,7 @@ export interface VersionList {
 }
 
 export interface DefinitionsView {
-  // The draft and the published definitions have been read.
+  // The requested definitions and any permitted comparison baseline are ready.
   loaded: boolean;
   // Why the draft, the published definitions or the version cannot be read.
   error?: string;
@@ -176,10 +176,12 @@ export function useDefinitionsView(
     can("list-definitions-drafts") !== true,
   );
   useDraftWatch(draftId);
+  const canReadPublished = can("read-published-definitions");
   const publishedAnswer = useApiQuery(
     ["definitions"],
     definitions,
     () => false,
+    canReadPublished !== true,
   );
   const listing = can("list-definitions-versions") === true;
   const pages = useInfiniteQuery({
@@ -221,14 +223,19 @@ export function useDefinitionsView(
       : undefined;
 
   const draft = draftAnswer?.ok ? draftAnswer.value : undefined;
-  const published = publishedAnswer?.ok ? publishedAnswer.value : undefined;
+  const published =
+    canReadPublished && publishedAnswer?.ok ? publishedAnswer.value : undefined;
   const draftRead = draftId === undefined || draftAnswer?.ok === true;
   const versionRead = number === undefined || versionAnswer?.ok === true;
-  const loaded = draftRead && versionRead && publishedAnswer?.ok === true;
+  const loaded =
+    draftRead &&
+    versionRead &&
+    (published !== undefined ||
+      (choice !== "current" && canReadPublished === false));
   const error =
     draftAnswer && !draftAnswer.ok
       ? errorMessage(draftAnswer.error)
-      : publishedAnswer && !publishedAnswer.ok
+      : canReadPublished && publishedAnswer && !publishedAnswer.ok
         ? errorMessage(publishedAnswer.error)
         : versionAnswer && !versionAnswer.ok
           ? versionAnswer.error.code === "NOT_FOUND"
@@ -268,7 +275,10 @@ export function useDefinitionsView(
     loaded: loaded && !redirect,
     error,
     draft,
-    drafts: draftsAnswer?.ok ? draftsAnswer.value : undefined,
+    drafts:
+      can("list-definitions-drafts") && draftsAnswer?.ok
+        ? draftsAnswer.value
+        : undefined,
     published,
     choice,
     shown,

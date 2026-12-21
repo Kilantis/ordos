@@ -219,7 +219,7 @@ export function DefinitionsBar({
   crumbs = [],
   back,
 }: {
-  view: DefinitionsView & { published: Definitions };
+  view: DefinitionsView;
   setVersion: (version: VersionParam | undefined) => void;
   changes: boolean;
   setChanges: (open: boolean) => void;
@@ -313,7 +313,8 @@ export function DefinitionsBar({
   });
   const canCompare =
     !comparing &&
-    (editingDraft ||
+    ((editingDraft &&
+      (!draft.baseVersion || !!can("read-definitions-version"))) ||
       (shownNumber !== undefined && !!can("read-definitions-version")));
 
   function open(next: typeof dialog): void {
@@ -487,7 +488,10 @@ export function DefinitionsBar({
       : undefined;
   const canImport =
     !!can("save-definitions-draft") && (editingDraft || canCreate);
-  const publishReason = !can("publish-definitions-draft")
+  const publishReason = !can(
+    "publish-definitions-draft",
+    "read-published-definitions",
+  )
     ? text.noPublishRight
     : !editingDraft
       ? text.noDraft

@@ -297,20 +297,22 @@ export function Navigation({
             .map(link)}
         </NavSection>
       )}
-      {groups.map((group) => (
-        <NavSection
-          key={group}
-          label={names[group]}
-          icon={<SectionIcon section={group} />}
-          active={selected?.group === group}
-          open={!!expanded[group]}
-          onOpenChange={(open) =>
-            setExpanded((previous) => ({ ...previous, [group]: open }))
-          }
-        >
-          {offered.filter((item) => item.group === group).map(link)}
-        </NavSection>
-      ))}
+      {groups
+        .filter((group) => offered.some((item) => item.group === group))
+        .map((group) => (
+          <NavSection
+            key={group}
+            label={names[group]}
+            icon={<SectionIcon section={group} />}
+            active={selected?.group === group}
+            open={!!expanded[group]}
+            onOpenChange={(open) =>
+              setExpanded((previous) => ({ ...previous, [group]: open }))
+            }
+          >
+            {offered.filter((item) => item.group === group).map(link)}
+          </NavSection>
+        ))}
     </NavigationList>
   );
 }

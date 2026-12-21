@@ -1,7 +1,7 @@
 import { Picker } from "../../../design-system/src/components/Picker";
 import type { ReactElement } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { listWorkflows, statistics, windows } from "../api/api";
+import { statistics, windows } from "../api/api";
 import {
   useWorkflowNames,
   workflowChoice,
@@ -55,23 +55,19 @@ export function Statistics({
       ? selectedWindow
       : windows[windows.length - 1];
   const workflowFilter = workflow === "" ? undefined : workflow;
+  const can = useAllowed();
+  const include = {
+    usage: !!can("query-usage"),
+    jobs: !!can("query-job-statistics"),
+  };
   const answer = useApiQuery(
-    ["statistics", period, workflow, interval],
-    () => statistics(period, workflowFilter, interval),
+    ["statistics", period, workflow, interval, include],
+    () => statistics(period, workflowFilter, interval, include),
     () => false,
   );
   // Load workflow names for the filter.
-  const workflowQuery = useApiQuery(
-    ["published-workflows"],
-    listWorkflows,
-    () => false,
-  );
   const names = useWorkflowNames();
-  const workflowIds =
-    workflowQuery !== undefined && workflowQuery.ok
-      ? workflowQuery.value.map((one) => one.id)
-      : [];
-
+  const workflowIds = [...names.keys()];
   function go(what: { window?: string; workflow?: string }): void {
     void navigate({
       to: "/statistics",
@@ -160,63 +156,73 @@ function StatisticsContent({
   return (
     <>
       <div className="stats-sections">
-        <Card label={text.byModel} aside={formatCosts(statistics.usage.costs)}>
-          <ModelUsage groups={statistics.byModel} />
-          {can("list-models") && (
-            <Link className="ds-button ds-button--quiet" to="/model-prices">
-              {text.modelPrices}
-            </Link>
-          )}
-        </Card>
-
-        <Card label={text.costByWorkflow}>
-          <table className="tbl workflow-comparison">
-            <thead>
-              <tr>
-                <th>{text.workflow}</th>
-                <th>{text.runsReporting}</th>
-                <th>{text.totalCost}</th>
-                <th>{text.averageCost}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {statistics.byWorkflow.map((group) => (
-                <tr key={group.key}>
-                  <td title={group.key}>{workflowTitle(group.key, names)}</td>
-                  <td data-label={text.runsReporting}>{group.runCount}</td>
-                  <td data-label={text.totalCost}>
-                    {formatCosts(group.usage.costs)}
-                  </td>
-                  <td data-label={text.averageCost}>
-                    {group.runCount
-                      ? formatCosts(
-                          Object.fromEntries(
-                            Object.entries(group.usage.costs).map(
-                              ([currency, cost]) => [
-                                currency,
-                                (Number(cost) / group.runCount).toLocaleString(
-                                  currentLocale(),
-                                  { maximumFractionDigits: 6 },
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : "—"}
-                    {Number(group.usage.unpricedTokens) > 0 && (
-                      <span className="sub"> · {text.partiallyPriced}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {!statistics.byWorkflow.length && (
-                <tr>
-                  <td colSpan={4}>{text.noUsage}</td>
-                </tr>
+        {can("query-usage") && (
+          <>
+            <Card
+              label={text.byModel}
+              aside={formatCosts(statistics.usage.costs)}
+            >
+              <ModelUsage groups={statistics.byModel} />
+              {can("list-models") && (
+                <Link className="ds-button ds-button--quiet" to="/model-prices">
+                  {text.modelPrices}
+                </Link>
               )}
-            </tbody>
-          </table>
-        </Card>
+            </Card>
+
+            <Card label={text.costByWorkflow}>
+              <table className="tbl workflow-comparison">
+                <thead>
+                  <tr>
+                    <th>{text.workflow}</th>
+                    <th>{text.runsReporting}</th>
+                    <th>{text.totalCost}</th>
+                    <th>{text.averageCost}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {statistics.byWorkflow.map((group) => (
+                    <tr key={group.key}>
+                      <td title={group.key}>
+                        {workflowTitle(group.key, names)}
+                      </td>
+                      <td data-label={text.runsReporting}>{group.runCount}</td>
+                      <td data-label={text.totalCost}>
+                        {formatCosts(group.usage.costs)}
+                      </td>
+                      <td data-label={text.averageCost}>
+                        {group.runCount
+                          ? formatCosts(
+                              Object.fromEntries(
+                                Object.entries(group.usage.costs).map(
+                                  ([currency, cost]) => [
+                                    currency,
+                                    (
+                                      Number(cost) / group.runCount
+                                    ).toLocaleString(currentLocale(), {
+                                      maximumFractionDigits: 6,
+                                    }),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : "—"}
+                        {Number(group.usage.unpricedTokens) > 0 && (
+                          <span className="sub"> · {text.partiallyPriced}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!statistics.byWorkflow.length && (
+                    <tr>
+                      <td colSpan={4}>{text.noUsage}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </Card>
+          </>
+        )}
         <div className="metrics">
           <div className="metric">
             <span className="metric__label">{text.runs}</span>
@@ -251,15 +257,17 @@ function StatisticsContent({
                 : text.ofRuns(formatPercent(failed / total))}
             </span>
           </div>
-          <div className="metric">
-            <span className="metric__label">{text.tokens}</span>
-            <div className="metric__value">
-              {formatTokens(displayNumber(statistics.usage.tokens))}
+          {can("query-usage") && (
+            <div className="metric">
+              <span className="metric__label">{text.tokens}</span>
+              <div className="metric__value">
+                {formatTokens(displayNumber(statistics.usage.tokens))}
+              </div>
+              <span className="metric__note">
+                {models === 0 ? text.noModel : text.acrossModels(models)}
+              </span>
             </div>
-            <span className="metric__note">
-              {models === 0 ? text.noModel : text.acrossModels(models)}
-            </span>
-          </div>
+          )}
         </div>
 
         {statistics.perWorkflow !== undefined && (

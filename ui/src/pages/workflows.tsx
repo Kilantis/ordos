@@ -116,14 +116,14 @@ export function Workflows({
   const editor = useRef<EditorHandle | null>(null);
   const upstream = useMemo(
     () =>
-      view.loaded && !readOnly && view.published
+      view.loaded && !readOnly && view.draft
         ? {
             draft: view.draft,
-            definitions: view.draft?.definitions ?? view.published,
+            definitions: view.draft.definitions,
             version: view.current,
           }
         : undefined,
-    [view.loaded, readOnly, view.draft, view.published, view.current],
+    [view.loaded, readOnly, view.draft, view.current],
   );
   const editing = useDraftEditing({
     upstream,
@@ -242,8 +242,9 @@ export function Workflows({
     ) : (
       <Note>{text.reading}</Note>
     );
-  const before = view.published!;
-  const current = editable!;
+  // Without a published baseline, keep existing IDs fixed and omit change badges.
+  const current = (editable ?? view.shown)!;
+  const before = view.published ?? current;
   const canChange = !readOnly && !!can("save-definitions-draft");
   // The number of the published version shown, when known.
   const shownNumber =
@@ -259,7 +260,7 @@ export function Workflows({
   const bar = (
     <>
       <DefinitionsBar
-        view={{ ...view, draft, published: before }}
+        view={{ ...view, draft }}
         setVersion={(next) => void go({ version: next ?? "current" })}
         changes={comparing}
         setChanges={(open) => void go({ changes: open })}

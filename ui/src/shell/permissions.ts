@@ -22,8 +22,9 @@ export function useAllowed() {
   };
 }
 
-/** What opening a page requires: one operation, or at least one of several. */
-export type PageAccess = OperationId | { anyOf: OperationId[] };
+/** What opening a page requires: one operation, all of a set, or any of a set. */
+export type PageAccess =
+  OperationId | { anyOf: OperationId[] } | { allOf: OperationId[] };
 
 /**
  * A route's access, declared once on the route: the navigation offers the
@@ -48,6 +49,7 @@ export function pageAllowed(
   const access = typeof declared === "function" ? declared(search) : declared;
   if (access === undefined) return true;
   if (typeof access === "string") return can(access);
+  if ("allOf" in access) return can(...access.allOf);
   const answers = access.anyOf.map((operation) => can(operation));
   if (answers.includes(true)) return true;
   return answers.includes(undefined) ? undefined : false;

@@ -1114,6 +1114,7 @@ export async function statistics(
   window: string,
   workflow?: string,
   interval?: StatisticsInterval,
+  include = { usage: true, jobs: true },
 ): Promise<ApiResult<Statistics>> {
   if (interval === undefined && !windows.includes(window)) {
     return {
@@ -1133,19 +1134,25 @@ export async function statistics(
     get<StatisticsPage>("/statistics/runs", {
       query: { ...filters, limit: pageSize },
     }),
-    stateStatistics(
-      workflow === undefined ? "/statistics/runs" : "/statistics/jobs",
-      { ...filters, groupBy: workflow === undefined ? "workflow" : "step" },
-    ),
-    usageStatistics(filters),
-    usageStatistics({ ...filters, groupBy: "model" }),
-    usageStatistics({ ...filters, groupBy: "workflow" }),
+    workflow !== undefined && !include.jobs
+      ? undefined
+      : stateStatistics(
+          workflow === undefined ? "/statistics/runs" : "/statistics/jobs",
+          { ...filters, groupBy: workflow === undefined ? "workflow" : "step" },
+        ),
+    include.usage ? usageStatistics(filters) : undefined,
+    include.usage
+      ? usageStatistics({ ...filters, groupBy: "model" })
+      : undefined,
+    include.usage
+      ? usageStatistics({ ...filters, groupBy: "workflow" })
+      : undefined,
   ]);
   if (!runs.ok) return runs;
-  if (!grouped.ok) return grouped;
-  if (!usage.ok) return usage;
-  if (!byModel.ok) return byModel;
-  if (!byWorkflow.ok) return byWorkflow;
+  if (grouped && !grouped.ok) return grouped;
+  if (usage && !usage.ok) return usage;
+  if (byModel && !byModel.ok) return byModel;
+  if (byWorkflow && !byWorkflow.ok) return byWorkflow;
 
   return {
     ok: true,
@@ -1155,17 +1162,17 @@ export async function statistics(
       workflow,
       runs: runs.value.items,
       elementCount: runs.value.elementCount,
-      perWorkflow: workflow === undefined ? grouped.value : undefined,
-      perStep: workflow === undefined ? undefined : grouped.value,
-      usage: usage.value[0]?.usage ?? {
+      perWorkflow: workflow === undefined ? grouped?.value : undefined,
+      perStep: workflow === undefined ? undefined : grouped?.value,
+      usage: usage?.value[0]?.usage ?? {
         counts: {},
         costs: {},
         lines: [],
         tokens: "0",
         unpricedTokens: "0",
       },
-      byModel: byModel.value,
-      byWorkflow: byWorkflow.value,
+      byModel: byModel?.value ?? [],
+      byWorkflow: byWorkflow?.value ?? [],
     },
   };
 }
