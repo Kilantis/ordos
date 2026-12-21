@@ -16,8 +16,16 @@ import type { KnowledgeCitation } from "./pages/knowledge-entry";
 import { KnowledgeEntryPage } from "./pages/knowledge-entry";
 import type { MemoryCitation } from "./pages/memory";
 import { MemoryPage, NewMemory } from "./pages/memory";
-import type { KnowledgeFilters, KnowledgeLocation } from "./api/knowledge";
-import type { MemoryFilters, MemoryLocation } from "./api/memories";
+import {
+  knowledgeIndexOperation,
+  type KnowledgeFilters,
+  type KnowledgeLocation,
+} from "./api/knowledge";
+import {
+  memoryIndexOperation,
+  type MemoryFilters,
+  type MemoryLocation,
+} from "./api/memories";
 import { decodeBase64Url } from "./api/base64url";
 import { MySessions } from "./pages/sessions";
 import { CliLogin } from "./pages/cli-login";
@@ -160,8 +168,9 @@ const mySessions = createRoute({
   path: "/sessions",
   component: MySessions,
   staticData: {
+    access: "list-own-sessions",
     heading: () => messages[currentLanguage()].mySessions,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const dashboard = createRoute({
@@ -171,8 +180,9 @@ const dashboard = createRoute({
   // Store the period and workflow filter in the URL.
   validateSearch: readDashboardSelection,
   staticData: {
+    access: "query-run-statistics",
     heading: () => messages[currentLanguage()].dashboard,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const runs = createRoute({
@@ -295,8 +305,9 @@ const oneAttempt = createRoute({
     );
   },
   staticData: {
+    access: "read-run-job",
     heading: () => messages[currentLanguage()].attempt,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const statistics = createRoute({
@@ -794,8 +805,20 @@ const administration = createRoute({
         : "overview",
   }),
   staticData: {
+    access: (search) =>
+      search.section === "search-index"
+        ? {
+            anyOf: [
+              "read-settings",
+              knowledgeIndexOperation,
+              memoryIndexOperation,
+            ],
+          }
+        : search.section === "access"
+          ? undefined
+          : "read-project-status",
     heading: () => messages[currentLanguage()].administration,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // The old ?section= URLs keep working, redirected to their child route.
@@ -915,8 +938,9 @@ const signingKeys = createRoute({
     </>
   ),
   staticData: {
+    access: "list-signing-keys",
     heading: () => messages[currentLanguage()].signingKeys,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 function NotFound(): ReactElement {

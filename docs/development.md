@@ -183,6 +183,8 @@ permission names of its own (`ui/src/shell/permissions.ts`):
   of its main read, at least one of several (`anyOf`), or a choice from its
   search parameters. The navigation offers the page and the page opens only
   when the access is allowed; otherwise the page shows a refusal.
+  `router-access.test.ts` fails when an application page declares none,
+  except memories and knowledge.
 - A control is shown when the caller may call the operation it triggers.
 - A section that needs another read is left out when that read is refused.
 - A form that needs a read to be filled in, such as the roles to choose from,

@@ -18,6 +18,8 @@ test("section navigation keeps its hierarchy and compact sections open their lin
   ]) {
     expect(within(navigation).getByRole("heading", { name })).toBeTruthy();
   }
+  // Destinations are offered once the session's permissions are read.
+  await within(navigation).findByRole("link", { name: "Overview" });
   const dashboard = within(navigation).getByRole("button", {
     name: "Dashboard",
   });
@@ -73,7 +75,9 @@ test("section navigation keeps its hierarchy and compact sections open their lin
 test("the language menu translates the interface", async () => {
   onTestFinished(() => setLanguage("en"));
   renderPage("/");
-  await screen.findByRole("navigation", { name: "ordos navigation" });
+  await within(
+    await screen.findByRole("navigation", { name: "ordos navigation" }),
+  ).findByRole("link", { name: "Overview" });
   fireEvent.click(screen.getByRole("button", { name: "Language: English" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Français" }));
   const navigation = screen.getByRole("navigation", {
