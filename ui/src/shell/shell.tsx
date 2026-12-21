@@ -14,11 +14,14 @@ import {
   useMessages,
 } from "../../../design-system/src/i18n";
 import { clearPagePositions } from "../parts/pagination";
+import { AboutDialog } from "./about";
 import { Breadcrumbs } from "./breadcrumbs";
 import { ChangePasswordDrawer } from "./change-password";
 import { Navigation } from "./navigation";
 import { PageAccess } from "./page-access";
 import { ThemeSwitch } from "./theme";
+
+const buildVersion = import.meta.env.VITE_BUILD_VERSION ?? "dev";
 
 export function Shell({ children }: { children?: ReactNode }): ReactElement {
   const { pathname } = useLocation();
@@ -34,7 +37,7 @@ export function Shell({ children }: { children?: ReactNode }): ReactElement {
           breadcrumbs={<Breadcrumbs />}
           account={<AccountMenu />}
           actions={<div className="ds-page-actions page-actions" ref={setActions} />}
-          version={import.meta.env.VITE_BUILD_VERSION ?? "dev"}
+          version={buildVersion}
         >
           <div className="page">
             <PageAccess>{children}</PageAccess>
@@ -52,6 +55,7 @@ function AccountMenu(): ReactElement {
   const text = useMessages(messages);
   const [error, setError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   async function logout() {
     if (signingOut) return;
@@ -92,6 +96,11 @@ function AccountMenu(): ReactElement {
                 ]
               : []),
             {
+              key: "about",
+              label: text.about,
+              onSelect: () => setAboutOpen(true),
+            },
+            {
               key: "signout",
               label: signingOut ? text.signingOut : text.signOut,
               disabled: signingOut,
@@ -100,6 +109,14 @@ function AccountMenu(): ReactElement {
               },
             },
           ]}
+        />
+      )}
+      {aboutOpen && (
+        <AboutDialog
+          title={text.about}
+          version={buildVersion}
+          builtAt={import.meta.env.PROD ? import.meta.env.VITE_BUILD_TIME : undefined}
+          close={() => setAboutOpen(false)}
         />
       )}
       {error && <span role="alert">{error}</span>}
@@ -112,12 +129,14 @@ function AccountMenu(): ReactElement {
 
 const messages = defineMessages({
   en: {
+    about: "About ordos",
     sessions: "My sessions",
     changePassword: "Change password",
     signingOut: "Signing out…",
     signOut: "Sign out",
   },
   fr: {
+    about: "À propos d’ordos",
     sessions: "Mes sessions",
     changePassword: "Changer le mot de passe",
     signingOut: "Déconnexion…",

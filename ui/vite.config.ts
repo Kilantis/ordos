@@ -54,6 +54,7 @@ export default defineConfig({
   base: "/",
   define: {
     "import.meta.env.VITE_BUILD_VERSION": JSON.stringify(buildVersion()),
+    "import.meta.env.VITE_BUILD_TIME": JSON.stringify(new Date().toISOString()),
   },
   plugins: [react()],
   server: {
