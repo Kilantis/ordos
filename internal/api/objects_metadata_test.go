@@ -127,9 +127,9 @@ func TestObjectMetadataOverTheBudget(t *testing.T) {
 	}
 }
 
-// Labelling is its own grant: a caller who may read and replace an object's
-// bytes still needs the scope's metadata grants to read or write its labels.
-func TestObjectMetadataNeedTheirOwnPermissions(t *testing.T) {
+// An object's labels go with it: reading them requires the scope's read grant
+// and writing them its update grant.
+func TestObjectMetadataFollowTheObjectPermissions(t *testing.T) {
 	var seen metadataRecord
 	backend := metadataBackend(&seen)
 	for _, tc := range []struct {
@@ -139,10 +139,10 @@ func TestObjectMetadataNeedTheirOwnPermissions(t *testing.T) {
 		permissions []access.Permission
 		status      int
 	}{
-		{"read without the grant", http.MethodGet, "", []access.Permission{access.ProjectObjectsGet, access.ProjectObjectsUpdate}, 403},
-		{"read with the grant", http.MethodGet, "", []access.Permission{access.ProjectObjectsMetadataGet}, 200},
-		{"write without the grant", http.MethodPut, `{"metadata":{}}`, []access.Permission{access.ProjectObjectsUpdate, access.ProjectObjectsMetadataGet}, 403},
-		{"write with the grant", http.MethodPut, `{"metadata":{}}`, []access.Permission{access.ProjectObjectsMetadataUpdate}, 200},
+		{"read without the grant", http.MethodGet, "", []access.Permission{access.ProjectObjectsUpdate}, 403},
+		{"read with the grant", http.MethodGet, "", []access.Permission{access.ProjectObjectsGet}, 200},
+		{"write without the grant", http.MethodPut, `{"metadata":{}}`, []access.Permission{access.ProjectObjectsGet}, 403},
+		{"write with the grant", http.MethodPut, `{"metadata":{}}`, []access.Permission{access.ProjectObjectsUpdate}, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, _ := newTestServer(t, &testProject{authenticated: true, permissions: tc.permissions}, func(o *api.Options) { o.Objects = backend })

@@ -34,7 +34,8 @@ compatibility:
 | Resource paths | Nest resources under their owner. Collection segments are plural camelCase: `serviceAccounts`, `jobRuns`. Singletons such as `project` and `settings` have no ID segment. | [AIP-122](https://google.aip.dev/122) |
 | Standard operations | Use `list`, `get`, `create`, `update`, `delete` in permissions. GET reads a collection or resource; POST creates; PATCH updates selected fields; PUT replaces; DELETE removes. | [AIP-131–135](https://google.aip.dev/131) |
 | Optional creation on update | `allowMissing=true` permits creation at a caller-selected address. Omission requires an existing resource; version conditions still apply. | [AIP-134](https://google.aip.dev/134#create-or-update) |
-| Resource actions | Use a camelCase suffix such as `:resetPassword`, `:publish` or `:rename`. Mutating actions use POST. | [AIP-136](https://google.aip.dev/136) |
+| Resource actions | Only for what a standard operation cannot express. Use a camelCase verb suffix such as `:resetPassword`, `:publish` or `:rename`, never a standard verb such as `:update`. Mutating actions use POST. | [AIP-136](https://google.aip.dev/136) |
+| Permissions | `<resource>.<verb>`, named after the operation. Operations on the same data share a permission. Callers receive permissions through roles only. | [IAM](https://cloud.google.com/iam/docs/overview), [AIP-211](https://google.aip.dev/211) |
 | Collections | Filter and sort on the server before pagination, with a stable tie-breaker. Document limits and continuation fields. | [AIP-132](https://google.aip.dev/132) |
 | Concurrency | A caller can condition a write on the version it read. Each resource documents its ETag and conflict behavior. | [AIP-154](https://google.aip.dev/154) |
 
@@ -63,11 +64,33 @@ An AIP reference alone does not change an existing request or response contract.
 
 ## Permissions and browser requests
 
-Operator permissions are named `<resource>.<operation>`, following route nesting:
-`iam.serviceAccounts.keys.list` and `runs.activity.knowledge.get`. Different
-resource paths have separate permissions. Methods on the same path may share
-a permission, such as GET/HEAD or PUT/PATCH.
+Operator permissions are named `<resource>.<verb>`, following route nesting:
+`iam.serviceAccounts.keys.create` and `runs.jobs.logs.get`. An operation
+has its own permission, named after it:
+
+- A standard operation uses its verb: `list` and `get` for GET on a collection
+  or a resource, `create`, `update` and `delete`.
+- An action uses its own verb: `:publish` requires `<resource>.publish`.
+
+Operations share a permission when they read or change the same data, so that
+holding one without the other would serve no purpose. HEAD uses the permission
+of GET on the same path, and PUT and PATCH are both the resource's `update`.
+Reading a resource covers its metadata, revisions, export and files; changing
+its contents covers every operation that changes them, such as an import. An
+action and its inverse share the action's permission: `runs.pause` also
+resumes. Operations keep separate permissions when someone may need one
+without the other: listing and reading, as listing shows names but not
+contents, and updating, deleting and publishing a draft.
+
+An operation may require more than one permission when it acts on more than
+one thing, such as renaming an object, which also requires `delete` on it.
 Permissions are not inferred from the HTTP method.
+
+Permissions are granted through roles only, never one by one: the built-in
+`viewer`, `user` and `operator` roles group them, and a custom role groups
+any set of them (see [roles and permissions](security.md#roles-and-permissions)).
+A test checks that every route's permission is in the catalog and that every
+permission in the catalog is required by some operation.
 
 `mount` records the permission on the operation; `operatorGuard` authenticates
 and checks it before the handler runs. `mountAuthenticated` requires identity
@@ -98,23 +121,23 @@ dependency is not wired in `Options`.
 | `POST /runs` | Start a run for an element whose type and ID are [slugs](workflows.md#starting-runs-and-collecting-events). | `runs.create` |
 | `GET /runs` | Page matching runs; `endedFrom` (inclusive) and `endedTo` (exclusive) select runs by end time. Cursor is bound to filters. Listed runs omit their events: read a run for them. | `runs.list` |
 | `GET /runs/{run}` | Read current run state and result, plus a `workflow` field summarizing what the run executed: step entries in chronological order, repeated visits included, each with its jobs, their status and attempt IDs. | `runs.get` |
-| `GET /runs/{run}/events` | Page engine events oldest-first: run and step entries, transitions, job-run lifecycle, timeouts and operator pause/resume/cancel. No job output. | `runs.events.get` |
-| `GET /runs/{run}/workflow` | Read the workflow definition captured for a run. | `runs.workflow.get` |
-| `GET /runs/{run}/input` | Read the incoming trigger events admitted to the run, each with its object attachments. Mounted only when Objects is configured. | `runs.input.get` |
+| `GET /runs/{run}/events` | Page engine events oldest-first: run and step entries, transitions, job-run lifecycle, timeouts and operator pause/resume/cancel. No job output. | `runs.get` |
+| `GET /runs/{run}/workflow` | Read the workflow definition captured for a run. | `runs.get` |
+| `GET /runs/{run}/input` | Read the incoming trigger events admitted to the run, each with its object attachments. Mounted only when Objects is configured. | `runs.get` |
 | `POST /runs/{run}:stop` | Cancel an unfinished run. | `runs.stop` |
 | `POST /runs/{run}:pause` | Pause progression; active jobs finish. | `runs.pause` |
-| `POST /runs/{run}:resume` | Resume a paused run. | `runs.resume` |
+| `POST /runs/{run}:resume` | Resume a paused run. | `runs.pause` |
 | `DELETE /runs/{run}/activity` | Forget a run's recorded object, knowledge and memory attribution only (catalog, blobs, knowledge entries, memories and the run itself are untouched). Mounted only when Objects is configured. | `runs.activity.delete` |
-| `POST /runs/{run}/steps/{step}:stop` | Stop a step's jobs and suppress retries. | `runs.steps.stop` |
-| `GET /runs/{run}/activity` | List operations across objects, knowledge and memories. Filter by resource, scope, jobRunId, stepEntry, direction, key or q. Object filters also include namespace, prefix, operation and groupId; entryId selects one knowledge entry or memory. Each item includes operation data and retained version references. | `runs.activity.list` |
-| `GET /runs/{run}/activity/knowledge/{id}/revisions/{revision}` | Read retained knowledge entry content and metadata as JSON. | `runs.activity.knowledge.get` |
-| `GET /runs/{run}/activity/memories/{id}/revisions/{revision}` | Read retained memory content and metadata as JSON. | `runs.activity.memories.get` |
-| `GET /runs/{run}/activity/objects/{id}/revisions/{revision}` | Download retained bytes. Supports offset, length and If-Match. | `runs.activity.objects.get` |
-| `GET /runs/{run}/activity/objects/{id}/revisions/{revision}/metadata` | Read the retained object's metadata as JSON. | `runs.activity.objects.metadata.get` |
-| `GET /runs/{run}/jobs` | Page every job execution of the run, flat, in true execution order: loops and re-entries repeat the same step and job name, and each entry carries its own execution ID, step entry, attempt number and usage summary. | `runs.jobs.list` |
-| `GET /runs/{run}/jobs/{job}` | Read one job execution's captured instructions and usage summary. Requires the optional Executions dependency. | `runs.jobs.get` |
+| `POST /runs/{run}/steps/{step}:stop` | Stop a step's jobs and suppress retries. | `runs.stop` |
+| `GET /runs/{run}/activity` | List operations across objects, knowledge and memories. Filter by resource, scope, jobRunId, stepEntry, direction, key or q. Object filters also include namespace, prefix, operation and groupId; entryId selects one knowledge entry or memory. Each item includes operation data and retained version references. | `runs.activity.get` |
+| `GET /runs/{run}/activity/knowledge/{id}/revisions/{revision}` | Read retained knowledge entry content and metadata as JSON. | `runs.activity.get` |
+| `GET /runs/{run}/activity/memories/{id}/revisions/{revision}` | Read retained memory content and metadata as JSON. | `runs.activity.get` |
+| `GET /runs/{run}/activity/objects/{id}/revisions/{revision}` | Download retained bytes. Supports offset, length and If-Match. | `runs.activity.get` |
+| `GET /runs/{run}/activity/objects/{id}/revisions/{revision}/metadata` | Read the retained object's metadata as JSON. | `runs.activity.get` |
+| `GET /runs/{run}/jobs` | Page every job execution of the run, flat, in true execution order: loops and re-entries repeat the same step and job name, and each entry carries its own execution ID, step entry, attempt number and usage summary. | `runs.get` |
+| `GET /runs/{run}/jobs/{job}` | Read one job execution's captured instructions and usage summary. Requires the optional Executions dependency. | `runs.get` |
 | `GET /runs/{run}/jobs/{job}/logs` | Page job output by record offset. | `runs.jobs.logs.get` |
-| `GET /runs/{run}/jobs/{job}/usage` | Page the raw incremental usage reports in arrival order, which are not the summary embedded in the job execution. | `runs.jobs.usage.get` |
+| `GET /runs/{run}/jobs/{job}/usage` | Page the raw incremental usage reports in arrival order, which are not the summary embedded in the job execution. | `runs.get` |
 
 A job execution belongs to exactly one run: naming it under another run answers
 404 rather than reading across runs.
@@ -124,7 +147,7 @@ A job execution belongs to exactly one run: naming it under another run answers
 | Route | Purpose | Permission |
 |---|---|---|
 | `POST /workflows/{workflow}:pause` | Pause a workflow; active jobs finish. | `workflows.pause` |
-| `POST /workflows/{workflow}:resume` | Resume a paused workflow. | `workflows.resume` |
+| `POST /workflows/{workflow}:resume` | Resume a paused workflow. | `workflows.pause` |
 | `POST /workflows/{workflow}:stop` | Cancel all unfinished runs of the workflow. | `workflows.stop` |
 | `GET /definitions` | Read all published workflows, triggers, variables, project prompts, context and element declarations together. | `definitions.get` |
 | `GET /definitions/versions` | Page the [definitions versions](#definitions-versions), most recent first, without their definitions. | `definitions.versions.list` |
@@ -132,25 +155,25 @@ A job execution belongs to exactly one run: naming it under another run answers
 | `GET /definitions/versions/{version}:export` | Download the version as a [definitions folder](formats.md#definitions-folders) ZIP archive, `project-v<version>.zip`, with its assets. With `assetsOnly=true`, the archive, `project-v<version>-assets.zip`, holds only the assets, those whose keys start with `prefix` when given; importing it without `replace` changes only those assets. | `definitions.versions.get` |
 | `GET /definitions/versions/{version}/assets/objects` | Page the [assets of a version](#definitions-assets) by prefix, like `/assets/objects`. | `definitions.versions.get` |
 | `HEAD`/`GET /definitions/versions/{version}/assets/objects/{key}` | Read one asset of a version. Versions are read-only. | `definitions.versions.get` |
-| `GET /definitions/workflows` | List published workflow definitions. `summary=true` returns each with its name and description only, empty steps and jobs and no settings. | `definitions.workflows.list` |
-| `GET /definitions/workflows/{workflow}` | Read one published workflow definition. | `definitions.workflows.get` |
-| `GET /definitions/triggers` | List published trigger definitions. | `definitions.triggers.list` |
-| `GET /definitions/triggers/{id}` | Read one published trigger definition. | `definitions.triggers.get` |
+| `GET /definitions/workflows` | List published workflow definitions. `summary=true` returns each with its name and description only, empty steps and jobs and no settings. | `definitions.get` |
+| `GET /definitions/workflows/{workflow}` | Read one published workflow definition. | `definitions.get` |
+| `GET /definitions/triggers` | List published trigger definitions. | `definitions.get` |
+| `GET /definitions/triggers/{id}` | Read one published trigger definition. | `definitions.get` |
 | `POST /definitions/drafts` | Create a draft from a published version; see [drafts](#drafts). | `definitions.drafts.create` |
 | `GET /definitions/drafts` | List the drafts without their definitions, the most recently saved first. | `definitions.drafts.list` |
-| `PUT /definitions/drafts/{id}/presence` | Signal that a tab works on this draft; see [draft presence](#draft-presence). | `definitions.drafts.presence.update` |
-| `GET /definitions/drafts/{id}/presence` | List the tabs working on this draft, by identity. | `definitions.drafts.presence.list` |
+| `PUT /definitions/drafts/{id}/presence` | Signal that a tab works on this draft; see [draft presence](#draft-presence). | `definitions.drafts.update` |
+| `GET /definitions/drafts/{id}/presence` | List the tabs working on this draft, by identity. | `definitions.drafts.get` |
 | `GET /definitions/drafts/{id}` | Read a draft by ID. | `definitions.drafts.get` |
-| `GET /definitions/drafts/{id}/revisions/{revision}` | Read a saved draft version. | `definitions.drafts.revisions.get` |
 | `PUT /definitions/drafts/{id}` | Replace draft contents using the last read `etag`; stale writes return 409. | `definitions.drafts.update` |
+| `PATCH /definitions/drafts/{id}` | Set or remove some workflows, triggers, variables, project prompts or element declarations, by name, and leave the others; see [patching a draft](#patching-a-draft). | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:import?etag=…` | Import a definitions folder archive: upload its assets into the draft's assets, then save its definitions in that draft version. `replace=true` removes the definitions, variables, project prompts, context, element declarations and draft assets absent from the archive. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:restore` | Replace the definitions and assets of the draft revision named by `etag` in the body with those of `version`, as a new revision. The draft keeps the version it started from, so publishing it brings `version` back. Nothing is published. | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:update` | Bring the draft up to the current version; see [updating a draft](#updating-a-draft). | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:rebase` | Bring the draft up to the current version; see [rebasing a draft](#rebasing-a-draft). | `definitions.drafts.update` |
 | `GET /definitions/drafts/{id}:export` | Download the draft as a definitions folder ZIP archive, `project-draft.zip`, with its assets; `assetsOnly` and `prefix` narrow it to assets as for a version. | `definitions.drafts.get` |
 | `GET /definitions/drafts/{id}/assets/objects` | Page the draft's assets by prefix, like `/assets/objects`. | `definitions.drafts.get` |
 | `HEAD`/`GET /definitions/drafts/{id}/assets/objects/{key}` | Read one draft asset. | `definitions.drafts.get` |
 | `PUT`/`DELETE /definitions/drafts/{id}/assets/objects/{key}`, `POST …/{key}:rename` | Create, replace, delete or rename a draft asset, with the conditions of `/assets/objects`. | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. | `definitions.drafts.validate` |
+| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:publish?etag=…` | Publish exactly the saved draft revision; a stale revision returns 409, and so does a draft that started from another version than the current one unless the body sets `asIs`. Consumes the draft, leaves the other drafts, and records a definitions version, with optional metadata in the body; the response describes that version: `version`, `publishedAt`, `author`, `name` and `metadata`. | `definitions.drafts.publish` |
 | `DELETE /definitions/drafts/{id}` | Discard a draft. | `definitions.drafts.delete` |
 
@@ -161,9 +184,9 @@ A job execution belongs to exactly one run: naming it under another run answers
 | `POST /hooks/...` | Public webhook receiver; path suffix is per-trigger configured. Own auth realm outside operator/job guards, kept under `/api/v1` for consistency. | (hook auth) |
 | `GET /project/status` | Admission state and execution counts. | `project.get` |
 | `POST /project:standby` | Stop admitting new work (`force` also stops active work). | `project.standby` |
-| `POST /project:resume` | Resume admission. | `project.resume` |
+| `POST /project:resume` | Resume admission. | `project.standby` |
 | `POST /project:selftest` | Start an installation check; runs asynchronously. | `project.selftest` |
-| `GET /project/selftest` | Read the latest installation check report. | `project.selftest.get` |
+| `GET /project/selftest` | Read the latest installation check report. | `project.get` |
 
 #### Drafts
 
@@ -201,18 +224,18 @@ another publication. Publishing it returns 409 with the versions in `args`:
 ```json
 {
   "errorCode": "CONFLICT",
-  "message": "draft started from version 12 and the current version is 14: update it from version 14 or publish it as it is",
+  "message": "draft started from version 12 and the current version is 14: rebase it on version 14 or publish it as it is",
   "args": {"baseVersion": "12", "currentVersion": "14"}
 }
 ```
 
-Either [update it](#updating-a-draft) first, or publish it with
+Either [rebase it](#rebasing-a-draft) first, or publish it with
 `{"asIs": true}` in the body: its contents then replace the current version's,
 which undoes the changes published since its `baseVersion`.
 
-#### Updating a draft
+#### Rebasing a draft
 
-`POST /definitions/drafts/{id}:update` with `{"etag": "…"}` merges changes
+`POST /definitions/drafts/{id}:rebase` with `{"etag": "…"}` merges changes
 published since the draft's `baseVersion`:
 
 - Objects merge field by field; jobs, prompts, triggers and variables match by key.
@@ -277,9 +300,29 @@ revision has none:
 ```
 
 Never fetch a fresh ETag merely to overwrite an edit conflict. Reconcile the
-definitions instead: read the revision the edit started from
-(`GET /definitions/drafts/{id}/revisions/{revision}`) and the current draft,
-merge, then save with the current `etag`.
+definitions instead: read the current draft, merge the edit into it, then save
+with the current `etag`. A `PATCH` that names only the definitions an edit
+changed leaves the others to whoever changed them.
+
+#### Patching a draft
+
+`PATCH /definitions/drafts/{id}` takes the `etag` read with the draft and a
+`definitions` object. In its `workflows`, `triggers`, `variables`, `prompts`
+and `elements` maps, an entry sets the definition of that name and a `null`
+entry removes it; names absent from the maps are left as they are. `context`,
+when present, replaces the project context; an empty list removes it. The
+change applies to the revision `etag` names: a stale `etag` returns 409 like a
+save, and unknown fields return 422.
+
+```json
+{
+  "etag": "7",
+  "definitions": {
+    "workflows": {"release": {"steps": [{"name": "ship"}]}},
+    "variables": {"region": null}
+  }
+}
+```
 
 An import sends a [definitions folder](formats.md#definitions-folders) as the request
 body, a ZIP or gzip-compressed tar archive, with the draft's `etag` as a query
@@ -311,10 +354,9 @@ its files. The response lists the workflow and trigger IDs `created`,
 `removedAssets`, and the draft's `etag` and `revision` after the import, to
 publish that version.
 
-Draft revisions start at 1 and remain readable while the draft exists, with
-the draft's current name and `baseVersion`. Publishing or discarding a draft
-removes its revisions; definitions versions, published workflow snapshots and
-run history are independent.
+Draft revisions start at 1 and number each saved change. Publishing or
+discarding a draft removes its revisions; definitions versions, published
+workflow snapshots and run history are independent.
 
 #### Definitions assets
 
@@ -363,8 +405,8 @@ longer listed, which tolerates one missed signal.
 
 The server keeps presence in memory: a restart forgets it until the next
 signals. It keeps at most 256 tabs; a new tab beyond that replaces the tab with
-the oldest signal. The built-in roles that can save the draft hold both
-presence permissions.
+the oldest signal. Signalling requires `definitions.drafts.update` and listing
+`definitions.drafts.get`.
 
 #### Definitions versions
 
@@ -503,9 +545,9 @@ to read current content.
 | `GET /memories/{id}/revisions/{revision}` | `memories.revisions.get` | Retained metadata and a content page |
 | `POST /objects:search` | `objects.search` | Current objects across scopes, paginated on the server |
 | `GET /objects/{id}` | `objects.get` | Current file bytes |
-| `GET /objects/{id}/metadata` | `objects.metadata.get` | Current object metadata |
-| `GET /objects/{id}/revisions/{revision}` | `objects.revisions.get` | Retained file bytes |
-| `GET /objects/{id}/revisions/{revision}/metadata` | `objects.revisions.metadata.get` | Retained object metadata |
+| `GET /objects/{id}/metadata` | `objects.get` | Current object metadata |
+| `GET /objects/{id}/revisions/{revision}` | `objects.get` | Retained file bytes |
+| `GET /objects/{id}/revisions/{revision}/metadata` | `objects.get` | Retained object metadata |
 
 Each permission alone authorizes its route. Search does not grant content access;
 revision access does not require the current-read permission. Global historical
@@ -537,10 +579,10 @@ arbitrary UTF-8 (see [objects.md](objects.md#object-keys-and-listing)).
 | `GET /{scope}/objects/{key}` | Download object content plus `ETag`/`X-Object-Size`/`X-Object-Kind` as response headers. `HEAD` on the same path returns those headers alone, no body. | `{scope}.objects.get` |
 | `PUT /{scope}/objects/{key}` | Create or replace (see conditions below). `?allowMissing=true` is required to create; without it, a PUT to an absent key 404s. | `{scope}.objects.update` |
 | `DELETE /{scope}/objects/{key}` | Delete an object (`If-Match` or `force` required). | `{scope}.objects.delete` |
-| `POST /{scope}/objects/{key}:rename` | Point a free key at the object's bytes and remove the old key, in one transaction. The body carries the new key raw, not base64url. The content-addressed blob never moves, so the ETag, the content and the run activity's attribution survive the rename; an occupied destination is refused with 412, and `If-Match` makes the rename conditional. Also checks the scope's `objects.delete`, since the old key is removed. | `{scope}.objects.rename` |
-| `GET /{scope}/objects/{key}/metadata` | Read the object's labels: the answer is the object, with `metadata` filled. | `{scope}.objects.metadata.get` |
-| `PUT /{scope}/objects/{key}/metadata` | Replace the whole set of labels; `{"metadata":{…}}`. Labels the body leaves out are dropped. | `{scope}.objects.metadata.update` |
-| `PATCH /{scope}/objects/{key}/metadata` | Merge labels: `{"metadata":{…},"remove":[…]}` sets what it names, drops what it lists and leaves the rest alone. Naming one label in both is refused. | `{scope}.objects.metadata.update` |
+| `POST /{scope}/objects/{key}:rename` | Point a free key at the object's bytes and remove the old key, in one transaction. The body carries the new key raw, not base64url. The content-addressed blob never moves, so the ETag, the content and the run activity's attribution survive the rename; an occupied destination is refused with 412, and `If-Match` makes the rename conditional. Also checks the scope's `objects.delete`, since the old key is removed. | `{scope}.objects.update` |
+| `GET /{scope}/objects/{key}/metadata` | Read the object's labels: the answer is the object, with `metadata` filled. | `{scope}.objects.get` |
+| `PUT /{scope}/objects/{key}/metadata` | Replace the whole set of labels; `{"metadata":{…}}`. Labels the body leaves out are dropped. | `{scope}.objects.update` |
+| `PATCH /{scope}/objects/{key}/metadata` | Merge labels: `{"metadata":{…},"remove":[…]}` sets what it names, drops what it lists and leaves the rest alone. Naming one label in both is refused. | `{scope}.objects.update` |
 
 Objects return bytes at their resource address and JSON attributes at
 `/metadata`. Knowledge entries and memories already return JSON metadata and content
@@ -581,7 +623,7 @@ behavior is in [Element status](workflows.md#element-status) and
 | `GET /elements` | List element records, latest activity first. `status` (`open` or `closed`, omitted for both), `elementType`, `elementId` and `search` (substring of `type/id` or title) filter the records; `workflow`, repeated `state`, `from` and `to` select elements with at least one matching run. | `elements.list` |
 | `GET /elements/{type}/{id}` | Read an element: its list row with status, status author and note, `closedAt`, tokens, compute time and the counters its type declares. The parent resource for its `objects`/`knowledge`/`memories`. | `elements.get` |
 | `PATCH /elements/{type}/{id}` | Set `title`, `link` or both; an omitted field is left as it is, empty text clears it. | `elements.update` |
-| `POST /elements/{type}/{id}:close`, `:open` | Close or reopen it with an optional `note`. Setting the current status changes nothing. | `elements.close` / `elements.open` |
+| `POST /elements/{type}/{id}:close`, `:open` | Close or reopen it with an optional `note`. Setting the current status changes nothing. | `elements.close` |
 | `GET /elements/{type}/{id}/statuses` | Read its status changes, newest first, with author, time and note. | `elements.get` |
 | `GET /elements/{type}/{id}/entries` | Read its tracking: the sections its type declares, in order, each with the entries triggers watching it, and its entries in creation order, with the triggers watching each by key. | `elements.entries.list` |
 | `PUT /elements/{type}/{id}/entries/{key}` | Create an entry, which requires `title`, or change the fields the body names: an absent field is left as it is, `null` clears it. A section the element type does not declare is accepted with a `warnings` item. | `elements.entries.update` |
@@ -633,14 +675,14 @@ characters; details, notes and comments at most 500. An element holds at most
 | `DELETE /iam/users/{id}`, `/iam/serviceAccounts/{id}` | Delete an identity. | `iam.users.delete` / `iam.serviceAccounts.delete` |
 | `GET /iam/users/{id}/sessions`, `/iam/serviceAccounts/{id}/sessions` | List an identity's sessions. | `iam.users.sessions.list` / `iam.serviceAccounts.sessions.list` |
 | `DELETE .../{id}/sessions/{session}` | Revoke one session. | `iam.users.sessions.revoke` / `iam.serviceAccounts.sessions.revoke` |
-| `GET /iam/serviceAccounts/{id}/keys` | List a service account's public keys. | `iam.serviceAccounts.keys.list` |
-| `GET .../keys/{key}` | Read the public key. | `iam.serviceAccounts.keys.get` |
+| `GET /iam/serviceAccounts/{id}/keys` | List a service account's public keys. | `iam.serviceAccounts.get` |
+| `GET .../keys/{key}` | Read the public key. | `iam.serviceAccounts.get` |
 | `POST .../keys` | Register or generate a key; server assigns its ID. | `iam.serviceAccounts.keys.create` |
 | `DELETE .../keys/{key}` | Revoke the key and its sessions. | `iam.serviceAccounts.keys.delete` |
 | `GET /iam/bindings` | List assignments, with principal/role filters. | `iam.bindings.list` |
-| `PUT /iam/bindings` | Replace all assignments with `If-Match`. | `iam.bindings.replaceAll` |
-| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/principals/{principal}` | Read, replace, grant/revoke or clear a principal's roles. | `iam.bindings.principals.get`/`update`/`delete` |
-| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/roles/{role}` | Read, replace, grant/revoke or clear a role's principals. | `iam.bindings.roles.get`/`update`/`delete` |
+| `PUT /iam/bindings` | Replace all assignments with `If-Match`. | `iam.bindings.update` |
+| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/principals/{principal}` | Read, replace, grant/revoke or clear a principal's roles. | `iam.bindings.get`/`update`/`delete` |
+| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/roles/{role}` | Read, replace, grant/revoke or clear a role's principals. | `iam.bindings.get`/`update`/`delete` |
 | `GET /federations`, `/federations/{id}` | List/read configured incoming federations. | `federations.list` / `.get` |
 | `POST`/`PUT`/`DELETE /federations...` | Create/update/delete a federation. | `federations.create`/`update`/`delete` |
 | `POST /auth/cli/device`, `/exchange`, `/refresh` | CLI device authorization flow. | public |

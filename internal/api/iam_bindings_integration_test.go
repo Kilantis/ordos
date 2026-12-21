@@ -49,7 +49,7 @@ func TestPrincipalBindingsPreconditions(t *testing.T) {
 
 func TestBindingsPermissionViews(t *testing.T) {
 	_, identities := authenticationAPI(t)
-	server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, permissions: []access.Permission{access.IAMBindingsRolesUpdate}}, func(o *api.Options) { o.IAMBindings = identities })
+	server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, permissions: []access.Permission{access.IAMBindingsUpdate}}, func(o *api.Options) { o.IAMBindings = identities })
 	for _, path := range []string{"/iam/bindings", "/iam/bindings/principals/alice"} {
 		response := authRequest(t, server, http.MethodPut, path, `{}`, operatorHeaders())
 		if response.Code != http.StatusForbidden {

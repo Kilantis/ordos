@@ -82,34 +82,38 @@ func (s *Server) rolesError(ctx context.Context, err error) error {
 
 func permissionCatalog() []access.PermissionDescriptor {
 	descriptions := map[access.Permission]string{
-		access.ObjectsSearch:                  "Search objects across scopes.",
-		access.ObjectsGet:                     "Read an object's current content by ID.",
-		access.ObjectsMetadataGet:             "Read an object's current metadata by ID.",
-		access.ObjectsRevisionsGet:            "Read a retained object revision.",
-		access.ObjectsRevisionsMetadataGet:    "Read a retained object revision's metadata.",
-		access.KnowledgeGet:                   "Read a knowledge entry by ID across scopes.",
-		access.KnowledgeRevisionsGet:          "Read a retained knowledge entry revision across scopes.",
-		access.MemoriesGet:                    "Read a memory by ID across scopes.",
-		access.MemoriesRevisionsGet:           "Read a retained memory revision across scopes.",
-		access.RunsActivityList:               "List a run's object, knowledge entry and memory operations.",
-		access.RunsActivityObjectsGet:         "Read an object revision observed by a run.",
-		access.RunsActivityObjectsMetadataGet: "Read metadata of an object revision observed by a run.",
-		access.RunsActivityKnowledgeGet:       "Read a knowledge entry revision observed by a run.",
-		access.RunsActivityMemoriesGet:        "Read a memory revision observed by a run.",
-		access.RunsActivityDelete:             "Delete a run's recorded resource activity.",
-		access.AuditsKnowledgeGet:             "Read knowledge entry change history.",
-		access.AuditsMemoriesGet:              "Read memory change history.",
-		access.AuditsSecretsGet:               "Read the secret access and change journal.",
-		access.ProjectStandby:                 "Stop accepting new work.",
-		access.ProjectResume:                  "Resume accepting work.",
-		access.ProjectSelftest:                "Run installation checks.",
-		access.RunsCreate:                     "Start a workflow run for an element.",
-		access.RunsJobsLogsGet:                "Read a job execution's output, live or archived.",
-		access.TriggersCallsList:              "List received trigger calls.",
-		access.TriggersCallsGet:               "Read a received trigger call's full details, including its body and headers.",
+		access.ObjectsSearch:          "Search objects across scopes.",
+		access.ObjectsGet:             "Read an object by ID, with its metadata and retained revisions.",
+		access.KnowledgeGet:           "Read a knowledge entry by ID across scopes.",
+		access.KnowledgeRevisionsGet:  "Read a retained knowledge entry revision across scopes.",
+		access.MemoriesGet:            "Read a memory by ID across scopes.",
+		access.MemoriesRevisionsGet:   "Read a retained memory revision across scopes.",
+		access.RunsGet:                "Read a run with its events, workflow, input and job executions.",
+		access.RunsStop:               "Stop a run or its current step.",
+		access.RunsPause:              "Pause and resume a run.",
+		access.RunsActivityGet:        "List a run's object, knowledge entry and memory operations and read the revisions it observed.",
+		access.RunsActivityDelete:     "Delete a run's recorded resource activity.",
+		access.WorkflowsPause:         "Pause and resume a workflow.",
+		access.AuditsKnowledgeGet:     "Read knowledge entry change history.",
+		access.AuditsMemoriesGet:      "Read memory change history.",
+		access.AuditsSecretsGet:       "Read the secret access and change journal.",
+		access.ProjectGet:             "Read the project status and the latest installation check.",
+		access.ProjectStandby:         "Stop accepting new work and resume accepting it.",
+		access.ProjectSelftest:        "Run installation checks.",
+		access.RunsCreate:             "Start a workflow run for an element.",
+		access.RunsJobsLogsGet:        "Read a job execution's output, live or archived.",
+		access.TriggersCallsList:      "List received trigger calls.",
+		access.TriggersCallsGet:       "Read a received trigger call's full details, including its body and headers.",
+		access.ElementsGet:            "Read an element with its statuses.",
+		access.ElementsClose:          "Close and reopen an element.",
+		access.DefinitionsGet:         "Read the published workflows and triggers.",
+		access.DefinitionsVersionsGet: "Read a definitions version with its assets and export.",
+		access.DefinitionsDraftsGet:   "Read a draft with its assets, its export and the tabs working on it.",
+		access.DefinitionsDraftsUpdate: "Change a draft: save, import, restore, rebase, validate, write its assets " +
+			"and signal work on it.",
 
 		access.AssetsObjectsGet:    "Read an asset object's content and metadata.",
-		access.AssetsObjectsUpdate: "Create or replace an asset object.",
+		access.AssetsObjectsUpdate: "Create or replace an asset object, or change its metadata.",
 
 		access.IAMUsersGet:            "Read a user.",
 		access.IAMUsersList:           "List users.",
@@ -120,27 +124,19 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.IAMUsersSessionsList:   "List a user's sessions.",
 		access.IAMUsersSessionsRevoke: "Revoke a user's session.",
 
-		access.IAMServiceAccountsGet:            "Read a service account.",
+		access.IAMServiceAccountsGet:            "Read a service account with its public keys.",
 		access.IAMServiceAccountsList:           "List service accounts.",
 		access.IAMServiceAccountsCreate:         "Create a service account.",
 		access.IAMServiceAccountsUpdate:         "Update a service account's name or whether it is enabled.",
 		access.IAMServiceAccountsDelete:         "Delete a service account.",
 		access.IAMServiceAccountsSessionsList:   "List a service account's sessions.",
 		access.IAMServiceAccountsSessionsRevoke: "Revoke a service account's session.",
+		access.IAMServiceAccountsKeysCreate:     "Register or generate a service account key.",
+		access.IAMServiceAccountsKeysDelete:     "Delete a service account key.",
 
-		access.IAMServiceAccountsKeysList:   "List a service account's public keys.",
-		access.IAMServiceAccountsKeysCreate: "Register or generate a service account key.",
-		access.IAMServiceAccountsKeysDelete: "Delete a service account key.",
-		access.IAMServiceAccountsKeysGet:    "Read a service account public key.",
-
-		access.IAMBindingsList:             "List role assignments.",
-		access.IAMBindingsReplaceAll:       "Replace all role assignments.",
-		access.IAMBindingsPrincipalsGet:    "Read a principal's roles.",
-		access.IAMBindingsPrincipalsUpdate: "Grant or revoke a principal's roles.",
-		access.IAMBindingsPrincipalsDelete: "Revoke all roles from a principal.",
-		access.IAMBindingsRolesGet:         "List a role's principals.",
-		access.IAMBindingsRolesUpdate:      "Grant or revoke a role for principals.",
-		access.IAMBindingsRolesDelete:      "Revoke a role from every principal.",
+		access.IAMBindingsList:   "List role assignments.",
+		access.IAMBindingsGet:    "Read the roles of a principal or the principals of a role.",
+		access.IAMBindingsUpdate: "Grant, revoke or replace role assignments.",
 
 		access.IAMRolesUpdate: "Create or replace a custom role.",
 		access.IAMRolesDelete: "Delete a custom role.",
@@ -169,7 +165,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 
 // splitPermission separates a dotted permission into the resource it acts on
 // and its action: the action is the final segment, so sub-resource levels
-// ("iam.serviceAccounts.keys" of "iam.serviceAccounts.keys.list") stay with
+// ("iam.serviceAccounts.keys" of "iam.serviceAccounts.keys.create") stay with
 // the resource.
 func splitPermission(permission access.Permission) (resource, verb string) {
 	separator := strings.LastIndexByte(string(permission), '.')

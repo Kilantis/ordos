@@ -28,7 +28,7 @@ func (p *corpusPort) OpenKnowledge(ctx context.Context, caller access.Caller, jo
 			has(access.ProjectKnowledgePassagesGet) || has(access.ElementsKnowledgePassagesGet) || has(access.RunsKnowledgePassagesGet) || has(access.WorkflowsKnowledgePassagesGet) ||
 			has(access.ProjectKnowledgeRevisionsGet) || has(access.ElementsKnowledgeRevisionsGet) || has(access.RunsKnowledgeRevisionsGet) || has(access.WorkflowsKnowledgeRevisionsGet) ||
 			has(access.KnowledgeLookup) || has(access.KnowledgeSearch) ||
-			has(access.RunsActivityList) || has(access.RunsActivityKnowledgeGet)
+			has(access.RunsActivityGet)
 		canList := has(access.ProjectKnowledgeList) || has(access.ElementsKnowledgeList) || has(access.RunsKnowledgeList) || has(access.WorkflowsKnowledgeList) ||
 			has(access.IndexesKnowledgeGet)
 		canDelete := has(access.ProjectKnowledgeDelete) || has(access.ElementsKnowledgeDelete) || has(access.RunsKnowledgeDelete) || has(access.WorkflowsKnowledgeDelete)

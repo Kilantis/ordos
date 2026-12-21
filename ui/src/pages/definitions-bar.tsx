@@ -496,7 +496,7 @@ export function DefinitionsBar({
         : undefined;
   const updateReason = pending
     ? text.saveFirstUpdate
-    : !can("save-definitions-draft")
+    : !can("rebase-definitions-draft")
       ? text.noEditRight
       : undefined;
   // The page's edits, which the bar saves or cancels.

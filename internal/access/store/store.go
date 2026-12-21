@@ -213,7 +213,7 @@ func (s *Store) canManageIdentitiesTx(ctx context.Context, tx *sql.Tx, roles []a
 	}
 	for _, permission := range permissions {
 		switch permission {
-		case access.IAMBindingsReplaceAll, access.IAMBindingsPrincipalsUpdate, access.IAMBindingsRolesUpdate:
+		case access.IAMBindingsUpdate:
 			return true, nil
 		}
 	}

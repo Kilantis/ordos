@@ -179,14 +179,14 @@ test("upload without a selected file is disabled and explains an attempted submi
 });
 
 test("rename needs the delete grant, sends the observed version and keeps the conflict visible", async () => {
-  page(["project.objects.list", "project.objects.rename"]);
+  page(["project.objects.list", "project.objects.update"]);
   await screen.findByRole("button", { name: "toto" });
   fireEvent.click(screen.getByRole("button", { name: "Actions for toto" }));
   expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
   cleanup();
   const fetch = page([
     "project.objects.list",
-    "project.objects.rename",
+    "project.objects.update",
     "project.objects.delete",
   ]);
   await chooseAction("toto", "Rename");
@@ -243,7 +243,7 @@ test("a description is shown, filtered by prefix and edited through the label ro
   cleanup();
 
   const labelling = page(
-    ["project.objects.list", "project.objects.metadata.update"],
+    ["project.objects.list", "project.objects.update"],
     [described],
   );
   await chooseAction("toto", "Describe");

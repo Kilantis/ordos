@@ -34,7 +34,7 @@ func deployFolder(ctx context.Context, c *client, out io.Writer, p *parser) erro
 	from := p.flags.Int64("from", 0, "start from published `VERSION` instead of the current version")
 	publish := p.flags.Bool("publish", false, "publish the draft once checked")
 	name := p.flags.String("name", "", "name of the new draft; the folder's name by default")
-	update := p.flags.Bool("update", false, "with --publish, first bring the draft up to the current version when it started from an earlier one")
+	rebase := p.flags.Bool("rebase", false, "with --publish, first bring the draft up to the current version when it started from an earlier one")
 	asIs := p.flags.Bool("as-is", false, "with --publish, publish a draft that started from an earlier version as it is")
 	dryRun := p.flags.Bool("dry-run", false, "show what the deployment would change, changing nothing")
 	output := p.flags.String("output", "", "with --dry-run, assemble locally into the empty or new `DIRECTORY` and contact no server")
@@ -56,10 +56,10 @@ func deployFolder(ctx context.Context, c *client, out io.Writer, p *parser) erro
 		return &mistyped{err: errors.New("--from takes a version number from 1")}
 	case (len(metadata) > 0 || *versionName != "") && !*publish:
 		return &mistyped{err: errors.New("--meta and --version-name describe a publication; they require --publish")}
-	case (*update || *asIs) && !*publish:
-		return &mistyped{err: errors.New("--update and --as-is choose how to publish; they require --publish")}
-	case *update && *asIs:
-		return &mistyped{err: errors.New("--update and --as-is exclude each other; give one")}
+	case (*rebase || *asIs) && !*publish:
+		return &mistyped{err: errors.New("--rebase and --as-is choose how to publish; they require --publish")}
+	case *rebase && *asIs:
+		return &mistyped{err: errors.New("--rebase and --as-is exclude each other; give one")}
 	}
 	if err := metadata.validate(); err != nil {
 		return err
@@ -148,7 +148,7 @@ func deployFolder(ctx context.Context, c *client, out io.Writer, p *parser) erro
 	if !*publish {
 		return writeLine(out, fmt.Sprintf("draft %s revision %d checked, not published", draft.ID, draft.Revision))
 	}
-	version, err := publishDraft(ctx, c, out, draft.ID, draft.ETag, *versionName, metadata, *update, *asIs)
+	version, err := publishDraft(ctx, c, out, draft.ID, draft.ETag, *versionName, metadata, *rebase, *asIs)
 	if err != nil {
 		return err
 	}

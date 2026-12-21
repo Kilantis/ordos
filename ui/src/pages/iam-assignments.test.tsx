@@ -74,7 +74,7 @@ function server(routes: Record<string, unknown> = {}): Call[] {
         (method === "GET" && url.pathname === "/api/v1/iam/roles"
           ? rolesFixture
           : url.pathname === "/api/v1/auth/me"
-            ? { permissions: ["iam.bindings.principals.update", "iam.bindings.principals.delete"] }
+            ? { permissions: ["iam.bindings.update", "iam.bindings.update"] }
             : undefined);
       return new Response(
         JSON.stringify(

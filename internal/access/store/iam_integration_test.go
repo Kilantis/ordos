@@ -26,7 +26,7 @@ import (
 func TestCustomRoles_CRUDAndResolution(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
-	role := access.CustomRole{Name: "release-approver", Permissions: []access.Permission{access.RunsResume, access.RunsGet}}
+	role := access.CustomRole{Name: "release-approver", Permissions: []access.Permission{access.RunsPause, access.RunsGet}}
 	if err := s.PutRole(ctx, role, true); err != nil {
 		t.Fatalf("PutRole: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestCustomRoles_CRUDAndResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !containsPermission(resolved, access.RunsResume) || containsPermission(resolved, access.ProjectStandby) {
+	if !containsPermission(resolved, access.RunsPause) || containsPermission(resolved, access.ProjectStandby) {
 		t.Fatalf("resolved permissions = %v", resolved)
 	}
 	list, err := s.ListRoles(ctx)
@@ -73,7 +73,7 @@ func TestCustomRoles_CRUDAndResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if containsPermission(resolved, access.RunsResume) {
+	if containsPermission(resolved, access.RunsPause) {
 		t.Fatalf("resolved permissions still include a dropped grant: %v", resolved)
 	}
 }
@@ -88,7 +88,7 @@ func TestCustomRoles_AllowMissing(t *testing.T) {
 	if err := s.PutRole(ctx, role, true); err != nil {
 		t.Fatalf("put with allowMissing: %v", err)
 	}
-	role.Permissions = []access.Permission{access.RunsResume}
+	role.Permissions = []access.Permission{access.RunsPause}
 	if err := s.PutRole(ctx, role, false); err != nil {
 		t.Fatalf("put to an existing role without allowMissing: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestCustomRoles_DeleteRefusesWhenReferenced(t *testing.T) {
 func TestCustomRoleKeepsLastAdministrator(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
-	if err := s.PutRole(ctx, access.CustomRole{Name: "admin-equivalent", Permissions: []access.Permission{access.IAMBindingsPrincipalsUpdate}}, true); err != nil {
+	if err := s.PutRole(ctx, access.CustomRole{Name: "admin-equivalent", Permissions: []access.Permission{access.IAMBindingsUpdate}}, true); err != nil {
 		t.Fatal(err)
 	}
 	admin := access.Identity{ID: "admin@example.com", Kind: "user", Roles: []access.Role{"admin-equivalent"}}
@@ -712,7 +712,7 @@ func TestFederationKeysAreIsolatedBetweenStores(t *testing.T) {
 
 func TestRoleEditKeepsLastAdministrator(t *testing.T) {
 	s, _ := authStore(t)
-	role := access.CustomRole{Name: "account-admin", Permissions: []access.Permission{access.IAMBindingsPrincipalsUpdate}}
+	role := access.CustomRole{Name: "account-admin", Permissions: []access.Permission{access.IAMBindingsUpdate}}
 	if err := s.PutRole(t.Context(), role, true); err != nil {
 		t.Fatal(err)
 	}

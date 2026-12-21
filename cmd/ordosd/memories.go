@@ -24,7 +24,7 @@ func (p *corpusPort) OpenMemories(ctx context.Context, caller access.Caller, job
 			has(access.ProjectMemoriesPassagesGet) || has(access.ElementsMemoriesPassagesGet) || has(access.RunsMemoriesPassagesGet) || has(access.WorkflowsMemoriesPassagesGet) ||
 			has(access.ProjectMemoriesRevisionsGet) || has(access.ElementsMemoriesRevisionsGet) || has(access.RunsMemoriesRevisionsGet) || has(access.WorkflowsMemoriesRevisionsGet) ||
 			has(access.MemoriesLookup) || has(access.MemoriesSearch) ||
-			has(access.RunsActivityList) || has(access.RunsActivityMemoriesGet)
+			has(access.RunsActivityGet)
 		canWrite := has(access.ProjectMemoriesUpdate) || has(access.ElementsMemoriesUpdate) || has(access.RunsMemoriesUpdate) || has(access.WorkflowsMemoriesUpdate)
 		canList := has(access.ProjectMemoriesList) || has(access.ElementsMemoriesList) || has(access.RunsMemoriesList) || has(access.WorkflowsMemoriesList) ||
 			has(access.IndexesMemoriesGet)

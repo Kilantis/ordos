@@ -46,7 +46,7 @@ test("read-only run details omit mutations and label their active tab panel", ()
   expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-controls")).toBe(panel.id);
 });
 
-test("pause and stop grants are independent", () => {
+test("pause and stop grants are independent, and pausing also resumes", () => {
   state.permissions = ["runs.pause"];
   state.paused = false;
   const view = render(<QueryClientProvider client={new QueryClient()}><RunPage run="run" /></QueryClientProvider>);
@@ -55,5 +55,5 @@ test("pause and stop grants are independent", () => {
   view.unmount();
   state.paused = true;
   draw();
-  expect(screen.queryByRole("button", { name: "Run actions" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Run actions" })).toBeDefined();
 });

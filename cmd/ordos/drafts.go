@@ -115,8 +115,8 @@ func onlyDraft(ctx context.Context, c *client) (string, error) {
 	return "", fmt.Errorf("%d drafts exist; name one: %s", len(drafts), strings.Join(names, ", "))
 }
 
-// updateDefinitionsDraft brings a draft up to the current version.
-func updateDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
+// rebaseDefinitionsDraft brings a draft up to the current version.
+func rebaseDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	prefer := p.flags.String("prefer", "", "settle every conflict with `mine` (the draft) or theirs (the current version)")
 	named, err := p.read(1)
 	if err != nil {
@@ -129,21 +129,21 @@ func updateDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *pa
 	if err != nil {
 		return err
 	}
-	updated, err := updateDraft(ctx, c, out, draft.ID, draft.ETag, *prefer)
+	updated, err := rebaseDraft(ctx, c, out, draft.ID, draft.ETag, *prefer)
 	if err != nil {
 		return err
 	}
 	return writeLine(out, fmt.Sprintf("draft %s revision %d starts from version %d", updated.ID, updated.Revision, updated.BaseVersion))
 }
 
-// updateDraft brings the draft read with etag up to the current version. The
+// rebaseDraft brings the draft read with etag up to the current version. The
 // conflicts are settled with prefer; without it, they are listed and refuse
-// the update.
-func updateDraft(ctx context.Context, c *client, out io.Writer, id, etag, prefer string) (api.DefinitionsDraft, error) {
+// the rebase.
+func rebaseDraft(ctx context.Context, c *client, out io.Writer, id, etag, prefer string) (api.DefinitionsDraft, error) {
 	path := draftPath(id)
-	path[len(path)-1] += ":update"
+	path[len(path)-1] += ":rebase"
 	var updated api.DefinitionsDraft
-	err := c.call(ctx, http.MethodPost, path, nil, api.DraftUpdate{ETag: etag}, &updated)
+	err := c.call(ctx, http.MethodPost, path, nil, api.DraftRebase{ETag: etag}, &updated)
 	conflicts := mergeConflicts(err)
 	if conflicts == nil {
 		return updated, err
@@ -154,17 +154,17 @@ func updateDraft(ctx context.Context, c *client, out io.Writer, id, etag, prefer
 				return updated, err
 			}
 		}
-		return updated, fmt.Errorf("the update has %d conflicts: settle them with --prefer mine or --prefer theirs, or in the interface", len(conflicts))
+		return updated, fmt.Errorf("the rebase has %d conflicts: settle them with --prefer mine or --prefer theirs, or in the interface", len(conflicts))
 	}
 	resolutions := make([]api.MergeResolution, len(conflicts))
 	for at, conflict := range conflicts {
 		resolutions[at] = api.MergeResolution{Path: conflict.Path, Take: prefer}
 	}
-	err = c.call(ctx, http.MethodPost, path, nil, api.DraftUpdate{ETag: etag, Resolutions: resolutions}, &updated)
+	err = c.call(ctx, http.MethodPost, path, nil, api.DraftRebase{ETag: etag, Resolutions: resolutions}, &updated)
 	return updated, err
 }
 
-// mergeConflicts returns the conflicts a refused update lists, nil otherwise.
+// mergeConflicts returns the conflicts a refused rebase lists, nil otherwise.
 func mergeConflicts(err error) []api.MergeConflict {
 	var failure *api.Failure
 	if !errors.As(err, &failure) || failure.ErrorCode != api.Conflict {
@@ -264,15 +264,15 @@ func checkDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *par
 func publishDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	metadata := metadataFlag{}
 	p.flags.Var(metadata, "meta", "`key=value` recorded with the published version; repeat for several keys")
-	update := p.flags.Bool("update", false, "first bring a draft that started from an earlier version up to the current one")
+	rebase := p.flags.Bool("rebase", false, "first bring a draft that started from an earlier version up to the current one")
 	asIs := p.flags.Bool("as-is", false, "publish a draft that started from an earlier version as it is, replacing the current version's contents")
 	versionName := versionNameFlag(p)
 	named, err := p.read(1)
 	if err != nil {
 		return err
 	}
-	if *update && *asIs {
-		return &mistyped{err: errors.New("--update and --as-is exclude each other; give one")}
+	if *rebase && *asIs {
+		return &mistyped{err: errors.New("--rebase and --as-is exclude each other; give one")}
 	}
 	if err := metadata.validate(); err != nil {
 		return err
@@ -284,7 +284,7 @@ func publishDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *p
 	if err != nil {
 		return err
 	}
-	version, err := publishDraft(ctx, c, out, draft.ID, draft.ETag, *versionName, metadata, *update, *asIs)
+	version, err := publishDraft(ctx, c, out, draft.ID, draft.ETag, *versionName, metadata, *rebase, *asIs)
 	if err != nil {
 		return err
 	}
@@ -293,11 +293,11 @@ func publishDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *p
 
 // publishDraft publishes the draft read with etag and returns the version it
 // recorded. A draft that started from an earlier version is updated first
-// with update, published as it is with asIs, and refused otherwise.
-func publishDraft(ctx context.Context, c *client, out io.Writer, id, etag, name string, metadata metadataFlag, update, asIs bool) (api.DefinitionsVersionSummary, error) {
+// with rebase, published as it is with asIs, and refused otherwise.
+func publishDraft(ctx context.Context, c *client, out io.Writer, id, etag, name string, metadata metadataFlag, rebase, asIs bool) (api.DefinitionsVersionSummary, error) {
 	var version api.DefinitionsVersionSummary
-	if update {
-		updated, err := updateDraft(ctx, c, out, id, etag, "")
+	if rebase {
+		updated, err := rebaseDraft(ctx, c, out, id, etag, "")
 		if err != nil {
 			return version, err
 		}
@@ -312,7 +312,7 @@ func publishDraft(ctx context.Context, c *client, out io.Writer, id, etag, name 
 	err := c.call(ctx, http.MethodPost, path, url.Values{"etag": {etag}}, publication, &version)
 	var failure *api.Failure
 	if errors.As(err, &failure) && failure.ErrorCode == api.Conflict && failure.Args["baseVersion"] != "" {
-		return version, fmt.Errorf("draft %s started from version %s and the current version is %s: publish with --update to bring it up to date first, or with --as-is to replace the current version's contents", id, failure.Args["baseVersion"], failure.Args["currentVersion"])
+		return version, fmt.Errorf("draft %s started from version %s and the current version is %s: publish with --rebase to bring it up to date first, or with --as-is to replace the current version's contents", id, failure.Args["baseVersion"], failure.Args["currentVersion"])
 	}
 	return version, err
 }

@@ -223,8 +223,8 @@ func TestCeiling_RejectsUnknownPermission(t *testing.T) {
 func TestCeiling_UsesResolvedPermissionsWhenPresent(t *testing.T) {
 	// A caller with freshly resolved Permissions (custom role grants included)
 	// is bounded by that resolved set rather than recomputed from Roles alone.
-	author := access.Caller{Roles: []access.Role{"release-approver"}, Permissions: []access.Permission{access.RunsResume}}
-	if err := access.CheckCeiling(author, []access.Permission{access.RunsResume}); err != nil {
+	author := access.Caller{Roles: []access.Role{"release-approver"}, Permissions: []access.Permission{access.RunsPause}}
+	if err := access.CheckCeiling(author, []access.Permission{access.RunsPause}); err != nil {
 		t.Fatalf("author granting a permission from its resolved custom role: %v", err)
 	}
 	if err := access.CheckCeiling(author, []access.Permission{access.ProjectStandby}); err == nil {

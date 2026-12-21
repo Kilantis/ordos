@@ -77,6 +77,7 @@ import { SignIn, signInPath } from "./pages/sign-in";
 import { Statistics } from "./pages/statistics";
 import { readStatisticsInterval } from "./pages/statistics-period";
 import type { RouteHeading } from "./shell/heading";
+import type { OperationId } from "./api/contract";
 import type { RouteAccess } from "./shell/permissions";
 import { useHeading } from "./shell/heading";
 import { Shell } from "./shell/shell";
@@ -339,6 +340,17 @@ function comparedSides(search: Record<string, unknown>): {
   };
 }
 
+// A definitions page reads a draft, a published version, or by default the
+// current definitions, according to its address.
+function definitionsAccess(current: OperationId): RouteAccess["access"] {
+  return (search) =>
+    search.draft !== undefined
+      ? "read-definitions-draft"
+      : search.version !== undefined && search.version !== "published"
+        ? "read-definitions-version"
+        : current;
+}
+
 const workflows = createRoute({
   getParentRoute: () => framed,
   path: "/workflows",
@@ -376,8 +388,9 @@ const workflows = createRoute({
     ...comparedSides(search),
   }),
   staticData: {
+    access: definitionsAccess("list-definitions-workflows"),
     heading: () => messages[currentLanguage()].workflows,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // Redirect old editor URLs to the shared workflows page.
@@ -472,8 +485,9 @@ const hookTriggers = createRoute({
     ...comparedSides(search),
   }),
   staticData: {
+    access: definitionsAccess("list-definitions-triggers"),
     heading: () => messages[currentLanguage()].hookTriggers,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // The information and the workflow variables of the definitions shown.
@@ -495,8 +509,9 @@ const definitionInfo = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionInfo,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const definitionVariables = createRoute({
@@ -520,8 +535,9 @@ const definitionVariables = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionVariables,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const definitionPrompts = createRoute({
@@ -545,8 +561,9 @@ const definitionPrompts = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionPrompts,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // Every definition of the definitions shown as one YAML text.
@@ -571,8 +588,9 @@ const definitionSource = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionSource,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const definitionAssets = createRoute({
@@ -598,8 +616,10 @@ const definitionAssets = createRoute({
     prefix: searchValue(search.prefix) || undefined,
   }),
   staticData: {
+    access: (search) =>
+      search.draft !== undefined ? "list-draft-assets" : "list-version-assets",
     heading: () => messages[currentLanguage()].definitionAssets,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const files = createRoute({

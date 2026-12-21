@@ -57,11 +57,7 @@ func TestDefinitionsAPI_DraftRevisionsRecordWhoSavedThem(t *testing.T) {
 			t.Fatalf("stale edit refused with %s, want args %v", refused, want)
 		}
 	}
-	// The revision alice started from stays readable to merge her edit.
-	base := readJSON[api.DefinitionsDraft](t, s, "/api/v1/definitions/drafts/"+created.ID+"/revisions/1")
-	if base.Author != "alice" || !base.SavedAt.Equal(created.SavedAt) || len(base.Definitions.Workflows) != 0 {
-		t.Fatalf("revision 1 = %+v, want alice's empty draft", base)
-	}
+	// Alice merges her edit into bob's revision and saves it with its etag.
 	merged := current
 	merged.Definitions.Workflows["release"] = stale.Definitions.Workflows["release"]
 	if merged = saveDraft(t, s, merged); merged.Revision != 3 || merged.Author != "alice" {

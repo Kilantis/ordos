@@ -414,6 +414,25 @@ export interface DefinitionsDraftSummary {
   savedAt?: string;
 }
 
+export interface DefinitionsPatch {
+  /** Replaces the context of the project; an empty list removes it. */
+  context?: string | {
+    prompt: string;
+  } | (string | {
+    prompt: string;
+  })[];
+  /** Element type declarations to set by type; null removes one. */
+  elements?: { [key: string]: ElementDeclaration };
+  /** Prompts of the project to set by name; null removes one. */
+  prompts?: { [key: string]: string };
+  /** Trigger endpoints to set by name; null removes one. */
+  triggers?: { [key: string]: EndpointDeclaration };
+  /** Text variables to set by name; null removes one. */
+  variables?: { [key: string]: string };
+  /** Workflows to set by name; null removes one. */
+  workflows?: { [key: string]: WorkflowSpec };
+}
+
 export interface DefinitionsTriggersListOutputBody {
   items: HookEndpoint[];
   next?: string;
@@ -562,6 +581,12 @@ export interface DraftImport {
   workflows: ImportChanges;
 }
 
+export interface DraftPatch {
+  definitions: DefinitionsPatch;
+  /** ETag read with the draft. */
+  etag: string;
+}
+
 export interface DraftPresence {
   /** Identity that signalled, in the form of a draft revision's author. */
   identity: string;
@@ -613,7 +638,7 @@ export interface DraftPublication {
   name?: string;
 }
 
-export interface DraftUpdate {
+export interface DraftRebase {
   /** ETag read with the draft. */
   etag: string;
   /** How to settle the conflicts a previous attempt reported. Every conflict needs one. */
@@ -2804,13 +2829,13 @@ export const operationPermissions = {
   "delete-elements-objects": "elements.objects.delete",
   "delete-federation": "federations.delete",
   "delete-model": "models.delete",
-  "delete-principal-bindings": "iam.bindings.principals.delete",
+  "delete-principal-bindings": "iam.bindings.update",
   "delete-project-knowledge": "project.knowledge.delete",
   "delete-project-memories": "project.memories.delete",
   "delete-project-objects": "project.objects.delete",
   "delete-registry": "registries.delete",
   "delete-role": "iam.roles.delete",
-  "delete-role-bindings": "iam.bindings.roles.delete",
+  "delete-role-bindings": "iam.bindings.update",
   "delete-run-activity": "runs.activity.delete",
   "delete-runs-knowledge": "runs.knowledge.delete",
   "delete-runs-memories": "runs.memories.delete",
@@ -2838,10 +2863,10 @@ export const operationPermissions = {
   "export-configuration": null,
   "export-definitions-draft": "definitions.drafts.get",
   "export-definitions-version": "definitions.versions.get",
-  "get-principal-bindings": "iam.bindings.principals.get",
-  "get-role-bindings": "iam.bindings.roles.get",
+  "get-principal-bindings": "iam.bindings.get",
+  "get-role-bindings": "iam.bindings.get",
   "get-service-account": "iam.serviceAccounts.get",
-  "get-service-key": "iam.serviceAccounts.keys.get",
+  "get-service-key": "iam.serviceAccounts.get",
   "get-user": "iam.users.get",
   "head-assets-objects": "assets.objects.get",
   "head-draft-assets": "definitions.drafts.get",
@@ -2917,11 +2942,11 @@ export const operationPermissions = {
   "knowledge-revisions-get": "knowledge.revisions.get",
   "knowledge-search": "knowledge.search",
   "list-assets-objects": "assets.objects.list",
-  "list-definitions-draft-presence": "definitions.drafts.presence.list",
+  "list-definitions-draft-presence": "definitions.drafts.get",
   "list-definitions-drafts": "definitions.drafts.list",
-  "list-definitions-triggers": "definitions.triggers.list",
+  "list-definitions-triggers": "definitions.get",
   "list-definitions-versions": "definitions.versions.list",
-  "list-definitions-workflows": "definitions.workflows.list",
+  "list-definitions-workflows": "definitions.get",
   "list-draft-assets": "definitions.drafts.get",
   "list-element-entries": "elements.entries.list",
   "list-element-entry-history": "elements.entries.list",
@@ -2940,9 +2965,9 @@ export const operationPermissions = {
   "list-project-objects": "project.objects.list",
   "list-registries": "registries.list",
   "list-roles": null,
-  "list-run-activity": "runs.activity.list",
-  "list-run-job-usage": "runs.jobs.usage.get",
-  "list-run-jobs": "runs.jobs.list",
+  "list-run-activity": "runs.activity.get",
+  "list-run-job-usage": "runs.get",
+  "list-run-jobs": "runs.get",
   "list-runs": "runs.list",
   "list-runs-knowledge": "runs.knowledge.list",
   "list-runs-memories": "runs.memories.list",
@@ -2950,7 +2975,7 @@ export const operationPermissions = {
   "list-secret-audit": "audits.secrets.get",
   "list-secrets": "secrets.list",
   "list-service-accounts": "iam.serviceAccounts.list",
-  "list-service-keys": "iam.serviceAccounts.keys.list",
+  "list-service-keys": "iam.serviceAccounts.get",
   "list-service-sessions": "iam.serviceAccounts.sessions.list",
   "list-signing-keys": "signingKeys.list",
   "list-trigger-calls": "triggers.calls.list",
@@ -2970,9 +2995,10 @@ export const operationPermissions = {
   "memories-reindex": "memories.reindex",
   "memories-revisions-get": "memories.revisions.get",
   "memories-search": "memories.search",
-  "open-element": "elements.open",
-  "patch-principal-bindings": "iam.bindings.principals.update",
-  "patch-role-bindings": "iam.bindings.roles.update",
+  "open-element": "elements.close",
+  "patch-definitions-draft": "definitions.drafts.update",
+  "patch-principal-bindings": "iam.bindings.update",
+  "patch-role-bindings": "iam.bindings.update",
   "pause-run": "runs.pause",
   "pause-workflow": "workflows.pause",
   "publish-definitions-draft": "definitions.drafts.publish",
@@ -2987,15 +3013,14 @@ export const operationPermissions = {
   "query-run-statistics": "statistics.runs.get",
   "query-usage": "statistics.usage.get",
   "read-assets-objects": "assets.objects.get",
-  "read-assets-objects-metadata": "assets.objects.metadata.get",
+  "read-assets-objects-metadata": "assets.objects.get",
   "read-ca": null,
   "read-configuration-files": null,
   "read-definitions-draft": "definitions.drafts.get",
-  "read-definitions-trigger": "definitions.triggers.get",
+  "read-definitions-trigger": "definitions.get",
   "read-definitions-version": "definitions.versions.get",
-  "read-definitions-workflow": "definitions.workflows.get",
+  "read-definitions-workflow": "definitions.get",
   "read-draft-assets": "definitions.drafts.get",
-  "read-draft-revision": "definitions.drafts.revisions.get",
   "read-element": "elements.get",
   "read-element-statistics": "statistics.usage.get",
   "read-elements-knowledge": "elements.knowledge.get",
@@ -3007,7 +3032,7 @@ export const operationPermissions = {
   "read-elements-memories-passage": "elements.memories.passages.get",
   "read-elements-memories-revision": "elements.memories.revisions.get",
   "read-elements-objects": "elements.objects.get",
-  "read-elements-objects-metadata": "elements.objects.metadata.get",
+  "read-elements-objects-metadata": "elements.objects.get",
   "read-federation": "federations.get",
   "read-health": null,
   "read-job-context": null,
@@ -3016,9 +3041,9 @@ export const operationPermissions = {
   "read-manifest": null,
   "read-model": "models.get",
   "read-object": "objects.get",
-  "read-object-metadata": "objects.metadata.get",
-  "read-object-revision": "objects.revisions.get",
-  "read-object-revision-metadata": "objects.revisions.metadata.get",
+  "read-object-metadata": "objects.get",
+  "read-object-revision": "objects.get",
+  "read-object-revision-metadata": "objects.get",
   "read-project-knowledge": "project.knowledge.get",
   "read-project-knowledge-index": "project.knowledge.index.get",
   "read-project-knowledge-passage": "project.knowledge.passages.get",
@@ -3028,20 +3053,20 @@ export const operationPermissions = {
   "read-project-memories-passage": "project.memories.passages.get",
   "read-project-memories-revision": "project.memories.revisions.get",
   "read-project-objects": "project.objects.get",
-  "read-project-objects-metadata": "project.objects.metadata.get",
+  "read-project-objects-metadata": "project.objects.get",
   "read-project-status": "project.get",
   "read-published-definitions": "definitions.get",
   "read-role": null,
   "read-run": "runs.get",
-  "read-run-activity-content": "runs.activity.objects.get",
-  "read-run-activity-knowledge": "runs.activity.knowledge.get",
-  "read-run-activity-memory": "runs.activity.memories.get",
-  "read-run-activity-metadata": "runs.activity.objects.metadata.get",
-  "read-run-events": "runs.events.get",
-  "read-run-input": "runs.input.get",
-  "read-run-job": "runs.jobs.get",
+  "read-run-activity-content": "runs.activity.get",
+  "read-run-activity-knowledge": "runs.activity.get",
+  "read-run-activity-memory": "runs.activity.get",
+  "read-run-activity-metadata": "runs.activity.get",
+  "read-run-events": "runs.get",
+  "read-run-input": "runs.get",
+  "read-run-job": "runs.get",
   "read-run-job-log": "runs.jobs.logs.get",
-  "read-run-workflow": "runs.workflow.get",
+  "read-run-workflow": "runs.get",
   "read-runs-knowledge": "runs.knowledge.get",
   "read-runs-knowledge-index": "runs.knowledge.index.get",
   "read-runs-knowledge-passage": "runs.knowledge.passages.get",
@@ -3051,8 +3076,8 @@ export const operationPermissions = {
   "read-runs-memories-passage": "runs.memories.passages.get",
   "read-runs-memories-revision": "runs.memories.revisions.get",
   "read-runs-objects": "runs.objects.get",
-  "read-runs-objects-metadata": "runs.objects.metadata.get",
-  "read-selftest": "project.selftest.get",
+  "read-runs-objects-metadata": "runs.objects.get",
+  "read-selftest": "project.get",
   "read-service-account-jwks": null,
   "read-settings": "settings.get",
   "read-trigger-call": "triggers.calls.get",
@@ -3068,33 +3093,34 @@ export const operationPermissions = {
   "read-workflows-memories-passage": "workflows.memories.passages.get",
   "read-workflows-memories-revision": "workflows.memories.revisions.get",
   "read-workflows-objects": "workflows.objects.get",
-  "read-workflows-objects-metadata": "workflows.objects.metadata.get",
+  "read-workflows-objects-metadata": "workflows.objects.get",
   "read-workload-discovery": null,
   "read-workload-jwks": null,
+  "rebase-definitions-draft": "definitions.drafts.update",
   "refresh-cli-access": null,
   "refuse-element-entry": "elements.entries.approve",
-  "rename-assets-objects": "assets.objects.rename",
+  "rename-assets-objects": "assets.objects.update",
   "rename-draft-assets": "definitions.drafts.update",
-  "rename-elements-objects": "elements.objects.rename",
-  "rename-project-objects": "project.objects.rename",
-  "rename-runs-objects": "runs.objects.rename",
-  "rename-workflows-objects": "workflows.objects.rename",
+  "rename-elements-objects": "elements.objects.update",
+  "rename-project-objects": "project.objects.update",
+  "rename-runs-objects": "runs.objects.update",
+  "rename-workflows-objects": "workflows.objects.update",
   "renew-job-token": null,
   "renew-session": null,
-  "replace-all-iam-bindings": "iam.bindings.replaceAll",
-  "replace-assets-objects-metadata": "assets.objects.metadata.update",
-  "replace-elements-objects-metadata": "elements.objects.metadata.update",
-  "replace-principal-bindings": "iam.bindings.principals.update",
-  "replace-project-objects-metadata": "project.objects.metadata.update",
-  "replace-role-bindings": "iam.bindings.roles.update",
-  "replace-runs-objects-metadata": "runs.objects.metadata.update",
-  "replace-workflows-objects-metadata": "workflows.objects.metadata.update",
+  "replace-all-iam-bindings": "iam.bindings.update",
+  "replace-assets-objects-metadata": "assets.objects.update",
+  "replace-elements-objects-metadata": "elements.objects.update",
+  "replace-principal-bindings": "iam.bindings.update",
+  "replace-project-objects-metadata": "project.objects.update",
+  "replace-role-bindings": "iam.bindings.update",
+  "replace-runs-objects-metadata": "runs.objects.update",
+  "replace-workflows-objects-metadata": "workflows.objects.update",
   "report-usage": null,
   "reset-user-password": "iam.users.resetPassword",
   "restore-definitions-version": "definitions.drafts.update",
-  "resume-project": "project.resume",
-  "resume-run": "runs.resume",
-  "resume-workflow": "workflows.resume",
+  "resume-project": "project.standby",
+  "resume-run": "runs.pause",
+  "resume-workflow": "workflows.pause",
   "revoke-own-session": null,
   "revoke-service-session": "iam.serviceAccounts.sessions.revoke",
   "revoke-user-session": "iam.users.sessions.revoke",
@@ -3105,34 +3131,33 @@ export const operationPermissions = {
   "send-action": null,
   "send-outcome": null,
   "send-records": null,
-  "signal-definitions-draft-presence": "definitions.drafts.presence.update",
+  "signal-definitions-draft-presence": "definitions.drafts.update",
   "stand-by": "project.standby",
   "start-run": "runs.create",
   "start-selftest": "project.selftest",
   "stop-run": "runs.stop",
-  "stop-step": "runs.steps.stop",
+  "stop-step": "runs.stop",
   "stop-workflow": "workflows.stop",
   "sync-configuration": null,
-  "update-assets-objects-metadata": "assets.objects.metadata.update",
-  "update-definitions-draft": "definitions.drafts.update",
+  "update-assets-objects-metadata": "assets.objects.update",
   "update-element": "elements.update",
   "update-elements-knowledge": "elements.knowledge.update",
   "update-elements-memories": "elements.memories.update",
-  "update-elements-objects-metadata": "elements.objects.metadata.update",
+  "update-elements-objects-metadata": "elements.objects.update",
   "update-federation": "federations.update",
   "update-project-knowledge": "project.knowledge.update",
   "update-project-memories": "project.memories.update",
-  "update-project-objects-metadata": "project.objects.metadata.update",
+  "update-project-objects-metadata": "project.objects.update",
   "update-runs-knowledge": "runs.knowledge.update",
   "update-runs-memories": "runs.memories.update",
-  "update-runs-objects-metadata": "runs.objects.metadata.update",
+  "update-runs-objects-metadata": "runs.objects.update",
   "update-service-account": "iam.serviceAccounts.update",
   "update-settings": "settings.update",
   "update-user": "iam.users.update",
   "update-workflows-knowledge": "workflows.knowledge.update",
   "update-workflows-memories": "workflows.memories.update",
-  "update-workflows-objects-metadata": "workflows.objects.metadata.update",
-  "validate-definitions-draft": "definitions.drafts.validate",
+  "update-workflows-objects-metadata": "workflows.objects.update",
+  "validate-definitions-draft": "definitions.drafts.update",
   "write-assets-objects": "assets.objects.update",
   "write-draft-assets": "definitions.drafts.update",
   "write-elements-knowledge": "elements.knowledge.update",

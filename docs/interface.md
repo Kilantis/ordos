@@ -211,7 +211,7 @@ to remain current.
 
 Presence indicators show other people viewing the draft and their open views.
 Signals stop after two minutes hidden. Presence requires
-`definitions.drafts.presence.update` and `definitions.drafts.presence.list`.
+`definitions.drafts.update` and `definitions.drafts.get`.
 The last publication of each workflow or endpoint appears with its author and
 time when the corresponding listing permission is available.
 
@@ -323,7 +323,7 @@ Edit element declarations in the definitions' global YAML view, under
 
 Configuration → Status starts an installation check and shows its progress.
 Only the latest report is kept. Starting a check requires `project.selftest`;
-reading the report requires `project.selftest.get`. The `selftestImage` setting selects
+reading the report requires `project.get`. The `selftestImage` setting selects
 its container image. See [operations](operations.md#check-the-installation).
 
 ## Registries
@@ -454,11 +454,8 @@ are computed in the browser with size limits; binary files can be downloaded.
 Historical content never falls back to current content.
 
 Reads indicate server access, not proof that the worker consumed the entire
-response. Operator inspection adds no worker activity. Listing requires
-`runs.activity.list`. Content reads require the resource-specific
-`runs.activity.objects.get`, `runs.activity.knowledge.get` or
-`runs.activity.memories.get` permission. Object metadata has its own permission,
-`runs.activity.objects.metadata.get`.
+response. Operator inspection adds no worker activity. Listing the activity and
+reading the content and metadata it observed require `runs.activity.get`.
 
 An element links to its own knowledge entries and to the resource activity of each run
 in its paged history.

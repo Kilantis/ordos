@@ -319,8 +319,8 @@ Content → Objects opens it on the project, Workflows → Shared assets on the
 asset collection. Searching the asset scope covers that collection. Operators
 need the scope's `objects.get` — `project.objects.get`, `assets.objects.get`,
 `elements.objects.get`, `runs.objects.get` or `workflows.objects.get` — to inspect
-them, and the matching `.list`/`.update`/`.rename`/`.delete` permissions to
-list, change, move or remove objects.
+them, and the matching `.list`/`.update`/`.delete` permissions to
+list, change or remove objects; moving one requires `.update` and `.delete`.
 The run activity view exposes retained input, output and asset objects that
 jobs accessed. It lists recorded operations, not untouched objects. The run
 input manifest is also available at `GET /runs/{run}/input`.
@@ -346,8 +346,8 @@ headers alone. `PUT .../objects/{key}` creates or replaces
 
 `.../objects/{key}/metadata` is the object's labels: `GET` reads them, `PUT`
 replaces the whole set and `PATCH` merges, its `remove` list dropping labels.
-Reading them needs the scope's `objects.metadata.get` and writing them its
-`objects.metadata.update` — metadata access is separate from content access. A listing reports labels when asked
+Reading them needs the scope's `objects.get` and writing them its
+`objects.update`, like the content. A listing reports labels when asked
 with `includeMetadata=true`, and filters on them with the repeatable
 `meta=name=value` (exact) and `metaPrefix=name=value` (a prefix of the value);
 both are bound to the pagination cursor, so changing a filter starts the
@@ -456,7 +456,7 @@ knowledge and memories. It includes input attachments, output files and assets
 accessed by a job. Attribution comes from the authenticated attempt. Operator
 browsing adds no worker activity.
 
-`GET /api/v1/runs/{run}/activity` requires `runs.activity.list`. Filters:
+`GET /api/v1/runs/{run}/activity` requires `runs.activity.get`. Filters:
 
 - `resource`: `objects`, `knowledge` or `memories`.
 - `scope`: project, element, run or workflow; input, output and assets select objects.
@@ -481,10 +481,10 @@ alone does not grant access to another run's history.
 
 | Route under `/api/v1/runs/{run}/activity` | Response | Permission |
 | --- | --- | --- |
-| `/knowledge/{id}/revisions/{revision}` | Knowledge entry metadata and content as JSON | `runs.activity.knowledge.get` |
-| `/memories/{id}/revisions/{revision}` | Memory metadata and content as JSON | `runs.activity.memories.get` |
-| `/objects/{id}/revisions/{revision}` | File bytes | `runs.activity.objects.get` |
-| `/objects/{id}/revisions/{revision}/metadata` | Object metadata as JSON | `runs.activity.objects.metadata.get` |
+| `/knowledge/{id}/revisions/{revision}` | Knowledge entry metadata and content as JSON | `runs.activity.get` |
+| `/memories/{id}/revisions/{revision}` | Memory metadata and content as JSON | `runs.activity.get` |
+| `/objects/{id}/revisions/{revision}` | File bytes | `runs.activity.get` |
+| `/objects/{id}/revisions/{revision}/metadata` | Object metadata as JSON | `runs.activity.get` |
 
 Each permission authorizes its route independently of current scope permissions.
 Object downloads support `offset`, `length` and `If-Match`, checked against the

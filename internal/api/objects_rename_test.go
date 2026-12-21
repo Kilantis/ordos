@@ -75,10 +75,10 @@ func TestObjectRenameRequiresDeletePermission(t *testing.T) {
 		permissions []access.Permission
 		status      int
 	}{
-		{"rename alone", "/api/v1/project/objects/" + key64("old.txt") + ":rename", []access.Permission{access.ProjectObjectsRename}, http.StatusForbidden},
-		{"rename and delete", "/api/v1/project/objects/" + key64("old.txt") + ":rename", []access.Permission{access.ProjectObjectsRename, access.ProjectObjectsDelete}, http.StatusOK},
+		{"rename alone", "/api/v1/project/objects/" + key64("old.txt") + ":rename", []access.Permission{access.ProjectObjectsUpdate}, http.StatusForbidden},
+		{"rename and delete", "/api/v1/project/objects/" + key64("old.txt") + ":rename", []access.Permission{access.ProjectObjectsUpdate, access.ProjectObjectsDelete}, http.StatusOK},
 		{"delete alone", "/api/v1/project/objects/" + key64("old.txt") + ":rename", []access.Permission{access.ProjectObjectsDelete}, http.StatusForbidden},
-		{"another scope's delete", "/api/v1/runs/r-1/objects/" + key64("old.txt") + ":rename", []access.Permission{access.RunsObjectsRename, access.ProjectObjectsDelete}, http.StatusForbidden},
+		{"another scope's delete", "/api/v1/runs/r-1/objects/" + key64("old.txt") + ":rename", []access.Permission{access.RunsObjectsUpdate, access.ProjectObjectsDelete}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var seen renameRecord

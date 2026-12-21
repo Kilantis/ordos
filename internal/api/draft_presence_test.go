@@ -186,10 +186,12 @@ func TestDraftPresence_RequiresItsPermissions(t *testing.T) {
 		signalPermission  string
 		listingPermission string
 	}{
-		{name: "viewer", caller: &testProject{roles: []access.Role{access.RoleViewer}}, signal: http.StatusForbidden, list: http.StatusForbidden,
-			signalPermission: string(access.DefinitionsDraftsPresenceUpdate), listingPermission: string(access.DefinitionsDraftsPresenceList)},
-		{name: "listing only", caller: &testProject{permissions: []access.Permission{access.DefinitionsDraftsPresenceList}}, signal: http.StatusForbidden, list: http.StatusOK,
-			signalPermission: string(access.DefinitionsDraftsPresenceUpdate)},
+		{name: "viewer", caller: &testProject{roles: []access.Role{access.RoleViewer}}, signal: http.StatusForbidden, list: http.StatusOK,
+			signalPermission: string(access.DefinitionsDraftsUpdate)},
+		{name: "no draft access", caller: &testProject{permissions: []access.Permission{access.DefinitionsGet}}, signal: http.StatusForbidden, list: http.StatusForbidden,
+			signalPermission: string(access.DefinitionsDraftsUpdate), listingPermission: string(access.DefinitionsDraftsGet)},
+		{name: "draft reader", caller: &testProject{permissions: []access.Permission{access.DefinitionsDraftsGet}}, signal: http.StatusForbidden, list: http.StatusOK,
+			signalPermission: string(access.DefinitionsDraftsUpdate)},
 		{name: "user", caller: &testProject{roles: []access.Role{access.RoleUser}}, signal: http.StatusNoContent, list: http.StatusOK},
 	} {
 		t.Run(test.name, func(t *testing.T) {

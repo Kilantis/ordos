@@ -7,7 +7,7 @@ import { Button } from "../../../design-system/src/components/Button";
 import { Dialog } from "../../../design-system/src/components/Dialog";
 import { Picker } from "../../../design-system/src/components/Picker";
 import type { PickerOption } from "../../../design-system/src/components/Picker";
-import { createDraft, updateConflicts, updateDraft } from "../api/api";
+import { createDraft, rebaseDraft, updateConflicts } from "../api/api";
 import type {
   DefinitionsDraft,
   DefinitionsVersionSummary,
@@ -284,7 +284,7 @@ export function useDraftUpdate(
     setBusy(true);
     setFailure("");
     try {
-      const answer = await updateDraft(draft.id, draft.etag, resolutions);
+      const answer = await rebaseDraft(draft.id, draft.etag, resolutions);
       if (answer.ok) {
         rememberDraft(queryClient, answer.value);
         setConflicts([]);

@@ -272,8 +272,8 @@ for (const resource of ["knowledge", "memories"] as const) {
   });
 }
 
-test("object metadata permission does not load or offer file content", async () => {
-  permissionState.grants = ["runs.activity.objects.metadata.get"];
+test("the activity permission reads the recorded metadata and content", async () => {
+  permissionState.grants = ["runs.activity.get"];
   const fetch = vi.fn(async (_input: string) =>
     json(objectFixture({ size: 3 })),
   );
@@ -288,41 +288,17 @@ test("object metadata permission does not load or offer file content", async () 
       />,
     ),
   );
+  expect(await screen.findByText("Recorded content")).toBeTruthy();
+  expect(String(fetch.mock.calls[0]?.[0])).toContain("/metadata");
   expect(
-    await screen.findByText(
+    screen.queryByText(
       "You do not have permission to read this recorded content.",
     ),
-  ).toBeTruthy();
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(String(fetch.mock.calls[0]?.[0])).toContain("/metadata");
-  expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: "View diff" })).toBeNull();
-});
-
-test("object content permission offers a download without reading metadata", async () => {
-  permissionState.grants = ["runs.activity.objects.get"];
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  draw(
-    withRouter(
-      <OperationDetails
-        run="r"
-        item={writeItem()}
-        jobLabel="job-1"
-        close={() => {}}
-      />,
-    ),
-  );
-  expect(
-    (
-      await screen.findByRole("link", { name: "Download recorded file" })
-    ).getAttribute("href"),
-  ).toBe("/api/v1/runs/r/activity/objects/object-1/revisions/2");
-  expect(fetch).not.toHaveBeenCalled();
+  ).toBeNull();
 });
 
 test("memory history views and compares numeric revisions without version tokens", async () => {
-  permissionState.grants = ["runs.activity.memories.get"];
+  permissionState.grants = ["runs.activity.get"];
   stubFetch({
     "/api/v1/runs/r/activity": () => json({ items: [memoryItem(2)] }),
     [`${noteRevisions}/3`]: () =>

@@ -60,7 +60,7 @@ func (s *Server) mountSelftest(group huma.API) {
 			"Runs asynchronously, including on standby, using reserved capacity. Read the report to follow progress.",
 		Method: http.MethodPost, Path: "/project:selftest", DefaultStatus: http.StatusAccepted, Errors: refusals,
 	}, s.startSelftest)
-	mount(group, access.ProjectSelftestGet, huma.Operation{
+	mount(group, access.ProjectGet, huma.Operation{
 		OperationID: "read-selftest",
 		Summary:     "Read the latest installation check",
 		Description: "Return the most recent check report. Only the latest is kept: starting a check replaces the previous report.",

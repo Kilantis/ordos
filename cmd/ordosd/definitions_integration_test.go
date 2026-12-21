@@ -34,7 +34,6 @@ func TestDefinitionsAPI_RejectsStaleEdits(t *testing.T) {
 	secondReader.Definitions.Workflows["release"] = api.WorkflowSpec{Steps: []api.WorkflowStep{{Name: "ship"}}}
 	definitionRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID,
 		api.DraftContents{Definitions: secondReader.Definitions, ETag: secondReader.ETag}, http.StatusConflict)
-	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/revisions/1", nil, http.StatusOK)
 	draftAction(t, s, secondReader, "publish", http.StatusConflict)
 
 	draftAction(t, s, draft, "validate", http.StatusNoContent)

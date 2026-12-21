@@ -146,30 +146,30 @@ The `user` role can change executable workflow definitions and assets.
 It is therefore more powerful than permission to submit an existing workflow.
 Logs and trigger calls can expose data absent from run metadata.
 
-Permissions distinguish operations. Routes may share one when they expose the
-same read or write, such as GET/HEAD or PUT/PATCH. Slash notation below groups
-permissions for display; it is not a wildcard.
+Permissions distinguish operations. Operations on the same data share one, as
+[the API conventions](api.md#permissions-and-browser-requests) describe: reading
+a resource covers its metadata, export and files, and an action covers its
+inverse. Slash notation below groups permissions for display; it is not a
+wildcard.
 
 | Permission family | Controls |
 |---|---|
 | `runs.list`, `statistics.usage.get`, `statistics.runs.get`, `statistics.jobs.get`, `elements.list`, `elements.get` | Run discovery, aggregate usage/run/job statistics, the element list and one element's record and status history. An element's runs need `runs.list` and its statistics `statistics.usage.get`. |
-| `elements.update`, `elements.close`, `elements.open` | Set an element's title and link, close it and reopen it; granted to user and operator. |
+| `elements.update`, `elements.close` | Set an element's title and link; close it and reopen it. Granted to user and operator. |
 | `elements.entries.list` | Read an element's entries and their history; granted to all built-in roles. |
 | `elements.entries.update`, `elements.entries.delete` | Create, change and delete entries; granted to user and operator. |
 | `elements.entries.approve` | Approve or refuse an open entry awaiting a person, without editing entries; granted to user and operator. A custom role holding viewer access and this permission lets someone validate entries without changing them. |
-| `runs.get`, `runs.events.get`, `runs.jobs.list`, `runs.workflow.get`, `runs.input.get`, `runs.jobs.get`, `runs.jobs.usage.get` | A run's details, engine events, job executions, captured workflow, incoming events, and one job execution's details and usage. |
+| `runs.get` | A run's details, engine events, captured workflow, incoming events, and its job executions with their details and usage. |
 | `runs.create` | Start a run. |
-| `runs.stop`, `runs.pause`, `runs.resume`, `runs.steps.stop` | Existing execution controls. |
-| `definitions.workflows.list/get` | Published workflow definitions. |
-| `definitions.get`, `definitions.drafts.list`, `definitions.drafts.get` | Published definitions, the list of drafts, and one draft by ID, including its assets and its export. |
+| `runs.stop`, `runs.pause` | Stop a run or its current step; pause and resume a run. |
+| `definitions.get` | The published workflows and triggers, together or one by one. |
+| `definitions.drafts.list`, `definitions.drafts.get` | The list of drafts, and one draft by ID with its assets, its export and the tabs working on it. |
 | `definitions.versions.list/get` | Versions recorded by publications, and one version's definitions, assets and export; granted to all built-in roles. |
-| `definitions.drafts.create/update/validate/delete` | Draft creation, replacement, validation and discard; `update` also covers the draft's assets, archive import, restoring a version and updating a draft from the current version. |
-| `definitions.drafts.presence.update/list` | Signal that a tab works on the drafts, and list who does; granted with `definitions.drafts.update`. |
+| `definitions.drafts.create/update/delete` | Draft creation, every change to a draft and its discard. `update` covers saving and patching it, importing an archive, restoring a version, rebasing it on the current version, validating it, writing its assets and signalling that a tab works on it. |
 | `definitions.drafts.publish` | Atomic publication. |
-| `workflows.pause/resume/stop` | Workflow execution controls. |
-| `definitions.triggers.list/get` | Published sender and trigger definitions. |
+| `workflows.pause/stop` | Pause and resume a workflow; stop its runs. |
 | `assets.objects.list`, `assets.objects.get` | List shared asset objects by prefix, and read one's content and metadata. |
-| `assets.objects.update`, `assets.objects.rename` | Publish or replace a shared asset object, and move one to a free key (rename also requires `assets.objects.delete`). |
+| `assets.objects.update` | Publish or replace a shared asset object or its labels, and move one to a free key (moving also requires `assets.objects.delete`). |
 | `assets.objects.delete` | Delete a shared asset object. |
 | `runs.jobs.logs.get` | Job execution output. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
@@ -180,32 +180,26 @@ permissions for display; it is not a wildcard.
 | `project.knowledge.delete/exclude/include` (and `elements.*`, `runs.*`, `workflows.*`, `memories` equivalents) | Delete or exclude/include knowledge entries and memories; operator only. |
 | `knowledge.reindex`, `memories.reindex` | Rebuild the search index; operator only. |
 | `audits.knowledge.get`, `audits.memories.get` | Read the mutation journal; operator only. |
-| `project.objects.list/get/update/delete` | List, read, create/replace and delete project-scope stored objects. |
-| `project.objects.rename` | Move a project-scope object to a free key. It removes the old key, so it also requires `project.objects.delete`. |
-| `elements.objects.list/get/update/delete`, `elements.objects.rename` | The same, for element-scope stored objects. |
-| `runs.objects.list/get/update/delete`, `runs.objects.rename` | The same, for run-scope stored objects. |
-| `workflows.objects.list/get/update/delete`, `workflows.objects.rename` | The same, for a workflow's own stored objects, shared by its runs. Keys under `assets/` are refused there. |
-| `project.objects.metadata.get` (and `assets.*`, `elements.*`, `runs.*`, `workflows.*`) | Read an object's labels. A listing already reports the labels of the keys it enumerates, so this grant matters for the labels of a key read on its own. |
-| `project.objects.metadata.update` (and `assets.*`, `elements.*`, `runs.*`, `workflows.*`) | Replace or merge an object's labels. Separate from `objects.update`: describing what a collection holds is not changing what it holds. |
+| `project.objects.list/get/update/delete` | List project-scope stored objects; read one with its labels; create or replace one or its labels; delete one. Moving an object to a free key requires `update` and `delete`. |
+| `elements.objects.list/get/update/delete` | The same, for element-scope stored objects. |
+| `runs.objects.list/get/update/delete` | The same, for run-scope stored objects. |
+| `workflows.objects.list/get/update/delete` | The same, for a workflow's own stored objects, shared by its runs. Keys under `assets/` are refused there. |
 | `knowledge.search`, `memories.search`, `objects.search` | Search current resources across scopes, without requiring each scope's read permission. |
-| `knowledge.get`, `memories.get`, `objects.get` | Read current content by resource ID across scopes. |
-| `knowledge.revisions.get`, `memories.revisions.get`, `objects.revisions.get` | Read a retained revision by resource ID. Each permission is independent of current-read permissions. |
-| `objects.metadata.get`, `objects.revisions.metadata.get` | Read current or retained object metadata by ID. |
-| `runs.activity.list` | List the object, knowledge and memory changes a run performed. |
-| `runs.activity.objects.metadata.get` | Object metadata one recorded object operation observed. |
-| `runs.activity.objects.get`, `runs.activity.knowledge.get`, `runs.activity.memories.get` (according to the resource) | Retained object bytes or knowledge/memory content and metadata referenced by run activity. |
+| `knowledge.get`, `memories.get` | Read current content by resource ID across scopes. |
+| `objects.get` | Read an object by ID across scopes, with its metadata and its retained revisions. |
+| `knowledge.revisions.get`, `memories.revisions.get` | Read a retained revision by resource ID. Each permission is independent of current-read permissions. |
+| `runs.activity.get` | List the object, knowledge and memory changes a run performed, and read the object bytes and metadata or knowledge and memory content they observed. |
 | `runs.activity.delete` | Forget a run's recorded object, knowledge and memory attribution; operator only. |
-| `project.get`, `project.selftest.get` | Admission state, current execution counts, and the latest installation check report. |
-| `project.standby`, `project.resume`, `project.selftest` | Project execution controls, including starting an installation check. |
-| `iam.users.get`, `iam.serviceAccounts.get` | Read one account. |
+| `project.get` | Admission state, current execution counts, and the latest installation check report. |
+| `project.standby`, `project.selftest` | Stop and resume admitting work; start an installation check. |
+| `iam.users.get`, `iam.serviceAccounts.get` | Read one account; for a service account, with its public keys. |
 | `iam.users.list`, `iam.serviceAccounts.list` | User and service-account listing. |
 | `iam.users.sessions.list`, `iam.serviceAccounts.sessions.list` | Listing one account's live sessions, separate from listing the accounts. |
 | `iam.users.create/update/delete`, `iam.users.resetPassword`, `iam.users.sessions.revoke` | User account, password and session administration. |
 | `iam.serviceAccounts.create/update/delete`, `iam.serviceAccounts.sessions.revoke` | Service-account and session administration. |
-| `iam.serviceAccounts.keys.list` | Service-account public key listing. |
-| `iam.serviceAccounts.keys.create/get/delete` | Registering/generating keys, reading public keys, and revoking keys. |
-| `iam.bindings.list`, `iam.bindings.principals.get`, `iam.bindings.roles.get` | Role assignments, viewed by principal or role. |
-| `iam.bindings.principals.update/delete, iam.bindings.roles.update/delete, iam.bindings.replaceAll` | IAM role assignment administration. |
+| `iam.serviceAccounts.keys.create/delete` | Registering or generating keys, and revoking them. Separate from updating the account: a key lets its holder act as the account. |
+| `iam.bindings.list`, `iam.bindings.get` | Every role assignment, and those of one principal or one role. |
+| `iam.bindings.update` | Grant, revoke or replace role assignments. |
 | `variables.list`, `variables.get` | Non-secret value listing/previews and full value reads; reading also permits references in workflows. |
 | `variables.update`, `variables.delete` | Create/replace and delete variables. |
 | `secrets.list`, `audits.secrets.get` | Secret metadata and the secret mutation audit log. |
@@ -233,7 +227,7 @@ login, `sa:<account>`, or an external principal described below. Bindings are
 the assignment API; account updates change name or enabled state, not roles.
 
 ```sh
-ordos role create release-approver --permission runs.get --permission runs.resume
+ordos role create release-approver --permission runs.get --permission runs.pause
 ordos iam-binding create --principal alice@example.com --role release-approver
 ordos iam-binding create --principal sa:ci-bot --role viewer
 ordos permission list

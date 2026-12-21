@@ -131,25 +131,20 @@ const (
 	SettingsGet    Permission = "settings.get"
 	SettingsUpdate Permission = "settings.update"
 
-	// ProjectGet gates GET /api/v1/project/status. It reveals only admission
-	// state and execution counts, which every interface page shows.
+	// ProjectGet gates GET /api/v1/project/status and GET
+	// /api/v1/project/selftest. It reveals admission state, execution counts
+	// and the latest installation check report.
 	ProjectGet Permission = "project.get"
 
-	// ProjectStandby gates POST /api/v1/project:standby. Forced standby stops active jobs;
-	// ordinary standby lets them finish.
+	// ProjectStandby gates POST /api/v1/project:standby and :resume. Forced
+	// standby stops active jobs; ordinary standby lets them finish. Resuming
+	// admission preserves consumed execution budgets and historical timestamps.
 	ProjectStandby Permission = "project.standby"
-
-	// ProjectResume gates POST /api/v1/project:resume. Resuming admission preserves
-	// consumed execution budgets and historical timestamps.
-	ProjectResume Permission = "project.resume"
 
 	// ProjectSelftest gates POST /api/v1/project:selftest. A check starts real
 	// containers on the installation, ignores ordos pause, and removes the
 	// run it created, so it is granted with the other execution controls.
 	ProjectSelftest Permission = "project.selftest"
-
-	// ProjectSelftestGet gates reading the latest installation check report.
-	ProjectSelftestGet Permission = "project.selftest.get"
 
 	// RunsList gates GET /api/v1/runs. It is separate from RunsGet because
 	// listing reveals runs and elements whose identifiers the caller may not know.
@@ -163,159 +158,99 @@ const (
 	StatisticsJobsGet  Permission = "statistics.jobs.get"
 	ElementsList       Permission = "elements.list"
 
-	// RunsGet gates GET /api/v1/runs/{run}. It requires a known run ID.
+	// RunsGet gates reading a known run: its record, events, captured
+	// workflow, incoming trigger events with their attachments, and its job
+	// executions with their instructions and usage.
 	RunsGet Permission = "runs.get"
 
-	// RunsEventsGet gates a run's /events endpoint. Engine events are not
-	// command output; reading command output requires RunsJobsLogsGet.
-	RunsEventsGet Permission = "runs.events.get"
-
-	// RunsWorkflowGet gates reading the workflow definition captured for a run.
-	RunsWorkflowGet Permission = "runs.workflow.get"
-
-	// RunsInputGet gates reading a run's incoming trigger events and the
-	// object attachments each one references.
-	RunsInputGet Permission = "runs.input.get"
-
-	// RunsJobsList gates listing every job execution in a run.
-	// RunsJobsGet gates reading one of them, with its captured instructions
-	// and usage summary. RunsJobsLogsGet and RunsJobsUsageGet gate that job's
-	// output and its raw incremental usage reports; logs stay separate from
-	// RunsGet because command output can disclose information absent from run
-	// metadata.
-	RunsJobsList     Permission = "runs.jobs.list"
-	RunsJobsGet      Permission = "runs.jobs.get"
-	RunsJobsLogsGet  Permission = "runs.jobs.logs.get"
-	RunsJobsUsageGet Permission = "runs.jobs.usage.get"
+	// RunsJobsLogsGet gates a job's command output, which can disclose
+	// information absent from run metadata.
+	RunsJobsLogsGet Permission = "runs.jobs.logs.get"
 
 	// RunsCreate gates POST /api/v1/runs, which starts a workflow run for an
 	// element. Job tokens cannot access this operator route.
 	RunsCreate Permission = "runs.create"
 
-	// RunsStop gates POST /api/v1/runs/{run}:stop.
+	// RunsStop gates stopping a run and stopping its current step with a
+	// grace period.
 	RunsStop Permission = "runs.stop"
 
-	// RunsPause gates POST /api/v1/runs/{run}:pause.
+	// RunsPause gates pausing and resuming a run.
 	RunsPause Permission = "runs.pause"
 
-	// RunsResume gates POST /api/v1/runs/{run}:resume.
-	RunsResume Permission = "runs.resume"
-
-	// RunsStepsStop gates POST /api/v1/runs/{run}/steps/{step}:stop with the requested
-	// grace period. The permission applies globally despite the nested URL.
-	RunsStepsStop Permission = "runs.steps.stop"
-
-	// WorkflowsPause gates POST /api/v1/workflows/{workflow}:pause. Existing work
-	// can finish, but the workflow does not advance.
+	// WorkflowsPause gates pausing and resuming a workflow. Existing work can
+	// finish, but a paused workflow does not advance.
 	WorkflowsPause Permission = "workflows.pause"
-
-	// WorkflowsResume gates POST /api/v1/workflows/{workflow}:resume.
-	WorkflowsResume Permission = "workflows.resume"
 
 	// WorkflowsStop gates POST /api/v1/workflows/{workflow}:stop.
 	WorkflowsStop Permission = "workflows.stop"
 
-	// DefinitionsGet gates reading published workflows and triggers together.
+	// DefinitionsGet gates reading the published workflows and triggers,
+	// together or one by one. The definitions of earlier versions require
+	// DefinitionsVersionsGet.
 	DefinitionsGet Permission = "definitions.get"
 
 	// DefinitionsVersionsList and DefinitionsVersionsGet gate listing the
-	// versions recorded by publications and reading one version's definitions.
+	// versions recorded by publications and reading one version's
+	// definitions, assets and export.
 	DefinitionsVersionsList Permission = "definitions.versions.list"
 	DefinitionsVersionsGet  Permission = "definitions.versions.get"
 
-	// DefinitionsWorkflowsList and DefinitionsWorkflowsGet gate reading
-	// published workflow definitions, separate from the execution-control
-	// actions under bare /workflows/{workflow}.
-	DefinitionsWorkflowsList Permission = "definitions.workflows.list"
-	DefinitionsWorkflowsGet  Permission = "definitions.workflows.get"
+	// DefinitionsDraftsList and DefinitionsDraftsGet gate listing drafts and
+	// reading one with its assets, its export and the tabs working on it.
+	DefinitionsDraftsList Permission = "definitions.drafts.list"
+	DefinitionsDraftsGet  Permission = "definitions.drafts.get"
 
-	// DefinitionsTriggersList and DefinitionsTriggersGet gate reading
-	// published trigger definitions. A trigger's definition is not a
-	// separate CRUD resource; it goes through the same draft/publish
-	// lifecycle as workflows.
-	DefinitionsTriggersList Permission = "definitions.triggers.list"
-	DefinitionsTriggersGet  Permission = "definitions.triggers.get"
-
-	// DefinitionsDraftsList and DefinitionsDraftsGet gate reading the
-	// shared draft by its current address and by ID.
-	DefinitionsDraftsList         Permission = "definitions.drafts.list"
-	DefinitionsDraftsGet          Permission = "definitions.drafts.get"
-	DefinitionsDraftsRevisionsGet Permission = "definitions.drafts.revisions.get"
-
-	// DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsValidate
-	// and DefinitionsDraftsDelete each gate a distinct draft-editing operation.
-	DefinitionsDraftsCreate   Permission = "definitions.drafts.create"
-	DefinitionsDraftsUpdate   Permission = "definitions.drafts.update"
-	DefinitionsDraftsValidate Permission = "definitions.drafts.validate"
-	DefinitionsDraftsDelete   Permission = "definitions.drafts.delete"
-
+	// DefinitionsDraftsUpdate gates every change to a draft's contents:
+	// saving, importing, restoring a version, rebasing, validating, writing
+	// its assets and signalling that a tab works on it. Creating, deleting
+	// and publishing a draft each have their own permission.
+	DefinitionsDraftsCreate  Permission = "definitions.drafts.create"
+	DefinitionsDraftsUpdate  Permission = "definitions.drafts.update"
+	DefinitionsDraftsDelete  Permission = "definitions.drafts.delete"
 	DefinitionsDraftsPublish Permission = "definitions.drafts.publish"
 
-	// DefinitionsDraftsPresenceUpdate and DefinitionsDraftsPresenceList gate
-	// signalling that a tab works on the shared draft and listing those tabs.
-	// Built-in roles grant them with DefinitionsDraftsUpdate.
-	DefinitionsDraftsPresenceUpdate Permission = "definitions.drafts.presence.update"
-	DefinitionsDraftsPresenceList   Permission = "definitions.drafts.presence.list"
+	// Reading an object covers its metadata and retained revisions; updating
+	// it covers its metadata. Renaming requires update and delete in the
+	// same scope.
+	ObjectsSearch Permission = "objects.search"
+	ObjectsGet    Permission = "objects.get"
 
-	// Renaming also requires delete permission in the same scope.
-	// Label permissions are independent of content writes.
-	ObjectsSearch               Permission = "objects.search"
-	ObjectsGet                  Permission = "objects.get"
-	ObjectsMetadataGet          Permission = "objects.metadata.get"
-	ObjectsRevisionsGet         Permission = "objects.revisions.get"
-	ObjectsRevisionsMetadataGet Permission = "objects.revisions.metadata.get"
+	ProjectObjectsList   Permission = "project.objects.list"
+	ProjectObjectsGet    Permission = "project.objects.get"
+	ProjectObjectsUpdate Permission = "project.objects.update"
+	ProjectObjectsDelete Permission = "project.objects.delete"
 
-	ProjectObjectsList           Permission = "project.objects.list"
-	ProjectObjectsGet            Permission = "project.objects.get"
-	ProjectObjectsUpdate         Permission = "project.objects.update"
-	ProjectObjectsRename         Permission = "project.objects.rename"
-	ProjectObjectsDelete         Permission = "project.objects.delete"
-	ProjectObjectsMetadataGet    Permission = "project.objects.metadata.get"
-	ProjectObjectsMetadataUpdate Permission = "project.objects.metadata.update"
+	ElementsObjectsList    Permission = "elements.objects.list"
+	ElementsObjectsGet     Permission = "elements.objects.get"
+	ElementsObjectsUpdate  Permission = "elements.objects.update"
+	ElementsObjectsDelete  Permission = "elements.objects.delete"
+	WorkflowsObjectsList   Permission = "workflows.objects.list"
+	WorkflowsObjectsGet    Permission = "workflows.objects.get"
+	WorkflowsObjectsUpdate Permission = "workflows.objects.update"
+	WorkflowsObjectsDelete Permission = "workflows.objects.delete"
 
-	ElementsObjectsList            Permission = "elements.objects.list"
-	ElementsObjectsGet             Permission = "elements.objects.get"
-	ElementsObjectsUpdate          Permission = "elements.objects.update"
-	ElementsObjectsRename          Permission = "elements.objects.rename"
-	ElementsObjectsDelete          Permission = "elements.objects.delete"
-	ElementsObjectsMetadataGet     Permission = "elements.objects.metadata.get"
-	ElementsObjectsMetadataUpdate  Permission = "elements.objects.metadata.update"
-	WorkflowsObjectsList           Permission = "workflows.objects.list"
-	WorkflowsObjectsGet            Permission = "workflows.objects.get"
-	WorkflowsObjectsUpdate         Permission = "workflows.objects.update"
-	WorkflowsObjectsRename         Permission = "workflows.objects.rename"
-	WorkflowsObjectsDelete         Permission = "workflows.objects.delete"
-	WorkflowsObjectsMetadataGet    Permission = "workflows.objects.metadata.get"
-	WorkflowsObjectsMetadataUpdate Permission = "workflows.objects.metadata.update"
+	RunsObjectsList   Permission = "runs.objects.list"
+	RunsObjectsGet    Permission = "runs.objects.get"
+	RunsObjectsUpdate Permission = "runs.objects.update"
+	RunsObjectsDelete Permission = "runs.objects.delete"
 
-	RunsObjectsList           Permission = "runs.objects.list"
-	RunsObjectsGet            Permission = "runs.objects.get"
-	RunsObjectsUpdate         Permission = "runs.objects.update"
-	RunsObjectsRename         Permission = "runs.objects.rename"
-	RunsObjectsDelete         Permission = "runs.objects.delete"
-	RunsObjectsMetadataGet    Permission = "runs.objects.metadata.get"
-	RunsObjectsMetadataUpdate Permission = "runs.objects.metadata.update"
+	// Activity records reads and writes across objects, knowledge entries and
+	// memories. RunsActivityGet gates listing a run's activity and reading the
+	// revisions it observed; deleting activity releases versions retained only
+	// by that run.
+	RunsActivityGet    Permission = "runs.activity.get"
+	RunsActivityDelete Permission = "runs.activity.delete"
 
-	// Activity records reads and writes across objects, knowledge entries and memories.
-	// Content and object metadata have separate permissions; deleting activity
-	// releases versions retained only by that run.
-	RunsActivityList               Permission = "runs.activity.list"
-	RunsActivityObjectsMetadataGet Permission = "runs.activity.objects.metadata.get"
-	RunsActivityObjectsGet         Permission = "runs.activity.objects.get"
-	RunsActivityKnowledgeGet       Permission = "runs.activity.knowledge.get"
-	RunsActivityMemoriesGet        Permission = "runs.activity.memories.get"
-	RunsActivityDelete             Permission = "runs.activity.delete"
-
-	// ElementsGet gates reading one element's record and figures, the parent
-	// resource for its objects/knowledge/memories sub-resources. Distinct
-	// from ElementsList, which finds elements across runs.
+	// ElementsGet gates reading one element's record, statuses and figures,
+	// the parent resource for its objects/knowledge/memories sub-resources.
+	// Distinct from ElementsList, which finds elements across runs.
 	ElementsGet Permission = "elements.get"
 
 	// ElementsUpdate gates setting an element's title and link;
-	// ElementsClose and ElementsOpen gate changing its status.
+	// ElementsClose gates closing and reopening it.
 	ElementsUpdate Permission = "elements.update"
 	ElementsClose  Permission = "elements.close"
-	ElementsOpen   Permission = "elements.open"
 
 	// ElementsEntries{List,Update,Delete} gate reading, writing and deleting
 	// an element's entries. ElementsEntriesApprove gates approving or
@@ -327,25 +262,21 @@ const (
 
 	// TriggersCallsList permits listing received trigger calls and reading
 	// their full details. Bodies, headers and paths can contain sender
-	// secrets absent from run metadata. Separate from DefinitionsTriggers*,
+	// secrets absent from run metadata. Separate from DefinitionsGet,
 	// which reads trigger definitions rather than runtime call history.
 	TriggersCallsList Permission = "triggers.calls.list"
 
 	// TriggersCallsGet permits reading one received trigger call's full details.
 	TriggersCallsGet Permission = "triggers.calls.get"
 
-	// AssetsObjects{List,Get,Update,Rename,Delete} gate the asset-scope object
+	// AssetsObjects{List,Get,Update,Delete} gate the asset-scope object
 	// routes nested under /assets/objects, ordos files every job can
 	// read. They are the same grants as the other object scopes, on the
-	// same route shape, and AssetsObjectsRename likewise requires
-	// AssetsObjectsDelete alongside it.
-	AssetsObjectsList           Permission = "assets.objects.list"
-	AssetsObjectsGet            Permission = "assets.objects.get"
-	AssetsObjectsUpdate         Permission = "assets.objects.update"
-	AssetsObjectsRename         Permission = "assets.objects.rename"
-	AssetsObjectsDelete         Permission = "assets.objects.delete"
-	AssetsObjectsMetadataGet    Permission = "assets.objects.metadata.get"
-	AssetsObjectsMetadataUpdate Permission = "assets.objects.metadata.update"
+	// same route shape.
+	AssetsObjectsList   Permission = "assets.objects.list"
+	AssetsObjectsGet    Permission = "assets.objects.get"
+	AssetsObjectsUpdate Permission = "assets.objects.update"
+	AssetsObjectsDelete Permission = "assets.objects.delete"
 
 	// IAMUsersList gates listing user accounts.
 	IAMUsersList Permission = "iam.users.list"
@@ -361,7 +292,8 @@ const (
 	// IAMUsersSessionsRevoke gates revoking a user's session by ID.
 	IAMUsersSessionsRevoke Permission = "iam.users.sessions.revoke"
 
-	// IAMServiceAccountsList gates listing service accounts.
+	// IAMServiceAccountsList gates listing service accounts. IAMServiceAccountsGet
+	// gates reading one with its public keys.
 	IAMServiceAccountsList Permission = "iam.serviceAccounts.list"
 	IAMServiceAccountsGet  Permission = "iam.serviceAccounts.get"
 	// IAMServiceAccountsCreate, IAMServiceAccountsUpdate and IAMServiceAccountsDelete
@@ -374,20 +306,17 @@ const (
 	// IAMServiceAccountsSessionsRevoke gates revoking a service account's session.
 	IAMServiceAccountsSessionsRevoke Permission = "iam.serviceAccounts.sessions.revoke"
 
-	// IAMServiceAccountsKeysList gates listing a service account's public keys.
-	IAMServiceAccountsKeysList   Permission = "iam.serviceAccounts.keys.list"
+	// Adding and revoking a key are separate from updating the account: a key
+	// lets its holder act as the account.
 	IAMServiceAccountsKeysCreate Permission = "iam.serviceAccounts.keys.create"
 	IAMServiceAccountsKeysDelete Permission = "iam.serviceAccounts.keys.delete"
-	IAMServiceAccountsKeysGet    Permission = "iam.serviceAccounts.keys.get"
 
-	IAMBindingsList             Permission = "iam.bindings.list"
-	IAMBindingsReplaceAll       Permission = "iam.bindings.replaceAll"
-	IAMBindingsPrincipalsGet    Permission = "iam.bindings.principals.get"
-	IAMBindingsPrincipalsUpdate Permission = "iam.bindings.principals.update"
-	IAMBindingsPrincipalsDelete Permission = "iam.bindings.principals.delete"
-	IAMBindingsRolesGet         Permission = "iam.bindings.roles.get"
-	IAMBindingsRolesUpdate      Permission = "iam.bindings.roles.update"
-	IAMBindingsRolesDelete      Permission = "iam.bindings.roles.delete"
+	// IAMBindingsList gates listing every role assignment; IAMBindingsGet
+	// reading those of one principal or one role; IAMBindingsUpdate every
+	// change to them.
+	IAMBindingsList   Permission = "iam.bindings.list"
+	IAMBindingsGet    Permission = "iam.bindings.get"
+	IAMBindingsUpdate Permission = "iam.bindings.update"
 
 	// RegistriesList and RegistriesUpdate gate /api/v1/registries. Listing shows
 	// hosts and usernames only; passwords are never returned by any route.
@@ -470,54 +399,38 @@ var permissions = []Permission{
 	SettingsGet, SettingsUpdate, ModelsList, ModelsGet, ModelsUpdate, ModelsDelete,
 	ProjectGet,
 	ProjectStandby,
-	ProjectResume,
 	ProjectSelftest,
-	ProjectSelftestGet,
 	RunsList,
 	StatisticsUsageGet, StatisticsRunsGet, StatisticsJobsGet, ElementsList, ElementsGet,
-	ElementsUpdate, ElementsClose, ElementsOpen,
+	ElementsUpdate, ElementsClose,
 	ElementsEntriesList, ElementsEntriesUpdate, ElementsEntriesDelete, ElementsEntriesApprove,
 	RunsGet,
-	RunsEventsGet,
-	RunsWorkflowGet,
-	RunsInputGet,
-	RunsJobsList, RunsJobsGet, RunsJobsLogsGet, RunsJobsUsageGet,
+	RunsJobsLogsGet,
 	RunsCreate,
 	RunsStop,
 	RunsPause,
-	RunsResume,
-	RunsStepsStop,
 	WorkflowsPause,
-	WorkflowsResume,
 	WorkflowsStop,
 	DefinitionsGet,
 	DefinitionsVersionsList, DefinitionsVersionsGet,
-	DefinitionsWorkflowsList, DefinitionsWorkflowsGet,
-	DefinitionsTriggersList, DefinitionsTriggersGet,
-	DefinitionsDraftsList, DefinitionsDraftsGet, DefinitionsDraftsRevisionsGet,
-	DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsValidate, DefinitionsDraftsDelete,
+	DefinitionsDraftsList, DefinitionsDraftsGet,
+	DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete,
 	DefinitionsDraftsPublish,
-	DefinitionsDraftsPresenceUpdate, DefinitionsDraftsPresenceList,
-	ObjectsSearch, ObjectsGet, ObjectsMetadataGet, ObjectsRevisionsGet, ObjectsRevisionsMetadataGet,
-	ProjectObjectsList, ProjectObjectsGet, ProjectObjectsUpdate, ProjectObjectsRename, ProjectObjectsDelete,
-	ProjectObjectsMetadataGet, ProjectObjectsMetadataUpdate,
-	ElementsObjectsList, ElementsObjectsGet, ElementsObjectsUpdate, ElementsObjectsRename, ElementsObjectsDelete,
-	ElementsObjectsMetadataGet, ElementsObjectsMetadataUpdate,
-	WorkflowsObjectsList, WorkflowsObjectsGet, WorkflowsObjectsUpdate, WorkflowsObjectsRename, WorkflowsObjectsDelete,
-	WorkflowsObjectsMetadataGet, WorkflowsObjectsMetadataUpdate,
-	RunsObjectsList, RunsObjectsGet, RunsObjectsUpdate, RunsObjectsRename, RunsObjectsDelete,
-	RunsObjectsMetadataGet, RunsObjectsMetadataUpdate,
-	RunsActivityList, RunsActivityObjectsMetadataGet, RunsActivityObjectsGet, RunsActivityKnowledgeGet, RunsActivityMemoriesGet, RunsActivityDelete,
+	ObjectsSearch, ObjectsGet,
+	ProjectObjectsList, ProjectObjectsGet, ProjectObjectsUpdate, ProjectObjectsDelete,
+	ElementsObjectsList, ElementsObjectsGet, ElementsObjectsUpdate, ElementsObjectsDelete,
+	WorkflowsObjectsList, WorkflowsObjectsGet, WorkflowsObjectsUpdate, WorkflowsObjectsDelete,
+	RunsObjectsList, RunsObjectsGet, RunsObjectsUpdate, RunsObjectsDelete,
+	RunsActivityGet, RunsActivityDelete,
 	TriggersCallsList,
 	TriggersCallsGet,
-	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsRename, AssetsObjectsDelete,
-	AssetsObjectsMetadataGet, AssetsObjectsMetadataUpdate,
+	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsDelete,
 	IAMUsersList, IAMUsersGet, IAMUsersCreate, IAMUsersUpdate, IAMUsersResetPassword, IAMUsersDelete,
 	IAMUsersSessionsList, IAMUsersSessionsRevoke,
 	IAMServiceAccountsList, IAMServiceAccountsGet, IAMServiceAccountsCreate, IAMServiceAccountsUpdate, IAMServiceAccountsDelete,
 	IAMServiceAccountsSessionsList, IAMServiceAccountsSessionsRevoke,
-	IAMServiceAccountsKeysList, IAMServiceAccountsKeysCreate, IAMServiceAccountsKeysDelete, IAMServiceAccountsKeysGet,
-	IAMBindingsList, IAMBindingsReplaceAll, IAMBindingsPrincipalsGet, IAMBindingsPrincipalsUpdate, IAMBindingsPrincipalsDelete, IAMBindingsRolesGet, IAMBindingsRolesUpdate, IAMBindingsRolesDelete,
+	IAMServiceAccountsKeysCreate, IAMServiceAccountsKeysDelete,
+	IAMBindingsList, IAMBindingsGet, IAMBindingsUpdate,
 	SecretsList, SecretsUpdate, SecretsDelete, SecretsUse,
 	VariablesList, VariablesGet, VariablesUpdate, VariablesDelete,
 	RegistriesList, RegistriesUpdate, RegistriesDelete,

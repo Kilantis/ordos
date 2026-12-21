@@ -371,14 +371,14 @@ export async function createDraft(
 
 // Carry the draft's changes over the current published version. Conflicts
 // refuse the update until `resolutions` settles each of them.
-export async function updateDraft(
+export async function rebaseDraft(
   id: string,
   etag: string,
   resolutions?: MergeResolution[],
 ): Promise<ApiResult<DefinitionsDraft>> {
   return mutate<DefinitionsDraft>(
     "POST",
-    `/definitions/drafts/${encodeURIComponent(id)}:update`,
+    `/definitions/drafts/${encodeURIComponent(id)}:rebase`,
     { body: { etag, ...(resolutions ? { resolutions } : {}) } },
   );
 }

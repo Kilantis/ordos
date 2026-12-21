@@ -137,7 +137,7 @@ func draftDefinitions(ctx context.Context, defs api.Definitions) (definitions.De
 
 // UpdateDraft merges published changes into the draft and advances its base
 // version. Unresolved conflicts leave the draft and its assets unchanged.
-func (p *definitionsPort) UpdateDraft(ctx context.Context, id, etag, author string, resolutions []api.MergeResolution) (api.DefinitionsDraft, error) {
+func (p *definitionsPort) RebaseDraft(ctx context.Context, id, etag, author string, resolutions []api.MergeResolution) (api.DefinitionsDraft, error) {
 	revision, err := strconv.ParseInt(etag, 10, 64)
 	if err != nil || revision < 1 {
 		return api.DefinitionsDraft{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
@@ -547,9 +547,4 @@ func checkExpandedDefinitionsSize(defs api.Definitions) error {
 		}
 	}
 	return nil
-}
-
-func (p *definitionsPort) GetDraftRevision(ctx context.Context, id string, revision int64) (api.DefinitionsDraft, error) {
-	draft, err := p.server.definitionsStore.GetDraftRevision(ctx, id, revision)
-	return draftRepresentation(draft, err)
 }

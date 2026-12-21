@@ -139,8 +139,8 @@ func TestRunObjectRevisionPermissionSuffices(t *testing.T) {
 		permission access.Permission
 		suffix     string
 	}{
-		{access.RunsActivityObjectsGet, ""},
-		{access.RunsActivityObjectsMetadataGet, "/metadata"},
+		{access.RunsActivityGet, ""},
+		{access.RunsActivityGet, "/metadata"},
 	} {
 		t.Run(string(tc.permission), func(t *testing.T) {
 			backend := &activityObjectBackend{}

@@ -253,11 +253,11 @@ func (s *Server) mountAuthentication() {
 		return nil, s.authError(ctx, s.opts.Authentication.ResetPassword(ctx, in.ID, in.Body.Password))
 	})
 
-	mount(group, access.IAMServiceAccountsKeysList, huma.Operation{OperationID: "list-service-keys", Method: http.MethodGet, Path: "/iam/serviceAccounts/{id}/keys", Errors: refusals}, func(ctx context.Context, in *sessionsInput) (*keyOutput, error) {
+	mount(group, access.IAMServiceAccountsGet, huma.Operation{OperationID: "list-service-keys", Method: http.MethodGet, Path: "/iam/serviceAccounts/{id}/keys", Errors: refusals}, func(ctx context.Context, in *sessionsInput) (*keyOutput, error) {
 		keys, err := s.opts.Authentication.ListKeys(ctx, in.ID, in.After, in.Limit)
 		return &keyOutput{Body: keys}, s.authError(ctx, err)
 	})
-	mount(group, access.IAMServiceAccountsKeysGet, huma.Operation{OperationID: "get-service-key", Method: http.MethodGet, Path: "/iam/serviceAccounts/{id}/keys/{key}", Errors: refusals}, func(ctx context.Context, in *serviceKeyIDInput) (*struct{ Body access.ServiceKey }, error) {
+	mount(group, access.IAMServiceAccountsGet, huma.Operation{OperationID: "get-service-key", Method: http.MethodGet, Path: "/iam/serviceAccounts/{id}/keys/{key}", Errors: refusals}, func(ctx context.Context, in *serviceKeyIDInput) (*struct{ Body access.ServiceKey }, error) {
 		key, err := s.opts.Authentication.GetKey(ctx, in.ID, in.Key)
 		return &struct{ Body access.ServiceKey }{key}, s.authError(ctx, err)
 	})

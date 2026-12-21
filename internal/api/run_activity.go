@@ -98,7 +98,7 @@ type runActivityListOutput struct {
 func (s *Server) mountRunsActivity(group huma.API) {
 	var activity ObjectActivity = s.opts.Objects
 
-	mount(group, access.RunsActivityList, huma.Operation{
+	mount(group, access.RunsActivityGet, huma.Operation{
 		OperationID: "list-run-activity",
 		Method:      http.MethodGet,
 		Path:        "/runs/{run}/activity",
@@ -319,7 +319,7 @@ type runActivityObjectContentInput struct {
 }
 
 func (s *Server) mountActivityObjects(group huma.API, activity ObjectActivity) {
-	mount(group, access.RunsActivityObjectsMetadataGet, huma.Operation{
+	mount(group, access.RunsActivityGet, huma.Operation{
 		OperationID: "read-run-activity-metadata", Method: http.MethodGet, Path: "/runs/{run}/activity/objects/{id}/revisions/{revision}/metadata", Summary: "Read an object revision recorded by a run", Errors: objectOpErrors(),
 	}, func(ctx context.Context, in *runActivityRevisionInput) (*objectOutput, error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
@@ -331,7 +331,7 @@ func (s *Server) mountActivityObjects(group huma.API, activity ObjectActivity) {
 		}
 		return objectResponse(obj), nil
 	})
-	mount(group, access.RunsActivityObjectsGet, huma.Operation{
+	mount(group, access.RunsActivityGet, huma.Operation{
 		OperationID: "read-run-activity-content", Method: http.MethodGet, Path: "/runs/{run}/activity/objects/{id}/revisions/{revision}", Summary: "Read content of an object revision recorded by a run", Errors: objectOpErrors(), Responses: binaryContentResponses(),
 	}, func(ctx context.Context, in *runActivityObjectContentInput) (*huma.StreamResponse, error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
@@ -371,7 +371,7 @@ type activityMemoryOutput struct {
 }
 
 func (s *Server) mountActivityEntries(group huma.API) {
-	mount(group, access.RunsActivityKnowledgeGet, huma.Operation{OperationID: "read-run-activity-knowledge", Method: http.MethodGet, Path: "/runs/{run}/activity/knowledge/{id}/revisions/{revision}", Summary: "Read a knowledge entry version observed by the run", Errors: refusals}, func(ctx context.Context, in *runActivityRevisionInput) (*activityKnowledgeOutput, error) {
+	mount(group, access.RunsActivityGet, huma.Operation{OperationID: "read-run-activity-knowledge", Method: http.MethodGet, Path: "/runs/{run}/activity/knowledge/{id}/revisions/{revision}", Summary: "Read a knowledge entry version observed by the run", Errors: refusals}, func(ctx context.Context, in *runActivityRevisionInput) (*activityKnowledgeOutput, error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "read run", err)
 		}
@@ -388,7 +388,7 @@ func (s *Server) mountActivityEntries(group huma.API) {
 		out.Body.Content = content.Text
 		return out, nil
 	})
-	mount(group, access.RunsActivityMemoriesGet, huma.Operation{OperationID: "read-run-activity-memory", Method: http.MethodGet, Path: "/runs/{run}/activity/memories/{id}/revisions/{revision}", Summary: "Read a memory version observed by the run", Errors: refusals}, func(ctx context.Context, in *runActivityRevisionInput) (*activityMemoryOutput, error) {
+	mount(group, access.RunsActivityGet, huma.Operation{OperationID: "read-run-activity-memory", Method: http.MethodGet, Path: "/runs/{run}/activity/memories/{id}/revisions/{revision}", Summary: "Read a memory version observed by the run", Errors: refusals}, func(ctx context.Context, in *runActivityRevisionInput) (*activityMemoryOutput, error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "read run", err)
 		}
