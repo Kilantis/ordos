@@ -154,6 +154,42 @@ restores inheritance. Attempt views show reference names, never resolved secrets
 workflows can subscribe to one trigger. Removing an endpoint or removing or
 renaming a trigger requires updating its subscriptions before publication.
 
+### New editor (beta)
+
+**New editor (beta)**, beside **Form** / **YAML**, replaces **Diagram** and
+**Jobs** with **Steps and jobs**; the browser remembers the choice. Both
+editors write the same definitions, and **YAML** shows the step or job chosen.
+
+The left column lists the steps in order with their jobs, before, in parallel
+and after. **Result** marks the job whose action gives the step's result: the
+after job, otherwise the only ordinary job. A dot marks a job missing access
+or a step whose results need attention. **Add a job** starts from an AI agent,
+a shell script or nothing. Choosing a step opens the step editor.
+
+A job shows what it does as numbered blocks, moved by their handle or arrows:
+
+| Block | Command |
+|---|---|
+| AI agent | `agent`, with its instructions and context |
+| Shell script | `run` |
+| Fetch files | `objects: get SOURCE… DESTINATION` |
+| Read the run's input | `input: manifest > FILE` |
+| Save files | `objects: put SOURCE KEY` |
+| Publish a file as output | `output: put SOURCE NAME` |
+| Finish with a result | `output: action NAME` |
+| Write a secret or a variable to a file | `secret: file …`, `variable: get … --out …` |
+| Other ordosw command | Any other shortcut, kept as written |
+
+A shortcut reads as a block only when the block writes it back unchanged;
+otherwise it stays an **Other ordosw command**. **Finish with a result**
+offers the results the step's transitions wait for and says where the chosen
+one leads, or that the run goes on to the next step.
+
+**What the job may read and write** lists the access the blocks need and the
+job lacks; **Allow** adds it to the job, keeping what it received. The access,
+image, working directory, environment and files the job receives show where
+each comes from: the workflow, the step, the job or the ordos default.
+
 ### Prompts and context
 
 The prompt library lists names, export files, sizes and uses, with search,

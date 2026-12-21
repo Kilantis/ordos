@@ -47,6 +47,8 @@ import {
 import { ChangeBadge, DefinitionsBar } from "./definitions-bar";
 import { useEditorActions, useLeaveGuard } from "./definitions-actions";
 import { WorkflowInfo } from "./workflow-info";
+import { Studio } from "../studio/studio";
+import type { StudioPick } from "../studio/studio";
 import { DefinitionsTabBar, DefinitionsTabs } from "./definitions-tabs";
 import { DefinitionsChanges } from "./definitions-changes";
 import { ConflictPanel } from "./definitions-conflicts";
@@ -670,6 +672,39 @@ function followStep(
   return at < after.steps.length ? at : undefined;
 }
 
+// The studio's choice in a workflow whose steps may have moved.
+function followPick(
+  pick: StudioPick,
+  before: WorkflowDraft,
+  after: WorkflowDraft,
+): StudioPick {
+  if (pick?.kind === "step") {
+    const at = followStep(pick.at, before, after);
+    return at === undefined ? undefined : { kind: "step", at };
+  }
+  if (pick?.kind === "job" && pick.at !== undefined)
+    return { ...pick, at: followStep(pick.at, before, after) };
+  return pick;
+}
+
+// Whether this browser opens workflows in the studio.
+const studioKey = "ordos.workflow-editor";
+function studioChosen(): boolean {
+  try {
+    return window.localStorage.getItem(studioKey) === "studio";
+  } catch {
+    return false;
+  }
+}
+function chooseStudio(chosen: boolean): void {
+  try {
+    if (chosen) window.localStorage.setItem(studioKey, "studio");
+    else window.localStorage.removeItem(studioKey);
+  } catch {
+    // The choice then lasts until the page is left.
+  }
+}
+
 // The name of a new step that no step of the workflow uses.
 function nextStepName(draft: WorkflowDraft): string {
   const names = new Set(draft.steps.map((step) => step.name));
@@ -748,6 +783,11 @@ function Project({
   // The job shown in the Jobs view, and the step it was opened from.
   const [jobName, setJobName] = useState<string>();
   const [jobStep, setJobStep] = useState<number>();
+  // The studio replaces the diagram and the jobs views when chosen.
+  const [studio, setStudio] = useState(studioChosen);
+  const [studioPick, setStudioPick] = useState<StudioPick>();
+  const studioPickRef = useRef(studioPick);
+  studioPickRef.current = studioPick;
   // A read-only workflow follows the definitions shown.
   useEffect(() => {
     if (!readOnly) return;
@@ -766,14 +806,17 @@ function Project({
   const canEdit = mode === "edit" && !sourceDirty && !saving;
   // The YAML shown is that of the view: the step whose panel is open, the job
   // chosen, the prompts or the triggers, otherwise the whole workflow.
-  const selection = yamlSelection(
-    draft,
-    view,
-    openStep,
-    jobName,
-    jobStep,
-    text,
-  );
+  const selection =
+    studio && (view === "schema" || view === "jobs")
+      ? yamlSelection(
+          draft,
+          studioPick?.kind === "job" ? "jobs" : "schema",
+          studioPick?.kind === "step" ? studioPick.at : undefined,
+          studioPick?.kind === "job" ? studioPick.name : undefined,
+          studioPick?.kind === "job" ? studioPick.at : undefined,
+          text,
+        )
+      : yamlSelection(draft, view, openStep, jobName, jobStep, text);
   const sourceKey = JSON.stringify(selection.selected);
   const panel = usePreviewFits({ minListWidth: 520, minPanelWidth: 380 });
 
@@ -873,6 +916,7 @@ function Project({
     if (!canEdit) return;
     setOpenStep(followStep(openStepRef.current, draftRef.current, next));
     setJobStep(followStep(jobStep, draftRef.current, next));
+    setStudioPick(followPick(studioPickRef.current, draftRef.current, next));
     setDraft(next);
   }
   function addStep(): void {
@@ -882,9 +926,15 @@ function Project({
       { ...emptyStep(nextStepName(draft)), jobs: [] },
     ];
     setDraft({ ...draft, steps });
-    setOpenStep(steps.length - 1);
+    if (studio) setStudioPick({ kind: "step", at: steps.length - 1 });
+    else setOpenStep(steps.length - 1);
   }
   function openJob(name: string, at?: number): void {
+    if (studio) {
+      setStudioPick({ kind: "job", name, at });
+      setView("schema");
+      return;
+    }
     setJobName(name);
     setJobStep(at);
     setOpenStep(undefined);
@@ -940,6 +990,7 @@ function Project({
 
   const stepPanel =
     view === "schema" &&
+    !studio &&
     !yamlOpen &&
     openStep !== undefined &&
     draft.steps[openStep] !== undefined ? (
@@ -982,7 +1033,10 @@ function Project({
         step: (name) => {
           const at = draft.steps.findIndex((step) => step.name === name);
           setView("schema");
-          if (at >= 0) setOpenStep(at);
+          if (at >= 0) {
+            if (studio) setStudioPick({ kind: "step", at });
+            else setOpenStep(at);
+          }
         },
       }}
     >
@@ -1046,19 +1100,26 @@ function Project({
             role="tablist"
             aria-label={text.configuration}
           >
-            {(
-              [
-                ["schema", text.schema],
-                ["jobs", text.jobs],
-                ["prompts", text.prompts],
-                ["triggers", text.triggers],
-              ] as const
+            {(studio
+              ? ([
+                  ["schema", text.studioView],
+                  ["prompts", text.prompts],
+                  ["triggers", text.triggers],
+                ] as const)
+              : ([
+                  ["schema", text.schema],
+                  ["jobs", text.jobs],
+                  ["prompts", text.prompts],
+                  ["triggers", text.triggers],
+                ] as const)
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 role="tab"
-                aria-selected={view === key}
+                aria-selected={
+                  view === key || (studio && key === "schema" && view === "jobs")
+                }
                 className="wl-views__tab"
                 onClick={() => {
                   setView(key);
@@ -1069,6 +1130,21 @@ function Project({
               </button>
             ))}
           </div>
+          <Button
+            variant="quiet"
+            className="wl-studio-switch"
+            aria-pressed={studio}
+            onClick={() => {
+              const next = !studio;
+              setStudio(next);
+              chooseStudio(next);
+              if (view === "jobs") setView("schema");
+              if (next && openStep !== undefined)
+                setStudioPick({ kind: "step", at: openStep });
+            }}
+          >
+            {text.studioSwitch}
+          </Button>
           <div
             className="definitions-tab-bar__display"
             role="group"
@@ -1156,7 +1232,43 @@ function Project({
               aria-label={text.content}
               ref={panel.ref}
             >
-              {view === "schema" && (
+              {studio && (view === "schema" || view === "jobs") && (
+                <>
+                  <WorkflowInfo
+                    draft={draft}
+                    edit={canEdit ? (what) => void change(what) : undefined}
+                    identity={{
+                      fixed,
+                      problem:
+                        draft.workflow !== "" || triedSaving
+                          ? idTrouble
+                          : undefined,
+                    }}
+                  />
+                  <Studio
+                    draft={draft}
+                    editable={canEdit}
+                    write={replace}
+                    pick={studioPick}
+                    setPick={setStudioPick}
+                    addStep={addStep}
+                    workflows={Object.fromEntries(
+                      Object.entries(workflows).filter(
+                        ([id]) => id !== draft.workflow,
+                      ),
+                    )}
+                    hooks={hooks}
+                    notify={setNotice}
+                  />
+                  <details className="wl-advanced">
+                    <summary>{text.sharedSettings}</summary>
+                    <div className="wl-editor wl-general">
+                      <WorkflowSettings draft={draft} change={change} />
+                    </div>
+                  </details>
+                </>
+              )}
+              {!studio && view === "schema" && (
                 <>
                   <WorkflowInfo
                     draft={draft}
@@ -1185,7 +1297,7 @@ function Project({
                   </div>
                 </>
               )}
-              {view === "jobs" && (
+              {!studio && view === "jobs" && (
                 <JobsPanel
                   draft={draft}
                   editable={canEdit}
@@ -1650,6 +1762,9 @@ const messages = defineMessages({
     workflowsCrumb: "Workflows",
     compare: "Compare",
     schema: "Diagram",
+    studioView: "Steps and jobs",
+    studioSwitch: "New editor (beta)",
+    sharedSettings: "Settings shared by every job",
     stepTitle: (name: string) => `Step ${name}`,
     unreadable: "Unable to read workflow definitions.",
     reading: "Reading the definitions…",
@@ -1760,6 +1875,9 @@ const messages = defineMessages({
     workflowsCrumb: "Workflows",
     compare: "Comparer",
     schema: "Schéma",
+    studioView: "Étapes et jobs",
+    studioSwitch: "Nouvel éditeur (bêta)",
+    sharedSettings: "Réglages communs à tous les jobs",
     stepTitle: (name) => `Étape ${name}`,
     unreadable: "Impossible de lire les définitions des workflows.",
     reading: "Lecture des définitions…",

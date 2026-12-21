@@ -8,6 +8,16 @@ Notable changes to this project are listed here. The format follows
 
 No version has been released yet.
 
+### Added
+
+- **New editor (beta)** on an open workflow shows its steps and jobs side by
+  side. A job's commands appear as blocks with forms, such as fetching files,
+  running an AI agent or finishing with a result; commands without a form stay
+  as written. The editor names the access the blocks need and grants it in one
+  click, shows the settings a job inherits and where each comes from, and says
+  where each result of a step leads. It writes the same definitions as the
+  classic editor.
+
 ### Changed
 
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search

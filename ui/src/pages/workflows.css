@@ -742,6 +742,17 @@
 .wl-viewbar > .definitions-tab-bar__display {
   margin-left: auto;
 }
+/* The switch to the studio, marked while the studio is shown. */
+.wl-viewbar > .wl-studio-switch {
+  margin-left: auto;
+}
+.wl-viewbar > .wl-studio-switch + .definitions-tab-bar__display {
+  margin-left: 0;
+}
+.wl-studio-switch[aria-pressed="true"] {
+  background: var(--sienna-selected);
+  color: var(--sienna-accent);
+}
 .wl-yaml__title {
   margin: var(--sienna-space-3) 0 var(--sienna-space-2);
   font-size: var(--sienna-text-section);
