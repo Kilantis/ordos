@@ -98,6 +98,8 @@ jobs:
           track pull-request code "Pull request #$(jq -r .number /work/result/merged.json)" "$(jq -r .url /work/result/merged.json)" done "Merged into main ($short)"
           track version delivery "Version $short" "$APP_URL" done "Deployed on $(date -u '+%Y-%m-%d at %H:%M UTC') at $APP_URL"
           ordosw usage --count deliveries=1 >/dev/null || true
+          # A delivered intent is closed; Dreaming declares reopens: false and keeps it closed.
+          ordosw elements close --note "Delivered $short" >/dev/null || echo "The intent element was not closed." >&2
           say_text "**Delivered.** $(jq -r .url /work/result/merged.json) is merged and Rooms $short runs at $APP_URL."
       - run: clone && cd /work/src && git checkout -q "$SHA"
       - run: know_guide || echo "The guide was not published to the knowledge." >&2

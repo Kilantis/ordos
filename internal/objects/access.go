@@ -21,11 +21,15 @@ const (
 )
 
 type ReadAccess struct {
-	Objects   []Scope  `json:"objects,omitzero"`
-	Memory    []Scope  `json:"memory,omitzero"`
-	Knowledge []Scope  `json:"knowledge,omitzero"`
-	Secrets   []string `json:"secrets,omitzero"`
-	Variables []string `json:"variables,omitzero"`
+	Objects   []Scope `json:"objects,omitzero"`
+	Memory    []Scope `json:"memory,omitzero"`
+	Knowledge []Scope `json:"knowledge,omitzero"`
+	// MemoryElements names element types whose memories the job reads in
+	// every element of that type, not only in its run's element. It grants no
+	// write.
+	MemoryElements []string `json:"memoryElements,omitzero" doc:"Element types whose memories the job reads in every element of that type."`
+	Secrets        []string `json:"secrets,omitzero"`
+	Variables      []string `json:"variables,omitzero"`
 	// Cache grants access to shared job archives, without scope restrictions.
 	Cache bool `json:"cache,omitzero"`
 	// Entries grants reading the entries of the run's element.
@@ -113,6 +117,16 @@ func (a Access) Validate(producer bool) error {
 			}
 		}
 	}
+	seen := make(map[string]bool)
+	for _, elementType := range a.Read.MemoryElements {
+		if !elementTypeSlug(elementType) {
+			return fmt.Errorf("access.read.memoryElements: %q is not an element type: use up to 20 lowercase letters and digits, with single hyphens between them", elementType)
+		}
+		if seen[elementType] {
+			return fmt.Errorf("access.read.memoryElements: duplicate element type %q", elementType)
+		}
+		seen[elementType] = true
+	}
 	for _, named := range []struct {
 		field string
 		names []string
@@ -129,4 +143,23 @@ func (a Access) Validate(producer bool) error {
 		}
 	}
 	return nil
+}
+
+// elementTypeSlug reports whether a value follows the element type rule:
+// lowercase letters and digits with single hyphens between them, at most 20
+// bytes.
+func elementTypeSlug(value string) bool {
+	if value == "" || len(value) > 20 || value[0] == '-' || value[len(value)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case c == '-' && value[i-1] != '-':
+		default:
+			return false
+		}
+	}
+	return true
 }

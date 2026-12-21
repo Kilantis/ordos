@@ -836,8 +836,11 @@ it receives only indexing state and indexed revision, without global statistics.
 For operator element scopes, supply `--element-type` and `--element-id`. Jobs use `ordosw knowledge` and `ordosw memory` with the
 same read, search and publication commands, but only pick the scope *kind*
 with `--scope project|element`; the element of the job's run is substituted
-server-side regardless, so the `--element-type`/`--element-id` options are
-unavailable to a job. The job's
+server-side. A job whose `access.read.memoryElements` lists an element type
+reads the memories of another element of that type with `--element-type` and
+`--element-id` on `ordosw memory list`, `get` and `search`, and lists the
+elements of that type holding memories with `ordosw memory elements --type TYPE`
+(`--updated-after`, `--limit`, `--cursor`). The job's
 `access.read` and `access.write` scope lists control knowledge and memory access. A write-only job can use `stat` (resolve an opaque ID to its address)
 and publish with an ETag but cannot read content or metadata.
 

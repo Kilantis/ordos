@@ -43,6 +43,11 @@ access:
 A declared list replaces the default for that resource and direction; `[]`
 denies it. Memory and knowledge accept only `project` and `element`. See [Resource access and job context](formats.md#resource-access-and-job-context).
 
+A job that consolidates many elements declares their type in
+`access.read.memoryElements`. It then reads, by name, the memories of every
+element of that type, and lists those elements with when their memories last
+changed. It writes none of them.
+
 ## Memory
 
 Agents decide what to consult and what to record. Nothing writes memories
@@ -92,6 +97,13 @@ project and element memory. It uses its own concurrency group, so only one
 consolidation rewrites the shared memory at a time. Other workflows can still
 write the same keys meanwhile: the consolidation updates each entry with the
 ETag it read, and on a conflict reads it again and merges.
+
+A periodic consolidation covers what the per-element one misses: elements whose
+consolidation failed, notes kept or written after it. With
+`access.read.memoryElements: [intent]`, it lists the elements whose memories
+changed since its previous run (`ordosw memory elements --type intent
+--updated-after TIME`), reads their notes and merges them into the project's
+habits, without changing the element notes.
 
 ## Knowledge
 

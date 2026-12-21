@@ -91,6 +91,9 @@ func (s Scope) Validate() error {
 	return &ValidationError{Field: "scope", Problem: "invalid scope"}
 }
 
+// ValidElementType reports whether a value can be the type of an element scope.
+func ValidElementType(value string) bool { return part(value, 20) }
+
 func part(value string, limit int) bool {
 	if value == "" || len(value) > limit {
 		return false

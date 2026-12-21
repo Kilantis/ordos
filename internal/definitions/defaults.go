@@ -61,8 +61,10 @@ func Inherit(base, job Job) Job {
 			Objects:   objects.ReadScopes(job.Access.Read.Objects, base.Access.Read.Objects),
 			Memory:    objects.ReadScopes(job.Access.Read.Memory, base.Access.Read.Memory),
 			Knowledge: objects.ReadScopes(job.Access.Read.Knowledge, base.Access.Read.Knowledge),
-			Secrets:   inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
-			Variables: inheritList(base.Access.Read.Variables, job.Access.Read.Variables),
+			// A job's declared element types replace the inherited ones, like a scope list.
+			MemoryElements: inheritList(base.Access.Read.MemoryElements, job.Access.Read.MemoryElements),
+			Secrets:        inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
+			Variables:      inheritList(base.Access.Read.Variables, job.Access.Read.Variables),
 			// Cache is a plain grant, not a scope list: there is no "unset" state
 			// to fall back from, so a base template's grant simply adds to the
 			// job's own, rather than being replaced by it.

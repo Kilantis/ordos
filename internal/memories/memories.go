@@ -83,6 +83,23 @@ type ListQuery struct {
 	Cursor     string
 }
 
+// ElementsQuery selects the elements of one type holding active memories,
+// changed after UpdatedAfter when it is set.
+type ElementsQuery struct {
+	Type         string
+	UpdatedAfter time.Time
+	Limit        int
+	Cursor       string
+}
+
+// ElementActivity summarizes the active memories of one element: how many it
+// holds and when the latest of them changed.
+type ElementActivity struct {
+	Scope     corpus.Scope `json:"scope"`
+	Memories  int          `json:"memories"`
+	UpdatedAt time.Time    `json:"updatedAt"`
+}
+
 type SearchQuery struct {
 	Candidates int // Internal ranking bound; zero uses Limit.
 	Languages  []string

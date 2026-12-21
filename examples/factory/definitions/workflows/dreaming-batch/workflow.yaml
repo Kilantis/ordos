@@ -1,0 +1,90 @@
+type: workflow
+id: dreaming-batch
+workflow:
+  name: Dreaming batch
+  description: Every night, consolidates into the agents' project memory the intent notes changed since its previous run, without changing them.
+  triggers:
+    - endpoint: dreaming-schedule
+      trigger: nightly
+  # The group of the per-intent dream: each rewrites the shared project memory.
+  concurrencyGroup: dreaming
+  maxConcurrentRuns: 1
+  timeout: 2h
+  image: ordos-factory-worker:1
+  workdir: /work
+  env:
+    # Job commands receive only declared variables, not the image's environment.
+    OPENCODE_DISABLE_AUTOUPDATE: "1"
+    OPENROUTER_API_KEY: {secret: openrouter-api-key}
+    CLAUDE_CODE_OAUTH_TOKEN: {secret: claude-code-oauth-token}
+    MODEL: {variable: model-dream-batch}
+    # A lot holds at most BATCH_ELEMENTS intents. A run consolidates at most
+    # BATCH_LOTS lots, matching the loop limit below; the next run takes the rest.
+    BATCH_ELEMENTS: "20"
+    BATCH_LOTS: "5"
+  access:
+    read:
+      # workflow/ keeps the watermark across runs, run/ counts the lots.
+      objects: [run, workflow]
+      memory: [project]
+      # Reads the notes of every intent, and writes none of them.
+      memoryElements: [intent]
+      knowledge: [project]
+    write:
+      objects: [run, workflow, output]
+      memory: [project]
+prompts:
+  dream-batch: {file: prompts/dream-batch.md}
+steps:
+  - name: dream
+    jobs: [dream]
+    transitions:
+      - {on: idle, end: true}
+      # Another lot waits: BATCH_LOTS - 1 repetitions at most.
+      - {on: more, step: dream, loopLimit: 4}
+jobs:
+  dream:
+    timeout: 25m
+    commands:
+      - objects: get workflow/assets/ /work/kit -r
+      - run: . /work/kit/scripts/env.sh
+      # The lot: the intents whose notes changed since the watermark, the least
+      # recently changed first, and their notes.
+      - run: |
+          # The watermark is the time of the latest note change already
+          # consolidated, as ordos recorded it, to the nanosecond.
+          ordosw objects get workflow/batch/watermark.txt /work/context/watermark.txt --ignore-missing || exit 1
+          after=$(cat /work/context/watermark.txt 2>/dev/null || true)
+          memory.sh elements intent $after >/work/context/elements.tsv || exit 1
+          total=$(wc -l </work/context/elements.tsv)
+          echo "$total intent(s) with notes changed${after:+ after $after}."
+          if [ "$total" -eq 0 ]; then
+              ordosw output action idle || exit 1
+              exit 0
+          fi
+          head -n "$BATCH_ELEMENTS" /work/context/elements.tsv >/work/context/lot.tsv
+          remaining=$((total - $(wc -l </work/context/lot.tsv)))
+          memory.sh dump /work/context/memories || { echo "The memories could not be read; nothing to consolidate safely." >&2; exit 1; }
+          while IFS="$(printf '\t')" read -r id updated count; do
+              memory.sh dump-element intent "$id" "/work/context/intents/$id" $after || exit 1
+              echo "intent/$id: $count note(s), $(wc -l <"/work/context/intents/$id/changed.txt") changed, latest at $updated"
+          done </work/context/lot.tsv
+          ls /work/context/memories/project
+      - agent: code-agent.sh "$MODEL"
+        input: stdin
+        prompt: {prompt: dream-batch}
+      # The watermark moves to the latest change of the lot, once it is consolidated.
+      - run: |
+          [ -s /work/result/dream-batch.md ] || { echo "The batch dream wrote no summary." >&2; exit 1; }
+          cat /work/result/dream-batch.md
+          tail -n 1 /work/context/lot.tsv | cut -f2 >/work/result/watermark.txt
+          ordosw objects put /work/result/watermark.txt workflow/batch/watermark.txt || exit 1
+          echo "Watermark moved to $(cat /work/result/watermark.txt)."
+          ordosw objects get run/batch/lots.txt /work/context/lots.txt --ignore-missing || exit 1
+          lots=$(( $(cat /work/context/lots.txt 2>/dev/null || echo 0) + 1 ))
+          echo "$lots" >/work/result/lots.txt
+          ordosw objects put /work/result/lots.txt run/batch/lots.txt || exit 1
+          if [ "$remaining" -gt 0 ] && [ "$lots" -lt "$BATCH_LOTS" ]; then
+              echo "$remaining intent(s) left: another lot."
+              ordosw output action more || exit 1
+          fi

@@ -55,6 +55,12 @@ func TestAccessRejectsInvalidScopeAuthority(t *testing.T) {
 		{Access{Write: WriteAccess{Memory: []Scope{Workflow}}}, true},
 		{Access{Read: ReadAccess{Knowledge: []Scope{Workflow}}}, true},
 		{Access{Write: WriteAccess{Knowledge: []Scope{Run}}}, true},
+		{Access{Read: ReadAccess{MemoryElements: []string{"intent", "intent"}}}, true},
+		{Access{Read: ReadAccess{MemoryElements: []string{""}}}, true},
+		{Access{Read: ReadAccess{MemoryElements: []string{"Intent"}}}, true},
+		{Access{Read: ReadAccess{MemoryElements: []string{"an-element-type-too-long"}}}, true},
+		{Access{Read: ReadAccess{MemoryElements: []string{"two--hyphens"}}}, true},
+		{Access{Read: ReadAccess{MemoryElements: []string{"-intent"}}}, true},
 	} {
 		if err := tc.a.Validate(tc.producer); err == nil {
 			t.Fatalf("accepted %+v", tc)
@@ -140,5 +146,19 @@ func TestAccessSecretNames(t *testing.T) {
 		if err := (Access{Read: ReadAccess{Secrets: names}}).Validate(false); err == nil {
 			t.Fatalf("accepted invalid secret names: %v", names)
 		}
+	}
+}
+
+func TestAccessAcceptsMemoryElementTypes(t *testing.T) {
+	a := Access{Read: ReadAccess{MemoryElements: []string{"intent", "user-story", "t2"}}}
+	if err := a.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"memoryElements":["intent","user-story","t2"]`) {
+		t.Fatalf("encoded access: %s", encoded)
 	}
 }

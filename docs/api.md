@@ -485,6 +485,16 @@ routes bind `ObjectTarget` — the job can pick the scope *kind* but never a
 specific element, which the server always substitutes from the token. `/{jobRun}/{family}:lookup` and `:search` provide lookup and search.
 Reindexing is an operator action.
 
+A job whose `access.read.memoryElements` lists an element type reads the
+memories of any element of that type: memory reads, listing and search accept
+`elementType` and `elementId` beside `scope=element` (search takes the element
+in its `scopes`). Writes to such an element are refused. `GET
+/{jobRun}/memories:elements?type=TYPE` lists the elements of that type holding
+active memories, each with its scope, its count of active memories and the time
+the latest of them changed, least recently changed first. `updatedAfter`, an
+exclusive RFC3339 time, keeps the elements whose latest active memory changed
+after it; `limit` and `cursor` page the list.
+
 ### Global reads and historical revisions
 
 Global read permissions are independent of scope permissions. Search returns

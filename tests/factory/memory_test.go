@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"code.kilantis.com/ordos/tests/factory/memorysuite"
 )
@@ -39,6 +40,8 @@ type storedMemory struct {
 	Title    string `json:"title"`
 	Content  string `json:"content"`
 	Deleted  bool   `json:"deleted"`
+	// UpdatedAt is the RFC3339 time of the latest change, as the server reports it.
+	UpdatedAt string `json:"updatedAt"`
 }
 
 func (m storedMemory) etag() string { return fmt.Sprintf(`"%s:%d"`, m.ID, m.Revision) }
@@ -47,7 +50,10 @@ func (m storedMemory) etag() string { return fmt.Sprintf(`"%s:%d"`, m.ID, m.Revi
 // revision rules and ordosw's error format. FAKE_ORDOSW_STORE holds one JSON
 // file per key: project memories in project/, element memories in
 // element/TYPE/ID/ for the job's element FAKE_ORDOSW_ELEMENT, as the server
-// binds the element scope to the job's run element. FAKE_ORDOSW_DOWN makes
+// binds the element scope to the job's run element. A job reads the memories
+// of another element named with --element-type and --element-id, and lists
+// the elements of a type, when FAKE_ORDOSW_MEMORY_ELEMENTS names that type, as
+// access.read.memoryElements does. FAKE_ORDOSW_DOWN makes
 // every call fail as when ordos cannot be reached; FAKE_ORDOSW_TORN_READS=N
 // refuses the first N reads as when the memory is replaced while it is read.
 // Each call is appended to FAKE_ORDOSW_STORE/calls.log.
@@ -63,18 +69,39 @@ func fakeOrdosw(args []string) int {
 		return 2
 	}
 	verb, flags := args[1], parseFlags(args[2:])
+	refuse := func(status int, code, message string) int {
+		fmt.Fprintf(os.Stderr, "memory: project HTTP %d %s: %s: request permanently rejected\n", status, code, message)
+		return 1
+	}
+	granted := slices.Contains(strings.Split(os.Getenv("FAKE_ORDOSW_MEMORY_ELEMENTS"), ","), flags["type"])
+	if verb == "elements" {
+		if !granted {
+			return refuse(403, "FORBIDDEN", "access denied")
+		}
+		return printJSON(map[string]any{"items": elementActivity(store, flags["type"], flags["updated-after"]), "next": ""})
+	}
 	scope := flags["scope"]
 	if scope != "project" && scope != "element" {
 		fmt.Fprintln(os.Stderr, "fake ordosw: --scope project or --scope element expected")
 		return 2
 	}
-	dir := scopeDir(store, scope, os.Getenv("FAKE_ORDOSW_ELEMENT"))
+	element := os.Getenv("FAKE_ORDOSW_ELEMENT")
+	if other, id := flags["element-type"], flags["element-id"]; other != "" {
+		if scope != "element" || id == "" {
+			fmt.Fprintln(os.Stderr, "fake ordosw: --element-type and --element-id go together, with --scope element")
+			return 2
+		}
+		// The grant reads another element's memories and writes none.
+		granted = slices.Contains(strings.Split(os.Getenv("FAKE_ORDOSW_MEMORY_ELEMENTS"), ","), other)
+		if !granted || verb == "put" || verb == "delete" {
+			return refuse(403, "FORBIDDEN", "access denied")
+		}
+		element = other + "/" + id
+	}
+	dir := scopeDir(store, scope, element)
 	key := flags["key"]
 	memory, exists := loadMemory(dir, key)
-	refuse := func(status int, code, message string) int {
-		fmt.Fprintf(os.Stderr, "memory: project HTTP %d %s: %s: request permanently rejected\n", status, code, message)
-		return 1
-	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	switch verb {
 	case "list":
 		// Like the server, a list returns pages of 50 memories and the
@@ -82,7 +109,7 @@ func fakeOrdosw(args []string) int {
 		items := []map[string]string{}
 		for _, name := range memoryKeys(dir) {
 			if m, _ := loadMemory(dir, name); !m.Deleted {
-				items = append(items, map[string]string{"key": name, "title": m.Title})
+				items = append(items, map[string]string{"key": name, "title": m.Title, "updatedAt": m.UpdatedAt})
 			}
 		}
 		start, _ := strconv.Atoi(flags["cursor"])
@@ -126,7 +153,7 @@ func fakeOrdosw(args []string) int {
 		default:
 			memory.Revision++
 		}
-		memory.Title, memory.Content, memory.Deleted = flags["title"], string(data), false
+		memory.Title, memory.Content, memory.Deleted, memory.UpdatedAt = flags["title"], string(data), false, now
 		saveMemory(dir, key, memory)
 		return printJSON(map[string]any{"key": key, "revision": memory.Revision, "etag": memory.etag()})
 	case "delete":
@@ -137,12 +164,63 @@ func fakeOrdosw(args []string) int {
 			return refuse(412, "REVISION_CONFLICT", "the memory revision has changed")
 		}
 		memory.Revision++
-		memory.Deleted = true
+		memory.Deleted, memory.UpdatedAt = true, now
 		saveMemory(dir, key, memory)
 		return printJSON(map[string]any{"key": key, "revision": memory.Revision, "etag": memory.etag()})
 	}
 	fmt.Fprintf(os.Stderr, "fake ordosw: unsupported verb %q\n", verb)
 	return 2
+}
+
+// elementActivity lists the elements of TYPE holding active memories, as the
+// server's memories:elements route does: the least recently changed first,
+// changed after AFTER when it is set.
+func elementActivity(store, elementType, after string) []map[string]any {
+	var since time.Time
+	if after != "" {
+		var err error
+		if since, err = time.Parse(time.RFC3339Nano, after); err != nil {
+			panic(err)
+		}
+	}
+	type activity struct {
+		id      string
+		latest  time.Time
+		updated string
+		count   int
+	}
+	var found []activity
+	ids, _ := filepath.Glob(filepath.Join(store, "element", elementType, "*"))
+	for _, path := range ids {
+		a := activity{id: filepath.Base(path)}
+		for _, key := range memoryKeys(path) {
+			m, _ := loadMemory(path, key)
+			if m.Deleted {
+				continue
+			}
+			a.count++
+			if at, err := time.Parse(time.RFC3339Nano, m.UpdatedAt); err == nil && at.After(a.latest) {
+				a.latest, a.updated = at, m.UpdatedAt
+			}
+		}
+		if a.count > 0 && a.latest.After(since) {
+			found = append(found, a)
+		}
+	}
+	slices.SortFunc(found, func(a, b activity) int {
+		if c := a.latest.Compare(b.latest); c != 0 {
+			return c
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	items := []map[string]any{}
+	for _, a := range found {
+		items = append(items, map[string]any{
+			"scope":    map[string]string{"kind": "element", "type": elementType, "id": a.id},
+			"memories": a.count, "updatedAt": a.updated,
+		})
+	}
+	return items
 }
 
 // tornRead reports whether this read is one of the first
@@ -347,6 +425,13 @@ func (p *fakeProject) JobOn(t *testing.T, element string) []string {
 		"FAKE_ORDOSW_STORE="+p.store,
 		"FAKE_ORDOSW_ELEMENT="+element,
 	)
+}
+
+// JobReading places a job on ELEMENT that reads the memories of every element
+// of ELEMENT_TYPE.
+func (p *fakeProject) JobReading(t *testing.T, element, elementType string) []string {
+	t.Helper()
+	return append(p.JobOn(t, element), "FAKE_ORDOSW_MEMORY_ELEMENTS="+elementType)
 }
 
 func (p *fakeProject) Unreachable(env []string) []string { return append(env, "FAKE_ORDOSW_DOWN=1") }

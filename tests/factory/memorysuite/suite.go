@@ -53,6 +53,15 @@ type ElementProject interface {
 	StoredOn(t *testing.T, element, key string) (Memory, bool)
 }
 
+// BatchProject is an ElementProject whose jobs may also read the notes of
+// every element of a type, as the batch dream reads the notes of every intent.
+type BatchProject interface {
+	ElementProject
+	// JobReading returns the environment of a new job on ELEMENT that reads
+	// the memories of every element of ELEMENT_TYPE.
+	JobReading(t *testing.T, element, elementType string) []string
+}
+
 // Open returns a new, empty project memory store for one test.
 type Open func(t *testing.T) Project
 
@@ -94,6 +103,17 @@ func jobOn(t *testing.T, project Project, element, scope string) *job {
 		t.Skip("this memory store cannot place jobs on a chosen element")
 	}
 	return startJob(t, project, p.JobOn(t, element), scope, element)
+}
+
+// batchJob is a job on ELEMENT reading the notes of every element of
+// ELEMENT_TYPE. It skips the test when PROJECT cannot grant that.
+func batchJob(t *testing.T, project Project, element, elementType string) *job {
+	t.Helper()
+	p, ok := project.(BatchProject)
+	if !ok {
+		t.Skip("this memory store cannot grant reading every element of a type")
+	}
+	return startJob(t, project, p.JobReading(t, element, elementType), "element", element)
 }
 
 func startJob(t *testing.T, project Project, env []string, scope, element string) *job {

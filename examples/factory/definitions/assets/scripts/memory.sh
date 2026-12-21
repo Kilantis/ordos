@@ -18,6 +18,18 @@
 #                                   delete a note, by default in the element scope
 #   memory.sh dump DIR              write every note to DIR/project/KEY.md and
 #                                   DIR/element/KEY.md
+#   memory.sh elements TYPE [AFTER] list the elements of TYPE holding notes, one
+#                                   per line: ID, the time their latest note
+#                                   changed and their count of notes, separated
+#                                   by tabs, least recently changed first; with
+#                                   AFTER, an RFC3339 time, only those changed
+#                                   after it. Needs access.read.memoryElements.
+#   memory.sh dump-element TYPE ID DIR [AFTER]
+#                                   write the notes of the element TYPE/ID to
+#                                   DIR/KEY.md, and in DIR/changed.txt the keys
+#                                   of those changed after AFTER (every key
+#                                   without AFTER). Reads only: the job cannot
+#                                   change another element's notes.
 #   memory.sh search QUERY          search the project knowledge: the repository guide,
 #                                   the docs, one entry per delivered intent; each
 #                                   result gives its source (name, id, url) and
@@ -86,13 +98,16 @@ seen() {
     if [ -f "$seen_dir/$1/$2" ]; then cat "$seen_dir/$1/$2"; fi
 }
 
-# peek SCOPE KEY: print the note's JSON, empty when it does not exist. ordos
-# refuses a read during which the note was replaced; peek then reads it again,
-# up to 5 times. Any other failure returns nonzero.
+# peek SCOPE KEY [OPTIONS]: print the note's JSON, empty when it does not
+# exist. OPTIONS go to ordosw, such as the element of another element's note.
+# ordos refuses a read during which the note was replaced; peek then reads it
+# again, up to 5 times. Any other failure returns nonzero.
 peek() {
+    peek_scope="$1" peek_key="$2"
+    shift 2
     errors=$(mktemp)
     tries=1
-    until json=$(ordosw memory get --scope "$1" --key "$2" --ignore-missing 2>"$errors"); do
+    until json=$(ordosw memory get --scope "$peek_scope" --key "$peek_key" "$@" --ignore-missing 2>"$errors"); do
         if [ "$tries" -ge 5 ] || ! grep -q 'REVISION_CONFLICT' "$errors"; then
             cat "$errors" >&2
             rm -f "$errors"
@@ -150,12 +165,15 @@ change() {
     fail "cannot change memory $change_scope/$change_key"
 }
 
-# pages FAMILY SCOPE: the items of every page of a list, as JSON lines. A list
-# returns one page at a time, with the cursor of the next one.
+# pages FAMILY SCOPE [OPTIONS]: the items of every page of a list, as JSON
+# lines. OPTIONS go to ordosw. A list returns one page at a time, with the
+# cursor of the next one.
 pages() {
+    pages_family="$1" pages_scope="$2"
+    shift 2
     cursor=
     while :; do
-        page=$(ordosw "$1" list --scope "$2" ${cursor:+--cursor "$cursor"}) || return 1
+        page=$(ordosw "$pages_family" list --scope "$pages_scope" "$@" ${cursor:+--cursor "$cursor"}) || return 1
         printf '%s' "$page" | jq -c '.items[]' || return 1
         cursor=$(printf '%s' "$page" | jq -r '.next // empty') || return 1
         [ -n "$cursor" ] || return 0
@@ -169,6 +187,10 @@ listing() {
     printf '%s' "$project" | jq -c '{scope: "project", key, title: (.title // "")}'
     printf '%s' "$element" | jq -c '{scope: "element", key, title: (.title // "")}'
 }
+
+# timestamp: an RFC3339 UTC time on stdin, printed with nine fraction digits,
+# so that times compare as strings.
+timestamp_filter='def stamp: capture("^(?<s>[^.Z]+)(\\.(?<f>[0-9]+))?Z$") | "\(.s).\((.f // "") + "000000000" | .[0:9])Z";'
 
 command="${1:-}"
 if [ $# -gt 0 ]; then shift; fi
@@ -237,6 +259,44 @@ dump)
         printf '%s' "$json" | jq -r '"# \(.title // .key)\n\n\(.content.content // "")"' >"$1/$scope/$key.md"
     done
     ;;
+elements)
+    [ $# -ge 1 ] && [ $# -le 2 ] || fail "usage: memory.sh elements TYPE [AFTER]"
+    check_key "$1"
+    cursor=
+    while :; do
+        page=$(ordosw memory elements --type "$1" ${2:+--updated-after "$2"} ${cursor:+--cursor "$cursor"}) \
+            || fail "cannot list the elements of type $1"
+        printf '%s' "$page" | jq -r '.items[] | "\(.scope.id)\t\(.updatedAt)\t\(.memories)"' \
+            || fail "cannot list the elements of type $1"
+        cursor=$(printf '%s' "$page" | jq -r '.next // empty') || fail "cannot list the elements of type $1"
+        [ -n "$cursor" ] || break
+    done
+    ;;
+dump-element)
+    [ $# -ge 3 ] && [ $# -le 4 ] || fail "usage: memory.sh dump-element TYPE ID DIR [AFTER]"
+    check_key "$1"
+    check_key "$2"
+    other="--element-type $1 --element-id $2"
+    mkdir -p "$3"
+    : >"$3/changed.txt"
+    # shellcheck disable=SC2086 # other holds two options and their slug values.
+    notes=$(pages memory element $other) || fail "cannot list the memories of element $1/$2"
+    after=
+    if [ $# -eq 4 ]; then
+        after=$(printf '%s' "$4" | jq -Rr "$timestamp_filter"' stamp') || fail "invalid time '$4'"
+        [ -n "$after" ] || fail "invalid time '$4': use an RFC3339 UTC time such as 2026-12-21T08:00:00Z"
+    fi
+    for entry in $(printf '%s' "$notes" | jq -r --arg after "$after" "$timestamp_filter"' "\(.key):\(if $after == "" or (.updatedAt | stamp) > $after then 1 else 0 end)"'); do
+        key="${entry%:*}"
+        check_key "$key"
+        # shellcheck disable=SC2086
+        json=$(peek element "$key" $other) || fail "cannot read memory element/$1/$2/$key"
+        # A note deleted since the list is skipped.
+        [ -n "$json" ] || continue
+        printf '%s' "$json" | jq -r '"# \(.title // .key)\n\n\(.content.content // "")"' >"$3/$key.md"
+        [ "${entry##*:}" = 0 ] || printf '%s\n' "$key" >>"$3/changed.txt"
+    done
+    ;;
 search)
     ordosw knowledge search --scope project --mode hybrid --limit 8 "$*" 2>/dev/null \
         || ordosw knowledge search --scope project --mode text --limit 8 "$*"
@@ -260,7 +320,7 @@ know)
     echo "knowledge $key saved"
     ;;
 *)
-    sed -n '2,36p' "$0"
+    sed -n '2,47p' "$0"
     exit 2
     ;;
 esac

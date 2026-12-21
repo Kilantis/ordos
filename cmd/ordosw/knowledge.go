@@ -47,7 +47,7 @@ func runKnowledge(ctx context.Context, client *host, args []string, stdin io.Rea
 
 func runMemories(ctx context.Context, client *host, args []string, stdin io.Reader, out, errs io.Writer) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprintln(out, "usage: ordosw memory list|get|stat|index|search|put|delete [options]")
+		fmt.Fprintln(out, "usage: ordosw memory list|get|stat|index|search|put|delete|elements [options]")
 		return 0
 	}
 	flags := flag.NewFlagSet("ordosw memory "+args[0], flag.ContinueOnError)

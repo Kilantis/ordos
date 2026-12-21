@@ -1413,6 +1413,12 @@ export interface MemoryContentPage {
   totalBytes: number;
 }
 
+export interface MemoryElementActivity {
+  memories: number;
+  scope: Scope;
+  updatedAt: string;
+}
+
 export interface MemoryEnvelope {
   content: MemoryContentPage;
   createdAt: string;
@@ -1474,6 +1480,11 @@ export interface MemoryMutation {
   memory: string;
   revision: number;
   scope: Scope;
+}
+
+export interface MemoryPageElementActivity {
+  items: MemoryElementActivity[];
+  next: string;
 }
 
 export interface MemoryPageListItem {
@@ -1743,6 +1754,8 @@ export interface ReadAccess {
   entries?: boolean;
   knowledge?: string[];
   memory?: string[];
+  /** Element types whose memories the job reads in every element of that type. */
+  memoryElements?: string[];
   objects?: string[];
   secrets?: string[];
   variables?: string[];

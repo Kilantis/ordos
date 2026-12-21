@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/memories"
@@ -36,11 +37,12 @@ type Command struct {
 	worker bool
 	flags  *flag.FlagSet
 
-	scope       string
-	key         string
-	id          string
-	elementType string
-	elementID   string
+	scope        string
+	key          string
+	id           string
+	elementType  string
+	elementID    string
+	updatedAfter string
 
 	file       string
 	memoryFile string
@@ -67,20 +69,30 @@ type Command struct {
 func New(verb string, worker bool, flags *flag.FlagSet) (*Command, error) {
 	c := &Command{verb: verb, worker: worker, flags: flags}
 	switch verb {
-	case "list", "stat", "get", "put", "delete", "exclude", "include", "index", "status", "search", "reindex", "audit":
+	case "list", "stat", "get", "put", "delete", "exclude", "include", "index", "status", "search", "reindex", "audit", "elements":
 	default:
 		return nil, fmt.Errorf("unknown memories command %q", verb)
 	}
 	if worker && (verb == "exclude" || verb == "include" || verb == "audit" || verb == "status" || verb == "reindex") {
 		return nil, fmt.Errorf("%s is an operator command", verb)
 	}
+	if !worker && verb == "elements" {
+		return nil, fmt.Errorf("%s is a job command", verb)
+	}
 	switch verb {
 	case "list", "get", "put", "delete", "exclude", "include", "index", "search":
 		flags.StringVar(&c.scope, "scope", "", "memory scope: project or element")
-		if !worker {
+		if worker {
+			flags.StringVar(&c.elementType, "element-type", "", "type of another element, for a job reading every element of that type; omission selects the run's element")
+			flags.StringVar(&c.elementID, "element-id", "", "ID of that element")
+		} else {
 			flags.StringVar(&c.elementType, "element-type", "", "element type for element scope")
 			flags.StringVar(&c.elementID, "element-id", "", "element ID for element scope")
 		}
+	}
+	if verb == "elements" {
+		flags.StringVar(&c.elementType, "type", "", "element type")
+		flags.StringVar(&c.updatedAfter, "updated-after", "", "RFC3339 time: only elements whose latest memory changed after it")
 	}
 	if verb == "get" || verb == "put" || verb == "delete" || verb == "exclude" || verb == "include" || verb == "index" {
 		flags.StringVar(&c.key, "key", "", "memory key")
@@ -120,7 +132,7 @@ func New(verb string, worker bool, flags *flag.FlagSet) (*Command, error) {
 	if verb == "list" || verb == "search" {
 		flags.StringVar(&c.language, "language", "", "filter by content language")
 	}
-	if verb == "list" || verb == "audit" {
+	if verb == "list" || verb == "audit" || verb == "elements" {
 		flags.StringVar(&c.cursor, "cursor", "", "continuation cursor returned by the server")
 	}
 	if verb == "list" {
@@ -129,7 +141,7 @@ func New(verb string, worker bool, flags *flag.FlagSet) (*Command, error) {
 	if verb == "list" && !worker {
 		flags.StringVar(&c.state, "state", "", "filter by state: active, excluded or deleted")
 	}
-	if verb == "list" || verb == "search" || verb == "audit" {
+	if verb == "list" || verb == "search" || verb == "audit" || verb == "elements" {
 		flags.IntVar(&c.limit, "limit", 0, "maximum results; omission uses the server default")
 	}
 	if verb == "audit" {
@@ -142,7 +154,8 @@ func New(verb string, worker bool, flags *flag.FlagSet) (*Command, error) {
 }
 
 // identitySegments nests operator routes under their scope. Worker routes
-// carry the scope kind in a query; the server supplies the element identity.
+// carry the scope in a query; the server supplies the run's element identity
+// unless the job names another element.
 func (c *Command) identitySegments() ([]string, error) {
 	if c.worker {
 		if c.scope == "" {
@@ -150,6 +163,9 @@ func (c *Command) identitySegments() ([]string, error) {
 		}
 		if c.scope != "project" && c.scope != "element" {
 			return nil, fmt.Errorf("--scope must be project or element")
+		}
+		if err := c.checkWorkerElement(); err != nil {
+			return nil, err
 		}
 		return []string{family}, nil
 	}
@@ -184,12 +200,32 @@ func (c *Command) keyPath() ([]string, error) {
 	return append(segments, encodeKey(c.key)), nil
 }
 
-// jobScopeQuery returns the ?scope= query the worker job routes require.
+// checkWorkerElement checks the other element a worker command may name: both
+// its type and ID, with the element scope.
+func (c *Command) checkWorkerElement() error {
+	if c.elementType == "" && c.elementID == "" {
+		return nil
+	}
+	if c.scope != "element" {
+		return fmt.Errorf("identity options do not match --scope")
+	}
+	if c.elementType == "" || c.elementID == "" {
+		return fmt.Errorf("--element-type and --element-id go together")
+	}
+	return nil
+}
+
+// jobScopeQuery returns the scope query the worker job routes require.
 func (c *Command) jobScopeQuery() url.Values {
 	if !c.worker {
 		return nil
 	}
-	return url.Values{"scope": {c.scope}}
+	q := url.Values{"scope": {c.scope}}
+	if c.elementType != "" {
+		q.Set("elementType", c.elementType)
+		q.Set("elementId", c.elementID)
+	}
+	return q
 }
 
 func (c *Command) Execute(ctx context.Context, args []string, send Send, stdin io.Reader, out io.Writer) error {
@@ -213,6 +249,24 @@ func (c *Command) Execute(ctx context.Context, args []string, send Send, stdin i
 		return fmt.Errorf("--limit must be positive")
 	}
 	switch c.verb {
+	case "elements":
+		if c.elementType == "" {
+			return fmt.Errorf("--type is required")
+		}
+		q := url.Values{"type": {c.elementType}}
+		if c.updatedAfter != "" {
+			if _, err := time.Parse(time.RFC3339Nano, c.updatedAfter); err != nil {
+				return fmt.Errorf("--updated-after must be an RFC3339 time")
+			}
+			q.Set("updatedAfter", c.updatedAfter)
+		}
+		if c.cursor != "" {
+			q.Set("cursor", c.cursor)
+		}
+		if c.limit > 0 {
+			q.Set("limit", strconv.Itoa(c.limit))
+		}
+		return call(ctx, send, "GET", []string{family + ":elements"}, q, nil, "", out)
 	case "status":
 		q := url.Values{}
 		if c.requestID != "" {
@@ -337,7 +391,7 @@ func (c *Command) selectedScope() (corpus.Scope, error) {
 		if scope.Kind != corpus.ProjectScope && scope.Kind != corpus.ElementScope {
 			return scope, fmt.Errorf("--scope must be project or element")
 		}
-		return scope, nil
+		return scope, c.checkWorkerElement()
 	}
 	return scope, scope.Validate()
 }

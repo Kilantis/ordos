@@ -41,7 +41,8 @@ func (p *corpusPort) OpenMemories(ctx context.Context, caller access.Caller, job
 		if err != nil {
 			return api.MemorySession{}, err
 		}
-		authority = memories.Access{Actor: attempt, Job: attempt, RunID: captured.RunID, Element: captured.Element, Languages: captured.Languages}
+		authority = memories.Access{Actor: attempt, Job: attempt, RunID: captured.RunID, Element: captured.Element, Languages: captured.Languages,
+			ElementTypes: captured.Access.Read.MemoryElements}
 		authority.Read, authority.Write, err = memories.ResolveAccess(captured.Access, captured.Element)
 		if err != nil {
 			return api.MemorySession{}, err

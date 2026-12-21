@@ -14,3 +14,5 @@ variables:
   model-code: anthropic/claude-sonnet-5.5
   model-review: anthropic/claude-sonnet-5.5
   model-dream: anthropic/claude-haiku-5.5
+  # The batch dream merges many intents at once.
+  model-dream-batch: anthropic/claude-sonnet-5.5

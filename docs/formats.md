@@ -388,6 +388,22 @@ operator permissions. Knowledge and memory accept only `project` and
 `element`; writing a scope does not imply reading it. A recorded run whose
 access names `run` or `workflow` for memory or knowledge reads it as `element`.
 
+`access.read.memoryElements` lists element types whose memories the job reads
+in every element of that type, beyond its own element. It suits a workflow that
+consolidates what many elements taught. The job names each element it reads;
+a request naming no element keeps to the job's `memory` scopes, so search and
+listing are unchanged for that job. The list grants no write and defaults to
+none; a job's list replaces the inherited one.
+
+```yaml
+access:
+  read:
+    memory: [project]
+    memoryElements: [intent]
+  write:
+    memory: [project]
+```
+
 `access.read.cache`/`access.write.cache` grant the job-scoped build/tool cache. Unlike the
 other resources, cache is a single boolean, not a scope list: there is no
 project/element/run sub-scoping, and both directions default to denied. See
