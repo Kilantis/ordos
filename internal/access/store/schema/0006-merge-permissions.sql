@@ -18,7 +18,6 @@ SET permissions = (
             WHEN 'elements.objects.metadata.get' THEN 'elements.objects.get'
             WHEN 'elements.objects.metadata.update' THEN 'elements.objects.update'
             WHEN 'elements.objects.rename' THEN 'elements.objects.update'
-            WHEN 'elements.open' THEN 'elements.close'
             WHEN 'iam.bindings.principals.delete' THEN 'iam.bindings.update'
             WHEN 'iam.bindings.principals.get' THEN 'iam.bindings.get'
             WHEN 'iam.bindings.principals.update' THEN 'iam.bindings.update'
@@ -34,7 +33,6 @@ SET permissions = (
             WHEN 'project.objects.metadata.get' THEN 'project.objects.get'
             WHEN 'project.objects.metadata.update' THEN 'project.objects.update'
             WHEN 'project.objects.rename' THEN 'project.objects.update'
-            WHEN 'project.resume' THEN 'project.standby'
             WHEN 'project.selftest.get' THEN 'project.get'
             WHEN 'runs.activity.knowledge.get' THEN 'runs.activity.get'
             WHEN 'runs.activity.list' THEN 'runs.activity.get'
@@ -49,13 +47,11 @@ SET permissions = (
             WHEN 'runs.objects.metadata.get' THEN 'runs.objects.get'
             WHEN 'runs.objects.metadata.update' THEN 'runs.objects.update'
             WHEN 'runs.objects.rename' THEN 'runs.objects.update'
-            WHEN 'runs.resume' THEN 'runs.pause'
             WHEN 'runs.steps.stop' THEN 'runs.stop'
             WHEN 'runs.workflow.get' THEN 'runs.get'
             WHEN 'workflows.objects.metadata.get' THEN 'workflows.objects.get'
             WHEN 'workflows.objects.metadata.update' THEN 'workflows.objects.update'
             WHEN 'workflows.objects.rename' THEN 'workflows.objects.update'
-            WHEN 'workflows.resume' THEN 'workflows.pause'
             ELSE value
         END AS permission, MIN(key) AS position
         FROM json_each({{prefix}}auth_custom_roles.permissions)
@@ -80,7 +76,6 @@ WHERE EXISTS (
         'elements.objects.metadata.get',
         'elements.objects.metadata.update',
         'elements.objects.rename',
-        'elements.open',
         'iam.bindings.principals.delete',
         'iam.bindings.principals.get',
         'iam.bindings.principals.update',
@@ -96,7 +91,6 @@ WHERE EXISTS (
         'project.objects.metadata.get',
         'project.objects.metadata.update',
         'project.objects.rename',
-        'project.resume',
         'project.selftest.get',
         'runs.activity.knowledge.get',
         'runs.activity.list',
@@ -111,12 +105,10 @@ WHERE EXISTS (
         'runs.objects.metadata.get',
         'runs.objects.metadata.update',
         'runs.objects.rename',
-        'runs.resume',
         'runs.steps.stop',
         'runs.workflow.get',
         'workflows.objects.metadata.get',
         'workflows.objects.metadata.update',
-        'workflows.objects.rename',
-        'workflows.resume'
+        'workflows.objects.rename'
     )
 );

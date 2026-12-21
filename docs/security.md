@@ -148,26 +148,25 @@ Logs and trigger calls can expose data absent from run metadata.
 
 Permissions distinguish operations. Operations on the same data share one, as
 [the API conventions](api.md#permissions-and-browser-requests) describe: reading
-a resource covers its metadata, export and files, and an action covers its
-inverse. Slash notation below groups permissions for display; it is not a
+a resource covers its metadata, export and files. Slash notation below groups permissions for display; it is not a
 wildcard.
 
 | Permission family | Controls |
 |---|---|
 | `runs.list`, `statistics.usage.get`, `statistics.runs.get`, `statistics.jobs.get`, `elements.list`, `elements.get` | Run discovery, aggregate usage/run/job statistics, the element list and one element's record and status history. An element's runs need `runs.list` and its statistics `statistics.usage.get`. |
-| `elements.update`, `elements.close` | Set an element's title and link; close it and reopen it. Granted to user and operator. |
+| `elements.update`, `elements.close`, `elements.open` | Set an element's title and link, close it and reopen it; granted to user and operator. |
 | `elements.entries.list` | Read an element's entries and their history; granted to all built-in roles. |
 | `elements.entries.update`, `elements.entries.delete` | Create, change and delete entries; granted to user and operator. |
 | `elements.entries.approve` | Approve or refuse an open entry awaiting a person, without editing entries; granted to user and operator. A custom role holding viewer access and this permission lets someone validate entries without changing them. |
 | `runs.get` | A run's details, engine events, captured workflow, incoming events, and its job executions with their details and usage. |
 | `runs.create` | Start a run. |
-| `runs.stop`, `runs.pause` | Stop a run or its current step; pause and resume a run. |
+| `runs.stop`, `runs.pause`, `runs.resume` | Stop a run or its current step; pause a run; resume it. |
 | `definitions.get` | The published workflows and triggers, together or one by one. |
 | `definitions.drafts.list`, `definitions.drafts.get` | The list of drafts, and one draft by ID with its assets, its export and the tabs working on it. |
 | `definitions.versions.list/get` | Versions recorded by publications, and one version's definitions, assets and export; granted to all built-in roles. |
 | `definitions.drafts.create/update/delete` | Draft creation, every change to a draft and its discard. `update` covers saving and patching it, importing an archive, restoring a version, rebasing it on the current version, validating it, writing its assets and signalling that a tab works on it. |
 | `definitions.drafts.publish` | Atomic publication. |
-| `workflows.pause/stop` | Pause and resume a workflow; stop its runs. |
+| `workflows.pause/resume/stop` | Pause a workflow, resume it, stop its runs. |
 | `assets.objects.list`, `assets.objects.get` | List shared asset objects by prefix, and read one's content and metadata. |
 | `assets.objects.update` | Publish or replace a shared asset object or its labels, and move one to a free key (moving also requires `assets.objects.delete`). |
 | `assets.objects.delete` | Delete a shared asset object. |
@@ -191,7 +190,7 @@ wildcard.
 | `runs.activity.get` | List the object, knowledge and memory changes a run performed, and read the object bytes and metadata or knowledge and memory content they observed. |
 | `runs.activity.delete` | Forget a run's recorded object, knowledge and memory attribution; operator only. |
 | `project.get` | Admission state, current execution counts, and the latest installation check report. |
-| `project.standby`, `project.selftest` | Stop and resume admitting work; start an installation check. |
+| `project.standby`, `project.resume`, `project.selftest` | Stop admitting work, resume admitting it, start an installation check. |
 | `iam.users.get`, `iam.serviceAccounts.get` | Read one account; for a service account, with its public keys. |
 | `iam.users.list`, `iam.serviceAccounts.list` | User and service-account listing. |
 | `iam.users.sessions.list`, `iam.serviceAccounts.sessions.list` | Listing one account's live sessions, separate from listing the accounts. |
@@ -227,7 +226,7 @@ login, `sa:<account>`, or an external principal described below. Bindings are
 the assignment API; account updates change name or enabled state, not roles.
 
 ```sh
-ordos role create release-approver --permission runs.get --permission runs.pause
+ordos role create release-approver --permission runs.get --permission runs.resume
 ordos iam-binding create --principal alice@example.com --role release-approver
 ordos iam-binding create --principal sa:ci-bot --role viewer
 ordos permission list

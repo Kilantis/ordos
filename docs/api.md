@@ -76,11 +76,11 @@ Operations share a permission when they read or change the same data, so that
 holding one without the other would serve no purpose. HEAD uses the permission
 of GET on the same path, and PUT and PATCH are both the resource's `update`.
 Reading a resource covers its metadata, revisions, export and files; changing
-its contents covers every operation that changes them, such as an import. An
-action and its inverse share the action's permission: `runs.pause` also
-resumes. Operations keep separate permissions when someone may need one
-without the other: listing and reading, as listing shows names but not
-contents, and updating, deleting and publishing a draft.
+its contents covers every operation that changes them, such as an import.
+Operations keep separate permissions when someone may need one without the
+other: listing and reading, as listing shows names but not contents;
+updating, deleting and publishing a draft; and an action and its inverse,
+such as `runs.pause` and `runs.resume`.
 
 An operation may require more than one permission when it acts on more than
 one thing, such as renaming an object, which also requires `delete` on it.
@@ -126,7 +126,7 @@ dependency is not wired in `Options`.
 | `GET /runs/{run}/input` | Read the incoming trigger events admitted to the run, each with its object attachments. Mounted only when Objects is configured. | `runs.get` |
 | `POST /runs/{run}:stop` | Cancel an unfinished run. | `runs.stop` |
 | `POST /runs/{run}:pause` | Pause progression; active jobs finish. | `runs.pause` |
-| `POST /runs/{run}:resume` | Resume a paused run. | `runs.pause` |
+| `POST /runs/{run}:resume` | Resume a paused run. | `runs.resume` |
 | `DELETE /runs/{run}/activity` | Forget a run's recorded object, knowledge and memory attribution only (catalog, blobs, knowledge entries, memories and the run itself are untouched). Mounted only when Objects is configured. | `runs.activity.delete` |
 | `POST /runs/{run}/steps/{step}:stop` | Stop a step's jobs and suppress retries. | `runs.stop` |
 | `GET /runs/{run}/activity` | List operations across objects, knowledge and memories. Filter by resource, scope, jobRunId, stepEntry, direction, key or q. Object filters also include namespace, prefix, operation and groupId; entryId selects one knowledge entry or memory. Each item includes operation data and retained version references. | `runs.activity.get` |
@@ -147,7 +147,7 @@ A job execution belongs to exactly one run: naming it under another run answers
 | Route | Purpose | Permission |
 |---|---|---|
 | `POST /workflows/{workflow}:pause` | Pause a workflow; active jobs finish. | `workflows.pause` |
-| `POST /workflows/{workflow}:resume` | Resume a paused workflow. | `workflows.pause` |
+| `POST /workflows/{workflow}:resume` | Resume a paused workflow. | `workflows.resume` |
 | `POST /workflows/{workflow}:stop` | Cancel all unfinished runs of the workflow. | `workflows.stop` |
 | `GET /definitions` | Read all published workflows, triggers, variables, project prompts, context and element declarations together. | `definitions.get` |
 | `GET /definitions/versions` | Page the [definitions versions](#definitions-versions), most recent first, without their definitions. | `definitions.versions.list` |
@@ -184,7 +184,7 @@ A job execution belongs to exactly one run: naming it under another run answers
 | `POST /hooks/...` | Public webhook receiver; path suffix is per-trigger configured. Own auth realm outside operator/job guards, kept under `/api/v1` for consistency. | (hook auth) |
 | `GET /project/status` | Admission state and execution counts. | `project.get` |
 | `POST /project:standby` | Stop admitting new work (`force` also stops active work). | `project.standby` |
-| `POST /project:resume` | Resume admission. | `project.standby` |
+| `POST /project:resume` | Resume admission. | `project.resume` |
 | `POST /project:selftest` | Start an installation check; runs asynchronously. | `project.selftest` |
 | `GET /project/selftest` | Read the latest installation check report. | `project.get` |
 
@@ -623,7 +623,7 @@ behavior is in [Element status](workflows.md#element-status) and
 | `GET /elements` | List element records, latest activity first. `status` (`open` or `closed`, omitted for both), `elementType`, `elementId` and `search` (substring of `type/id` or title) filter the records; `workflow`, repeated `state`, `from` and `to` select elements with at least one matching run. | `elements.list` |
 | `GET /elements/{type}/{id}` | Read an element: its list row with status, status author and note, `closedAt`, tokens, compute time and the counters its type declares. The parent resource for its `objects`/`knowledge`/`memories`. | `elements.get` |
 | `PATCH /elements/{type}/{id}` | Set `title`, `link` or both; an omitted field is left as it is, empty text clears it. | `elements.update` |
-| `POST /elements/{type}/{id}:close`, `:open` | Close or reopen it with an optional `note`. Setting the current status changes nothing. | `elements.close` |
+| `POST /elements/{type}/{id}:close`, `:open` | Close or reopen it with an optional `note`. Setting the current status changes nothing. | `elements.close` / `elements.open` |
 | `GET /elements/{type}/{id}/statuses` | Read its status changes, newest first, with author, time and note. | `elements.get` |
 | `GET /elements/{type}/{id}/entries` | Read its tracking: the sections its type declares, in order, each with the entries triggers watching it, and its entries in creation order, with the triggers watching each by key. | `elements.entries.list` |
 | `PUT /elements/{type}/{id}/entries/{key}` | Create an entry, which requires `title`, or change the fields the body names: an absent field is left as it is, `null` clears it. A section the element type does not declare is accepted with a `warnings` item. | `elements.entries.update` |

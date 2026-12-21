@@ -82,7 +82,7 @@ func (s *Server) mountUserAPI() {
 		Errors:      refusals,
 	}, s.stopRun)
 
-	mount(group, access.RunsPause, huma.Operation{
+	mount(group, access.RunsResume, huma.Operation{
 		OperationID: "resume-run",
 		Summary:     "Resume a run",
 		Description: "Resume a paused run without resetting its counters or timestamps.",
@@ -136,7 +136,7 @@ func (s *Server) mountUserAPI() {
 		Errors:      refusals,
 	}, s.pauseWorkflow)
 
-	mount(group, access.WorkflowsPause, huma.Operation{
+	mount(group, access.WorkflowsResume, huma.Operation{
 		OperationID: "resume-workflow",
 		Summary:     "Resume a workflow",
 		Description: "Resume a paused workflow.",
@@ -172,7 +172,7 @@ func (s *Server) mountUserAPI() {
 		Errors:      refusals,
 	}, s.standby)
 
-	mount(group, access.ProjectStandby, huma.Operation{
+	mount(group, access.ProjectResume, huma.Operation{
 		OperationID: "resume-project",
 		Summary:     "Resume ordos",
 		Description: "Resume admission without resetting counters or timestamps.",

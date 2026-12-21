@@ -136,10 +136,13 @@ const (
 	// and the latest installation check report.
 	ProjectGet Permission = "project.get"
 
-	// ProjectStandby gates POST /api/v1/project:standby and :resume. Forced
-	// standby stops active jobs; ordinary standby lets them finish. Resuming
-	// admission preserves consumed execution budgets and historical timestamps.
+	// ProjectStandby gates POST /api/v1/project:standby. Forced standby stops
+	// active jobs; ordinary standby lets them finish.
 	ProjectStandby Permission = "project.standby"
+
+	// ProjectResume gates POST /api/v1/project:resume. Resuming admission
+	// preserves consumed execution budgets and historical timestamps.
+	ProjectResume Permission = "project.resume"
 
 	// ProjectSelftest gates POST /api/v1/project:selftest. A check starts real
 	// containers on the installation, ignores ordos pause, and removes the
@@ -175,12 +178,18 @@ const (
 	// grace period.
 	RunsStop Permission = "runs.stop"
 
-	// RunsPause gates pausing and resuming a run.
+	// RunsPause gates POST /api/v1/runs/{run}:pause.
 	RunsPause Permission = "runs.pause"
 
-	// WorkflowsPause gates pausing and resuming a workflow. Existing work can
-	// finish, but a paused workflow does not advance.
+	// RunsResume gates POST /api/v1/runs/{run}:resume.
+	RunsResume Permission = "runs.resume"
+
+	// WorkflowsPause gates POST /api/v1/workflows/{workflow}:pause. Existing
+	// work can finish, but a paused workflow does not advance.
 	WorkflowsPause Permission = "workflows.pause"
+
+	// WorkflowsResume gates POST /api/v1/workflows/{workflow}:resume.
+	WorkflowsResume Permission = "workflows.resume"
 
 	// WorkflowsStop gates POST /api/v1/workflows/{workflow}:stop.
 	WorkflowsStop Permission = "workflows.stop"
@@ -248,9 +257,10 @@ const (
 	ElementsGet Permission = "elements.get"
 
 	// ElementsUpdate gates setting an element's title and link;
-	// ElementsClose gates closing and reopening it.
+	// ElementsClose and ElementsOpen gate closing and reopening it.
 	ElementsUpdate Permission = "elements.update"
 	ElementsClose  Permission = "elements.close"
+	ElementsOpen   Permission = "elements.open"
 
 	// ElementsEntries{List,Update,Delete} gate reading, writing and deleting
 	// an element's entries. ElementsEntriesApprove gates approving or
@@ -399,17 +409,20 @@ var permissions = []Permission{
 	SettingsGet, SettingsUpdate, ModelsList, ModelsGet, ModelsUpdate, ModelsDelete,
 	ProjectGet,
 	ProjectStandby,
+	ProjectResume,
 	ProjectSelftest,
 	RunsList,
 	StatisticsUsageGet, StatisticsRunsGet, StatisticsJobsGet, ElementsList, ElementsGet,
-	ElementsUpdate, ElementsClose,
+	ElementsUpdate, ElementsClose, ElementsOpen,
 	ElementsEntriesList, ElementsEntriesUpdate, ElementsEntriesDelete, ElementsEntriesApprove,
 	RunsGet,
 	RunsJobsLogsGet,
 	RunsCreate,
 	RunsStop,
 	RunsPause,
+	RunsResume,
 	WorkflowsPause,
+	WorkflowsResume,
 	WorkflowsStop,
 	DefinitionsGet,
 	DefinitionsVersionsList, DefinitionsVersionsGet,

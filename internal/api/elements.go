@@ -214,7 +214,7 @@ func (s *Server) mountElements(group huma.API) {
 	mount(group, access.ElementsClose, huma.Operation{OperationID: "close-element", Summary: "Close an element",
 		Description: "Records the author, time and optional note. Closing stops no run and changes no entry; closing a closed element changes nothing.",
 		Method:      http.MethodPost, Path: path + ":close", Errors: refusals}, s.closeElement)
-	mount(group, access.ElementsClose, huma.Operation{OperationID: "open-element", Summary: "Reopen an element",
+	mount(group, access.ElementsOpen, huma.Operation{OperationID: "open-element", Summary: "Reopen an element",
 		Description: "Records the author, time and optional note; reopening an open element changes nothing.",
 		Method:      http.MethodPost, Path: path + ":open", Errors: refusals}, s.openElement)
 	mount(group, access.ElementsGet, huma.Operation{OperationID: "list-element-statuses", Summary: "Read an element's status history",
