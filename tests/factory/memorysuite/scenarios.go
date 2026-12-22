@@ -449,6 +449,10 @@ func batchReadsChangedElements(t *testing.T, project Project) {
 	expect(t, topic.write("answers", "not an intent"), 0, "")
 
 	batch := batchJob(t, project, "dreaming/batch", "intent")
+	expect(t, first.in("project").write("habits", "shared habits"), 0, "")
+	habits := filepath.Join(batch.work, "habits")
+	expect(t, batch.run("dump", "--project", habits), 0, "")
+	expectFile(t, filepath.Join(habits, "project/habits.md"), "# Title of habits\n\nshared habits\n")
 	elements := func(args ...string) [][]string {
 		t.Helper()
 		r := batch.run(append([]string{"elements", "intent"}, args...)...)
@@ -562,7 +566,7 @@ func rejectsInvalidArguments(t *testing.T, project Project) {
 		{[]string{"write", "pitfalls", "Title", filepath.Join(j.work, "missing.md")}, "no such file"},
 		{[]string{"forget", "a/b"}, "invalid key 'a/b'"},
 		{[]string{"forget"}, "usage: memory.sh forget [--project] NOTE"},
-		{[]string{"dump"}, "usage: memory.sh dump DIR"},
+		{[]string{"dump"}, "usage: memory.sh dump [--project] DIR"},
 		{[]string{"elements"}, "usage: memory.sh elements TYPE [AFTER]"},
 		{[]string{"elements", "Intent"}, "invalid key 'Intent'"},
 		{[]string{"dump-element", "intent", "rooms-12"}, "usage: memory.sh dump-element TYPE ID DIR [AFTER]"},

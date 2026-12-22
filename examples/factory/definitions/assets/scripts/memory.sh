@@ -16,8 +16,8 @@
 #                                   the element scope
 #   memory.sh forget [--project] NOTE
 #                                   delete a note, by default in the element scope
-#   memory.sh dump DIR              write every note to DIR/project/KEY.md and
-#                                   DIR/element/KEY.md
+#   memory.sh dump [--project] DIR  write notes to DIR/project/KEY.md and,
+#                                   unless --project, DIR/element/KEY.md
 #   memory.sh elements TYPE [AFTER] list the elements of TYPE holding notes, one
 #                                   per line: ID, the time their latest note
 #                                   changed and their count of notes, separated
@@ -180,11 +180,12 @@ pages() {
     done
 }
 
-# listing: the notes of both scopes, as JSON lines {scope, key, title}.
+# listing [--project]: the selected notes, as JSON lines {scope, key, title}.
 listing() {
     project=$(pages memory project) || fail "cannot list the memories"
-    element=$(pages memory element) || fail "cannot list the memories"
     printf '%s' "$project" | jq -c '{scope: "project", key, title: (.title // "")}'
+    if [ "${1:-}" = --project ]; then return 0; fi
+    element=$(pages memory element) || fail "cannot list the memories"
     printf '%s' "$element" | jq -c '{scope: "element", key, title: (.title // "")}'
 }
 
@@ -249,9 +250,12 @@ forget)
     echo "memory $note forgotten"
     ;;
 dump)
-    [ $# -eq 1 ] || fail "usage: memory.sh dump DIR"
-    mkdir -p "$1/project" "$1/element"
-    notes=$(listing) || exit 1
+    option=
+    if [ "${1:-}" = --project ]; then option=--project; shift; fi
+    [ $# -eq 1 ] || fail "usage: memory.sh dump [--project] DIR"
+    mkdir -p "$1/project"
+    if [ -z "$option" ]; then mkdir -p "$1/element"; fi
+    notes=$(listing "$option") || exit 1
     for entry in $(printf '%s' "$notes" | jq -r '"\(.scope)/\(.key)"'); do
         scope="${entry%%/*}" key="${entry#*/}"
         check_key "$key"

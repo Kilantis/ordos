@@ -64,7 +64,7 @@ jobs:
           fi
           head -n "$BATCH_ELEMENTS" /work/context/elements.tsv >/work/context/lot.tsv
           remaining=$((total - $(wc -l </work/context/lot.tsv)))
-          memory.sh dump /work/context/memories || { echo "The memories could not be read; nothing to consolidate safely." >&2; exit 1; }
+          memory.sh dump --project /work/context/memories || { echo "The memories could not be read; nothing to consolidate safely." >&2; exit 1; }
           while IFS="$(printf '\t')" read -r id updated count; do
               memory.sh dump-element intent "$id" "/work/context/intents/$id" $after || exit 1
               echo "intent/$id: $count note(s), $(wc -l <"/work/context/intents/$id/changed.txt") changed, latest at $updated"
@@ -77,13 +77,13 @@ jobs:
       - run: |
           [ -s /work/result/dream-batch.md ] || { echo "The batch dream wrote no summary." >&2; exit 1; }
           cat /work/result/dream-batch.md
-          tail -n 1 /work/context/lot.tsv | cut -f2 >/work/result/watermark.txt
-          ordosw objects put /work/result/watermark.txt workflow/batch/watermark.txt || exit 1
-          echo "Watermark moved to $(cat /work/result/watermark.txt)."
+          tail -n 1 /work/context/lot.tsv | cut -f2 >/work/context/watermark.txt
+          ordosw objects put /work/context/watermark.txt workflow/batch/watermark.txt || exit 1
+          echo "Watermark moved to $(cat /work/context/watermark.txt)."
           ordosw objects get run/batch/lots.txt /work/context/lots.txt --ignore-missing || exit 1
           lots=$(( $(cat /work/context/lots.txt 2>/dev/null || echo 0) + 1 ))
-          echo "$lots" >/work/result/lots.txt
-          ordosw objects put /work/result/lots.txt run/batch/lots.txt || exit 1
+          echo "$lots" >/work/context/lots.txt
+          ordosw objects put /work/context/lots.txt run/batch/lots.txt || exit 1
           if [ "$remaining" -gt 0 ] && [ "$lots" -lt "$BATCH_LOTS" ]; then
               echo "$remaining intent(s) left: another lot."
               ordosw output action more || exit 1

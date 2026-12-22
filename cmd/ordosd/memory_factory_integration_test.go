@@ -148,6 +148,8 @@ func (p *memoryProject) JobReading(t *testing.T, element, elementType string) []
 		t.Fatalf("element %q is not TYPE/ID", element)
 	}
 	job := p.job
+	job.Access.Read.Memory = []objects.Scope{objects.Project}
+	job.Access.Write.Memory = []objects.Scope{objects.Project}
 	job.Access.Read.MemoryElements = []string{elementType}
 	return p.jobOn(t, workflow.Element{Type: kind, ID: id}, job)
 }
