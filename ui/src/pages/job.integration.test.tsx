@@ -37,15 +37,20 @@ test("logs group output by executed command", async () => {
 });
 
 test("commands appear in execution order", async () => {
-  const { run, attempts } = await pushAttempts();
-  renderPage(`/runs/${run}/attempts/${attempts[0]}`);
+  // The fetch job runs its commands to the end; the push job crashes its
+  // worker, so whether its last command is recorded depends on timing.
+  const run = await findRunId("feed", "nightly");
+  const [attempt] = await findAttemptIds(run, "fetch");
+  renderPage(`/runs/${run}/attempts/${attempt}`);
 
   await screen.findByText("Log closed. All retained records are displayed.");
   const listed = Array.from(
     document.querySelectorAll(".command-log__heading code"),
   ).map((one) => one.textContent);
   expect(listed, "the commands, in order").toStrictEqual([
-    '$ echo "pushing"',
+    '$ echo "read the feed"',
+    '$ test "$LEVEL" = step && test "$PROJECT" = test && test "$LOCAL" = job',
+    "$ cat",
   ]);
 });
 
