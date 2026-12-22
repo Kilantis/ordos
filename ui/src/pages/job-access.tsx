@@ -50,6 +50,23 @@ export function defaultScopes(
   }
 }
 
+// The format the server accepts for an element type: lowercase letters and
+// digits, single inner hyphens, at most 20 characters.
+const elementTypePattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+// elementTypeError says why one entry of the readable element types is
+// refused, or returns undefined. An empty entry is left to the server.
+export function elementTypeError(
+  types: string[],
+  at: number,
+): "invalid" | "duplicate" | undefined {
+  const value = types[at];
+  if (value === "") return undefined;
+  if (value.length > 20 || !elementTypePattern.test(value)) return "invalid";
+  if (types.indexOf(value) !== at) return "duplicate";
+  return undefined;
+}
+
 export function JobAccessEditor({
   access,
   canOutput,
@@ -154,6 +171,13 @@ export function JobAccessEditor({
               );
             })}
             {resource === "objects" && <small>{text.outputHint}</small>}
+            {resource === "memory" && (
+              <MemoryElementTypes
+                access={access}
+                inherited={inherited}
+                change={change}
+              />
+            )}
           </fieldset>
         );
       })}
@@ -248,10 +272,88 @@ export function JobAccessEditor({
   );
 }
 
+// MemoryElementTypes edits the element types whose memories the job may read
+// in any element. A custom list replaces the inherited one.
+function MemoryElementTypes({
+  access,
+  inherited,
+  change,
+}: {
+  access: JobAccess;
+  inherited: JobAccess;
+  change: (access: JobAccess) => void;
+}) {
+  const text = useMessages(messages);
+  const readOnly = useContext(ReadOnlyContext);
+  const configured = access.read?.memoryElements;
+  const types = configured ?? inherited.read?.memoryElements ?? [];
+  function set(next: string[] | undefined) {
+    const read = { ...access.read };
+    if (next === undefined) delete read.memoryElements;
+    else read.memoryElements = next;
+    const { read: _, ...rest } = access;
+    change(Object.keys(read).length ? { ...rest, read } : rest);
+  }
+  return (
+    <div className="job-access-element-types">
+      <label className="job-access-mode">
+        <span>{text.elementTypes}</span>
+        <select
+          aria-label={text.elementTypesMode}
+          disabled={readOnly}
+          value={configured === undefined ? "default" : "custom"}
+          onChange={(event) =>
+            set(event.target.value === "default" ? undefined : [...types])
+          }
+        >
+          <option value="default">{text.inherited}</option>
+          <option value="custom">{text.customTypes}</option>
+        </select>
+      </label>
+      <small>{text.elementTypesHint}</small>
+      <fieldset
+        className="job-access-names"
+        disabled={readOnly || configured === undefined}
+      >
+        {types.map((type, at) => {
+          const error = elementTypeError(types, at);
+          return (
+            <div className="job-access-operation" key={at}>
+              <Text
+                label={text.elementType(at + 1)}
+                width="medium"
+                value={type}
+                error={error && text[error]}
+                set={(value) =>
+                  set(types.map((one, index) => (index === at ? value : one)))
+                }
+              />
+              {!readOnly && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => set(types.filter((_, index) => index !== at))}
+                >
+                  {text.removeType(at + 1)}
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </fieldset>
+      {!readOnly && configured !== undefined && (
+        <Button type="button" variant="outline" onClick={() => set([...types, ""])}>
+          {text.addType}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 const messages = defineMessages({
   en: {
     intro:
-      "Element and run mean this job’s element and run. Memory and knowledge use the project and element scopes only. Workflow object storage is shared across its runs and needs an explicit grant. workflow/assets/ contains read-only assets from the run’s version. Custom scopes replace inherited scopes; an empty selection denies access.",
+      "Element and run mean this job’s element and run. Memory and knowledge use the project and element scopes; readable element types also open, read-only, the memory of every element of those types. Workflow object storage is shared across its runs and needs an explicit grant. workflow/assets/ contains read-only assets from the run’s version. Custom scopes replace inherited scopes; an empty selection denies access.",
     objects: "Objects",
     memory: "Memory",
     knowledge: "Knowledge",
@@ -279,10 +381,21 @@ const messages = defineMessages({
       kind === "secrets" ? `Remove secret ${n}` : `Remove variable ${n}`,
     addName: (kind: "secrets" | "variables"): string =>
       kind === "secrets" ? "Add secret" : "Add variable",
+    elementTypes: "Readable element types",
+    elementTypesMode: "Memory element types mode",
+    elementTypesHint:
+      "Read-only access to the memory of every element of these types. The job names the element in each request.",
+    customTypes: "Custom element types",
+    elementType: (n: number) => `Element type ${n}`,
+    removeType: (n: number) => `Remove element type ${n}`,
+    addType: "Add element type",
+    invalid:
+      "Use lowercase letters, digits and single hyphens, at most 20 characters.",
+    duplicate: "This element type is already listed.",
   },
   fr: {
     intro:
-      "Element et run désignent ceux de ce job. La mémoire et les connaissances utilisent uniquement les portées project et element. Le stockage d'objets workflow est partagé entre ses runs et exige une permission explicite. workflow/assets/ contient les assets de la version du run, en lecture seule. Les portées personnalisées remplacent les portées héritées ; une sélection vide refuse l'accès.",
+      "Element et run désignent ceux de ce job. La mémoire et les connaissances utilisent les portées project et element ; les types d'éléments lisibles ouvrent aussi, en lecture seule, la mémoire de chaque élément de ces types. Le stockage d'objets workflow est partagé entre ses runs et exige une permission explicite. workflow/assets/ contient les assets de la version du run, en lecture seule. Les portées personnalisées remplacent les portées héritées ; une sélection vide refuse l'accès.",
     objects: "Objets",
     memory: "Mémoire",
     knowledge: "Connaissances",
@@ -318,5 +431,16 @@ const messages = defineMessages({
         : `Retirer la variable ${n}`,
     addName: (kind) =>
       kind === "secrets" ? "Ajouter un secret" : "Ajouter une variable",
+    elementTypes: "Types d'éléments lisibles",
+    elementTypesMode: "Mémoire : mode des types d'éléments",
+    elementTypesHint:
+      "Accès en lecture seule à la mémoire de chaque élément de ces types. Le job nomme l'élément dans chaque requête.",
+    customTypes: "Types d'éléments personnalisés",
+    elementType: (n) => `Type d'élément ${n}`,
+    removeType: (n) => `Retirer le type d'élément ${n}`,
+    addType: "Ajouter un type d'élément",
+    invalid:
+      "Utilisez des minuscules, des chiffres et des tirets simples, 20 caractères au plus.",
+    duplicate: "Ce type d'élément figure déjà dans la liste.",
   },
 });
