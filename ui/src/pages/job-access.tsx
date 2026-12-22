@@ -296,20 +296,25 @@ function MemoryElementTypes({
   }
   return (
     <div className="job-access-element-types">
-      <label className="job-access-mode">
-        <span>{text.elementTypes}</span>
-        <select
-          aria-label={text.elementTypesMode}
-          disabled={readOnly}
-          value={configured === undefined ? "default" : "custom"}
-          onChange={(event) =>
-            set(event.target.value === "default" ? undefined : [...types])
-          }
-        >
-          <option value="default">{text.inherited}</option>
-          <option value="custom">{text.customTypes}</option>
-        </select>
-      </label>
+      <span className="job-access-element-types-title">
+        {text.elementTypes}
+      </span>
+      <div className="job-access-operation">
+        <label className="job-access-mode">
+          <span>{text.read}</span>
+          <select
+            aria-label={text.elementTypesMode}
+            disabled={readOnly}
+            value={configured === undefined ? "default" : "custom"}
+            onChange={(event) =>
+              set(event.target.value === "default" ? undefined : [...types])
+            }
+          >
+            <option value="default">{text.inherited}</option>
+            <option value="custom">{text.customTypes}</option>
+          </select>
+        </label>
+      </div>
       <small>{text.elementTypesHint}</small>
       <fieldset
         className="job-access-names"
@@ -321,7 +326,7 @@ function MemoryElementTypes({
             <div className="job-access-operation" key={at}>
               <Text
                 label={text.elementType(at + 1)}
-                width="medium"
+                width="short"
                 value={type}
                 error={error && text[error]}
                 set={(value) =>
