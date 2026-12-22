@@ -1,5 +1,5 @@
 import { Pill } from "../parts/pill";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { isRunTerminal } from "../api/run-summary";
 import { Link } from "@tanstack/react-router";
 import {
@@ -32,8 +32,8 @@ import { Pagination, usePageCursor } from "../parts/pagination";
 type PublishedTriggers = ReadonlyMap<string, HookEndpoint>;
 
 function usePublishedTriggers(): PublishedTriggers {
-  const can = usePermissions();
-  const allowed = can("definitions.triggers.list") === true;
+  const can = useAllowed();
+  const allowed = can("list-definitions-triggers") === true;
   const answer = useApiQuery(
     ["published-triggers"],
     endpoints,
@@ -364,13 +364,13 @@ function TriggerResult({
 }
 
 function TriggeredRun({ id }: { id: string }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const answer = useApiQuery(
     ["trigger-run", id],
     () => run(id),
     (value) => value.ok && !isRunTerminal(value.value),
-    !can("runs.get"),
+    !can("read-run"),
   );
   return (
     <div className="trigger-run">

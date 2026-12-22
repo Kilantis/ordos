@@ -20,6 +20,7 @@ func TestDefinitionsDrafts_ViewerCannotMutate(t *testing.T) {
 	server, _ := newTestServer(t, f)
 	for _, request := range []struct{ method, path, body string }{
 		{http.MethodPost, "/api/v1/definitions/drafts", ""},
+		{http.MethodPatch, "/api/v1/definitions/drafts/draft", `{"etag":"1","definitions":{"variables":{"zone":"a"}}}`},
 		{http.MethodPut, "/api/v1/definitions/drafts/draft", `{"definitions":{"workflows":{},"triggers":{}}}`},
 		{http.MethodPost, "/api/v1/definitions/drafts/draft:validate", ""},
 		{http.MethodPost, "/api/v1/definitions/drafts/draft:publish", ""},
@@ -158,12 +159,41 @@ func (p *editingPort) PublishDraft(context.Context, string, string, string, api.
 	return api.DefinitionsVersionSummary{}, p.changed
 }
 
-// GetDraftRevision answers a revision saved before authors were recorded.
-func (p *editingPort) GetDraftRevision(_ context.Context, id string, revision int64) (api.DefinitionsDraft, error) {
-	return api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: revision, ETag: "1"}, Definitions: api.Definitions{Workflows: map[string]api.WorkflowSpec{}, Triggers: map[string]definitions.EndpointDeclaration{}}}, nil
+// GetDraft answers a draft holding one workflow and one variable.
+func (p *editingPort) GetDraft(_ context.Context, id string) (api.DefinitionsDraft, error) {
+	return api.DefinitionsDraft{
+		DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: 1, ETag: "1"},
+		Definitions: api.Definitions{
+			Workflows: map[string]api.WorkflowSpec{"build": {Steps: []api.WorkflowStep{{Name: "compile"}}}},
+			Triggers:  map[string]definitions.EndpointDeclaration{},
+			Variables: map[string]string{"region": "west"},
+		},
+	}, nil
 }
 
-func TestDefinitionsDrafts_RevisionsShowTheirAuthorAndTime(t *testing.T) {
+func TestDefinitionsDrafts_PatchChangesOnlyTheNamedDefinitions(t *testing.T) {
+	drafts := &editingPort{}
+	f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts}
+	server, _ := newTestServer(t, f)
+	body := `{"etag":"1","definitions":{"workflows":{"release":{"steps":[{"name":"ship"}]}},"variables":{"region":null,"zone":"a"}}}`
+	status, saved := requestJSON(t, server, http.MethodPatch, "/api/v1/definitions/drafts/draft-1", body, operatorHeaders())
+	if status != http.StatusOK {
+		t.Fatalf("patch: %d, %v", status, saved)
+	}
+	defs := saved["definitions"].(map[string]any)
+	workflows := defs["workflows"].(map[string]any)
+	if _, kept := workflows["build"]; !kept || len(workflows) != 2 {
+		t.Fatalf("workflows = %v, want build kept and release added", workflows)
+	}
+	if variables := defs["variables"].(map[string]any); len(variables) != 1 || variables["zone"] != "a" {
+		t.Fatalf("variables = %v, want region removed and zone added", variables)
+	}
+	if status, _ := requestJSON(t, server, http.MethodPatch, "/api/v1/definitions/drafts/draft-1", `{"etag":"1","definitions":{"workflow":{}}}`, operatorHeaders()); status != http.StatusUnprocessableEntity {
+		t.Fatalf("misspelled field: %d, want 422", status)
+	}
+}
+
+func TestDefinitionsDrafts_RevisionsRecordTheirAuthorAndTime(t *testing.T) {
 	drafts := &editingPort{}
 	f := &testProject{authenticated: true, roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts}
 	server, _ := newTestServer(t, f)
@@ -179,12 +209,6 @@ func TestDefinitionsDrafts_RevisionsShowTheirAuthorAndTime(t *testing.T) {
 	}
 	if want := []string{"alice", "bob"}; !slices.Equal(drafts.authors, want) {
 		t.Fatalf("draft writes by %q, want the callers %q", drafts.authors, want)
-	}
-	status, earlier := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/drafts/draft-1/revisions/1", "", operatorHeaders())
-	_, hasAuthor := earlier["author"]
-	_, hasTime := earlier["savedAt"]
-	if status != http.StatusOK || hasAuthor || hasTime {
-		t.Fatalf("revision without a recorded author: %d, %v; want neither author nor savedAt", status, earlier)
 	}
 }
 
@@ -212,5 +236,29 @@ func TestDefinitionsDrafts_StaleEditsDescribeTheCurrentRevision(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDefinitionsDrafts_PatchRequiresTheRevisionItRead(t *testing.T) {
+	drafts := &editingPort{}
+	f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts}
+	server, _ := newTestServer(t, f)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"etag":"2","definitions":{"variables":{"zone":"a"}}}`, http.StatusConflict},
+		{`{"etag":"stale","definitions":{"variables":{"zone":"a"}}}`, http.StatusConflict},
+		{`{"etag":"1"}`, http.StatusBadRequest},
+		{`{"etag":"1","definitions":null}`, http.StatusBadRequest},
+		{`{"definitions":{}}`, http.StatusBadRequest},
+	} {
+		status, _ := requestJSON(t, server, http.MethodPatch, "/api/v1/definitions/drafts/draft-1", tc.body, operatorHeaders())
+		if status != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.body, status, tc.want)
+		}
+	}
+	if len(drafts.authors) != 0 {
+		t.Fatal("invalid patch reached SaveDraft")
 	}
 }

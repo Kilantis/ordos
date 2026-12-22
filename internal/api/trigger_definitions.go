@@ -48,8 +48,8 @@ func (s *Server) showTriggers(ctx context.Context, triggers []definitions.HookEn
 }
 
 func (s *Server) mountDefinitionsTriggers(group huma.API) {
-	mount(group, access.DefinitionsTriggersList, huma.Operation{OperationID: "list-definitions-triggers", Summary: "List published trigger definitions", Method: http.MethodGet, Path: "/definitions/triggers", Errors: refusals}, s.listDefinitionsTriggers)
-	mount(group, access.DefinitionsTriggersGet, huma.Operation{OperationID: "read-definitions-trigger", Summary: "Read a published trigger definition", Method: http.MethodGet, Path: "/definitions/triggers/{id}", Errors: refusals}, s.readDefinitionsTrigger)
+	mount(group, access.DefinitionsGet, huma.Operation{OperationID: "list-definitions-triggers", Summary: "List published trigger definitions", Method: http.MethodGet, Path: "/definitions/triggers", Errors: refusals}, s.listDefinitionsTriggers)
+	mount(group, access.DefinitionsGet, huma.Operation{OperationID: "read-definitions-trigger", Summary: "Read a published trigger definition", Method: http.MethodGet, Path: "/definitions/triggers/{id}", Errors: refusals}, s.readDefinitionsTrigger)
 }
 
 type definitionsTriggerInput struct {

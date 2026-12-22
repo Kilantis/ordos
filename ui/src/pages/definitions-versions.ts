@@ -20,7 +20,7 @@ import type {
 } from "../api/api";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useDraftWatch } from "./definitions-sync";
 import {
   currentLanguage,
@@ -121,7 +121,7 @@ export interface VersionList {
 }
 
 export interface DefinitionsView {
-  // The draft and the published definitions have been read.
+  // The requested definitions and any permitted comparison baseline are ready.
   loaded: boolean;
   // Why the draft, the published definitions or the version cannot be read.
   error?: string;
@@ -161,7 +161,7 @@ export function draftBehind(
 export function useDefinitionsView(
   param: VersionParam | undefined,
 ): DefinitionsView {
-  const can = usePermissions();
+  const can = useAllowed();
   const draftId = draftOf(param);
   const draftAnswer = useApiQuery(
     ["draft", draftId],
@@ -173,15 +173,17 @@ export function useDefinitionsView(
     ["drafts"],
     listDrafts,
     () => false,
-    can("definitions.drafts.list") !== true,
+    can("list-definitions-drafts") !== true,
   );
   useDraftWatch(draftId);
+  const canReadPublished = can("read-published-definitions");
   const publishedAnswer = useApiQuery(
     ["definitions"],
     definitions,
     () => false,
+    canReadPublished !== true,
   );
-  const listing = can("definitions.versions.list") === true;
+  const listing = can("list-definitions-versions") === true;
   const pages = useInfiniteQuery({
     queryKey: ["definitions-versions"],
     queryFn: ({ pageParam }) => definitionsVersions({ cursor: pageParam }),
@@ -221,14 +223,19 @@ export function useDefinitionsView(
       : undefined;
 
   const draft = draftAnswer?.ok ? draftAnswer.value : undefined;
-  const published = publishedAnswer?.ok ? publishedAnswer.value : undefined;
+  const published =
+    canReadPublished && publishedAnswer?.ok ? publishedAnswer.value : undefined;
   const draftRead = draftId === undefined || draftAnswer?.ok === true;
   const versionRead = number === undefined || versionAnswer?.ok === true;
-  const loaded = draftRead && versionRead && publishedAnswer?.ok === true;
+  const loaded =
+    draftRead &&
+    versionRead &&
+    (published !== undefined ||
+      (choice !== "current" && canReadPublished === false));
   const error =
     draftAnswer && !draftAnswer.ok
       ? errorMessage(draftAnswer.error)
-      : publishedAnswer && !publishedAnswer.ok
+      : canReadPublished && publishedAnswer && !publishedAnswer.ok
         ? errorMessage(publishedAnswer.error)
         : versionAnswer && !versionAnswer.ok
           ? versionAnswer.error.code === "NOT_FOUND"
@@ -268,7 +275,10 @@ export function useDefinitionsView(
     loaded: loaded && !redirect,
     error,
     draft,
-    drafts: draftsAnswer?.ok ? draftsAnswer.value : undefined,
+    drafts:
+      can("list-definitions-drafts") && draftsAnswer?.ok
+        ? draftsAnswer.value
+        : undefined,
     published,
     choice,
     shown,
@@ -285,12 +295,12 @@ export function useDefinitionsView(
 export function usePublishedChanges(
   kind: "workflows" | "triggers",
 ): Map<string, DefinitionsVersionSummary> | undefined {
-  const can = usePermissions();
+  const can = useAllowed();
   const allowed =
     can(
       kind === "workflows"
-        ? "definitions.workflows.list"
-        : "definitions.triggers.list",
+        ? "list-definitions-workflows"
+        : "list-definitions-triggers",
     ) === true;
   const workflows = useApiQuery(
     ["published-workflows"],

@@ -37,7 +37,7 @@ type usageOutput struct {
 }
 
 func (s *Server) mountUsage(group huma.API) {
-	mount(group, access.RunsJobsUsageGet, huma.Operation{
+	mount(group, access.RunsGet, huma.Operation{
 		OperationID: "list-run-job-usage",
 		Summary:     "Read a job execution's raw usage reports",
 		Description: "Return the incremental reports in arrival order, paged. This is not the summary embedded in the job execution itself. A job execution belonging to another run is not found.",

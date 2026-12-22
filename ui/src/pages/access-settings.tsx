@@ -56,7 +56,7 @@ import {
 import { PageActions, useTrail } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
 import { ConfigurationSource } from "./configuration-source";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { Assignments } from "./iam-assignments";
 
 // The shell wires one route per section; each export draws that section only.
@@ -680,7 +680,7 @@ function AccountDrawer({
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }): ReactElement {
-  const can = usePermissions();
+  const can = useAllowed();
   const frame = useRef<HTMLDialogElement>(null);
   const [password, setPassword] = useState("");
   const [name, setName] = useState(account.name);
@@ -743,7 +743,7 @@ function AccountDrawer({
           {text.rolesLine(account.roles.join(", ") || text.noRole)}{" "}
           <Link to="/iam/assignments">{text.manageRoles}</Link>
         </p>
-        {can(`iam.${kind}.update`) && (
+        {can(kind === "users" ? "update-user" : "update-service-account") && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -783,7 +783,7 @@ function AccountDrawer({
           </form>
         )}
         {error !== undefined && <Note error>{error}</Note>}
-        {kind === "users" && can("iam.users.resetPassword") && (
+        {kind === "users" && can("reset-user-password") && (
           <form
             onSubmit={(event) => {
               event.preventDefault();

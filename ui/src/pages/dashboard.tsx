@@ -10,7 +10,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
-import { listWorkflows } from "../api/api";
+import { useAllowed } from "../shell/permissions";
 import type { State } from "../api/api";
 import type { ApiResult } from "../api/http";
 import type { Run, StateStatistic, UsageSummary } from "../api/contract";
@@ -74,13 +74,16 @@ export function Dashboard({
 }): ReactElement {
   const text = useMessages(messages);
   const { workflow } = selection;
+  const can = useAllowed();
+  const usage = can("query-usage") === true;
+  const runs = can("list-runs") === true;
   const live = useApiQuery(
     ["dashboard-live", workflow],
     () => liveRunCounts(workflow),
     () => true,
   );
   const periodQuery = useApiQuery(
-    ["dashboard-period", selection],
+    ["dashboard-period", selection, usage],
     async () => {
       const range = periodRange(selection, new Date());
       const figures = await fetchPeriodFigures(
@@ -88,6 +91,7 @@ export function Dashboard({
         previousRange(range),
         range.bucket,
         workflow,
+        usage,
       );
       return { ok: true as const, value: { range, figures } };
     },
@@ -98,7 +102,7 @@ export function Dashboard({
   const shown = useLastResult(periodQuery);
   const period = shown?.ok ? shown.value : undefined;
   const runFigures = period?.figures.runs;
-  const usageFigures = period?.figures.usage;
+  const usageFigures = usage ? period?.figures.usage : undefined;
   return (
     <div className="dashboard">
       <PageActions>
@@ -116,31 +120,33 @@ export function Dashboard({
       >
         <RunFigures selection={selection} figures={runFigures} live={live} />
         <div className="dashboard__row">
-          <Card
-            label={period?.range.bucket === "hour" ? text.hourly : text.daily}
-          >
-            {period === undefined && <Note>{text.loading}</Note>}
-            {runFigures !== undefined && !runFigures.ok && (
-              <Note error>{errorMessage(runFigures.error)}</Note>
-            )}
-            {usageFigures !== undefined && !usageFigures.ok && (
-              <Note
-                error
-              >{`${text.usageUnavailable}: ${errorMessage(usageFigures.error)}`}</Note>
-            )}
-            {period && runFigures?.ok && usageFigures?.ok && (
-              <Trend
-                points={trendPoints(
-                  period.range,
-                  runFigures.value.runsOverTime,
-                  usageFigures.value.usageOverTime,
-                )}
-              />
-            )}
-          </Card>
-          <LatestRun workflow={workflow} />
+          {usage && (
+            <Card
+              label={period?.range.bucket === "hour" ? text.hourly : text.daily}
+            >
+              {period === undefined && <Note>{text.loading}</Note>}
+              {runFigures !== undefined && !runFigures.ok && (
+                <Note error>{errorMessage(runFigures.error)}</Note>
+              )}
+              {usageFigures !== undefined && !usageFigures.ok && (
+                <Note
+                  error
+                >{`${text.usageUnavailable}: ${errorMessage(usageFigures.error)}`}</Note>
+              )}
+              {period && runFigures?.ok && usageFigures?.ok && (
+                <Trend
+                  points={trendPoints(
+                    period.range,
+                    runFigures.value.runsOverTime,
+                    usageFigures.value.usageOverTime,
+                  )}
+                />
+              )}
+            </Card>
+          )}
+          {runs && <LatestRun workflow={workflow} />}
         </div>
-        {usageFigures === undefined && (
+        {usage && usageFigures === undefined && (
           <Card label={text.usage}>
             <Note>{text.loading}</Note>
           </Card>
@@ -157,7 +163,7 @@ export function Dashboard({
             figures={usageFigures.value}
           />
         )}
-        <RecentRuns selection={selection} figures={runFigures} />
+        {runs && <RecentRuns selection={selection} figures={runFigures} />}
       </div>
     </div>
   );
@@ -179,13 +185,8 @@ function Filters({
 }): ReactElement {
   const text = useMessages(messages);
   const navigate = useNavigate();
-  const workflows = useApiQuery(
-    ["published-workflows"],
-    listWorkflows,
-    () => false,
-  );
-  const ids = workflows?.ok ? workflows.value.map((one) => one.id) : [];
   const names = useWorkflowNames();
+  const ids = [...names.keys()];
   const today = localDay(new Date());
   const [from, setFrom] = useState(selection.from ?? today);
   const [to, setTo] = useState(selection.to ?? today);
@@ -427,9 +428,10 @@ function RunPeriodMetrics({
 
 function LatestRun({ workflow }: { workflow?: string }): ReactElement {
   const text = useMessages(messages);
+  const usage = useAllowed()("query-usage") === true;
   const answer = useApiQuery(
-    ["dashboard-latest", workflow],
-    () => latestRun(workflow),
+    ["dashboard-latest", workflow, usage],
+    () => latestRun(workflow, usage),
     () => true,
   );
   const latest = answer?.ok ? answer.value.run : undefined;
@@ -661,13 +663,15 @@ function RecentRuns({
 }): ReactElement {
   const text = useMessages(messages);
   const [filter, setFilter] = useState<RecentRunFilter>("all");
+  const usage = useAllowed()("query-usage") === true;
   const answer = useApiQuery(
-    ["dashboard-recent", selection, filter],
+    ["dashboard-recent", selection, filter, usage],
     () =>
       recentRuns(
         periodRange(selection, new Date()),
         selection.workflow,
         filter === "all" ? finishedStates : [filter],
+        usage,
       ),
     () => true,
   );

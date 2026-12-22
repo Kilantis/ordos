@@ -8,7 +8,7 @@ import { Close } from "../../../design-system/src/components/icons";
 import type { Definitions } from "../api/api";
 import { Note } from "../parts/note";
 import { PageActions } from "../shell/actions";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useEditorActions, useLeaveGuard } from "./definitions-actions";
 import { DefinitionsBar } from "./definitions-bar";
 import { ConflictPanel } from "./definitions-conflicts";
@@ -99,7 +99,7 @@ export function DefinitionsVariables({
   version?: VersionParam;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
   // The rows being edited; undefined while the variables shown are kept.
@@ -123,7 +123,7 @@ export function DefinitionsVariables({
 
   const draft = view.choice === "draft" ? view.draft : undefined;
   const editable =
-    draft !== undefined && !view.readOnly && !!can("definitions.drafts.update");
+    draft !== undefined && !view.readOnly && !!can("save-definitions-draft");
   const upstream = useMemo(
     () =>
       editable && draft
@@ -249,7 +249,7 @@ export function DefinitionsVariables({
     reset,
   );
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -276,7 +276,7 @@ export function DefinitionsVariables({
     <>
       {leaveGuard}
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}

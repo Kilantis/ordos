@@ -3,7 +3,7 @@ import { Plus } from "../../../design-system/src/components/icons";
 import { FilterBar } from "../../../design-system/src/components/FilterBar";
 import { SearchField } from "../../../design-system/src/components/SearchField";
 import { Button } from "../../../design-system/src/components/Button";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { PageActions } from "../shell/actions";
 import { ConfirmDialog } from "../../../design-system/src/components/Dialog";
 import { IconButton } from "../../../design-system/src/components/IconButton";
@@ -179,19 +179,19 @@ export function HookTriggers({
   // YAML waiting for correction: merges wait.
   const [held, setHeld] = useState(false);
   const text = useMessages(messages);
-  const can = usePermissions();
-  const readOnly = view.readOnly || can("definitions.drafts.update") !== true;
+  const can = useAllowed();
+  const readOnly = view.readOnly || can("save-definitions-draft") !== true;
   const editor = useRef<EditorHandle | null>(null);
   const upstream = useMemo(
     () =>
-      view.loaded && !readOnly && view.published
+      view.loaded && !readOnly && view.draft
         ? {
             draft: view.draft,
-            definitions: view.draft?.definitions ?? view.published,
+            definitions: view.draft.definitions,
             version: view.current,
           }
         : undefined,
-    [view.loaded, readOnly, view.draft, view.published, view.current],
+    [view.loaded, readOnly, view.draft, view.current],
   );
   const editing = useDraftEditing({
     upstream,
@@ -299,18 +299,15 @@ export function HookTriggers({
     ) : (
       <Note>{text.reading}</Note>
     );
-  const before = view.published!;
-  const current = adopted?.definitions ?? draft?.definitions ?? before;
-  const listed = readOnly
-    ? view.shown?.triggers
-    : (local ?? current.triggers);
+  const current = (adopted?.definitions ?? draft?.definitions ?? view.shown)!;
+  const listed = readOnly ? view.shown?.triggers : (local ?? current.triggers);
   const opened =
     listed && Object.hasOwn(listed, active) ? listed[active] : undefined;
 
   const bar = (
     <>
       <DefinitionsBar
-        view={{ ...view, draft, published: before }}
+        view={{ ...view, draft }}
         setVersion={(next) => void go({ version: next ?? "current" })}
         changes={changes}
         setChanges={(open) => void go({ changes: open })}
@@ -416,7 +413,9 @@ export function HookTriggers({
         reportHeld={setHeld}
         change={setLocal}
         hasDraft={!!draft}
-        published={(id) => Object.hasOwn(before.triggers, id)}
+        published={(id) =>
+          !view.published || Object.hasOwn(view.published.triggers, id)
+        }
         editors={readOnly ? [] : showing(colleagues, openTriggers)}
         save={save}
         cancel={() => setLocal(undefined)}

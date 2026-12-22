@@ -1,4 +1,4 @@
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Table } from "../../../design-system/src/components/Table";
 import { Menu } from "../../../design-system/src/components/Menu";
@@ -97,9 +97,9 @@ const assignmentFilterFields = (roleNames: string[]) => {
 // uniformly, through /iam/bindings.
 export function Assignments(): ReactElement {
   const cache = useQueryClient();
-  const can = usePermissions();
-  const canWrite = can("iam.bindings.principals.update");
-  const canDelete = can("iam.bindings.principals.delete");
+  const can = useAllowed();
+  const canWrite = can("replace-principal-bindings");
+  const canDelete = can("delete-principal-bindings");
   const text = useMessages(messages);
   const [principal, setPrincipal] = useState("");
   const [role, setRole] = useState("");
@@ -118,12 +118,15 @@ export function Assignments(): ReactElement {
   const roleNames = rolesAnswer?.ok
     ? rolesAnswer.value.map((one) => one.name).sort()
     : [];
+  const canListFederations = can("list-federations") === true;
   const federationsAnswer = useApiQuery(
     ["federations-all"],
     allFederations,
     () => false,
+    !canListFederations,
   );
-  const federationList = federationsAnswer?.ok ? federationsAnswer.value : [];
+  const federationList =
+    canListFederations && federationsAnswer?.ok ? federationsAnswer.value : [];
   const federationNames: Record<string, string> = {};
   for (const one of federationList)
     federationNames[one.id] = one.name || one.id;
@@ -387,7 +390,9 @@ function AddAssignmentDrawer({
             >
               <option value="user">{text.user}</option>
               <option value="service">{text.service}</option>
-              <option value="federation">{text.federation}</option>
+              {federations.length > 0 && (
+                <option value="federation">{text.federation}</option>
+              )}
             </select>
           </div>
           {kind === "federation" ? (

@@ -8,7 +8,9 @@ import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { identity } from "../api/api";
 import { SectionIcon } from "./section-icon";
 import type { ReactElement } from "react";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import type { AnyRoute, AnyRouter } from "@tanstack/react-router";
+import { pageAllowed, useAllowed } from "./permissions";
 import { useApiQuery } from "./queries";
 
 /** Names of navigation sections and destinations. */
@@ -225,6 +227,17 @@ export function Navigation({
   const text = useMessages(messages);
   const selected = selectedDestination(path, search);
   const session = useApiQuery(["identity"], identity, () => false);
+  const can = useAllowed();
+  const router = useRouter();
+  // A destination is offered when the page it opens may open.
+  const offered = destinations.filter(
+    (item) =>
+      pageAllowed(
+        can,
+        routeAt(router, item.path)?.options.staticData?.access,
+        item.search ?? {},
+      ) === true,
+  );
   const storageKey = session?.ok ? `ordos-navigation:${session.value.id}` : "";
   const [favorites, setFavorites] = useState<{ key: string; items: string[] }>({
     key: "",
@@ -273,31 +286,37 @@ export function Navigation({
   }
   return (
     <NavigationList label={text.navigation}>
-      {current.length > 0 && (
+      {offered.some((item) => current.includes(destinationKey(item))) && (
         <NavSection
           label={text.favorites}
           defaultOpen
           icon={<span aria-hidden="true">☆</span>}
         >
-          {destinations
+          {offered
             .filter((item) => current.includes(destinationKey(item)))
             .map(link)}
         </NavSection>
       )}
-      {groups.map((group) => (
-        <NavSection
-          key={group}
-          label={names[group]}
-          icon={<SectionIcon section={group} />}
-          active={selected?.group === group}
-          open={!!expanded[group]}
-          onOpenChange={(open) =>
-            setExpanded((previous) => ({ ...previous, [group]: open }))
-          }
-        >
-          {destinations.filter((item) => item.group === group).map(link)}
-        </NavSection>
-      ))}
+      {groups
+        .filter((group) => offered.some((item) => item.group === group))
+        .map((group) => (
+          <NavSection
+            key={group}
+            label={names[group]}
+            icon={<SectionIcon section={group} />}
+            active={selected?.group === group}
+            open={!!expanded[group]}
+            onOpenChange={(open) =>
+              setExpanded((previous) => ({ ...previous, [group]: open }))
+            }
+          >
+            {offered.filter((item) => item.group === group).map(link)}
+          </NavSection>
+        ))}
     </NavigationList>
   );
+}
+
+function routeAt(router: AnyRouter, path: string): AnyRoute | undefined {
+  return (router.routesByPath as Record<string, AnyRoute | undefined>)[path];
 }

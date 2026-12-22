@@ -238,7 +238,7 @@ Only the latest report is retained; starting another check replaces it. The
 report identifies any incomplete cleanup.
 
 Configuration → Status offers the same check. Starting it requires
-`project.selftest`; reading the report requires `project.selftest.get`. Set
+`project.selftest`; reading the report requires `project.get`. Set
 `selftestImage` in runtime settings to use your own image. It needs a shell
 and `curl` or `wget`, like any image ordos runs. The check's jobs run in `/tmp`,
 which must be writable by the job's user, including when a security context
@@ -422,8 +422,8 @@ with `--publish` the number of the version it published.
 | `--name NAME` | Names the new draft; the folder's name by default. |
 | `--from VERSION` | Starts from that published version instead of the current one. |
 | `--replace` | Also removes the definitions, variables, project prompts, element declarations and assets the folder does not hold, and the project context when it declares none. |
-| `--publish` | Publishes the draft once checked. A draft that started from an earlier version than the current one, because of `--from` or a publication meanwhile, also needs `--update` or `--as-is`. |
-| `--update` | With `--publish`, first [brings the draft up to the current version](#parallel-drafts); a conflict stops the command and leaves the draft. |
+| `--publish` | Publishes the draft once checked. A draft that started from an earlier version than the current one, because of `--from` or a publication meanwhile, also needs `--rebase` or `--as-is`. |
+| `--rebase` | With `--publish`, first [brings the draft up to the current version](#parallel-drafts); a conflict stops the command and leaves the draft. |
 | `--as-is` | With `--publish`, publishes the draft as it is: its contents replace the current version's. |
 | `--version-name NAME` | With `--publish`, gives the published [definitions version](#definitions-versions) a short name of at most 24 characters. |
 | `--meta KEY=VALUE` | With `--publish`, records this metadata with the published [definitions version](#definitions-versions); repeat it for several keys. Invalid metadata stops the command before any request. |
@@ -446,10 +446,9 @@ with `ordos definitions delete DRAFT` when it is no longer needed.
 
 A definition file holds at most 1 MiB, the draft at most 16 MiB, and an asset
 at most the `artifactMaxMiB` setting. Deploying requires
-`definitions.drafts.create`, `definitions.drafts.get`,
-`definitions.drafts.update`, `definitions.drafts.validate`,
-`definitions.versions.list` and `definitions.versions.get` for `--dry-run`,
-and `definitions.drafts.publish` with `--publish`.
+`definitions.drafts.create`, `definitions.drafts.get` and
+`definitions.drafts.update`; `--dry-run` requires `definitions.versions.list`
+and `definitions.versions.get`, and `--publish` `definitions.drafts.publish`.
 
 ## Publish definitions
 
@@ -537,9 +536,9 @@ Several drafts can be edited at once, each starting from a published version.
 ```sh
 ordos definitions list
 ordos definitions create --name hotfix --from 12
-ordos definitions update DRAFT
-ordos definitions update DRAFT --prefer theirs
-ordos definitions publish DRAFT --update
+ordos definitions rebase DRAFT
+ordos definitions rebase DRAFT --prefer theirs
+ordos definitions publish DRAFT --rebase
 ordos definitions publish DRAFT --as-is
 ```
 
@@ -550,11 +549,11 @@ last author and time. Without `--name`, a draft is named after its creator.
 Once another draft is published, a draft that started from an earlier version
 is behind. `publish` refuses it and asks for a choice:
 
-- `update DRAFT`, or `publish DRAFT --update`, merges into the draft the
+- `rebase DRAFT`, or `publish DRAFT --rebase`, merges into the draft the
   changes published since it started, definitions and assets, as described in
-  [updating a draft](api.md#updating-a-draft). A value or asset changed on both
+  [rebasing a draft](api.md#rebasing-a-draft). A value or asset changed on both
   sides is a conflict: the command lists them and changes nothing.
-  `update --prefer mine` keeps the draft's side of every conflict,
+  `rebase --prefer mine` keeps the draft's side of every conflict,
   `--prefer theirs` the current version's; the interface lets you choose one by
   one.
 - `publish DRAFT --as-is` publishes the draft as it is. Its contents replace
@@ -724,10 +723,10 @@ curl --fail --silent --show-error \
   --output review.json  # key "reports/review.json", base64url-encoded
 ```
 
-`runs.objects.list`/`.get` allow listing and reading; `runs.objects.update`/
-`.delete` authorize mutations (`update` needs `?allowMissing=true` to create,
-not just replace). `runs.objects.metadata.get`/`.metadata.update` read and write an
-object's [labels](objects.md#labels) at `.../objects/{key}/metadata`. A
+`runs.objects.list`/`.get` allow listing and reading, including an object's
+[labels](objects.md#labels) at `.../objects/{key}/metadata`;
+`runs.objects.update`/`.delete` authorize mutations, labels included (`update`
+needs `?allowMissing=true` to create, not just replace). A
 listing reports labels with `includeMetadata=true` and filters on them with
 `meta=name=value` or `metaPrefix=name=value`, so a caller holding
 `runs.objects.list` alone already sees the labels of the keys it enumerates.
@@ -954,7 +953,7 @@ to the reporting tool; no model is attached. `tokens` records model consumption 
 `--input`, not an additional amount. Token counts are nonnegative integers;
 explicit zero means measured zero. Report increments, not running totals.
 HTTP retries reuse the report ID so a lost response cannot count it twice.
-Running the command again creates a new report. Operators with `runs.jobs.usage.get` can
+Running the command again creates a new report. Operators with `runs.get` can
 read `/api/v1/runs/{run}/jobs/{job}/usage`; the response contains `items` and
 `next`. Pass `next` as `after` to continue. Each item has an `id` and either
 `counts` for general measurements or `tokens: {model, counts}` for model

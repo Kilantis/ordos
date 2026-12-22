@@ -52,9 +52,9 @@ func TestRole_ViewerIsReadOnly(t *testing.T) {
 func TestRole_UserCannotControlExistingWork(t *testing.T) {
 	// Stopping, pausing, and resuming existing work are operator actions.
 	for _, permission := range []access.Permission{
-		access.RunsStepsStop, access.RunsStop, access.RunsResume,
-		access.WorkflowsPause, access.WorkflowsResume, access.WorkflowsStop,
-		access.ProjectStandby, access.ProjectResume,
+		access.RunsStop, access.RunsStop, access.RunsPause,
+		access.WorkflowsPause, access.WorkflowsPause, access.WorkflowsStop,
+		access.ProjectStandby, access.ProjectStandby,
 	} {
 		if access.RoleUser.Holds(permission) {
 			t.Errorf("user grants operator-only permission %s", permission)
@@ -67,15 +67,6 @@ func TestRole_PublishedDefinitionsReadersReadVersions(t *testing.T) {
 		reads := role.Holds(access.DefinitionsGet)
 		if role.Holds(access.DefinitionsVersionsList) != reads || role.Holds(access.DefinitionsVersionsGet) != reads {
 			t.Errorf("role %s: definitions versions grants differ from definitions.get (%v)", role, reads)
-		}
-	}
-}
-
-func TestRole_DraftEditorsShareTheirPresence(t *testing.T) {
-	for _, role := range access.Roles() {
-		edits := role.Holds(access.DefinitionsDraftsUpdate)
-		if role.Holds(access.DefinitionsDraftsPresenceUpdate) != edits || role.Holds(access.DefinitionsDraftsPresenceList) != edits {
-			t.Errorf("role %s: draft presence grants differ from definitions.drafts.update (%v)", role, edits)
 		}
 	}
 }

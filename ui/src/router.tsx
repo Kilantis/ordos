@@ -16,8 +16,16 @@ import type { KnowledgeCitation } from "./pages/knowledge-entry";
 import { KnowledgeEntryPage } from "./pages/knowledge-entry";
 import type { MemoryCitation } from "./pages/memory";
 import { MemoryPage, NewMemory } from "./pages/memory";
-import type { KnowledgeFilters, KnowledgeLocation } from "./api/knowledge";
-import type { MemoryFilters, MemoryLocation } from "./api/memories";
+import {
+  knowledgeIndexOperation,
+  type KnowledgeFilters,
+  type KnowledgeLocation,
+} from "./api/knowledge";
+import {
+  memoryIndexOperation,
+  type MemoryFilters,
+  type MemoryLocation,
+} from "./api/memories";
 import { decodeBase64Url } from "./api/base64url";
 import { MySessions } from "./pages/sessions";
 import { CliLogin } from "./pages/cli-login";
@@ -77,6 +85,8 @@ import { SignIn, signInPath } from "./pages/sign-in";
 import { Statistics } from "./pages/statistics";
 import { readStatisticsInterval } from "./pages/statistics-period";
 import type { RouteHeading } from "./shell/heading";
+import type { OperationId } from "./api/contract";
+import type { RouteAccess } from "./shell/permissions";
 import { useHeading } from "./shell/heading";
 import { Shell } from "./shell/shell";
 
@@ -158,8 +168,9 @@ const mySessions = createRoute({
   path: "/sessions",
   component: MySessions,
   staticData: {
+    access: "list-own-sessions",
     heading: () => messages[currentLanguage()].mySessions,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const dashboard = createRoute({
@@ -169,8 +180,9 @@ const dashboard = createRoute({
   // Store the period and workflow filter in the URL.
   validateSearch: readDashboardSelection,
   staticData: {
+    access: "query-run-statistics",
     heading: () => messages[currentLanguage()].dashboard,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const runs = createRoute({
@@ -197,8 +209,9 @@ const runs = createRoute({
     elementId: searchValue(search.elementId) || undefined,
   }),
   staticData: {
+    access: "list-runs",
     heading: () => messages[currentLanguage()].runs,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const oneRun = createRoute({
@@ -243,8 +256,9 @@ const oneRun = createRoute({
   }),
   // The run page updates its title after loading.
   staticData: {
+    access: "read-run",
     heading: () => messages[currentLanguage()].run,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const oneAttempt = createRoute({
@@ -291,8 +305,9 @@ const oneAttempt = createRoute({
     );
   },
   staticData: {
+    access: "read-run-job",
     heading: () => messages[currentLanguage()].attempt,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const statistics = createRoute({
@@ -313,8 +328,9 @@ const statistics = createRoute({
     ...readStatisticsInterval(search),
   }),
   staticData: {
+    access: "query-run-statistics",
     heading: () => messages[currentLanguage()].statistics,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // The two sides of a comparison: a draft (d:<id>), a version (v<n>) or
@@ -333,6 +349,17 @@ function comparedSides(search: Record<string, unknown>): {
     ...(compare ? { compare } : {}),
     ...(against ? { against } : {}),
   };
+}
+
+// A definitions page reads a draft, a published version, or by default the
+// current definitions, according to its address.
+function definitionsAccess(current: OperationId): RouteAccess["access"] {
+  return (search) =>
+    readDraftParam(search.draft) !== undefined
+      ? "read-definitions-draft"
+      : typeof readVersionParam(search.version) === "number"
+        ? "read-definitions-version"
+        : current;
 }
 
 const workflows = createRoute({
@@ -372,8 +399,9 @@ const workflows = createRoute({
     ...comparedSides(search),
   }),
   staticData: {
+    access: definitionsAccess("list-definitions-workflows"),
     heading: () => messages[currentLanguage()].workflows,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // Redirect old editor URLs to the shared workflows page.
@@ -398,8 +426,9 @@ const received = createRoute({
   path: "/received",
   component: Hooks,
   staticData: {
+    access: "list-trigger-calls",
     heading: () => messages[currentLanguage()].hooks,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const elements = createRoute({
@@ -409,8 +438,9 @@ const elements = createRoute({
   validateSearch: (search: Record<string, unknown>): ElementListSearch =>
     readElementListSearch(search),
   staticData: {
+    access: "query-elements",
     heading: () => messages[currentLanguage()].elements,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const oneElement = createRoute({
@@ -427,8 +457,9 @@ const oneElement = createRoute({
     tab: readElementTab(search.tab),
   }),
   staticData: {
+    access: "read-element",
     heading: () => messages[currentLanguage()].elements,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const hookTriggers = createRoute({
@@ -465,8 +496,9 @@ const hookTriggers = createRoute({
     ...comparedSides(search),
   }),
   staticData: {
+    access: definitionsAccess("list-definitions-triggers"),
     heading: () => messages[currentLanguage()].hookTriggers,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // The information and the workflow variables of the definitions shown.
@@ -488,8 +520,9 @@ const definitionInfo = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionInfo,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const definitionVariables = createRoute({
@@ -513,8 +546,9 @@ const definitionVariables = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionVariables,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const definitionPrompts = createRoute({
@@ -538,8 +572,9 @@ const definitionPrompts = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionPrompts,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // Every definition of the definitions shown as one YAML text.
@@ -564,8 +599,9 @@ const definitionSource = createRoute({
     version: readVersionParam(search.version),
   }),
   staticData: {
+    access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionSource,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const definitionAssets = createRoute({
@@ -591,8 +627,20 @@ const definitionAssets = createRoute({
     prefix: searchValue(search.prefix) || undefined,
   }),
   staticData: {
+    access: (search) =>
+      readDraftParam(search.draft) !== undefined
+        ? "list-draft-assets"
+        : typeof readVersionParam(search.version) === "number"
+          ? "list-version-assets"
+          : {
+              allOf: [
+                "list-version-assets",
+                "list-definitions-versions",
+                "read-published-definitions",
+              ],
+            },
     heading: () => messages[currentLanguage()].definitionAssets,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const files = createRoute({
@@ -616,8 +664,22 @@ const files = createRoute({
     order: searchValue(search.order) === "desc" ? "desc" : undefined,
   }),
   staticData: {
+    access: (search) => {
+      if (searchValue(search.q)) return "search-objects";
+      if (search.scope === "assets") return "list-assets-objects";
+      // The location picker can switch scopes or start a global search.
+      return {
+        anyOf: [
+          "list-project-objects",
+          "list-elements-objects",
+          "list-runs-objects",
+          "list-workflows-objects",
+          "search-objects",
+        ],
+      };
+    },
     heading: () => messages[currentLanguage()].objects,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const knowledge = createRoute({
@@ -743,8 +805,9 @@ const modelPrices = createRoute({
   path: "/model-prices",
   component: ModelPrices,
   staticData: {
+    access: "list-models",
     heading: () => messages[currentLanguage()].modelPrices,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const administration = createRoute({
@@ -764,8 +827,22 @@ const administration = createRoute({
         : "overview",
   }),
   staticData: {
+    access: (search) =>
+      search.section === "search-index"
+        ? {
+            anyOf: [
+              "read-settings",
+              knowledgeIndexOperation,
+              memoryIndexOperation,
+            ],
+          }
+        : search.section === "execution"
+          ? "read-settings"
+          : search.section === "access"
+            ? undefined
+            : "read-project-status",
     heading: () => messages[currentLanguage()].administration,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 // The old ?section= URLs keep working, redirected to their child route.
@@ -800,8 +877,9 @@ const iamUsers = createRoute({
   path: "/iam/users",
   component: IAMUsers,
   staticData: {
+    access: "list-users",
     heading: () => messages[currentLanguage()].users,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamServiceAccounts = createRoute({
@@ -809,8 +887,9 @@ const iamServiceAccounts = createRoute({
   path: "/iam/serviceAccounts",
   component: IAMServiceAccounts,
   staticData: {
+    access: "list-service-accounts",
     heading: () => messages[currentLanguage()].serviceAccounts,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamFederations = createRoute({
@@ -818,8 +897,9 @@ const iamFederations = createRoute({
   path: "/iam/federations",
   component: IAMFederations,
   staticData: {
+    access: "list-federations",
     heading: () => messages[currentLanguage()].federations,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamAssignments = createRoute({
@@ -827,8 +907,9 @@ const iamAssignments = createRoute({
   path: "/iam/assignments",
   component: IAMAssignments,
   staticData: {
+    access: "list-iam-bindings",
     heading: () => messages[currentLanguage()].iam,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const iamRoles = createRoute({
@@ -836,16 +917,18 @@ const iamRoles = createRoute({
   path: "/iam/roles",
   component: IAMRoles,
   staticData: {
+    access: "list-roles",
     heading: () => messages[currentLanguage()].roles,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const projectVariables = createRoute({
   getParentRoute: () => framed,
   path: "/variables",
   component: Variables,
   staticData: {
+    access: "list-variables",
     heading: () => messages[currentLanguage()].variables,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const credentials = createRoute({
   getParentRoute: () => framed,
@@ -860,8 +943,14 @@ const credentials = createRoute({
         : "secrets",
   }),
   staticData: {
+    access: (search) =>
+      search.section === "audit"
+        ? "list-secret-audit"
+        : search.section === "registries"
+          ? "list-registries"
+          : "list-secrets",
     heading: () => messages[currentLanguage()].credentials,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const signingKeys = createRoute({
   getParentRoute: () => framed,
@@ -873,8 +962,9 @@ const signingKeys = createRoute({
     </>
   ),
   staticData: {
+    access: "list-signing-keys",
     heading: () => messages[currentLanguage()].signingKeys,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 function NotFound(): ReactElement {

@@ -24,13 +24,24 @@ import type {
   MemorySearchResponse,
   MemoryWriteResponse,
 } from "./contract";
+import type { OperationId } from "./contract";
 export type { MemoryEnvelope };
 export { editorBytes as memoryEditorBytes };
 
-export function memoriesPermission(
-  verb: "list" | "get" | "update" | "delete" | "exclude" | "include",
+// The operations on memories, by the verb the interface offers; each
+// scope has its own.
+const memoriesVerbs = {
+  list: "list",
+  get: "read",
+  update: "write",
+  delete: "delete",
+  exclude: "exclude",
+  include: "include",
+} as const;
+export function memoriesOperation(
+  verb: keyof typeof memoriesVerbs,
   scope: EntryLocation["scope"] = "project",
-): string {
+): OperationId {
   const owner =
     scope === "element"
       ? "elements"
@@ -39,15 +50,15 @@ export function memoriesPermission(
         : scope === "workflow"
           ? "workflows"
           : "project";
-  return `${owner}.memories.${verb}`;
+  return `${memoriesVerbs[verb]}-${owner}-memories` as const;
 }
-export function bareMemoriesPermission(
+export function bareMemoriesOperation(
   verb: "get" | "search" | "reindex" | "lookup",
-): string {
-  return `memories.${verb}`;
+): OperationId {
+  return `memories-${verb}` as const;
 }
-export const memoryAuditPermission = "audits.memories.get";
-export const memoryIndexPermission = "indexes.memories.get";
+export const memoryAuditOperation: OperationId = "audit-memories";
+export const memoryIndexOperation: OperationId = "memories-index-status";
 
 // MemoryLocation addresses a memory's scope-nested collection.
 export type MemoryLocation = EntryLocation;

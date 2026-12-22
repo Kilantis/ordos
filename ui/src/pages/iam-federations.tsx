@@ -1,4 +1,4 @@
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Checkbox } from "../../../design-system/src/components/Checkbox";
 import { Table } from "../../../design-system/src/components/Table";
@@ -30,7 +30,7 @@ import { useApiQuery } from "../shell/queries";
 
 export function IAMFederations(): ReactElement {
   const cache = useQueryClient();
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const federationFilterFields = [
     { key: "name", label: text.name, default: true, placeholder: text.search },
@@ -59,7 +59,7 @@ export function IAMFederations(): ReactElement {
         aria-label={text.federations}
       >
         <PageActions>
-          {can("federations.create") && (
+          {can("create-federation") && (
             <Button variant="quiet" onClick={() => setCreating(true)}>
               {text.add}
             </Button>
@@ -77,7 +77,7 @@ export function IAMFederations(): ReactElement {
         {answer !== undefined && !answer.ok && (
           <Note error>{errorMessage(answer.error)}</Note>
         )}
-        {creating && can("federations.create") && (
+        {creating && can("create-federation") && (
           <FederationDrawer
             onClose={() => setCreating(false)}
             onSaved={async (text, id) => {
@@ -180,8 +180,8 @@ function FederationDrawer({
   onDeleted?: (message: string) => Promise<void>;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
-  const canWrite = can(existing ? "federations.update" : "federations.create");
+  const can = useAllowed();
+  const canWrite = can(existing ? "update-federation" : "create-federation");
   const frame = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState(existing === undefined);
   const [id, setId] = useState(existing?.id ?? "");
@@ -285,7 +285,7 @@ function FederationDrawer({
   }
 
   async function remove(): Promise<void> {
-    if (busy || !can("federations.delete") || existing === undefined || onDeleted === undefined) return;
+    if (busy || !can("delete-federation") || existing === undefined || onDeleted === undefined) return;
     if (
       !window.confirm(text.deleteConfirm(existing.id))
     )
@@ -367,7 +367,7 @@ function FederationDrawer({
                 {text.edit}
               </Button>
             )}
-            {onDeleted && can("federations.delete") && (
+            {onDeleted && can("delete-federation") && (
               <Button
                 variant="danger"
                 disabled={busy}
@@ -593,7 +593,7 @@ function FederationDrawer({
                     ? text.create
                     : text.save}
               </Button>
-              {existing !== undefined && onDeleted !== undefined && can("federations.delete") && (
+              {existing !== undefined && onDeleted !== undefined && can("delete-federation") && (
                 <Button
                   variant="danger"
                   type="button"

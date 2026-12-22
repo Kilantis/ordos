@@ -79,7 +79,7 @@ func TestServicePublicIDMigration(t *testing.T) {
 	}
 	previous := fstest.MapFS{}
 	err = fs.WalkDir(schema, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || entry.Name() == "0005-service-public-id.sql" {
+		if err != nil || entry.IsDir() || entry.Name() >= "0005-service-public-id.sql" {
 			return err
 		}
 		data, err := fs.ReadFile(schema, path)

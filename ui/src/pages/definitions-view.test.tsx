@@ -26,15 +26,12 @@ test("opening a historical version keeps its project prompts and context", async
     "fetch",
     vi.fn(async (url: string) => {
       if (url.endsWith("/auth/me"))
-        return Response.json({ id: "alice", permissions: [] });
+        return Response.json({
+          id: "alice",
+          permissions: ["definitions.versions.get"],
+        });
       if (url.endsWith("/definitions/versions/1"))
         return Response.json(version);
-      if (url.endsWith("/definitions"))
-        return Response.json({
-          workflows: {},
-          triggers: {},
-          prompts: { rules: "Current" },
-        });
       throw new Error(`Unexpected request ${url}`);
     }),
   );
@@ -49,6 +46,13 @@ test("opening a historical version keeps its project prompts and context", async
   await waitFor(() =>
     expect(result.current.shown?.prompts).toEqual(version.prompts),
   );
+  expect(result.current.loaded).toBe(true);
+  expect(result.current.error).toBeUndefined();
+  expect(
+    vi
+      .mocked(fetch)
+      .mock.calls.some(([url]) => String(url).endsWith("/definitions")),
+  ).toBe(false);
   expect(result.current.shown?.elements).toEqual(version.elements);
   expect(result.current.shown?.context).toEqual(version.context);
   expect(result.current.shown?.variables).toEqual(version.variables);
@@ -64,7 +68,10 @@ test("a historical view waits for its version instead of showing current facts",
     "fetch",
     vi.fn(async (url: string) => {
       if (url.endsWith("/auth/me"))
-        return Response.json({ id: "alice", permissions: [] });
+        return Response.json({
+          id: "alice",
+          permissions: ["definitions.versions.get", "definitions.get"],
+        });
       if (url.endsWith("/definitions/versions/1")) return pendingVersion;
       if (url.endsWith("/definitions"))
         return Response.json({ workflows: {}, triggers: {} });

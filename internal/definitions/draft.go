@@ -94,7 +94,7 @@ type DraftBehindError struct {
 }
 
 func (e *DraftBehindError) Error() string {
-	return fmt.Sprintf("draft started from version %d and the current version is %d: update it from version %d or publish it as it is", e.Base, e.Current, e.Current)
+	return fmt.Sprintf("draft started from version %d and the current version is %d: rebase it on version %d or publish it as it is", e.Base, e.Current, e.Current)
 }
 
 func (e *DraftBehindError) Unwrap() error { return ErrDraftBehind }

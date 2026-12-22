@@ -37,7 +37,7 @@ export interface DashboardUsageFigures {
 
 export interface PeriodFigures {
   runs: ApiResult<DashboardRunFigures>;
-  usage: ApiResult<DashboardUsageFigures>;
+  usage?: ApiResult<DashboardUsageFigures>;
 }
 
 const emptyUsage: UsageSummary = {
@@ -54,6 +54,7 @@ export async function fetchPeriodFigures(
   previous: Interval,
   bucket: "hour" | "day",
   workflow: string | undefined,
+  includeUsage = true,
 ): Promise<PeriodFigures> {
   const filters = (interval: Interval) => ({
     from: interval.from.toISOString(),
@@ -68,7 +69,9 @@ export async function fetchPeriodFigures(
   };
   const [runs, usage] = await Promise.all([
     fetchRunFigures(currentFilters, previousFilters, timeGrouping),
-    fetchUsageFigures(currentFilters, previousFilters, timeGrouping),
+    includeUsage
+      ? fetchUsageFigures(currentFilters, previousFilters, timeGrouping)
+      : undefined,
   ]);
   return { runs, usage };
 }
@@ -157,6 +160,7 @@ export interface LatestRun {
 /** The newest running run, or the newest run when none is running. */
 export async function latestRun(
   workflow: string | undefined,
+  includeUsage = true,
 ): Promise<ApiResult<LatestRun>> {
   const newest = { sort: "created", order: "desc", workflow } as const;
   let response = await runPage({ ...newest, state: "running" }, { limit: 1 });
@@ -166,6 +170,7 @@ export async function latestRun(
   if (!response.ok) return response;
   const run = response.value.runs[0];
   if (run === undefined) return { ok: true, value: {} };
+  if (!includeUsage) return { ok: true, value: { run: { run } } };
   const usage = await usagePerRun([run.id]);
   return {
     ok: true,
@@ -181,6 +186,7 @@ export async function recentRuns(
   period: Interval,
   workflow: string | undefined,
   states: State[],
+  includeUsage = true,
   limit = 10,
 ): Promise<ApiResult<RecentRuns>> {
   const response = await runPage(
@@ -195,7 +201,9 @@ export async function recentRuns(
     { limit },
   );
   if (!response.ok) return response;
-  const usage = await usagePerRun(response.value.runs.map((run) => run.id));
+  const usage = await usagePerRun(
+    includeUsage ? response.value.runs.map((run) => run.id) : [],
+  );
   return {
     ok: true,
     value: {

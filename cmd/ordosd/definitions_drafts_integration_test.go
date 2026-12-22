@@ -91,8 +91,8 @@ func TestDefinitionsDrafts_RunInParallelAndUpdate(t *testing.T) {
 		t.Fatalf("behind publication = %s", body)
 	}
 
-	update := "/api/v1/definitions/drafts/" + beta.ID + ":update"
-	body = definitionRequest(t, s, http.MethodPost, update, api.DraftUpdate{ETag: beta.ETag}, http.StatusConflict)
+	update := "/api/v1/definitions/drafts/" + beta.ID + ":rebase"
+	body = definitionRequest(t, s, http.MethodPost, update, api.DraftRebase{ETag: beta.ETag}, http.StatusConflict)
 	var refused api.Failure
 	if err := json.Unmarshal(body, &refused); err != nil || len(refused.Details) != 1 || refused.Details[0].Type != api.OfMergeConflicts {
 		t.Fatalf("update with conflicts = %s", body)
@@ -105,7 +105,7 @@ func TestDefinitionsDrafts_RunInParallelAndUpdate(t *testing.T) {
 		t.Fatalf("a refused update changed the draft: %+v", again.DefinitionsDraftSummary)
 	}
 	var updated api.DefinitionsDraft
-	body = definitionRequest(t, s, http.MethodPost, update, api.DraftUpdate{ETag: beta.ETag, Resolutions: []api.MergeResolution{{Path: conflicts[0].Path, Take: "theirs"}}}, http.StatusOK)
+	body = definitionRequest(t, s, http.MethodPost, update, api.DraftRebase{ETag: beta.ETag, Resolutions: []api.MergeResolution{{Path: conflicts[0].Path, Take: "theirs"}}}, http.StatusOK)
 	if err := json.Unmarshal(body, &updated); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestDefinitionsDrafts_UpdatePreservesAssetMode(t *testing.T) {
 	mine, theirs := createDraft(t, s), createDraft(t, s)
 	rawRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+theirs.ID+"/assets/objects/"+objectKey("build.sh")+"?force=true&mode=493", "application/octet-stream", []byte("#!/bin/sh\n"), http.StatusOK)
 	draftAction(t, s, theirs, "publish", http.StatusOK)
-	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":update", api.DraftUpdate{ETag: mine.ETag}, http.StatusOK)
+	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":rebase", api.DraftRebase{ETag: mine.ETag}, http.StatusOK)
 	assets := readJSON[objects.Page](t, s, "/api/v1/definitions/drafts/"+mine.ID+"/assets/objects?sort=size")
 	if len(assets.Items) != 1 || assets.Items[0].Mode != 0o755 {
 		t.Fatalf("updated assets = %+v, want executable build.sh", assets.Items)
@@ -200,7 +200,7 @@ func TestDefinitionsDrafts_UpdateRejectsExpandedDefinitionsAboveLimit(t *testing
 	draftAction(t, s, theirs, "publish", http.StatusOK)
 
 	// Both edits fit separately; merging the larger prompt into every step does not.
-	body := definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":update", api.DraftUpdate{ETag: mine.ETag}, http.StatusBadRequest)
+	body := definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":rebase", api.DraftRebase{ETag: mine.ETag}, http.StatusBadRequest)
 	if !strings.Contains(string(body), "16 MiB") {
 		t.Fatalf("update refusal = %s, want the expanded size limit", body)
 	}

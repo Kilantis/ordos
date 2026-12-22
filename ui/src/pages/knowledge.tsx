@@ -15,8 +15,8 @@ import {
   reindexKnowledge,
   searchKnowledge,
   locationOf,
-  knowledgePermission,
-  bareKnowledgePermission,
+  knowledgeOperation,
+  bareKnowledgeOperation,
 } from "../api/knowledge";
 import type { KnowledgeFilters } from "../api/knowledge";
 import { errorMessage } from "../api/errors";
@@ -27,7 +27,7 @@ import { Pagination, usePageCursor } from "../parts/pagination";
 import { FilterTags } from "../parts/filter-tags";
 import type { FilterFieldOption, FilterTag } from "../parts/filter-tags";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import {
   ResourceLocation,
   locationReady,
@@ -138,7 +138,7 @@ export function applyKnowledgeTags(
 export function Knowledge({ filters }: { filters: KnowledgeFilters }) {
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const signature = JSON.stringify(filters);
   const position = usePageCursor(signature);
@@ -151,8 +151,8 @@ export function Knowledge({ filters }: { filters: KnowledgeFilters }) {
       : filters;
   const allowed = can(
     searching
-      ? bareKnowledgePermission("search")
-      : knowledgePermission("list", filters.scope),
+      ? bareKnowledgeOperation("search")
+      : knowledgeOperation("list", filters.scope),
   );
   const invalidSearch =
     searching &&
@@ -165,7 +165,7 @@ export function Knowledge({ filters }: { filters: KnowledgeFilters }) {
     () => false,
     searching ||
       !identified ||
-      !can(knowledgePermission("list", filters.scope)),
+      !can(knowledgeOperation("list", filters.scope)),
   );
   const search = useApiQuery(
     ["knowledge-search", filters],
@@ -174,7 +174,7 @@ export function Knowledge({ filters }: { filters: KnowledgeFilters }) {
     !searching ||
       !identified ||
       invalidSearch ||
-      !can(bareKnowledgePermission("search")),
+      !can(bareKnowledgeOperation("search")),
   );
 
   async function refresh() {
@@ -430,7 +430,7 @@ function KnowledgeRow({
   onDone: (message: string) => Promise<void>;
 }) {
   const navigate = useNavigate();
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -490,7 +490,7 @@ function KnowledgeRow({
   ];
   if (
     can(
-      knowledgePermission(
+      knowledgeOperation(
         item.state === "excluded" ? "include" : "exclude",
         item.scope.kind,
       ),
@@ -504,7 +504,7 @@ function KnowledgeRow({
       onSelect: () =>
         void act(item.state === "excluded" ? "include" : "exclude"),
     });
-  if (can(bareKnowledgePermission("reindex")) && item.state === "active")
+  if (can(bareKnowledgeOperation("reindex")) && item.state === "active")
     actions.push({
       key: "reindex",
       label: text.reindex,
@@ -512,7 +512,7 @@ function KnowledgeRow({
       onSelect: () => void act("reindex"),
     });
   if (
-    can(knowledgePermission("delete", item.scope.kind)) &&
+    can(knowledgeOperation("delete", item.scope.kind)) &&
     item.state !== "deleted"
   )
     actions.push({
@@ -556,7 +556,7 @@ function KnowledgeRow({
 
 // One bounded content request per listed row; the response is capped server-side.
 function KnowledgePreview({ item }: { item: KnowledgeListItem }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const location = locationOf(item.scope);
   const readable =
     item.state === "active" &&
@@ -575,7 +575,7 @@ function KnowledgePreview({ item }: { item: KnowledgeListItem }) {
         previewBytes,
       ),
     () => false,
-    !readable || !can(knowledgePermission("get", item.scope.kind)),
+    !readable || !can(knowledgeOperation("get", item.scope.kind)),
   );
   if (!readable || !answer?.ok) return null;
   const text = previewText(answer.value.content);

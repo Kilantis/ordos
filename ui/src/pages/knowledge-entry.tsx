@@ -21,9 +21,9 @@ import {
   locationOf,
   changeKnowledgeState,
   reindexKnowledge,
-  knowledgeAuditPermission,
-  bareKnowledgePermission,
-  knowledgePermission,
+  knowledgeAuditOperation,
+  bareKnowledgeOperation,
+  knowledgeOperation,
 } from "../api/knowledge";
 import type { KnowledgeLocation } from "../api/knowledge";
 import { errorMessage } from "../api/errors";
@@ -32,7 +32,7 @@ import { EntryLink } from "../parts/markdown";
 import { Pagination, usePageCursor } from "../parts/pagination";
 import { useApiQuery } from "../shell/queries";
 import { useTrail } from "../shell/actions";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { EntryContent } from "./entry-content";
 import { indexStateLabel, scopeLabel, stateLabel } from "./entry-card";
 import {
@@ -56,9 +56,9 @@ export function KnowledgeEntryPage({
   entryKey: string;
   citation: KnowledgeCitation;
 }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
-  const readable = !citation.id || can(bareKnowledgePermission("get"));
+  const readable = !citation.id || can(bareKnowledgeOperation("get"));
   const metadata = useApiQuery(
     ["knowledge-entry", location, entryKey, citation.id],
     () =>
@@ -123,7 +123,7 @@ function KnowledgeEntryDetail({
   etag?: string;
   citation: KnowledgeCitation;
 }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const text = useMessages(messages);
@@ -203,7 +203,7 @@ function KnowledgeEntryDetail({
   const actions: MenuItem[] = [];
   if (
     can(
-      knowledgePermission(
+      knowledgeOperation(
         entry.state === "excluded" ? "include" : "exclude",
         owner.scope,
       ),
@@ -217,7 +217,7 @@ function KnowledgeEntryDetail({
       onSelect: () =>
         void action(entry.state === "excluded" ? "include" : "exclude"),
     });
-  if (can(bareKnowledgePermission("reindex")) && entry.state === "active")
+  if (can(bareKnowledgeOperation("reindex")) && entry.state === "active")
     actions.push({
       key: "reindex",
       label: text.reindex,
@@ -225,7 +225,7 @@ function KnowledgeEntryDetail({
       onSelect: () => void action("reindex"),
     });
   if (
-    can(knowledgePermission("delete", owner.scope)) &&
+    can(knowledgeOperation("delete", owner.scope)) &&
     entry.state !== "deleted"
   )
     actions.push({
@@ -365,7 +365,7 @@ function KnowledgeEntryDetail({
             onCurrent={() => void current()}
           />
         )}
-        {can(knowledgeAuditPermission) && (
+        {can(knowledgeAuditOperation) && (
           <Button
             variant="outline"
             type="submit"
@@ -374,7 +374,7 @@ function KnowledgeEntryDetail({
             {history ? text.hideHistory : text.showHistory}
           </Button>
         )}
-        {history && can(knowledgeAuditPermission) && (
+        {history && can(knowledgeAuditOperation) && (
           <KnowledgeEntryHistory id={entry.id} />
         )}
       </section>

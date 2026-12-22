@@ -26,7 +26,7 @@ func (s *Server) mountExecutions(group huma.API) {
 	if s.opts.Executions == nil {
 		return
 	}
-	mount(group, access.RunsJobsGet, huma.Operation{
+	mount(group, access.RunsGet, huma.Operation{
 		OperationID: "read-run-job",
 		Summary:     "Read a job execution's captured instructions and usage",
 		Description: "A job execution belonging to another run is not found.",

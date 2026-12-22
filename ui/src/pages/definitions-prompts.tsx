@@ -6,7 +6,7 @@ import { IconButton } from "../../../design-system/src/components/IconButton";
 import { Close } from "../../../design-system/src/components/icons";
 import type { Definitions } from "../api/api";
 import { Note } from "../parts/note";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useEditorActions, useLeaveGuard } from "./definitions-actions";
 import { DefinitionsBar } from "./definitions-bar";
 import { ConflictPanel } from "./definitions-conflicts";
@@ -156,7 +156,7 @@ export function DefinitionsPrompts({
   version?: VersionParam;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
   // The project being edited; undefined while the one shown is kept.
@@ -181,7 +181,7 @@ export function DefinitionsPrompts({
 
   const draft = view.choice === "draft" ? view.draft : undefined;
   const editable =
-    draft !== undefined && !view.readOnly && !!can("definitions.drafts.update");
+    draft !== undefined && !view.readOnly && !!can("save-definitions-draft");
   const upstream = useMemo(
     () =>
       editable && draft
@@ -338,7 +338,7 @@ export function DefinitionsPrompts({
     reset,
   );
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -361,12 +361,12 @@ export function DefinitionsPrompts({
     setMessage(undefined);
   }
 
-  const definitions = current ?? view.published;
+  const definitions = current ?? view.shown;
   return (
     <>
       {leaveGuard}
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}

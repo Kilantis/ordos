@@ -156,7 +156,7 @@ func TestObjects_InputManifestAndOutputDefaults(t *testing.T) {
 }
 
 // TestOperatorObjects_InputIsReadableAndOutputIsJobOnly covers the two halves
-// of the operator's reach into a run's dedicated namespaces: runs.input.get
+// of the operator's reach into a run's dedicated namespaces: GET /runs/{run}/input
 // reads the incoming events and their attachments for a run, while output has
 // no operator route at all and stays reachable only through runs.activity, tested
 // separately. Neither scope is ever writable by an operator, which is a

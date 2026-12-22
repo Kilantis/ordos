@@ -23,9 +23,10 @@ import type { ObjectLocation, ObjectOrder, StoredObject } from "../api/objects";
 import { DisplayMenu } from "../../../design-system/src/components/DisplayMenu";
 import { Menu } from "../../../design-system/src/components/Menu";
 import type { ApiError, ApiResult } from "../api/http";
+import type { OperationId } from "../api/contract";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { Pagination, usePageCursor } from "../parts/pagination";
 import { FilterTags } from "../parts/filter-tags";
 import { ResourceLocation, locationLabel } from "../parts/resource-location";
@@ -43,13 +44,18 @@ import "./files.css";
 // show, and in which order to show it.
 export type FileLocation = ObjectLocation & ObjectOrder & { q?: string };
 
-// objectPermission names the scope-nested permission: each of
-// project/element/run objects carry their own list/update/delete/rename
-// grant rather than one generic "objects.*" permission.
-function objectPermission(
+// Each object scope has its own operations, and so its own permissions.
+const objectVerbs = {
+  list: "list",
+  update: "write",
+  delete: "delete",
+  rename: "rename",
+  "metadata.update": "update",
+} as const;
+function objectOperation(
   scope: NonNullable<FileLocation["scope"]>,
-  action: "list" | "update" | "delete" | "rename" | "metadata.update",
-): string {
+  action: keyof typeof objectVerbs,
+): OperationId {
   const resource =
     scope === "element"
       ? "elements"
@@ -60,11 +66,13 @@ function objectPermission(
           : scope === "assets"
             ? "assets"
             : "project";
-  return `${resource}.objects.${action}`;
+  return action === "metadata.update"
+    ? (`update-${resource}-objects-metadata` as const)
+    : (`${objectVerbs[action]}-${resource}-objects` as const);
 }
 
 export function Files({ location }: { location: FileLocation }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const searching = !!location.q;
   const scope = location.scope ?? "project";
@@ -77,7 +85,7 @@ export function Files({ location }: { location: FileLocation }) {
           ? !!location.workflowId
           : true;
   const canList = can(
-    searching ? "objects.search" : objectPermission(scope, "list"),
+    searching ? "search-objects" : objectOperation(scope, "list"),
   );
   return (
     <section className="file-browser" aria-label={text.objects}>
@@ -103,16 +111,14 @@ export function Files({ location }: { location: FileLocation }) {
         <Objects
           key={`objects:${JSON.stringify(location)}`}
           location={location}
-          canWrite={!!can(objectPermission(scope, "update"))}
-          canDelete={!!can(objectPermission(scope, "delete"))}
-          // Labelling is its own grant: a reader who may not replace an
-          // object may still be allowed to describe it, and the reverse.
-          canLabel={!!can(objectPermission(scope, "metadata.update"))}
+          canWrite={!!can(objectOperation(scope, "update"))}
+          canDelete={!!can(objectOperation(scope, "delete"))}
+          canLabel={!!can(objectOperation(scope, "metadata.update"))}
           // A rename removes the old key, so the server asks for the scope's
           // delete grant alongside its rename grant.
           canRename={
-            !!can(objectPermission(scope, "rename")) &&
-            !!can(objectPermission(scope, "delete"))
+            !!can(objectOperation(scope, "rename")) &&
+            !!can(objectOperation(scope, "delete"))
           }
         />
       )}
@@ -213,7 +219,7 @@ function LocationForm({ location }: { location: FileLocation }) {
 }
 
 function ObjectSearch({ location }: { location: FileLocation }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
   const position = usePageCursor(`object-search:${JSON.stringify(location)}`);
   const answer = useApiQuery(
@@ -260,7 +266,7 @@ function ObjectSearch({ location }: { location: FileLocation }) {
                 <td>{object.revision}</td>
                 <td>{formatBytes(object.size)}</td>
                 <td>
-                  {can("objects.get") && (
+                  {can("read-object") && (
                     <a href={objectByIdDownload(object.id)} download>
                       {text.download}
                     </a>

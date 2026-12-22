@@ -39,7 +39,7 @@ func (b *corpusBackend) OpenKnowledge(_ context.Context, caller access.Caller, j
 			List: has(access.ProjectKnowledgeList) || has(access.IndexesKnowledgeGet),
 			Read: has(access.KnowledgeGet) || has(access.KnowledgeRevisionsGet) || has(access.ProjectKnowledgeGet) || has(access.ProjectKnowledgeIndexGet) || has(access.ProjectKnowledgePassagesGet) ||
 				has(access.ProjectKnowledgeRevisionsGet) || has(access.KnowledgeLookup) || has(access.KnowledgeSearch) ||
-				has(access.RunsActivityList) || has(access.RunsActivityKnowledgeGet),
+				has(access.RunsActivityGet) || has(access.RunsActivityGet),
 			Delete:  has(access.ProjectKnowledgeDelete),
 			Exclude: has(access.ProjectKnowledgeExclude) || has(access.ProjectKnowledgeInclude),
 			Audit:   has(access.AuditsKnowledgeGet),
@@ -69,7 +69,7 @@ func (b *corpusBackend) OpenMemories(_ context.Context, caller access.Caller, jo
 			List: has(access.ProjectMemoriesList) || has(access.IndexesMemoriesGet),
 			Read: has(access.MemoriesGet) || has(access.MemoriesRevisionsGet) || has(access.ProjectMemoriesGet) || has(access.ProjectMemoriesIndexGet) || has(access.ProjectMemoriesPassagesGet) ||
 				has(access.ProjectMemoriesRevisionsGet) || has(access.MemoriesLookup) || has(access.MemoriesSearch) ||
-				has(access.RunsActivityList) || has(access.RunsActivityMemoriesGet),
+				has(access.RunsActivityGet) || has(access.RunsActivityGet),
 			Write:   has(access.ProjectMemoriesUpdate),
 			Delete:  has(access.ProjectMemoriesDelete),
 			Exclude: has(access.ProjectMemoriesExclude) || has(access.ProjectMemoriesInclude),

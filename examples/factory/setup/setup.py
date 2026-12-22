@@ -76,10 +76,10 @@ JOB_PERMISSIONS = [
     "intents.dependencies.list", "intents.notifications.list", "notifications.list",
     "runs.list", "runs.get", "runs.create", "runs.update",
     "intents.proof.get", "intents.proof.update",
-    "intents.comments.get", "intents.comments.create", "intents.comments.update",
+    "intents.comments.list", "intents.comments.create", "intents.comments.update",
     "intents.comments.delete",
-    "process.get", "objects.get", "objects.metadata.get", "objects.create",
-    "topics.list", "topics.get", "topics.comments.get", "topics.comments.create",
+    "process.get", "objects.get", "objects.create",
+    "topics.list", "topics.get", "topics.comments.list", "topics.comments.create",
 ]
 
 # People move intents forward; ordos ends refinement, develop and deliver.
@@ -337,7 +337,7 @@ def deploy_definitions():
     if not changes:
         log("ordos: definitions unchanged")
         return
-    result = cli("deploy", str(DEFINITIONS), "--name", "factory", "--replace", "--publish", "--update")
+    result = cli("deploy", str(DEFINITIONS), "--name", "factory", "--replace", "--publish", "--rebase")
     published = [line.strip() for line in result.stdout.splitlines() if "published as" in line]
     log(f"ordos: definitions deployed, {len(changes)} change(s)" + "".join("\n  " + line for line in published))
 

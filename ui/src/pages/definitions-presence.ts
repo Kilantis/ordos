@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { draftPresence, signalDraftPresence } from "../api/api";
-import { useIdentityId, usePermissions } from "../shell/permissions";
+import { useIdentityId, useAllowed } from "../shell/permissions";
 import {
   currentLanguage,
   currentLocale,
@@ -48,13 +48,13 @@ export function useDraftPresence(
   open: string | undefined,
   draft: string | undefined,
 ): Colleague[] {
-  const can = usePermissions();
+  const can = useAllowed();
   const me = useIdentityId();
   const shown = draft !== undefined ? open : undefined;
   const signalling =
-    shown !== undefined && can("definitions.drafts.presence.update") === true;
+    shown !== undefined && can("signal-definitions-draft-presence") === true;
   const listing =
-    shown !== undefined && can("definitions.drafts.presence.list") === true;
+    shown !== undefined && can("list-definitions-draft-presence") === true;
 
   useEffect(() => {
     if (!signalling || shown === undefined || draft === undefined) return;

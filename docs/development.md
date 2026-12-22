@@ -173,7 +173,26 @@ local Chromium and writes one picture per page under `tmp/look/`.
 
 `npm --prefix ui run contract` writes `ui/src/api/contract.ts` from the Go route
 declarations. It runs a local generator without starting a server or opening a
-database. The interface uses the server's field names directly.
+database. The interface uses the server's field names directly. It also lists
+each operation's `x-ordos-permission` as `operationPermissions`.
+
+The interface decides what it shows from the operations it calls, never from
+permission names of its own (`ui/src/shell/permissions.ts`):
+
+- Each route declares the operations needed to open its page in
+  `staticData.access`. It can require one operation, all of a set (`allOf`),
+  or any of a set (`anyOf`). The choice can depend on search parameters.
+  Navigation hides inaccessible pages. Direct links show an access denied
+  message when the caller lacks the required permissions.
+  `router-access.test.ts` fails when an application page declares none,
+  except memories and knowledge.
+- A control is shown when the caller may call the operation it triggers.
+- A section that needs another read is left out when that read is refused.
+- A form that needs a read to be filled in, such as the roles to choose from,
+  requires that read as well as its write.
+
+`useAllowed()` answers for one or more operations, all required; combine
+answers with `&&` and `||`.
 
 ## Ordinary checks and tests
 

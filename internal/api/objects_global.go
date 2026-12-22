@@ -71,7 +71,7 @@ func (s *Server) mountGlobalObjects(group huma.API) {
 		}
 		return &objectSearchOutput{CacheControl: "no-store", Body: page}, nil
 	})
-	mount(group, access.ObjectsMetadataGet, huma.Operation{
+	mount(group, access.ObjectsGet, huma.Operation{
 		OperationID: "read-object-metadata", Method: http.MethodGet, Path: "/objects/{id}/metadata", Summary: "Read current object metadata by ID", Errors: objectOpErrors(),
 	}, func(ctx context.Context, in *objectIDInput) (*objectOutput, error) {
 		obj, err := s.opts.Objects.GetByID(ctx, in.ID)
@@ -89,7 +89,7 @@ func (s *Server) mountGlobalObjects(group huma.API) {
 		}
 		return s.readObjectRevision(ctx, in.ID, obj.Revision, in.IfMatch, in.Offset, in.Length)
 	})
-	mount(group, access.ObjectsRevisionsMetadataGet, huma.Operation{
+	mount(group, access.ObjectsGet, huma.Operation{
 		OperationID: "read-object-revision-metadata", Method: http.MethodGet, Path: "/objects/{id}/revisions/{revision}/metadata", Summary: "Read an object revision's metadata", Errors: objectOpErrors(),
 	}, func(ctx context.Context, in *objectRevisionInput) (*objectOutput, error) {
 		obj, err := s.opts.Objects.Revision(ctx, in.ID, in.Revision)
@@ -98,7 +98,7 @@ func (s *Server) mountGlobalObjects(group huma.API) {
 		}
 		return objectResponse(obj), nil
 	})
-	mount(group, access.ObjectsRevisionsGet, huma.Operation{
+	mount(group, access.ObjectsGet, huma.Operation{
 		OperationID: "read-object-revision", Method: http.MethodGet, Path: "/objects/{id}/revisions/{revision}", Summary: "Read an object revision's content", Errors: objectOpErrors(), Responses: binaryContentResponses(),
 	}, func(ctx context.Context, in *objectRevisionContentInput) (*huma.StreamResponse, error) {
 		return s.readObjectRevision(ctx, in.ID, in.Revision, in.IfMatch, in.Offset, in.Length)

@@ -8,6 +8,7 @@ test("section navigation keeps its hierarchy and compact sections open their lin
   const navigation = await screen.findByRole("navigation", {
     name: "ordos navigation",
   });
+  await within(navigation).findByRole("link", { name: "Overview" });
   for (const name of [
     "Dashboard",
     "Workflows",
@@ -73,7 +74,9 @@ test("section navigation keeps its hierarchy and compact sections open their lin
 test("the language menu translates the interface", async () => {
   onTestFinished(() => setLanguage("en"));
   renderPage("/");
-  await screen.findByRole("navigation", { name: "ordos navigation" });
+  await within(
+    await screen.findByRole("navigation", { name: "ordos navigation" }),
+  ).findByRole("link", { name: "Overview" });
   fireEvent.click(screen.getByRole("button", { name: "Language: English" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Français" }));
   const navigation = screen.getByRole("navigation", {

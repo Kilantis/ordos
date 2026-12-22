@@ -17,7 +17,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { PageActions } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
@@ -33,9 +33,9 @@ type Action =
   { type: "edit"; price?: ModelPrice } | { type: "delete"; price: ModelPrice };
 
 export function ModelPrices() {
-  const can = usePermissions();
-  const canWrite = can("models.update");
-  const canDelete = can("models.delete");
+  const can = useAllowed();
+  const canWrite = can("put-model");
+  const canDelete = can("delete-model");
   const client = useQueryClient();
   const text = useMessages(messages);
   const position = usePageCursor("model-prices");
@@ -43,7 +43,7 @@ export function ModelPrices() {
     ["model-prices", position.cursor, position.limit],
     () => models(position.cursor, position.limit),
     () => false,
-    !can("models.list"),
+    !can("list-models"),
   );
   const categories = answer?.ok
     ? [
@@ -65,7 +65,7 @@ export function ModelPrices() {
     setNotice(message);
     void client.invalidateQueries({ queryKey: ["model-prices"] });
   }
-  if (yaml && can("models.list"))
+  if (yaml && can("list-models"))
     return (
       <>
         {guard}
@@ -85,7 +85,7 @@ export function ModelPrices() {
   return (
     <section className="model-prices" aria-label={text.modelPrices}>
       {guard}
-      {can("models.list") && (
+      {can("list-models") && (
         <PageActions>
           {canWrite && (
             <Button variant="quiet" onClick={() => setAction({ type: "edit" })}>
@@ -97,9 +97,9 @@ export function ModelPrices() {
       )}
       <p className="model-prices-intro">{text.intro}</p>
       {notice && <p role="status">{notice}</p>}
-      {can("models.list") === undefined ? (
+      {can("list-models") === undefined ? (
         <Note>{text.loadingPermissions}</Note>
-      ) : !can("models.list") ? (
+      ) : !can("list-models") ? (
         <Note>{text.noPermission}</Note>
       ) : !answer ? (
         <Note>{text.loading}</Note>

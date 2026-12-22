@@ -14,13 +14,13 @@ import { objectWrite } from "../api/objects";
 import type { ObjectLocation } from "../api/objects";
 import type { DefinitionsDraft } from "../api/api";
 import { Note } from "../parts/note";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { PageActions } from "../shell/actions";
 import { DefinitionsBar } from "./definitions-bar";
 import {
   DefinitionsTabs,
   assetsLocation,
-  assetsReadPermission,
+  assetsListOperation,
   assetsTarget,
   exportUrl,
 } from "./definitions-tabs";
@@ -40,7 +40,7 @@ export function DefinitionAssets({
   prefix?: string;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
 
@@ -53,7 +53,7 @@ export function DefinitionAssets({
       });
   }, [view.redirect, prefix, navigate]);
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -80,13 +80,12 @@ export function DefinitionAssets({
 
   const target = assetsTarget(view);
   const inDraft = target !== undefined && "draft" in target;
-  const editable =
-    inDraft && !view.readOnly && !!can("definitions.drafts.update");
+  const editable = inDraft && !view.readOnly && !!can("save-definitions-draft");
   const shownSearch = versionSearch(version);
   return (
     <>
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}
@@ -102,7 +101,7 @@ export function DefinitionAssets({
       <section className="file-browser" aria-label={text.assets}>
         {target === undefined ? (
           <Note>{text.none}</Note>
-        ) : !can(assetsReadPermission(target)) ? (
+        ) : !can(assetsListOperation(target)) ? (
           <Note>{text.noPermission}</Note>
         ) : (
           <Objects
@@ -128,7 +127,7 @@ export function DefinitionAssets({
             ownRefresh={false}
           />
         )}
-        {target !== undefined && can(assetsReadPermission(target)) && (
+        {target !== undefined && can(assetsListOperation(target)) && (
           <AssetsActions
             location={{ ...assetsLocation(target), prefix }}
             draft={editable && view.draft ? view.draft : undefined}

@@ -45,7 +45,7 @@ import {
 } from "../api/errors";
 import type { DraftRevision } from "../api/errors";
 import { formatDateTime, formatWhen } from "../format";
-import { useIdentityId, usePermissions } from "../shell/permissions";
+import { useIdentityId, useAllowed } from "../shell/permissions";
 import { changeCount, definitionChanges } from "./definitions-draft";
 import { colleagueText } from "./definitions-presence";
 import type { Colleague } from "./definitions-presence";
@@ -219,7 +219,7 @@ export function DefinitionsBar({
   crumbs = [],
   back,
 }: {
-  view: DefinitionsView & { published: Definitions };
+  view: DefinitionsView;
   setVersion: (version: VersionParam | undefined) => void;
   changes: boolean;
   setChanges: (open: boolean) => void;
@@ -231,7 +231,7 @@ export function DefinitionsBar({
   back?: () => void;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const me = useIdentityId();
   const queryClient = useQueryClient();
   const metadataId = useId();
@@ -277,7 +277,7 @@ export function DefinitionsBar({
   // The published version shown, by number when the page knows it.
   const shownNumber =
     typeof choice === "number" ? choice : view.version?.version;
-  const canCreate = !!can("definitions.drafts.create");
+  const canCreate = !!can("create-definitions-draft");
   const shownParam: VersionParam | undefined = editingDraft
     ? { draft: draft.id }
     : typeof choice === "number"
@@ -313,8 +313,9 @@ export function DefinitionsBar({
   });
   const canCompare =
     !comparing &&
-    (editingDraft ||
-      (shownNumber !== undefined && !!can("definitions.versions.get")));
+    ((editingDraft &&
+      (!draft.baseVersion || !!can("read-definitions-version"))) ||
+      (shownNumber !== undefined && !!can("read-definitions-version")));
 
   function open(next: typeof dialog): void {
     setFailure("");
@@ -345,7 +346,7 @@ export function DefinitionsBar({
         ? getDraft(draft.id)
         : Promise.resolve({ ok: true as const, value: undefined }),
       readPublished(),
-      can("definitions.versions.list")
+      can("list-definitions-versions")
         ? definitionsVersions({ limit: 1 })
         : undefined,
     ]);
@@ -481,13 +482,16 @@ export function DefinitionsBar({
   // The pack of the definitions shown, with their assets.
   const exported =
     (editingDraft
-      ? can("definitions.drafts.get")
-      : can("definitions.versions.get")) && view.shown !== undefined
+      ? can("read-definitions-draft")
+      : can("read-definitions-version")) && view.shown !== undefined
       ? assetsTarget(view)
       : undefined;
   const canImport =
-    !!can("definitions.drafts.update") && (editingDraft || canCreate);
-  const publishReason = !can("definitions.drafts.publish")
+    !!can("save-definitions-draft") && (editingDraft || canCreate);
+  const publishReason = !can(
+    "publish-definitions-draft",
+    "read-published-definitions",
+  )
     ? text.noPublishRight
     : !editingDraft
       ? text.noDraft
@@ -496,7 +500,7 @@ export function DefinitionsBar({
         : undefined;
   const updateReason = pending
     ? text.saveFirstUpdate
-    : !can("definitions.drafts.update")
+    : !can("rebase-definitions-draft")
       ? text.noEditRight
       : undefined;
   // The page's edits, which the bar saves or cancels.
@@ -744,7 +748,7 @@ export function DefinitionsBar({
                         key: "delete",
                         label: text.discard,
                         danger: true,
-                        disabled: !can("definitions.drafts.delete") || busy,
+                        disabled: !can("delete-definitions-draft") || busy,
                         onSelect: () => open("discard"),
                       },
                     ]

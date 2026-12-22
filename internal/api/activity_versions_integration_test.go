@@ -50,7 +50,7 @@ func TestActivityVersionResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := &testProject{authenticated: true, permissions: []access.Permission{access.RunsActivityList, access.RunsActivityObjectsGet, access.RunsActivityKnowledgeGet, access.RunsActivityMemoriesGet}, runs: map[string]workflow.Run{"own-run": {ID: "own-run"}, "other-run": {ID: "other-run"}}}
+	project := &testProject{authenticated: true, permissions: []access.Permission{access.RunsActivityGet, access.RunsActivityGet, access.RunsActivityGet, access.RunsActivityGet}, runs: map[string]workflow.Run{"own-run": {ID: "own-run"}, "other-run": {ID: "other-run"}}}
 	server, _ := newTestServer(t, project, func(o *api.Options) { o.Corpus = backend })
 	headers := operatorHeaders()
 	for _, tc := range []struct{ resource, field, id, text string }{{"knowledge", "entry", doc.ID, "Knowledge entry text"}, {"memories", "memory", mem.ID, "Memory text"}} {

@@ -7,7 +7,7 @@ import { errorMessage } from "../api/errors";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import "./administration.css";
 import { Execution, InstallationCheck, Scheduling } from "./execution-settings";
 import { ConfigurationTransfer } from "./configuration-transfer";
@@ -22,12 +22,19 @@ export function Administration({
 }: {
   section: AdminSection;
 }): ReactElement {
-  const answer = useApiQuery(["standing"], projectStatus, () => true);
+  const answer = useApiQuery(
+    ["standing"],
+    projectStatus,
+    () => true,
+    section !== "overview",
+  );
   const text = useMessages(messages);
   return (
     <div className="administration">
       {section === "search-index" ? (
         <SearchIndexSettings />
+      ) : section === "execution" ? (
+        <Execution />
       ) : section === "access" ? (
         <Moved />
       ) : (
@@ -36,13 +43,7 @@ export function Administration({
           {answer !== undefined && !answer.ok && (
             <Note error>{errorMessage(answer.error)}</Note>
           )}
-          {answer !== undefined &&
-            answer.ok &&
-            (section === "overview" ? (
-              <Installation status={answer.value} />
-            ) : (
-              <Execution />
-            ))}
+          {answer?.ok && <Installation status={answer.value} />}
         </>
       )}
     </div>
@@ -52,8 +53,14 @@ export function Administration({
 // Status, admission and the installation check: what an operator looks at to
 // decide whether ordos is healthy and taking work.
 function Installation({ status }: { status: ProjectStatus }): ReactElement {
-  const can = usePermissions();
-  const counts = useApiQuery(["counted"], runCounts, () => true);
+  const can = useAllowed();
+  const shortcutsAllowed = can("list-runs") === true;
+  const counts = useApiQuery(
+    ["counted"],
+    runCounts,
+    () => true,
+    !shortcutsAllowed || !can("query-run-statistics"),
+  );
   const unavailable = status.components.filter((component) => !component.up);
   const text = useMessages(messages);
   return (
@@ -85,7 +92,7 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
         </dl>
         {status.components.length === 0 && <p>{text.noHealth}</p>}
       </section>
-      {can("project.selftest") === true && <InstallationCheck />}
+      {can("start-selftest") === true && <InstallationCheck />}
       <Scheduling status={status} />
       <section className="card admin-card" aria-labelledby="capacity-title">
         <h2 id="capacity-title">{text.capacity}</h2>
@@ -99,37 +106,41 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
           max={Math.max(1, status.capacity)}
         />
         <p>{status.paused ? text.standby : text.accepting}</p>
-        <Link
-          className="admin-text-link"
-          to="/administration"
-          search={{ section: "execution" }}
+        {can("read-settings") && (
+          <Link
+            className="admin-text-link"
+            to="/administration"
+            search={{ section: "execution" }}
+          >
+            {text.changeSettings} <span aria-hidden="true">→</span>
+          </Link>
+        )}
+      </section>
+      {can("read-settings") === true && <ConfigurationTransfer />}
+      {shortcutsAllowed && (
+        <section
+          className="card admin-card admin-wide"
+          aria-labelledby="attention-title"
         >
-          {text.changeSettings} <span aria-hidden="true">→</span>
-        </Link>
-      </section>
-      {can("settings.get") === true && <ConfigurationTransfer />}
-      <section
-        className="card admin-card admin-wide"
-        aria-labelledby="attention-title"
-      >
-        <h2 id="attention-title">{text.shortcuts}</h2>
-        <div className="admin-shortcuts">
-          {(["failed", "queued", "paused"] as const).map((state) => (
-            <Link key={state} to="/runs" search={{ state: state }}>
-              <span>
-                {text[shortcuts[state].title]}
-                <small>{text[shortcuts[state].detail]}</small>
-              </span>
-              <strong>
-                {counts === undefined || !counts.ok
-                  ? "—"
-                  : (counts.value[state] ?? 0)}{" "}
-                ↗
-              </strong>
-            </Link>
-          ))}
-        </div>
-      </section>
+          <h2 id="attention-title">{text.shortcuts}</h2>
+          <div className="admin-shortcuts">
+            {(["failed", "queued", "paused"] as const).map((state) => (
+              <Link key={state} to="/runs" search={{ state: state }}>
+                <span>
+                  {text[shortcuts[state].title]}
+                  <small>{text[shortcuts[state].detail]}</small>
+                </span>
+                <strong>
+                  {counts === undefined || !counts.ok
+                    ? "—"
+                    : (counts.value[state] ?? 0)}{" "}
+                  ↗
+                </strong>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

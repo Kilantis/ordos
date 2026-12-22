@@ -11,6 +11,7 @@ vi.mock("../shell/shell", () => ({
 }));
 
 let requests: URL[];
+let permissions: string[];
 let finishedCount: number;
 let usageFailure: string | undefined;
 let runStatisticsFailure: boolean;
@@ -28,6 +29,14 @@ const finishedRun: Run = {
 
 beforeEach(() => {
   requests = [];
+  permissions = [
+    "statistics.runs.get",
+    "statistics.jobs.get",
+    "statistics.usage.get",
+    "runs.list",
+    "runs.get",
+    "definitions.get",
+  ];
   finishedCount = 1;
   usageFailure = undefined;
   runStatisticsFailure = false;
@@ -38,7 +47,7 @@ beforeEach(() => {
       new Response(JSON.stringify(body), { status });
     switch (url.pathname) {
       case "/api/v1/auth/me":
-        return json({ roles: [], permissions: [] });
+        return json({ roles: [], permissions });
       case "/api/v1/definitions/workflows":
         return json({
           items: [{ id: "review", revision: 1, workflow: { steps: [] } }],
@@ -237,3 +246,23 @@ test("choosing a rolling window in cost details clears the custom bounds", async
   });
   expect(window.textContent).toContain("Last 7 days");
 });
+
+test.each(["/", "/statistics?workflow=review"])(
+  "%s works with run statistics alone",
+  async (path) => {
+    permissions = ["statistics.runs.get"];
+    renderPage(path);
+    await waitFor(() =>
+      expect(metricValue(path === "/" ? "Finished runs" : "Runs")).toBe("1"),
+    );
+    expect(
+      requests
+        .map((url) => url.pathname)
+        .filter(
+          (path) =>
+            !["/api/v1/auth/me", "/api/v1/statistics/runs"].includes(path),
+        ),
+    ).toEqual([]);
+    expect(screen.queryByText("Tokens")).toBeNull();
+  },
+);

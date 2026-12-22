@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 test("a federation identifier is shown when its display name is unavailable", async () => {
-  server({
+  const calls = server({
     "GET /api/v1/auth/me": { permissions: ["iam.bindings.list"] },
     "GET /api/v1/iam/bindings": [{
       principal: "fed:constructor:subject:org/project:main",
@@ -41,6 +41,7 @@ test("a federation identifier is shown when its display name is unavailable", as
   });
   const client = draw();
   expect(await screen.findByText("constructor (subject=org/project:main)")).toBeTruthy();
+  expect(calls.some((call) => call.path === "/api/v1/federations")).toBe(false);
   client.clear();
 });
 
@@ -74,7 +75,7 @@ function server(routes: Record<string, unknown> = {}): Call[] {
         (method === "GET" && url.pathname === "/api/v1/iam/roles"
           ? rolesFixture
           : url.pathname === "/api/v1/auth/me"
-            ? { permissions: ["iam.bindings.principals.update", "iam.bindings.principals.delete"] }
+            ? { permissions: ["iam.bindings.list", "iam.bindings.update", "federations.list"] }
             : undefined);
       return new Response(
         JSON.stringify(

@@ -21,9 +21,9 @@ import {
   locationOf,
   changeMemoryState,
   reindexMemories,
-  memoryAuditPermission,
-  bareMemoriesPermission,
-  memoriesPermission,
+  memoryAuditOperation,
+  bareMemoriesOperation,
+  memoriesOperation,
 } from "../api/memories";
 import type { MemoryLocation } from "../api/memories";
 import { errorMessage } from "../api/errors";
@@ -32,7 +32,7 @@ import { EntryLink } from "../parts/markdown";
 import { Pagination, usePageCursor } from "../parts/pagination";
 import { useApiQuery } from "../shell/queries";
 import { useTrail } from "../shell/actions";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { EntryContent } from "./entry-content";
 import { MemoryEditor } from "./memory-editor";
 import { indexStateLabel, scopeLabel, stateLabel } from "./entry-card";
@@ -57,9 +57,9 @@ export function MemoryPage({
   memoryKey: string;
   citation: MemoryCitation;
 }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const text = useMessages(messages);
-  const readable = !citation.id || can(bareMemoriesPermission("get"));
+  const readable = !citation.id || can(bareMemoriesOperation("get"));
   const metadata = useApiQuery(
     ["memory", location, memoryKey, citation.id],
     () =>
@@ -122,7 +122,7 @@ function MemoryDetail({
   etag?: string;
   citation: MemoryCitation;
 }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const cache = useQueryClient();
   const navigate = useNavigate();
   const text = useMessages(messages);
@@ -200,7 +200,7 @@ function MemoryDetail({
   const actions: MenuItem[] = [];
   if (
     can(
-      memoriesPermission(
+      memoriesOperation(
         item.state === "excluded" ? "include" : "exclude",
         owner.scope,
       ),
@@ -214,7 +214,7 @@ function MemoryDetail({
       onSelect: () =>
         void action(item.state === "excluded" ? "include" : "exclude"),
     });
-  if (can(bareMemoriesPermission("reindex")) && item.state === "active")
+  if (can(bareMemoriesOperation("reindex")) && item.state === "active")
     actions.push({
       key: "reindex",
       label: text.reindex,
@@ -222,7 +222,7 @@ function MemoryDetail({
       onSelect: () => void action("reindex"),
     });
   if (
-    can(memoriesPermission("delete", owner.scope)) &&
+    can(memoriesOperation("delete", owner.scope)) &&
     item.state !== "deleted"
   )
     actions.push({
@@ -255,7 +255,7 @@ function MemoryDetail({
           <div className="entry-page-actions">
             {!stale &&
               !invalidCitation &&
-              can(memoriesPermission("update", owner.scope)) && (
+              can(memoriesOperation("update", owner.scope)) && (
                 <Button
                   variant="quiet"
                   type="submit"
@@ -371,7 +371,7 @@ function MemoryDetail({
               onCurrent={() => void current()}
             />
           ))}
-        {can(memoryAuditPermission) && (
+        {can(memoryAuditOperation) && (
           <Button
             variant="outline"
             type="submit"
@@ -380,7 +380,7 @@ function MemoryDetail({
             {history ? text.hideHistory : text.showHistory}
           </Button>
         )}
-        {history && can(memoryAuditPermission) && (
+        {history && can(memoryAuditOperation) && (
           <MemoryHistory id={item.id} />
         )}
       </section>
@@ -427,11 +427,11 @@ function MemoryHistory({ id }: { id: string }) {
 }
 
 export function NewMemory({ location }: { location: MemoryLocation }) {
-  const can = usePermissions();
+  const can = useAllowed();
   const navigate = useNavigate();
   const cache = useQueryClient();
   const text = useMessages(messages);
-  const allowed = can(memoriesPermission("update", location.scope));
+  const allowed = can(memoriesOperation("update", location.scope));
   if (allowed === undefined) return <Note>{text.loadingPermissions}</Note>;
   if (!allowed) return <Note>{text.createDenied}</Note>;
   return (

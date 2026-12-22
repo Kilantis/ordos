@@ -127,11 +127,11 @@ func (s *Server) mountProjectObjects(group huma.API) {
 		OperationID: "delete-project-objects", Summary: "Delete a project-scope object",
 		Method: http.MethodDelete, Path: base + "/{key}", Errors: objectOpErrors(), DefaultStatus: 204,
 	}, s.deleteProjectObjects)
-	mount(group, access.ProjectObjectsRename, huma.Operation{
+	mount(group, access.ProjectObjectsUpdate, huma.Operation{
 		OperationID: "rename-project-objects", Summary: "Rename a project-scope object",
 		Description: renameDescription, Method: http.MethodPost, Path: base + "/{key}:rename", Errors: objectOpErrors(),
 	}, s.renameProjectObjects)
-	s.mountScopeObjectMetadata(group, base, "project", objects.Project, access.ProjectObjectsMetadataGet, access.ProjectObjectsMetadataUpdate)
+	s.mountScopeObjectMetadata(group, base, "project", objects.Project, access.ProjectObjectsGet, access.ProjectObjectsUpdate)
 }
 
 func (s *Server) listProjectObjects(ctx context.Context, in *scopeObjectListInput) (*objectListOutput, error) {
@@ -198,11 +198,11 @@ func (s *Server) mountAssetsObjects(group huma.API) {
 		Description: "Remove the shared asset key. Subsequent reads no longer find it, including reads by active runs.",
 		Method:      http.MethodDelete, Path: base + "/{key}", Errors: objectOpErrors(), DefaultStatus: 204,
 	}, s.deleteAssetsObjects)
-	mount(group, access.AssetsObjectsRename, huma.Operation{
+	mount(group, access.AssetsObjectsUpdate, huma.Operation{
 		OperationID: "rename-assets-objects", Summary: "Rename an asset object",
 		Description: renameDescription, Method: http.MethodPost, Path: base + "/{key}:rename", Errors: objectOpErrors(),
 	}, s.renameAssetsObjects)
-	s.mountScopeObjectMetadata(group, base, "assets", objects.Assets, access.AssetsObjectsMetadataGet, access.AssetsObjectsMetadataUpdate)
+	s.mountScopeObjectMetadata(group, base, "assets", objects.Assets, access.AssetsObjectsGet, access.AssetsObjectsUpdate)
 }
 
 func (s *Server) listAssetsObjects(ctx context.Context, in *scopeObjectListInput) (*objectListOutput, error) {
@@ -326,19 +326,19 @@ func (s *Server) mountElementsObjects(group huma.API) {
 		OperationID: "delete-elements-objects", Summary: "Delete an element-scope object",
 		Method: http.MethodDelete, Path: base + "/{key}", Errors: objectOpErrors(), DefaultStatus: 204,
 	}, s.deleteElementsObjects)
-	mount(group, access.ElementsObjectsRename, huma.Operation{
+	mount(group, access.ElementsObjectsUpdate, huma.Operation{
 		OperationID: "rename-elements-objects", Summary: "Rename an element-scope object",
 		Description: renameDescription, Method: http.MethodPost, Path: base + "/{key}:rename", Errors: objectOpErrors(),
 	}, s.renameElementsObjects)
-	mount(group, access.ElementsObjectsMetadataGet, huma.Operation{
+	mount(group, access.ElementsObjectsGet, huma.Operation{
 		OperationID: "read-elements-objects-metadata", Summary: "Read an element-scope object's labels",
 		Description: metadataDescription, Method: http.MethodGet, Path: base + "/{key}/metadata", Errors: objectOpErrors(),
 	}, s.readElementsObjectMetadata)
-	mount(group, access.ElementsObjectsMetadataUpdate, huma.Operation{
+	mount(group, access.ElementsObjectsUpdate, huma.Operation{
 		OperationID: "replace-elements-objects-metadata", Summary: "Replace an element-scope object's labels",
 		Description: metadataDescription, Method: http.MethodPut, Path: base + "/{key}/metadata", Errors: objectOpErrors(), MaxBodyBytes: metadataBodyBytes,
 	}, s.replaceElementsObjectMetadata)
-	mount(group, access.ElementsObjectsMetadataUpdate, huma.Operation{
+	mount(group, access.ElementsObjectsUpdate, huma.Operation{
 		OperationID: "update-elements-objects-metadata", Summary: "Update an element-scope object's labels",
 		Description: metadataDescription, Method: http.MethodPatch, Path: base + "/{key}/metadata", Errors: objectOpErrors(), MaxBodyBytes: metadataBodyBytes,
 	}, s.updateElementsObjectMetadata)
@@ -467,7 +467,7 @@ func (s *Server) mountRunsObjects(group huma.API) {
 	base := "/runs/{run}/objects"
 	// The run's incoming events live in its dedicated input namespace, so this
 	// read is mounted with the run's objects rather than with the engine routes.
-	mount(group, access.RunsInputGet, huma.Operation{
+	mount(group, access.RunsGet, huma.Operation{
 		OperationID: "read-run-input", Summary: "Read a run's incoming events",
 		Description: "Return the incoming trigger events admitted to this run, each with the object attachments it references.",
 		Method:      http.MethodGet, Path: "/runs/{run}/input", Errors: refusals,
@@ -494,19 +494,19 @@ func (s *Server) mountRunsObjects(group huma.API) {
 		OperationID: "delete-runs-objects", Summary: "Delete a run-scope object",
 		Method: http.MethodDelete, Path: base + "/{key}", Errors: objectOpErrors(), DefaultStatus: 204,
 	}, s.deleteRunsObjects)
-	mount(group, access.RunsObjectsRename, huma.Operation{
+	mount(group, access.RunsObjectsUpdate, huma.Operation{
 		OperationID: "rename-runs-objects", Summary: "Rename a run-scope object",
 		Description: renameDescription, Method: http.MethodPost, Path: base + "/{key}:rename", Errors: objectOpErrors(),
 	}, s.renameRunsObjects)
-	mount(group, access.RunsObjectsMetadataGet, huma.Operation{
+	mount(group, access.RunsObjectsGet, huma.Operation{
 		OperationID: "read-runs-objects-metadata", Summary: "Read a run-scope object's labels",
 		Description: metadataDescription, Method: http.MethodGet, Path: base + "/{key}/metadata", Errors: objectOpErrors(),
 	}, s.readRunsObjectMetadata)
-	mount(group, access.RunsObjectsMetadataUpdate, huma.Operation{
+	mount(group, access.RunsObjectsUpdate, huma.Operation{
 		OperationID: "replace-runs-objects-metadata", Summary: "Replace a run-scope object's labels",
 		Description: metadataDescription, Method: http.MethodPut, Path: base + "/{key}/metadata", Errors: objectOpErrors(), MaxBodyBytes: metadataBodyBytes,
 	}, s.replaceRunsObjectMetadata)
-	mount(group, access.RunsObjectsMetadataUpdate, huma.Operation{
+	mount(group, access.RunsObjectsUpdate, huma.Operation{
 		OperationID: "update-runs-objects-metadata", Summary: "Update a run-scope object's labels",
 		Description: metadataDescription, Method: http.MethodPatch, Path: base + "/{key}/metadata", Errors: objectOpErrors(), MaxBodyBytes: metadataBodyBytes,
 	}, s.updateRunsObjectMetadata)
@@ -648,19 +648,19 @@ func (s *Server) mountWorkflowsObjects(group huma.API) {
 		OperationID: "delete-workflows-objects", Summary: "Delete a workflow-scope object",
 		Method: http.MethodDelete, Path: base + "/{key}", Errors: objectOpErrors(), DefaultStatus: 204,
 	}, s.deleteWorkflowsObjects)
-	mount(group, access.WorkflowsObjectsRename, huma.Operation{
+	mount(group, access.WorkflowsObjectsUpdate, huma.Operation{
 		OperationID: "rename-workflows-objects", Summary: "Rename a workflow-scope object",
 		Description: renameDescription, Method: http.MethodPost, Path: base + "/{key}:rename", Errors: objectOpErrors(),
 	}, s.renameWorkflowsObjects)
-	mount(group, access.WorkflowsObjectsMetadataGet, huma.Operation{
+	mount(group, access.WorkflowsObjectsGet, huma.Operation{
 		OperationID: "read-workflows-objects-metadata", Summary: "Read a workflow-scope object's labels",
 		Description: metadataDescription, Method: http.MethodGet, Path: base + "/{key}/metadata", Errors: objectOpErrors(),
 	}, s.readWorkflowsObjectMetadata)
-	mount(group, access.WorkflowsObjectsMetadataUpdate, huma.Operation{
+	mount(group, access.WorkflowsObjectsUpdate, huma.Operation{
 		OperationID: "replace-workflows-objects-metadata", Summary: "Replace a workflow-scope object's labels",
 		Description: metadataDescription, Method: http.MethodPut, Path: base + "/{key}/metadata", Errors: objectOpErrors(), MaxBodyBytes: metadataBodyBytes,
 	}, s.replaceWorkflowsObjectMetadata)
-	mount(group, access.WorkflowsObjectsMetadataUpdate, huma.Operation{
+	mount(group, access.WorkflowsObjectsUpdate, huma.Operation{
 		OperationID: "update-workflows-objects-metadata", Summary: "Update a workflow-scope object's labels",
 		Description: metadataDescription, Method: http.MethodPatch, Path: base + "/{key}/metadata", Errors: objectOpErrors(), MaxBodyBytes: metadataBodyBytes,
 	}, s.updateWorkflowsObjectMetadata)

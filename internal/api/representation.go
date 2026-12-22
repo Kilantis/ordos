@@ -44,7 +44,7 @@ type Run struct {
 // RunWorkflow names the workflow a run executes. Steps carry execution-produced
 // data only: reading one run fills them with the step entries that actually
 // happened, in the order they happened. Step configuration is a separate, static
-// resource (runs.workflow.get), and listing runs leaves Steps empty.
+// resource (GET /runs/{run}/workflow), and listing runs leaves Steps empty.
 type RunWorkflow struct {
 	ID       string            `json:"id" doc:"Workflow ID."`
 	Revision int64             `json:"revision" doc:"Workflow revision captured when this run was created."`
@@ -60,7 +60,7 @@ type RunWorkflowStep struct {
 
 // RunWorkflowJob summarizes one job of one step entry: its current status and
 // the executions behind it. Instructions, usage detail and output are not here;
-// runs.jobs.get, runs.jobs.usage.get and runs.jobs.logs.get serve those.
+// the job execution routes under /runs/{run}/jobs serve those.
 type RunWorkflowJob struct {
 	Name     string   `json:"name" doc:"The job's name in its step."`
 	State    string   `json:"state" enum:"queued,creating,starting,running,interrupting,interrupted,succeeded,failed,cancelled" doc:"State of the job's latest attempt."`

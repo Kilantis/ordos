@@ -28,7 +28,10 @@ test.each(["workflow", "endpoint"])(
       "fetch",
       vi.fn(async (url: string) => {
         if (url.endsWith("/auth/me"))
-          return Response.json({ id: "reader", permissions: [] });
+          return Response.json({
+            id: "reader",
+            permissions: ["definitions.drafts.get"],
+          });
         if (url.endsWith("/definitions")) return Response.json(definitions);
         if (url.endsWith("/definitions/drafts/draft-1"))
           return Response.json({
@@ -58,6 +61,11 @@ test.each(["workflow", "endpoint"])(
       ),
     );
     const name = await screen.findByRole("textbox", { name: "Name" });
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([url]) => String(url).endsWith("/definitions")),
+    ).toBe(false);
     expect(name.closest("fieldset")?.disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save to draft" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add trigger" })).toBeNull();

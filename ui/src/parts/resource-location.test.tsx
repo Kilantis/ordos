@@ -32,10 +32,17 @@ vi.mock("@tanstack/react-router", () => ({
     </a>
   ),
 }));
-vi.mock("../shell/permissions", () => ({ usePermissions: () => () => true }));
+const access = vi.hoisted(() => ({ denied: [] as string[] }));
+vi.mock("../shell/permissions", () => ({
+  useAllowed:
+    () =>
+    (...operations: string[]) =>
+      operations.every((one) => !access.denied.includes(one)),
+}));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  access.denied = [];
 });
 function page(
   value: ObjectLocation,
@@ -135,4 +142,26 @@ test("run owner browsing follows run pagination and preserves a direct identity"
   });
   fireEvent.click(screen.getByRole("button", { name: "Open location" }));
   expect(direct).toHaveBeenCalledWith({ scope: "run", runId: "run-9" });
+});
+test("element owners are browsed with the element listing, without the run listing", async () => {
+  access.denied = ["list-runs"];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) =>
+      Promise.resolve(
+        Response.json(
+          url.includes("/definitions/workflows")
+            ? { items: [] }
+            : { items: [{ type: "issue", id: "first", runs: 1 }] },
+        ),
+      ),
+    ),
+  );
+  page({ scope: "element" });
+  await screen.findByRole("button", { name: /issue\/first/ });
+  cleanup();
+  access.denied = ["query-elements"];
+  page({ scope: "element" });
+  expect(screen.queryByRole("button", { name: /issue\/first/ })).toBeNull();
+  expect(screen.getByText(/Browsing is unavailable/)).toBeTruthy();
 });

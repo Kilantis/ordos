@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RunResources } from "./run-resources";
 
-vi.mock("../shell/permissions", () => ({ usePermissions: () => () => true }));
+vi.mock("../shell/permissions", () => ({ useAllowed: () => () => true }));
 vi.mock("../shell/queries", () => ({ useApiQuery: () => undefined }));
 afterEach(cleanup);
 

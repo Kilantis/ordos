@@ -64,7 +64,7 @@ func (s *Server) mountUserAPI() {
 		Errors:      refusals,
 	}, s.readRun)
 
-	mount(group, access.RunsEventsGet, huma.Operation{
+	mount(group, access.RunsGet, huma.Operation{
 		OperationID: "read-run-events",
 		Summary:     "Read a run's engine events",
 		Description: "Page engine events oldest-first: run and step entries, transitions, job-run lifecycle, timeouts and operator pause/resume/cancel. Events are separate from current state because they grow throughout execution, and carry no job output.",
@@ -100,7 +100,7 @@ func (s *Server) mountUserAPI() {
 		Errors:      refusals,
 	}, s.pauseRun)
 
-	mount(group, access.RunsStepsStop, huma.Operation{
+	mount(group, access.RunsStop, huma.Operation{
 		OperationID: "stop-step",
 		Summary:     "Stop a step",
 		Description: "Stop the current step's jobs, cancel queued attempts and suppress retries. The run ends as failed after active jobs stop. A step that is no longer current is unchanged.",
@@ -109,7 +109,7 @@ func (s *Server) mountUserAPI() {
 		Errors:      refusals,
 	}, s.stopStep)
 
-	mount(group, access.RunsJobsList, huma.Operation{
+	mount(group, access.RunsGet, huma.Operation{
 		OperationID: "list-run-jobs",
 		Summary:     "List a run's job executions",
 		Description: "Return one page of job executions in true chronological execution order. Loops and re-entries repeat the same step and job name; each entry carries its own execution ID, its step entry and its attempt number.",

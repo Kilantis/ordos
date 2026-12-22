@@ -18,9 +18,9 @@ func TestGlobalObjectPermissions(t *testing.T) {
 	}{
 		{"POST", "/objects:search", access.ObjectsSearch},
 		{"GET", "/objects/object-id", access.ObjectsGet},
-		{"GET", "/objects/object-id/metadata", access.ObjectsMetadataGet},
-		{"GET", "/objects/object-id/revisions/2", access.ObjectsRevisionsGet},
-		{"GET", "/objects/object-id/revisions/2/metadata", access.ObjectsRevisionsMetadataGet},
+		{"GET", "/objects/object-id/metadata", access.ObjectsGet},
+		{"GET", "/objects/object-id/revisions/2", access.ObjectsGet},
+		{"GET", "/objects/object-id/revisions/2/metadata", access.ObjectsGet},
 	} {
 		t.Run(string(tc.permission), func(t *testing.T) {
 			calls := 0
@@ -110,7 +110,7 @@ func TestGlobalObjectRevisionRangeAndConflict(t *testing.T) {
 		}
 		return io.NopCloser(strings.NewReader("abc")), objects.Object{ID: id, Revision: revision, ETag: "etag", Size: 10, Kind: objects.File}, nil
 	}}
-	server, _ := newTestServer(t, &testProject{authenticated: true, permissions: []access.Permission{access.ObjectsRevisionsGet}}, func(o *api.Options) { o.Objects = backend })
+	server, _ := newTestServer(t, &testProject{authenticated: true, permissions: []access.Permission{access.ObjectsGet}}, func(o *api.Options) { o.Objects = backend })
 	path := "/api/v1/objects/object-id/revisions/2?offset=2&length=3"
 	answer := resourceRequest(server, "GET", path, "the-key", "", map[string]string{"If-Match": `"etag"`})
 	if answer.Code != 200 || answer.Body.String() != "abc" || answer.Header().Get("Content-Length") != "3" || answer.Header().Get("X-Object-Size") != "10" {

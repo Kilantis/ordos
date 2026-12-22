@@ -42,7 +42,7 @@ import { stateColor, stateName, Pill } from "../parts/pill";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames } from "../shell/workflow-names";
-import { usePermissions } from "../shell/permissions";
+import { useAllowed } from "../shell/permissions";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./run.css";
 
@@ -101,8 +101,8 @@ function RunDetails({
   preview: boolean;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
-  const canPauseOrResume = can(run.state === "paused" ? "runs.resume" : "runs.pause");
+  const can = useAllowed();
+  const canPauseOrResume = can(run.state === "paused" ? "resume-run" : "pause-run");
   const cache = useQueryClient();
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -204,7 +204,7 @@ function RunDetails({
                 ]}
               />
             )}
-            {can("runs.stop") && (
+            {can("stop-run") && (
               <Button
                 variant="danger"
                 type="button"
@@ -243,7 +243,7 @@ function RunDetails({
               {run.definitionsVersion !== undefined && (
                 <span className="run-facts__version">
                   {" · "}
-                  {can("definitions.versions.get") ? (
+                  {can("read-definitions-version") ? (
                     <Link
                       to="/workflows"
                       search={{

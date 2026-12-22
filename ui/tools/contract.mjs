@@ -29,6 +29,7 @@ function schemaType(schema, indent = "  ") {
   }
   if (kind === "integer" || kind === "number") return "number";
   if (kind === "boolean") return "boolean";
+  if (kind === "null") return "null";
   if (kind === "string") return "string";
   return "unknown";
 }
@@ -92,5 +93,25 @@ for (const [declared, schema] of Object.entries(schemas).sort(([a], [b]) =>
       : `${output}export type ${declared} = ${body};\n`,
   );
 }
+
+// The interface decides what it shows from the operations it calls: each
+// operation carries the permission the server checks.
+const operations = Object.values(document.paths ?? {})
+  .flatMap((methods) => Object.values(methods))
+  .filter((operation) => operation && typeof operation === "object" && operation.operationId)
+  .map((operation) => [operation.operationId, operation["x-ordos-permission"] ?? null])
+  .sort(([a], [b]) => a.localeCompare(b));
+parts.push(
+  `/**
+ * The permission each API operation requires, by operation ID; null when the
+ * route checks no single permission.
+ */
+export const operationPermissions = {
+${operations.map(([id, permission]) => `  ${JSON.stringify(id)}: ${JSON.stringify(permission)},`).join("\n")}
+} as const;
+`,
+  `export type OperationId = keyof typeof operationPermissions;
+`,
+);
 
 process.stdout.write(parts.join("\n"));

@@ -16,7 +16,7 @@ import { getDraft, saveDraft } from "../api/api";
 import type { Definitions } from "../api/api";
 import { draftErrorMessage, errorMessage } from "../api/errors";
 import { Note } from "../parts/note";
-import { useIdentityId, usePermissions } from "../shell/permissions";
+import { useIdentityId, useAllowed } from "../shell/permissions";
 import { useEditorActions, useLeaveGuard } from "./definitions-actions";
 import { DefinitionsBar } from "./definitions-bar";
 import { workflowYAML } from "./definitions-diff";
@@ -198,7 +198,7 @@ export function DefinitionsSource({
   version?: VersionParam;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = usePermissions();
+  const can = useAllowed();
   const me = useIdentityId();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
@@ -231,7 +231,7 @@ export function DefinitionsSource({
 
   const draft = view.choice === "draft" ? view.draft : undefined;
   const editable =
-    draft !== undefined && !view.readOnly && !!can("definitions.drafts.update");
+    draft !== undefined && !view.readOnly && !!can("save-definitions-draft");
   const shownText = useMemo(
     () => (view.shown ? definitionsYAML(view.shown) : ""),
     [view.shown],
@@ -299,7 +299,7 @@ export function DefinitionsSource({
   });
   const leaveGuard = useLeaveGuard(editable && dirty, save, reset);
 
-  if (!view.loaded || !view.published)
+  if (!view.loaded || !view.shown)
     return view.error ? (
       <Note error>{view.error}</Note>
     ) : (
@@ -325,7 +325,7 @@ export function DefinitionsSource({
     <>
       {leaveGuard}
       <DefinitionsBar
-        view={{ ...view, published: view.published }}
+        view={view}
         setVersion={(next) => go(next)}
         changes={false}
         setChanges={(open) => open && go(version, true)}

@@ -122,9 +122,9 @@ type workflowDefinitionsResponse struct {
 }
 
 func (s *Server) mountWorkflowDefinitions(group huma.API) {
-	mount(group, access.RunsWorkflowGet, huma.Operation{OperationID: "read-run-workflow", Summary: "Read the workflow definition captured for a run", Method: http.MethodGet, Path: "/runs/{run}/workflow", Errors: refusals}, s.readRunWorkflow)
-	mount(group, access.DefinitionsWorkflowsList, huma.Operation{OperationID: "list-definitions-workflows", Summary: "List published workflow definitions", Method: http.MethodGet, Path: "/definitions/workflows", Errors: refusals}, s.listWorkflowDefinitions)
-	mount(group, access.DefinitionsWorkflowsGet, huma.Operation{OperationID: "read-definitions-workflow", Summary: "Read a published workflow definition", Method: http.MethodGet, Path: "/definitions/workflows/{workflow}", Errors: refusals}, s.readWorkflowDefinition)
+	mount(group, access.RunsGet, huma.Operation{OperationID: "read-run-workflow", Summary: "Read the workflow definition captured for a run", Method: http.MethodGet, Path: "/runs/{run}/workflow", Errors: refusals}, s.readRunWorkflow)
+	mount(group, access.DefinitionsGet, huma.Operation{OperationID: "list-definitions-workflows", Summary: "List published workflow definitions", Method: http.MethodGet, Path: "/definitions/workflows", Errors: refusals}, s.listWorkflowDefinitions)
+	mount(group, access.DefinitionsGet, huma.Operation{OperationID: "read-definitions-workflow", Summary: "Read a published workflow definition", Method: http.MethodGet, Path: "/definitions/workflows/{workflow}", Errors: refusals}, s.readWorkflowDefinition)
 }
 
 func (s *Server) listWorkflowDefinitions(ctx context.Context, in *workflowDefinitionsInput) (*workflowDefinitionsResponse, error) {
