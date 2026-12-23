@@ -7,7 +7,7 @@ import "./access-settings.css";
 import { IconButton } from "../../../design-system/src/components/IconButton";
 import { Button } from "../../../design-system/src/components/Button";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Drawer, confirmDiscard } from "../parts/drawer";
@@ -27,6 +27,7 @@ import {
   putSecret,
   registries,
   revokeSession,
+  role as fetchRole,
   roles as fetchRoles,
   rotateSigningKey,
   secretAudit,
@@ -38,7 +39,12 @@ import {
   setUserPassword,
   workloadDiscovery,
 } from "../api/api";
-import type { Account, PermissionDescriptor, RoleDescriptor } from "../api/api";
+import type {
+  Account,
+  PermissionDescriptor,
+  RoleDescriptor,
+  RoleSummary,
+} from "../api/api";
 import { errorMessage } from "../api/errors";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { formatDateTime } from "../format";
@@ -1069,6 +1075,10 @@ function Keys({
 
 function Roles(): ReactElement {
   const cache = useQueryClient();
+  const can = useAllowed();
+  const mayUpdate = can("put-role") === true;
+  const mayDelete = can("delete-role") === true;
+  const mayRead = can("read-role") === true;
   const rolesAnswer = useApiQuery(["roles"], fetchRoles, () => false);
   const permissionsAnswer = useApiQuery(
     ["permissions"],
@@ -1080,7 +1090,7 @@ function Roles(): ReactElement {
     ? [...permissionsAnswer.value].sort(byName)
     : [];
   const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<RoleDescriptor>();
+  const [editing, setEditing] = useState<string>();
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1090,7 +1100,7 @@ function Roles(): ReactElement {
     await cache.invalidateQueries({ queryKey: ["roles"] });
   }
 
-  async function remove(role: RoleDescriptor): Promise<void> {
+  async function remove(role: RoleSummary): Promise<void> {
     if (busy) return;
     if (!window.confirm(text.deleteRoleConfirm(role.name))) return;
     setBusy(true);
@@ -1111,9 +1121,11 @@ function Roles(): ReactElement {
   return (
     <section className="admin-card admin-wide" aria-label={text.roles}>
       <PageActions>
-        <Button variant="quiet" onClick={() => setCreating(true)}>
-          {text.addRole}
-        </Button>
+        {mayUpdate && (
+          <Button variant="quiet" onClick={() => setCreating(true)}>
+            {text.addRole}
+          </Button>
+        )}
       </PageActions>
       {(rolesAnswer === undefined || permissionsAnswer === undefined) && (
         <Note>{text.readingCatalog}</Note>
@@ -1133,57 +1145,61 @@ function Roles(): ReactElement {
           {
             key: "name",
             header: text.name,
-            cell: (role) => (
-              <button
-                className="user-name"
-                aria-label={text.openRole(role.name)}
-                onClick={() => setEditing(role)}
-              >
-                {role.name}
-              </button>
-            ),
+            cell: (role) =>
+              mayRead ? (
+                <button
+                  className="user-name"
+                  aria-label={text.openRole(role.name)}
+                  onClick={() => setEditing(role.name)}
+                >
+                  {role.name}
+                </button>
+              ) : (
+                role.name
+              ),
           },
           {
             key: "kind",
             header: text.type,
             cell: (role) => (role.builtin ? text.builtIn : text.custom),
           },
-          {
-            key: "permissions",
-            header: text.permissions,
-            cell: (role) => role.permissions.length,
-          },
         ]}
-        onRowActivate={(role) => setEditing(role)}
-        rowActions={(role) => (
-          <Menu
-            label={text.actionsFor(role.name)}
-            items={[
-              {
-                key: "open",
-                label: text.view,
-                onSelect: () => setEditing(role),
-              },
-              ...(!role.builtin
-                ? [
-                    {
-                      key: "delete",
-                      label: text.deleteRole,
-                      danger: true,
-                      disabled: busy,
-                      onSelect: () => void remove(role),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        )}
+        onRowActivate={mayRead ? (role) => setEditing(role.name) : undefined}
+        rowActions={(role) =>
+          mayRead || (!role.builtin && mayDelete) ? (
+            <Menu
+              label={text.actionsFor(role.name)}
+              items={[
+                ...(mayRead
+                  ? [
+                      {
+                        key: "open",
+                        label: text.view,
+                        onSelect: () => setEditing(role.name),
+                      },
+                    ]
+                  : []),
+                ...(!role.builtin && mayDelete
+                  ? [
+                      {
+                        key: "delete",
+                        label: text.deleteRole,
+                        danger: true,
+                        disabled: busy,
+                        onSelect: () => void remove(role),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          ) : null
+        }
       />
       {rolesAnswer?.ok && roleList.length === 0 && (
         <Note>{text.noRolesConfigured}</Note>
       )}
 
-      {creating && (
+      {mayUpdate && creating && (
         <RoleDrawer
           permissions={permissionList}
           permissionsReady={permissionsAnswer?.ok === true}
@@ -1195,10 +1211,10 @@ function Roles(): ReactElement {
           }}
         />
       )}
-      {editing !== undefined && (
-        <RoleDrawer
-          key={editing.name}
-          existing={editing}
+      {mayRead && editing !== undefined && (
+        <OpenedRole
+          key={editing}
+          name={editing}
           permissions={permissionList}
           permissionsReady={permissionsAnswer?.ok === true}
           onClose={() => setEditing(undefined)}
@@ -1214,6 +1230,40 @@ function Roles(): ReactElement {
       </p>
     </section>
   );
+}
+
+function OpenedRole({
+  name,
+  ...drawer
+}: {
+  name: string;
+  permissions: PermissionDescriptor[];
+  permissionsReady: boolean;
+  onClose: () => void;
+  onSaved: (message: string, name: string) => Promise<void>;
+}): ReactElement {
+  const text = useMessages(messages);
+  const opened = useQuery({
+    queryKey: ["roles", name],
+    queryFn: () => fetchRole(name),
+    staleTime: 0,
+  });
+  // A cached result may predate the last save. Wait for this read before
+  // initializing the editable permission selection.
+  if (!opened.isFetchedAfterMount) return <Note>{text.readingCatalog}</Note>;
+  const answer = opened.data;
+  if (opened.isError || !answer?.ok)
+    return (
+      <>
+        <Note error>
+          {answer && !answer.ok ? errorMessage(answer.error) : text.unavailable}
+        </Note>
+        <Button variant="quiet" onClick={() => void opened.refetch()}>
+          {text.retry}
+        </Button>
+      </>
+    );
+  return <RoleDrawer existing={answer.value} {...drawer} />;
 }
 
 // A searchable permission picker: the catalog can be large, so a name filter
@@ -1239,6 +1289,7 @@ function RoleDrawer({
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const text = useMessages(messages);
+  const mayUpdate = useAllowed()("put-role") === true;
   const filtered = catalog.filter((one) =>
     `${one.name} ${one.description}`
       .toLowerCase()
@@ -1250,7 +1301,7 @@ function RoleDrawer({
     chosen.some((one) => !(existing?.permissions ?? []).includes(one));
 
   async function submit(): Promise<void> {
-    if (busy || existing?.builtin || !permissionsReady) return;
+    if (!mayUpdate || busy || existing?.builtin || !permissionsReady) return;
     if (name.trim() === "") {
       setError(text.nameRole);
       return;
@@ -1281,7 +1332,7 @@ function RoleDrawer({
       onClose={onClose}
       title={existing === undefined ? text.addARole : text.role(existing.name)}
     >
-      {!editing && existing ? (
+      {(!editing || !mayUpdate) && existing ? (
         <div className="drawer__b ds-detail iam-role-detail">
           <Properties
             columns={1}
@@ -1323,7 +1374,7 @@ function RoleDrawer({
                 </li>
               ))}
           </ul>
-          {!existing.builtin && (
+          {mayUpdate && !existing.builtin && (
             <div className="admin-actions">
               <Button variant="primary" onClick={() => setEditing(true)}>
                 {text.editRole}
@@ -2491,6 +2542,7 @@ const messages = defineMessages({
       `Delete the role ${name}? Remove its IAM assignments first.`,
     roleDeleted: (name: string) => `Role ${name} deleted.`,
     addRole: "Add role",
+    retry: "Retry",
     readingCatalog: "Reading the role and permission catalog.",
     openRole: (name: string) => `Open role ${name}`,
     type: "Type",
@@ -2689,6 +2741,7 @@ const messages = defineMessages({
       `Supprimer le rôle ${name} ? Retirez d'abord ses attributions IAM.`,
     roleDeleted: (name) => `Rôle ${name} supprimé.`,
     addRole: "Ajouter un rôle",
+    retry: "Réessayer",
     readingCatalog: "Lecture du catalogue des rôles et des permissions.",
     openRole: (name) => `Ouvrir le rôle ${name}`,
     type: "Type",
