@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"code.kilantis.com/ordos/internal/runlistprofile"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -101,6 +102,12 @@ func (s *Server) startRun(ctx context.Context, in *startRunInput) (*runOutput, e
 
 // listRuns returns one page using a cursor bound to the requested filters.
 func (s *Server) listRuns(ctx context.Context, in *runListInput) (*runListOutput, error) {
+	trace := runlistprofile.From(ctx)
+	if trace != nil {
+		trace.HandlerStarted = time.Now()
+		trace.Limit = in.Limit
+		defer func() { trace.HandlerFinished = time.Now() }()
+	}
 	if in.Sort == "" && in.Order != "" {
 		return nil, Refuse(InvalidArgument, "field order: requires sort")
 	}
@@ -138,7 +145,15 @@ func (s *Server) listRuns(ctx context.Context, in *runListInput) (*runListOutput
 		return nil, err
 	}
 	q.Cursor = position
+	var storeStarted time.Time
+	if trace != nil {
+		storeStarted = time.Now()
+	}
 	page, err := s.opts.Engine.ListRuns(ctx, q)
+	if trace != nil {
+		trace.Store = time.Since(storeStarted)
+		trace.Count = len(page.Items)
+	}
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read the runs", err)
 	}
