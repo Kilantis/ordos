@@ -1863,6 +1863,11 @@ export interface RoleDescriptor {
   permissions: string[];
 }
 
+export interface RoleSummary {
+  builtin: boolean;
+  name: string;
+}
+
 export interface Run {
   /** Prior cross-workflow transitions, oldest first. Omitted for directly requested runs. */
   cameFrom?: Transition[];
@@ -2964,7 +2969,7 @@ export const operationPermissions = {
   "list-project-memories": "project.memories.list",
   "list-project-objects": "project.objects.list",
   "list-registries": "registries.list",
-  "list-roles": null,
+  "list-roles": "iam.roles.list",
   "list-run-activity": "runs.activity.get",
   "list-run-job-usage": "runs.get",
   "list-run-jobs": "runs.get",
@@ -3056,7 +3061,7 @@ export const operationPermissions = {
   "read-project-objects-metadata": "project.objects.get",
   "read-project-status": "project.get",
   "read-published-definitions": "definitions.get",
-  "read-role": null,
+  "read-role": "iam.roles.get",
   "read-run": "runs.get",
   "read-run-activity-content": "runs.activity.get",
   "read-run-activity-knowledge": "runs.activity.get",

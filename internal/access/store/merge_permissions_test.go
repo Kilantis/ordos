@@ -25,24 +25,7 @@ func TestMergedPermissionsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := fstest.MapFS{}
-	err = fs.WalkDir(schema, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || entry.Name() >= "0006-merge-permissions.sql" {
-			return err
-		}
-		data, err := fs.ReadFile(schema, path)
-		if err != nil {
-			return err
-		}
-		previous[path] = &fstest.MapFile{Data: data}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Migrate(ctx, name, previous); err != nil {
-		t.Fatal(err)
-	}
+	migrateThrough(t, database, name, schema, "0005-service-public-id.sql")
 	err = database.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO ordos_auth_custom_roles(name,permissions,created,updated) VALUES
 			('editor','["definitions.workflows.list","definitions.drafts.validate","runs.get","definitions.triggers.get","definitions.drafts.update","project.objects.rename"]',0,0),
@@ -53,9 +36,7 @@ func TestMergedPermissionsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Migrate(ctx, name, schema); err != nil {
-		t.Fatal(err)
-	}
+	migrateThrough(t, database, name, schema, "0006-merge-permissions.sql")
 	want := map[string]string{
 		"editor":   `["definitions.get","definitions.drafts.update","runs.get","project.objects.update"]`,
 		"assigner": `["iam.bindings.get","iam.bindings.update"]`,
@@ -88,6 +69,29 @@ func TestMergedPermissionsMigration(t *testing.T) {
 		return rows.Err()
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migrateThrough applies the schema files up to and including last.
+func migrateThrough(t *testing.T, database *db.Database, name string, schema fs.FS, last string) {
+	t.Helper()
+	files := fstest.MapFS{}
+	err := fs.WalkDir(schema, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || entry.Name() > last {
+			return err
+		}
+		data, err := fs.ReadFile(schema, path)
+		if err != nil {
+			return err
+		}
+		files[path] = &fstest.MapFile{Data: data}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Migrate(t.Context(), name, files); err != nil {
 		t.Fatal(err)
 	}
 }
