@@ -665,7 +665,8 @@ characters; details, notes and comments at most 500. An element holds at most
 | `POST /auth/renew` | Renew a browser session. | *(authenticated)* |
 | `POST /auth/logout` | Log out. | *(authenticated)* |
 | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` | List/revoke the caller's own sessions. | *(authenticated)* |
-| `GET /iam/roles`, `GET /iam/roles/{name}` | Read builtin/custom role descriptors. | *(authenticated)* |
+| `GET /iam/roles` | Return `name` and `builtin` for each role. | `iam.roles.list` |
+| `GET /iam/roles/{name}` | Read one role with its permissions. | `iam.roles.get` |
 | `GET /iam/permissions` | Read the full permission catalog with descriptions. | *(authenticated)* |
 | `PUT /iam/roles/{name}` | Create (`?allowMissing=true` required) or replace a custom role, within the caller's own ceiling. | `iam.roles.update` |
 | `DELETE /iam/roles/{name}` | Delete a custom role not currently assigned. | `iam.roles.delete` |

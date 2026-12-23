@@ -10,6 +10,12 @@ No version has been released yet.
 
 ### Changed
 
+- `GET /iam/roles` now requires `iam.roles.list` and returns only `name` and
+  `builtin` for each role. To read permissions, use `GET /iam/roles/{name}`
+  with `iam.roles.get`. All built-in roles have both permissions.
+- On upgrade, custom roles with `iam.bindings.update` gain `iam.roles.list`.
+  Those with `iam.roles.update` or `iam.roles.delete` gain both read permissions.
+  Grant other custom roles the read permissions they need.
 - The interface uses the API contract to show the pages and actions available
   to the signed-in user. Opening a restricted page directly shows an access
   denied message.

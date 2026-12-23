@@ -46,6 +46,14 @@ const builtinRolesFixture = [
   { name: "viewer", builtin: true, permissions: [] },
 ];
 
+// Role pages require these; other controls stay hidden.
+const rolePermissions = [
+  "iam.roles.list",
+  "iam.roles.get",
+  "iam.roles.update",
+  "iam.roles.delete",
+];
+
 function server(routes: Record<string, unknown> = {}): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -58,11 +66,21 @@ function server(routes: Record<string, unknown> = {}): Call[] {
         path: url.pathname,
         body: typeof options?.body === "string" ? options.body : undefined,
       });
+      const listed = (routes["GET /api/v1/iam/roles"] ??
+        builtinRolesFixture) as { name: string }[];
       const answer =
         routes[`${method} ${url.pathname}`] ??
-        (method === "GET" && url.pathname === "/api/v1/iam/roles"
-          ? builtinRolesFixture
-          : undefined);
+        (method === "GET" && url.pathname === "/api/v1/auth/me"
+          ? { roles: [], permissions: rolePermissions }
+          : method === "GET" && url.pathname === "/api/v1/iam/roles"
+            ? builtinRolesFixture
+            : method === "GET" && url.pathname.startsWith("/api/v1/iam/roles/")
+              ? listed.find(
+                  (role) =>
+                    role.name ===
+                    decodeURIComponent(url.pathname.split("/").pop()!),
+                )
+              : undefined);
       return new Response(JSON.stringify(answer ?? []));
     }),
   );
@@ -389,6 +407,55 @@ test("builtin roles offer no edit or delete control", async () => {
   client.clear();
 });
 
+test("role names are listed without opening them when roles may not be read", async () => {
+  const calls = server({
+    "GET /api/v1/auth/me": { roles: [], permissions: ["iam.roles.list"] },
+    "GET /api/v1/iam/roles": rolesFixture.map(({ name, builtin }) => ({
+      name,
+      builtin,
+    })),
+    "GET /api/v1/iam/permissions": permissionsFixture,
+  });
+  const client = identity("roles");
+  await screen.findByText("operator");
+  expect(
+    screen.queryByRole("button", { name: "Open role operator" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Actions for operator" }),
+  ).toBeNull();
+  expect(calls.some((call) => call.path.startsWith("/api/v1/iam/roles/"))).toBe(
+    false,
+  );
+  client.clear();
+});
+
+test("an opened role reads its permissions from the role itself", async () => {
+  const calls = server({
+    "GET /api/v1/iam/roles": rolesFixture.map(({ name, builtin }) => ({
+      name,
+      builtin,
+    })),
+    "GET /api/v1/iam/roles/user": rolesFixture.find(
+      (role) => role.name === "user",
+    ),
+    "GET /api/v1/iam/permissions": permissionsFixture,
+  });
+  const client = identity("roles");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Open role user" }),
+  );
+  const drawer = within(
+    await screen.findByRole("dialog", { name: "Role user" }),
+  );
+  expect(drawer.getByText("secrets.use")).toBeTruthy();
+  expect(calls.some((call) => call.path === "/api/v1/iam/roles/user")).toBe(
+    true,
+  );
+  client.clear();
+});
+
 test("a secret is removed only when the confirmation is answered", async () => {
   const calls = server({
     "GET /api/v1/secrets": [
@@ -589,9 +656,7 @@ test("a registry is edited with its host fixed and a password that must be typed
   const drawer = screen.getByRole("dialog", { name: "Edit registry.example" });
   expect(within(drawer).queryByLabelText("Host")).toBeNull();
   const account = within(drawer).getByLabelText("Account") as HTMLInputElement;
-  expect(account.value, "the account ordos already holds").toBe(
-    "builder",
-  );
+  expect(account.value, "the account ordos already holds").toBe("builder");
   const password = within(drawer).getByLabelText(
     "New registry password",
   ) as HTMLTextAreaElement;
@@ -614,10 +679,7 @@ test("a registry is edited with its host fixed and a password that must be typed
       call.method === "PUT" &&
       call.path === "/api/v1/registries/registry.example",
   );
-  expect(
-    JSON.parse(written?.body ?? "{}"),
-    "what ordos receives",
-  ).toEqual({
+  expect(JSON.parse(written?.body ?? "{}"), "what ordos receives").toEqual({
     username: "another-builder",
     password: "a-new-token",
   });
@@ -827,5 +889,69 @@ test("saved account details clear the dirty state without resetting the password
   expect(calls.some((call) => call.path.endsWith(":resetPassword"))).toBe(
     false,
   );
+  client.clear();
+});
+
+test("a role reader can inspect a custom role without editing it", async () => {
+  server({
+    "GET /api/v1/auth/me": {
+      roles: [],
+      permissions: ["iam.roles.list", "iam.roles.get"],
+    },
+    "GET /api/v1/iam/roles": [{ name: "ops", builtin: false }],
+    "GET /api/v1/iam/roles/ops": {
+      name: "ops",
+      builtin: false,
+      permissions: ["runs.stop"],
+    },
+    "GET /api/v1/iam/permissions": permissionsFixture,
+  });
+  const client = identity("roles");
+  fireEvent.click(await screen.findByRole("button", { name: "Open role ops" }));
+  const detail = within(
+    await screen.findByRole("dialog", { name: "Role ops" }),
+  );
+  expect(detail.getByText("runs.stop")).toBeTruthy();
+  expect(detail.queryByRole("button", { name: "Edit role" })).toBeNull();
+  client.clear();
+});
+
+test("the role editor uses the permissions fetched after opening", async () => {
+  const role = { name: "ops", builtin: false, permissions: ["runs.stop"] };
+  server({
+    "GET /api/v1/iam/roles": [{ name: role.name, builtin: false }],
+    "GET /api/v1/iam/roles/ops": role,
+    "GET /api/v1/iam/permissions": permissionsFixture,
+  });
+  const client = identity("roles");
+  client.setQueryData(["roles", "ops"], {
+    ok: true,
+    value: { ...role, permissions: ["secrets.use"] },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Open role ops" }));
+  await screen.findByText("runs.stop");
+  fireEvent.click(screen.getByRole("button", { name: "Edit role" }));
+  expect(screen.getByRole("checkbox", { name: /runs\.stop/ })).toHaveProperty(
+    "checked",
+    true,
+  );
+  expect(screen.getByRole("checkbox", { name: /secrets\.use/ })).toHaveProperty(
+    "checked",
+    false,
+  );
+  client.clear();
+});
+
+test("a failed role read can be retried without leaving the page", async () => {
+  server({
+    "GET /api/v1/iam/roles": rolesFixture,
+    "GET /api/v1/iam/permissions": permissionsFixture,
+  });
+  const client = identity("roles");
+  const open = await screen.findByRole("button", { name: "Open role user" });
+  vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(open);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await screen.findByRole("dialog", { name: "Role user" });
   client.clear();
 });

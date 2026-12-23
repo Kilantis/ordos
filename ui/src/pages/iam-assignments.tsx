@@ -98,7 +98,8 @@ const assignmentFilterFields = (roleNames: string[]) => {
 export function Assignments(): ReactElement {
   const cache = useQueryClient();
   const can = useAllowed();
-  const canWrite = can("replace-principal-bindings");
+  // Choosing roles to assign requires listing them.
+  const canWrite = can("replace-principal-bindings", "list-roles");
   const canDelete = can("delete-principal-bindings");
   const text = useMessages(messages);
   const [principal, setPrincipal] = useState("");
@@ -114,10 +115,17 @@ export function Assignments(): ReactElement {
       ),
     () => false,
   );
-  const rolesAnswer = useApiQuery(["roles"], fetchRoles, () => false);
-  const roleNames = rolesAnswer?.ok
-    ? rolesAnswer.value.map((one) => one.name).sort()
-    : [];
+  const canListRoles = can("list-roles") === true;
+  const rolesAnswer = useApiQuery(
+    ["roles"],
+    fetchRoles,
+    () => false,
+    !canListRoles,
+  );
+  const roleNames =
+    canListRoles && rolesAnswer?.ok
+      ? rolesAnswer.value.map((one) => one.name).sort()
+      : [];
   const canListFederations = can("list-federations") === true;
   const federationsAnswer = useApiQuery(
     ["federations-all"],
