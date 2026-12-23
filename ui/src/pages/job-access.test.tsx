@@ -2,6 +2,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { JobAccessEditor } from "./job-access";
+import { effectiveAccess } from "./job";
 import type { JobAccess } from "./workflow-draft";
 
 afterEach(cleanup);
@@ -115,4 +116,41 @@ test("memory and knowledge offer project and element scopes with their own defau
 test("an imported run memory grant is shown as not allowed", () => {
   render(<Editor initial={{ read: { memory: ["run"] } }} />);
   expect(screen.getByText("run (not allowed)")).toBeDefined();
+});
+
+test("readable element types are added, checked and removed in a custom list", () => {
+  render(<Editor initial={{ read: { memory: ["project"] } }} />);
+  expect(screen.queryByRole("button", { name: "Add element type" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Memory element types mode"), { target: { value: "custom" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add element type" }));
+  fireEvent.change(screen.getByLabelText("Element type 1"), { target: { value: "Intent" } });
+  expect(screen.getByText(/Use lowercase letters/)).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Element type 1"), { target: { value: "intent" } });
+  expect(screen.queryByText(/Use lowercase letters/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add element type" }));
+  fireEvent.change(screen.getByLabelText("Element type 2"), { target: { value: "intent" } });
+  expect(screen.getByText("This element type is already listed.")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Remove element type 2" }));
+  expect(JSON.parse(screen.getByLabelText("Saved access").textContent!)).toEqual({
+    read: { memory: ["project"], memoryElements: ["intent"] },
+  });
+  fireEvent.change(screen.getByLabelText("Memory element types mode"), { target: { value: "default" } });
+  expect(JSON.parse(screen.getByLabelText("Saved access").textContent!)).toEqual({
+    read: { memory: ["project"] },
+  });
+});
+
+test("inherited element types are shown and can be replaced by an empty list", () => {
+  render(<Editor inherited={{ read: { memoryElements: ["intent"] } }} />);
+  const type = screen.getByLabelText("Element type 1") as HTMLInputElement;
+  expect(type.value).toBe("intent");
+  expect(type.closest("fieldset")?.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Memory element types mode"), { target: { value: "custom" } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove element type 1" }));
+  expect(screen.getByLabelText("Saved access").textContent).toBe('{"read":{"memoryElements":[]}}');
+});
+
+test("the granted access summary lists readable element types", () => {
+  expect(effectiveAccess({ access: { read: { memoryElements: ["intent"] } } } as never, false).read.memoryElements).toEqual(["intent"]);
+  expect(effectiveAccess({} as never, false).read.memoryElements).toEqual([]);
 });

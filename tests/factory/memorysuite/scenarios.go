@@ -57,6 +57,7 @@ func Scenarios(t *testing.T, open Open) {
 		{"SeenRevisionsPerScope", seenRevisionsPerScope},
 		{"DreamPromotesElementNotes", dreamPromotesElementNotes},
 		{"ConsolidationMergesLateChanges", consolidationMergesLateChanges},
+		{"BatchReadsChangedElements", batchReadsChangedElements},
 		{"ReportsUnreachableOrdos", reportsUnreachableOrdos},
 		{"ReportsOtherWriteFailures", reportsOtherWriteFailures},
 		{"RejectsInvalidArguments", rejectsInvalidArguments},
@@ -434,6 +435,78 @@ func consolidationMergesLateChanges(t *testing.T, project Project) {
 	}
 }
 
+// The batch dream lists the intents whose notes changed since a time, the
+// least recently changed first, and dumps an intent's notes with the keys of
+// those changed since that time. It reads them only, and a job without the
+// grant reads none.
+func batchReadsChangedElements(t *testing.T, project Project) {
+	first := jobOn(t, project, intent, "element")
+	expect(t, first.write("decisions", "rooms are booked by the hour"), 0, "")
+	expect(t, first.write("pitfalls", "the calendar caches slots"), 0, "")
+	second := jobOn(t, project, "intent/rooms-13", "element")
+	expect(t, second.write("decisions", "rooms have a capacity"), 0, "")
+	topic := jobOn(t, project, "topic/ideas", "element")
+	expect(t, topic.write("answers", "not an intent"), 0, "")
+
+	batch := batchJob(t, project, "dreaming/batch", "intent")
+	expect(t, first.in("project").write("habits", "shared habits"), 0, "")
+	habits := filepath.Join(batch.work, "habits")
+	expect(t, batch.run("dump", "--project", habits), 0, "")
+	expectFile(t, filepath.Join(habits, "project/habits.md"), "# Title of habits\n\nshared habits\n")
+	elements := func(args ...string) [][]string {
+		t.Helper()
+		r := batch.run(append([]string{"elements", "intent"}, args...)...)
+		expect(t, r, 0, "")
+		var rows [][]string
+		for line := range strings.Lines(r.stdout) {
+			rows = append(rows, strings.Split(strings.TrimSuffix(line, "\n"), "\t"))
+		}
+		return rows
+	}
+	rows := elements()
+	if len(rows) != 2 || rows[0][0] != "rooms-12" || rows[0][2] != "2" || rows[1][0] != "rooms-13" || rows[1][2] != "1" {
+		t.Fatalf("elements printed %q", rows)
+	}
+	after := rows[0][1]
+	if rows = elements(after); len(rows) != 1 || rows[0][0] != "rooms-13" {
+		t.Fatalf("elements changed after %s: %q", after, rows)
+	}
+
+	dump := filepath.Join(batch.work, "rooms-12")
+	expect(t, batch.run("dump-element", "intent", "rooms-12", dump), 0, "")
+	expectFile(t, filepath.Join(dump, "decisions.md"), "# Title of decisions\n\nrooms are booked by the hour\n")
+	expectFile(t, filepath.Join(dump, "pitfalls.md"), "# Title of pitfalls\n\nthe calendar caches slots\n")
+	expectFile(t, filepath.Join(dump, "changed.txt"), "decisions\npitfalls\n")
+
+	reviser := first.otherJob()
+	expect(t, reviser.run("read", "pitfalls"), 0, "")
+	expect(t, reviser.write("pitfalls", "the calendar caches slots for a minute"), 0, "")
+	if rows = elements(after); len(rows) != 2 || rows[0][0] != "rooms-13" || rows[1][0] != "rooms-12" {
+		t.Fatalf("elements changed after %s, once rooms-12 changed again: %q", after, rows)
+	}
+	again := filepath.Join(batch.work, "again")
+	expect(t, batch.run("dump-element", "intent", "rooms-12", again, after), 0, "")
+	expectFile(t, filepath.Join(again, "decisions.md"), "# Title of decisions\n\nrooms are booked by the hour\n")
+	expectFile(t, filepath.Join(again, "pitfalls.md"), "# Title of pitfalls\n\nthe calendar caches slots for a minute\n")
+	expectFile(t, filepath.Join(again, "changed.txt"), "pitfalls\n")
+	expectContent(t, first, "decisions", "rooms are booked by the hour")
+
+	expect(t, batch.run("elements", "topic"), 1, "memory.sh: cannot list the elements of type topic")
+	expect(t, batch.run("dump-element", "intent", "rooms-12", again, "yesterday"), 1, "memory.sh: invalid time 'yesterday'")
+	plain := jobOn(t, project, "dreaming/batch", "element")
+	expect(t, plain.run("elements", "intent"), 1, "memory.sh: cannot list the elements of type intent")
+	expect(t, plain.run("dump-element", "intent", "rooms-12", filepath.Join(plain.work, "dump")), 1,
+		"memory.sh: cannot list the memories of element intent/rooms-12")
+}
+
+func expectFile(t *testing.T, path, content string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != content {
+		t.Fatalf("%s = %q (%v), want %q", path, data, err, content)
+	}
+}
+
 // When ordos cannot be reached, every command fails instead of looking like
 // an empty memory.
 func reportsUnreachableOrdos(t *testing.T, project Project) {
@@ -493,7 +566,11 @@ func rejectsInvalidArguments(t *testing.T, project Project) {
 		{[]string{"write", "pitfalls", "Title", filepath.Join(j.work, "missing.md")}, "no such file"},
 		{[]string{"forget", "a/b"}, "invalid key 'a/b'"},
 		{[]string{"forget"}, "usage: memory.sh forget [--project] NOTE"},
-		{[]string{"dump"}, "usage: memory.sh dump DIR"},
+		{[]string{"dump"}, "usage: memory.sh dump [--project] DIR"},
+		{[]string{"elements"}, "usage: memory.sh elements TYPE [AFTER]"},
+		{[]string{"elements", "Intent"}, "invalid key 'Intent'"},
+		{[]string{"dump-element", "intent", "rooms-12"}, "usage: memory.sh dump-element TYPE ID DIR [AFTER]"},
+		{[]string{"dump-element", "intent", "../escape", filepath.Join(j.work, "dump")}, "invalid key '../escape'"},
 	} {
 		expect(t, j.run(c.args...), 1, c.want)
 	}

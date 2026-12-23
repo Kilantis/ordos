@@ -119,8 +119,11 @@ starts the matching workflow.
 | Intent review | `intent-review` | A person rereads the intent and answers in comments; **intent-comments** updates it. | A person, to Develop |
 | Develop | `develop` | **develop** codes the intent with Claude Code, writes proof scenarios, runs the tests and the proof (one fix round), pushes `intent/rooms-n`, opens the pull request and files the proof. | ordos, to Review |
 | Review | `review` | A person reads the pull request and the proof. A comment on the intent goes to **intent-comments**, which may change the code; a comment on the pull request goes to **review-comments**. | A person, to Deliver |
-| Deliver | `deliver` | **deliver** merges the pull request (updating it with main first), waits until Rooms runs the merged commit, then publishes the repository guide and the intent to the knowledge. | ordos, to Done |
+| Deliver | `deliver` | **deliver** merges the pull request (updating it with main first), waits until Rooms runs the merged commit, closes the intent's element, then publishes the repository guide and the intent to the knowledge. | ordos, to Done |
 | Done | `done` | **dreaming** rereads the intent, its conversation and the pull request review, and consolidates the agents' memory. | — |
+
+Every night, **dreaming-batch** also consolidates the notes of every intent
+that changed since its previous run; see [Nightly batch dream](#nightly-batch-dream).
 
 A comment can ask ordos to move an intent back: from Intent review to Draft or
 Refinement, and from Review to Draft, Refinement, Intent review or Develop.
@@ -178,8 +181,9 @@ Try it:
 | `triggers/board.yaml` | The board's webhooks, authenticated with the board's signed token. |
 | `triggers/gitea.yaml` | Gitea's pull request comments, signed with the shared secret `gitea-hook`. It finds the intent from the branch `intent/rooms-n`, or from a title starting with `ROOMS-n:`, and ignores the `factory` account. |
 | `triggers/maintenance-shedule.yaml` | Starts the maintenance log workflow at 08:00 every day in Europe/Paris. |
-| `workflows/` | `brainstorming`, `refine`, `intent-comments`, `develop`, `review-comments`, `deliver`, `dreaming`, `knowledge` and `maintenance-log`. |
-| `assets/scripts/` | What jobs run: `agent.sh` (opencode), `code-agent.sh` (Claude Code), `board.py` (the board's API), `forge.py` (Gitea's API and Git), `memory.sh` (knowledge and memory: `write` and `forget` change only the revision the job read, and refuse with status 3 a note changed since), `steps.sh` (shared steps). |
+| `triggers/dreaming-schedule.yaml` | Starts the batch dream at 03:00 every night in Europe/Paris. |
+| `workflows/` | `brainstorming`, `refine`, `intent-comments`, `develop`, `review-comments`, `deliver`, `dreaming`, `dreaming-batch`, `knowledge` and `maintenance-log`. |
+| `assets/scripts/` | What jobs run: `agent.sh` (opencode), `code-agent.sh` (Claude Code), `board.py` (the board's API), `forge.py` (Gitea's API and Git), `memory.sh` (knowledge and memory: `write` and `forget` change only the revision the job read, and refuse with status 3 a note changed since; `elements` and `dump-element` read the notes of every intent for the batch dream), `steps.sh` (shared steps). |
 
 Jobs start in `ordos-factory-worker:1` and fetch the scripts from the
 definitions' assets. Comments written by the factory start nothing: jobs answer
@@ -211,6 +215,35 @@ Open that run's `log` job to see the message. An existing factory on an
 older ordos build can load these definitions after rebuilding from this
 checkout with `docker compose up -d --build` in `examples/factory`.
 
+### Nightly batch dream
+
+The per-intent dream merges a delivered intent's notes into the agents'
+habits, the project memory, and withdraws them. It misses an intent whose
+dream failed, notes kept or written after it, and intents still in progress.
+[`dreaming-batch`](definitions/workflows/dreaming-batch/workflow.yaml), started
+by [`dreaming-schedule`](definitions/triggers/dreaming-schedule.yaml) at 03:00
+in `Europe/Paris` on `dreaming/batch`, catches them:
+
+1. It lists the intents whose notes changed since its watermark, the time of
+   the latest change it consolidated, kept in `workflow/batch/watermark.txt`.
+   With none, the run ends without calling a model.
+2. It dumps the habits and the notes of the 20 least recently changed of
+   these intents, with the keys changed since the watermark.
+3. The agent merges what changed into the habits, the other notes serving as
+   context. The intents' notes stay as they are: the job declares
+   `access.read.memoryElements: [intent]`, which reads every intent's memories
+   and writes none.
+4. The watermark moves to the latest change of the lot. When more intents
+   wait, the step runs again, up to five lots a run; the next run takes the
+   rest.
+
+It shares the `dreaming` concurrency group with the per-intent dream, so only
+one of them rewrites the habits at a time. To run it now:
+
+```sh
+ordos run start dreaming-batch --element dreaming --id batch
+```
+
 ### Change the models
 
 Each task has its variable in [`definitions/variables.yaml`](definitions/variables.yaml):
@@ -223,6 +256,7 @@ Each task has its variable in [`definitions/variables.yaml`](definitions/variabl
 | `model-code` | Develop, and intent comments in Review (Claude Code) | `anthropic/claude-sonnet-5.5` |
 | `model-review` | Answer pull request comments (Claude Code) | `anthropic/claude-sonnet-5.5` |
 | `model-dream` | Dreaming | `openrouter/anthropic/claude-haiku-5.5` |
+| `model-dream-batch` | Nightly batch dream (Claude Code) | `anthropic/claude-sonnet-5.5` |
 
 opencode takes any OpenRouter model id with the prefix `openrouter/`. Claude
 Code takes an Anthropic model id from OpenRouter, without prefix. When
@@ -350,3 +384,4 @@ The images stay; `docker compose down -v --rmi all` removes them too.
 | `memory.sh`: knowledge and memory | [Knowledge and memory](../../docs/operations.md#knowledge-and-memory) |
 | Element pages: entries and counters | [Element declarations](../../docs/formats.md#element-declarations) |
 | `deliver` → `dreaming` | [Transitions and loops](../../docs/workflows.md#transitions-and-loops) |
+| `dreaming-batch`: schedule, `memoryElements`, watermark in `workflow/` | [Schedule triggers](../../docs/workflows.md#schedule-triggers), [Resource access](../../docs/formats.md#resource-access-and-job-context), [Consolidating memory](../../docs/knowledge-and-memory.md#consolidating-memory) |

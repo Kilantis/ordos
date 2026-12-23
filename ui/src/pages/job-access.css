@@ -57,6 +57,12 @@
   color: var(--tx-2);
 }
 
+.job-access-element-types { display:grid; gap:8px; min-width:0; }
+.job-access-element-types > .ds-button { justify-self:start; }
+.job-access-element-types > small { color: var(--tx-2); }
+.job-access-element-types-title { font-weight: 500; }
+.job-access-element-types .job-access-names .job-access-operation { grid-template-columns: minmax(0,10rem) auto; }
+
 .job-access-names { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .job-access-operation { grid-template-columns:minmax(170px,auto) minmax(0,1fr); align-items:center; gap:8px 16px; }

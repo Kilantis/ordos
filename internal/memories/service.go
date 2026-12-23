@@ -2,6 +2,7 @@ package memories
 
 import (
 	"context"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -28,6 +29,7 @@ type Store interface {
 	Replace(context.Context, string, int64, Publication, string) (Result, error)
 	Apply(context.Context, string, int64, Action, string) (Result, error)
 	List(context.Context, ListQuery) (corpus.Page[ListItem], error)
+	Elements(context.Context, ElementsQuery) (corpus.Page[ElementActivity], error)
 	Search(context.Context, SearchQuery) ([]Match, error)
 	ReadContent(context.Context, string, int64, int64, int, bool) (ContentPage, error)
 	RecordRead(context.Context, string, string, string, int64) error
@@ -76,7 +78,10 @@ type Access struct {
 	Element     corpus.Scope
 	Languages   corpus.Languages
 	Read, Write corpus.Filter
-	Operator    *OperatorRights
+	// ElementTypes are the element types whose memories a job reads in every
+	// element of that type, beyond Read. They grant no write.
+	ElementTypes []string
+	Operator     *OperatorRights
 }
 
 type Service struct {
@@ -93,7 +98,20 @@ func (s *Service) canRead(d Memory) bool {
 	if s.access.Operator != nil {
 		return s.access.Operator.Read
 	}
-	return d.State == corpus.Active && s.access.Read.Allows(d.Scope, d.Key)
+	return d.State == corpus.Active && s.reads(d.Scope, d.Key)
+}
+
+// reads reports whether a job's grants cover reading one address: its
+// declared scopes, or an element of a type it reads in every element.
+func (s *Service) reads(scope corpus.Scope, key string) bool {
+	return s.access.Read.Allows(scope, key) || s.elementGranted(scope)
+}
+
+// elementGranted reports whether a job reads the memories of the element
+// scope through its element type grant.
+func (s *Service) elementGranted(scope corpus.Scope) bool {
+	return s.access.Operator == nil && scope.Kind == corpus.ElementScope && scope.Validate() == nil &&
+		slices.Contains(s.access.ElementTypes, scope.Type)
 }
 
 func (s *Service) canWrite(d Memory) bool {
@@ -108,7 +126,7 @@ func (s *Service) canWrite(d Memory) bool {
 // currently-readable-only check.
 func (s *Service) visible(d Memory) bool {
 	if s.access.Operator == nil {
-		return s.access.Read.Allows(d.Scope, d.Key) || s.access.Write.Allows(d.Scope, d.Key)
+		return s.reads(d.Scope, d.Key) || s.access.Write.Allows(d.Scope, d.Key)
 	}
 	return s.canRead(d)
 }
@@ -116,7 +134,7 @@ func (s *Service) visible(d Memory) bool {
 // readDenied reports a job reading outside its declared read access, whether or
 // not a memory exists there. Operators are checked by their route permission.
 func (s *Service) readDenied(scope corpus.Scope, key string) bool {
-	return s.access.Operator == nil && !s.access.Read.Allows(scope, key)
+	return s.access.Operator == nil && !s.reads(scope, key)
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Memory, error) {
@@ -313,6 +331,9 @@ func (s *Service) ResolveScope(scope corpus.Scope) (corpus.Scope, error) {
 		return scope, scope.Validate()
 	}
 	if scope.ID != "" || scope.Type != "" {
+		if s.elementGranted(scope) {
+			return scope, nil
+		}
 		return corpus.Scope{}, &corpus.ValidationError{Field: "scope", Problem: "job scopes cannot supply element IDs"}
 	}
 	switch scope.Kind {
@@ -327,29 +348,54 @@ func (s *Service) ResolveScope(scope corpus.Scope) (corpus.Scope, error) {
 
 // Select narrows the caller's grants with the scopes and keys a request names.
 func (s *Service) Select(scopes []corpus.Scope, keys []string, list bool) (corpus.Filter, error) {
-	granted, err := s.readFilter(list)
+	resolved := make([]corpus.Scope, 0, len(scopes))
+	for _, scope := range scopes {
+		scope, err := s.ResolveScope(scope)
+		if err != nil {
+			return nil, err
+		}
+		resolved = append(resolved, scope)
+	}
+	granted, err := s.readFilter(list, resolved)
 	if err != nil {
 		return nil, err
 	}
-	return corpus.Select(granted, scopes, keys, s.ResolveScope)
+	// The scopes are resolved above: a second resolution would refuse the
+	// run's own element, which a job never names by its ID.
+	return corpus.Select(granted, resolved, keys, func(scope corpus.Scope) (corpus.Scope, error) { return scope, nil })
 }
 
-func (s *Service) readFilter(list bool) (corpus.Filter, error) {
+// readFilter returns the caller's read grants for a request naming scopes. A
+// job's element type grant covers only the elements a request names, so a
+// request naming no scope reads the job's declared scopes alone.
+func (s *Service) readFilter(list bool, scopes []corpus.Scope) (corpus.Filter, error) {
 	if s.access.Operator != nil {
 		if list && !s.access.Operator.List || !list && !s.access.Operator.Read {
 			return nil, corpus.ErrForbidden
 		}
 		return corpus.Filter{{AllScopes: true}}, nil
 	}
-	if len(s.access.Read) == 0 {
+	granted := slices.Clone(s.access.Read)
+	for _, scope := range scopes {
+		if s.elementGranted(scope) && !s.access.Read.Allows(scope, "") {
+			granted = append(granted, corpus.Selector{Scope: scope})
+		}
+	}
+	if len(granted) == 0 {
 		return nil, corpus.ErrForbidden
 	}
-	return s.access.Read, nil
+	return granted, nil
 }
 
 // Filter intersects a requested filter with the caller's grants.
 func (s *Service) Filter(requested corpus.Filter, keys []string, list bool) (corpus.Filter, error) {
-	allowed, err := s.readFilter(list)
+	var scopes []corpus.Scope
+	for _, selector := range requested {
+		if !selector.AllScopes {
+			scopes = append(scopes, selector.Scope)
+		}
+	}
+	allowed, err := s.readFilter(list, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -388,6 +434,23 @@ func (s *Service) List(ctx context.Context, q ListQuery) (corpus.Page[ListItem],
 		}
 	}
 	return page, err
+}
+
+// Elements lists the elements of one type holding active memories, the least
+// recently changed first. A job lists only the types it reads in every
+// element; an operator needs the list right.
+func (s *Service) Elements(ctx context.Context, q ElementsQuery) (corpus.Page[ElementActivity], error) {
+	if !corpus.ValidElementType(q.Type) {
+		return corpus.Page[ElementActivity]{}, &corpus.ValidationError{Field: "type", Problem: "must be an element type"}
+	}
+	if s.access.Operator != nil {
+		if !s.access.Operator.List {
+			return corpus.Page[ElementActivity]{}, corpus.ErrForbidden
+		}
+	} else if !slices.Contains(s.access.ElementTypes, q.Type) {
+		return corpus.Page[ElementActivity]{}, corpus.ErrForbidden
+	}
+	return s.store.Elements(ctx, q)
 }
 
 func (s *Service) IndexStatus(ctx context.Context, id string) (corpus.IndexStatus, error) {

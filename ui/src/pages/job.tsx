@@ -336,7 +336,7 @@ function ExecutionDetails({
   );
 }
 
-function effectiveAccess(
+export function effectiveAccess(
   job: import("../api/api").WorkflowJob,
   canOutput: boolean,
 ) {
@@ -345,6 +345,7 @@ function effectiveAccess(
     memory: job.access?.read?.memory ?? defaultScopes("memory", "read"),
     knowledge:
       job.access?.read?.knowledge ?? defaultScopes("knowledge", "read"),
+    memoryElements: job.access?.read?.memoryElements ?? [],
     secrets: [
       ...new Set([
         ...(job.access?.read?.secrets ?? []),
@@ -739,6 +740,7 @@ const messages = defineMessages({
     objects: "Objects",
     memory: "Memory",
     knowledge: "Knowledge",
+    memoryElements: "Memory element types",
     secrets: "Secrets",
     variables: "Variables",
     none: "None",
@@ -798,6 +800,7 @@ const messages = defineMessages({
     objects: "Objets",
     memory: "Mémoire",
     knowledge: "Connaissances",
+    memoryElements: "Mémoire : types d'éléments",
     secrets: "Secrets",
     variables: "Variables",
     none: "Aucun",

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/corpus"
@@ -850,13 +851,34 @@ func (s *Server) mountBareMemoryFamily(group huma.API, p memoryBarePermissions) 
 
 // --- job-scoped: /api/v1/jobRuns/{jobRun}/memories/... ---
 
-// JobMemoryScopeInput selects a scope; the element identity comes from the job token.
+// JobMemoryScopeInput selects a scope. The element scope is the run's element,
+// whose identity comes from the job token, unless the request names another
+// element of a type the job reads in every element.
 type JobMemoryScopeInput struct {
-	Scope corpus.ScopeKind `query:"scope" enum:"project,element" required:"true"`
+	Scope       corpus.ScopeKind `query:"scope" enum:"project,element" required:"true"`
+	ElementType string           `query:"elementType" maxLength:"20" doc:"Type of another element, for a job reading the memories of every element of that type."`
+	ElementID   string           `query:"elementId" maxLength:"40" doc:"ID of that element."`
+}
+
+func (in JobMemoryScopeInput) scope() corpus.Scope {
+	return corpus.Scope{Kind: in.Scope, Type: in.ElementType, ID: in.ElementID}
 }
 
 func (in JobMemoryScopeInput) resolve(service *memories.Service) (corpus.Scope, error) {
-	return service.ResolveScope(corpus.Scope{Kind: in.Scope})
+	return service.ResolveScope(in.scope())
+}
+
+type jobMemoryElementsInput struct {
+	JobRun       string    `path:"jobRun"`
+	Type         string    `query:"type" required:"true" maxLength:"20" doc:"Element type."`
+	UpdatedAfter time.Time `query:"updatedAfter" doc:"Exclusive RFC3339 timestamp: only elements whose latest active memory changed after it. Omission lists every element holding active memories."`
+	Limit        int       `query:"limit" minimum:"1"`
+	Cursor       string    `query:"cursor"`
+}
+
+type memoryElementsOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         corpus.Page[memories.ElementActivity]
 }
 
 type jobMemoryListInput struct {
@@ -899,6 +921,30 @@ type jobMemoryPassageInput struct {
 	Revision int64  `query:"revision" required:"true" minimum:"1"`
 }
 
+func (s *Server) memoryElements(ctx context.Context, in *jobMemoryElementsInput) (*memoryElementsOutput, error) {
+	session := memorySession(ctx)
+	limit := in.Limit
+	if limit == 0 {
+		limit = min(50, session.Limits.ListItems)
+	}
+	query := memories.ElementsQuery{Type: in.Type, UpdatedAfter: in.UpdatedAfter, Limit: limit}
+	binding := corpusCursor(query)
+	var err error
+	query.Cursor, err = decodeCursor(in.Cursor, binding)
+	if err != nil {
+		return nil, err
+	}
+	page, err := session.Service.Elements(ctx, query)
+	if err != nil {
+		return nil, s.memoryError(ctx, err, false)
+	}
+	if page.Items == nil {
+		page.Items = []memories.ElementActivity{}
+	}
+	page.Next = encodeCursor(binding, page.Next)
+	return &memoryElementsOutput{CacheControl: "no-store", Body: page}, nil
+}
+
 func (s *Server) mountJobMemoryFamily(group huma.API) {
 	prefix := "/{jobRun}/memories"
 	mw := huma.Middlewares{s.memoryRequest()}
@@ -907,12 +953,15 @@ func (s *Server) mountJobMemoryFamily(group huma.API) {
 		OperationID: "job-list-memories", Summary: "List memories metadata",
 		Method: http.MethodGet, Path: prefix, Errors: refusals, Middlewares: mw,
 	}, func(ctx context.Context, in *jobMemoryListInput) (*memoryListOutput, error) {
-		// memoryList resolves the scope itself, through Select's own
-		// ResolveScope call; resolving it again here first would hand Select an
-		// already-resolved scope carrying an element ID, which a job may not
-		// supply directly (see Service.ResolveScope).
-		return s.memoryList(ctx, corpus.Scope{Kind: in.Scope}, in.MemoryListQuery)
+		// memoryList resolves the scope itself, through Select.
+		return s.memoryList(ctx, in.scope(), in.MemoryListQuery)
 	})
+	huma.Register(group, huma.Operation{
+		OperationID: "job-list-memory-elements", Summary: "List the elements of a type holding memories",
+		Description: "For a job reading the memories of every element of that type: each element holding active memories, " +
+			"with their count and the time the latest changed, least recently changed first.",
+		Method: http.MethodGet, Path: "/{jobRun}/memories:elements", Errors: refusals, Middlewares: mw,
+	}, s.memoryElements)
 	huma.Register(group, huma.Operation{
 		OperationID: "job-head-memories", Summary: "Read a memory's metadata",
 		Method: http.MethodHead, Path: prefix + "/{key}", Errors: corpusOpErrors(), Middlewares: mw,

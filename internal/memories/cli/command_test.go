@@ -187,3 +187,65 @@ func TestGetContentByteLimits(t *testing.T) {
 		})
 	}
 }
+
+// A worker names another element with both its type and ID, under the element
+// scope; the server decides whether the job reads that element.
+func TestWorkerNamesAnotherElement(t *testing.T) {
+	var got url.Values
+	send := func(_ context.Context, method string, path []string, query url.Values, _ []byte, _ string) (*http.Response, error) {
+		if method != "GET" || path[0] != "memories" {
+			t.Fatalf("request: %s %v", method, path)
+		}
+		got = query
+		return &http.Response{Body: io.NopCloser(strings.NewReader(`{"items":[]}`))}, nil
+	}
+	if _, err := execute(t, true, []string{"list", "--scope", "element", "--element-type", "intent", "--element-id", "rooms-12"}, "", send); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("scope") != "element" || got.Get("elementType") != "intent" || got.Get("elementId") != "rooms-12" {
+		t.Fatalf("query: %v", got)
+	}
+	refuse := func(context.Context, string, []string, url.Values, []byte, string) (*http.Response, error) {
+		t.Fatal("unexpected request")
+		return nil, nil
+	}
+	for _, args := range [][]string{
+		{"list", "--scope", "project", "--element-type", "intent", "--element-id", "rooms-12"},
+		{"list", "--scope", "element", "--element-type", "intent"},
+		{"get", "--scope", "element", "--element-id", "rooms-12", "--key", "notes"},
+		{"search", "--scope", "project", "--element-type", "intent", "--element-id", "rooms-12", "query"},
+	} {
+		if _, err := execute(t, true, args, "", refuse); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestElementsCommand(t *testing.T) {
+	var got url.Values
+	send := func(_ context.Context, method string, path []string, query url.Values, _ []byte, _ string) (*http.Response, error) {
+		if method != "GET" || len(path) != 1 || path[0] != "memories:elements" {
+			t.Fatalf("request: %s %v", method, path)
+		}
+		got = query
+		return &http.Response{Body: io.NopCloser(strings.NewReader(`{"items":[]}`))}, nil
+	}
+	if _, err := execute(t, true, []string{"elements", "--type", "intent", "--updated-after", "2026-12-20T08:00:00Z", "--limit", "10", "--cursor", "next"}, "", send); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("type") != "intent" || got.Get("updatedAfter") != "2026-12-20T08:00:00Z" || got.Get("limit") != "10" || got.Get("cursor") != "next" {
+		t.Fatalf("query: %v", got)
+	}
+	refuse := func(context.Context, string, []string, url.Values, []byte, string) (*http.Response, error) {
+		t.Fatal("unexpected request")
+		return nil, nil
+	}
+	for _, args := range [][]string{{"elements"}, {"elements", "--type", "intent", "--updated-after", "yesterday"}} {
+		if _, err := execute(t, true, args, "", refuse); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+	if _, err := execute(t, false, []string{"elements", "--type", "intent"}, "", refuse); err == nil {
+		t.Fatal("an operator ran a job command")
+	}
+}

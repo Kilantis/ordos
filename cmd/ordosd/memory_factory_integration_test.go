@@ -126,7 +126,7 @@ secrets-file: %[1]s/secrets.yaml
 
 func (p *memoryProject) Job(t *testing.T) []string {
 	t.Helper()
-	return p.jobOn(t, workflow.Element{Type: "intent", ID: fmt.Sprintf("own-%d", p.jobs.Add(1))})
+	return p.jobOn(t, workflow.Element{Type: "intent", ID: fmt.Sprintf("own-%d", p.jobs.Add(1))}, p.job)
 }
 
 // JobOn starts a job on ELEMENT, such as "intent/rooms-12".
@@ -136,10 +136,25 @@ func (p *memoryProject) JobOn(t *testing.T, element string) []string {
 	if !ok {
 		t.Fatalf("element %q is not TYPE/ID", element)
 	}
-	return p.jobOn(t, workflow.Element{Type: kind, ID: id})
+	return p.jobOn(t, workflow.Element{Type: kind, ID: id}, p.job)
 }
 
-func (p *memoryProject) jobOn(t *testing.T, element workflow.Element) []string {
+// JobReading starts a job on ELEMENT that also reads the memories of every
+// element of ELEMENT_TYPE.
+func (p *memoryProject) JobReading(t *testing.T, element, elementType string) []string {
+	t.Helper()
+	kind, id, ok := strings.Cut(element, "/")
+	if !ok {
+		t.Fatalf("element %q is not TYPE/ID", element)
+	}
+	job := p.job
+	job.Access.Read.Memory = []objects.Scope{objects.Project}
+	job.Access.Write.Memory = []objects.Scope{objects.Project}
+	job.Access.Read.MemoryElements = []string{elementType}
+	return p.jobOn(t, workflow.Element{Type: kind, ID: id}, job)
+}
+
+func (p *memoryProject) jobOn(t *testing.T, element workflow.Element, job definitions.Job) []string {
 	t.Helper()
 	name := fmt.Sprintf("agent-%d", p.jobs.Add(1))
 	run, err := p.s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "factory", Element: element})
@@ -147,7 +162,7 @@ func (p *memoryProject) jobOn(t *testing.T, element workflow.Element) []string {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	attempt := workflow.JobRun[definitions.Job]{ID: "attempt-" + name, Spec: workflow.JobRunSpec[definitions.Job]{RunID: run.ID, WorkflowID: "factory", StepName: "work", StepEntry: 1, JobName: "code", Attempt: 1, Element: run.Spec.Element, Job: p.job}, Status: workflow.JobRunStatus{State: workflow.JobRunRunning, StateSince: now, StartedAt: now}}
+	attempt := workflow.JobRun[definitions.Job]{ID: "attempt-" + name, Spec: workflow.JobRunSpec[definitions.Job]{RunID: run.ID, WorkflowID: "factory", StepName: "work", StepEntry: 1, JobName: "code", Attempt: 1, Element: run.Spec.Element, Job: job}, Status: workflow.JobRunStatus{State: workflow.JobRunRunning, StateSince: now, StartedAt: now}}
 	if err := p.s.workflows.CreateJobRuns(t.Context(), []workflow.JobRun[definitions.Job]{attempt}); err != nil {
 		t.Fatal(err)
 	}

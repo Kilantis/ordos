@@ -1,0 +1,10 @@
+type: trigger
+id: dreaming-schedule
+definition:
+  source: schedule
+  triggers:
+    nightly:
+      description: Every night, the batch dream consolidates the intent notes changed since its previous run.
+      cron: "0 3 * * *"
+      timezone: Europe/Paris
+      element: dreaming/batch
