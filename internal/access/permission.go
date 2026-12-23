@@ -399,8 +399,6 @@ var permissions = []Permission{
 	TriggersCallsGet,
 	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsDelete,
 	SchedulesGet, SchedulesHistoryList, SchedulesStateUpdate,
-	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsRename, AssetsObjectsDelete,
-	AssetsObjectsMetadataGet, AssetsObjectsMetadataUpdate,
 	IAMUsersList, IAMUsersGet, IAMUsersCreate, IAMUsersUpdate, IAMUsersResetPassword, IAMUsersDelete,
 	IAMUsersSessionsList, IAMUsersSessionsRevoke,
 	IAMServiceAccountsList, IAMServiceAccountsGet, IAMServiceAccountsCreate, IAMServiceAccountsUpdate, IAMServiceAccountsDelete,

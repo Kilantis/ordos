@@ -29,6 +29,7 @@ func routesOnlyServer() *Server {
 	server.opts.Elements = &struct{ Elements }{}
 	server.opts.ModelPrices = &struct{ ModelPrices }{}
 	server.opts.Executions = &struct{ Executions }{}
+	server.opts.Schedules = &struct{ Schedules }{}
 	server.opts.Variables = &struct{ Variables }{}
 	server.mountUserAPI()
 	server.mountWorkerAPI()

@@ -43,18 +43,8 @@ export function knowledgeOperation(
   verb: keyof typeof knowledgeVerbs,
   scope: EntryLocation["scope"] = "project",
 ): OperationId {
-  const owner =
-    scope === "element"
-      ? "elements"
-      : scope === "run"
-        ? "runs"
-        : scope === "workflow"
-          ? "workflows"
-          : "project";
-  return `${knowledgeVerbs[verb]}-${owner}-knowledge` as const;
-): string {
   const owner = scope === "element" ? "elements" : "project";
-  return `${owner}.knowledge.${verb}`;
+  return `${knowledgeVerbs[verb]}-${owner}-knowledge` as const;
 }
 export function bareKnowledgeOperation(
   verb: "get" | "search" | "reindex" | "lookup",

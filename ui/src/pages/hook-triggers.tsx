@@ -305,6 +305,7 @@ export function HookTriggers({
   const opened =
     listed && Object.hasOwn(listed, active) ? listed[active] : undefined;
 
+  const publishedSchedule = view.published?.triggers[active];
   const bar = (
     <>
       <DefinitionsBar
@@ -397,12 +398,12 @@ export function HookTriggers({
       )}
       {view.choice === "current" &&
         opened?.source === "schedule" &&
-        before.triggers[active]?.source === "schedule" &&
-        can("schedules.get") === true && (
+        publishedSchedule?.source === "schedule" &&
+        can("read-schedule") === true && (
           <ScheduleOperations
             key={active}
             endpoint={active}
-            names={Object.keys(before.triggers[active].triggers).sort()}
+            names={Object.keys(publishedSchedule.triggers).sort()}
           />
         )}
       <TriggerEndpointsEditor

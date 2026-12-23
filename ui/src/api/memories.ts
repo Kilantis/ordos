@@ -42,18 +42,8 @@ export function memoriesOperation(
   verb: keyof typeof memoriesVerbs,
   scope: EntryLocation["scope"] = "project",
 ): OperationId {
-  const owner =
-    scope === "element"
-      ? "elements"
-      : scope === "run"
-        ? "runs"
-        : scope === "workflow"
-          ? "workflows"
-          : "project";
-  return `${memoriesVerbs[verb]}-${owner}-memories` as const;
-): string {
   const owner = scope === "element" ? "elements" : "project";
-  return `${owner}.memories.${verb}`;
+  return `${memoriesVerbs[verb]}-${owner}-memories` as const;
 }
 export function bareMemoriesOperation(
   verb: "get" | "search" | "reindex" | "lookup",

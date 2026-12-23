@@ -124,7 +124,7 @@ func TestServicePublicIDMigration(t *testing.T) {
 }
 
 // Custom roles lose the permissions of the removed run and workflow routes of
-// memories and knowledge, and keep the others in their order.
+// memories and knowledge. The remaining activity permission uses its merged name.
 func TestCorpusRunWorkflowPermissionsMigration(t *testing.T) {
 	ctx := t.Context()
 	database, err := db.Memory(ctx)
@@ -180,7 +180,7 @@ func TestCorpusRunWorkflowPermissionsMigration(t *testing.T) {
 			}
 			got[role] = permissions
 		}
-		if got["curator"] != `["project.memories.get","runs.activity.list"]` || got["reader"] != `["project.knowledge.get"]` {
+		if got["curator"] != `["project.memories.get","runs.activity.get"]` || got["reader"] != `["project.knowledge.get"]` {
 			t.Errorf("custom roles = %v", got)
 		}
 		return rows.Err()
