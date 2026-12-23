@@ -138,7 +138,7 @@ elements, and multiple roles grant the union of their permissions.
 
 | Role | Authority |
 |---|---|
-| `viewer` | Read runs, statistics, model prices, logs, stored resources, trigger calls, definitions, assets, knowledge and memory metadata/content (including excluded ones), element entries and runtime settings. |
+| `viewer` | Read runs, statistics, model prices, logs, stored resources, trigger calls, definitions, assets, knowledge and memory metadata/content (including excluded ones), element entries, runtime settings and roles. |
 | `user` | Viewer access, run creation, definition editing/publication, asset publication, memory publication, element and entry editing, entry approval, secret metadata/audit and secret references. |
 | `operator` | All supported permissions, including stop, pause, standby and resume. |
 
@@ -205,6 +205,8 @@ wildcard.
 | `secrets.update`, `secrets.delete`, `secrets.use` | Secret value replacement/deletion, and references in executable definitions. |
 | `signingKeys.list`, `workloadKeys.list` | Signing-key and workload-identity-key metadata, in their separate namespaces. |
 | `signingKeys.rotate/delete`, `workloadKeys.rotate/delete` | Hot rotation and retirement of signing keys and workload identity keys. |
+| `iam.roles.list` | List role names and whether each role is built in. All built-in roles have this permission. The assignment form uses it to offer role choices. |
+| `iam.roles.get` | Read one role and its permissions. All built-in roles have this permission. |
 | `iam.roles.update`, `iam.roles.delete` | Create/replace or delete a custom role. |
 | `federations.list/get` | Incoming federation configuration listing and detail. |
 | `federations.create/update/delete` | Incoming federation configuration administration. |

@@ -36,6 +36,7 @@ import type {
   RegistryMetadata,
   Result,
   RoleDescriptor,
+  RoleSummary,
   Run,
   RunList,
   SecretAudit,
@@ -106,6 +107,7 @@ export type {
   RegistryMetadata,
   Result,
   RoleDescriptor,
+  RoleSummary,
   Run,
   Settings,
   StateStatistic,
@@ -635,8 +637,8 @@ export async function deleteAccount(
 
 // Role and permission catalogs: builtin roles plus any custom ones, and the
 // full permission list a role's permissions are picked from.
-export async function roles(): Promise<ApiResult<RoleDescriptor[]>> {
-  return get<RoleDescriptor[]>("/iam/roles");
+export async function roles(): Promise<ApiResult<RoleSummary[]>> {
+  return get<RoleSummary[]>("/iam/roles");
 }
 
 export async function role(name: string): Promise<ApiResult<RoleDescriptor>> {

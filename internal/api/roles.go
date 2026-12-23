@@ -29,16 +29,34 @@ type putRoleInput struct {
 		Permissions []access.Permission `json:"permissions"`
 	}
 }
-type roleListOutput struct{ Body []access.RoleDescriptor }
+
+// RoleSummary names a role without its permissions.
+type RoleSummary struct {
+	Name    string `json:"name"`
+	Builtin bool   `json:"builtin"`
+}
+
+type roleListOutput struct{ Body []RoleSummary }
 type roleOutput struct{ Body access.RoleDescriptor }
 type permissionListOutput struct{ Body []access.PermissionDescriptor }
 
 func (s *Server) mountRoles(group huma.API) {
-	mountAuthenticated(group, huma.Operation{OperationID: "list-roles", Method: http.MethodGet, Path: "/iam/roles", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
+	mount(group, access.IAMRolesList, huma.Operation{
+		OperationID: "list-roles", Summary: "List role names",
+		Description: "Names the builtin and custom roles without their permissions; read one role for its permissions.",
+		Method:      http.MethodGet, Path: "/iam/roles", Errors: refusals,
+	}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
 		items, err := s.opts.Roles.ListRoles(ctx)
-		return &roleListOutput{Body: items}, s.rolesError(ctx, err)
+		if err != nil {
+			return nil, s.rolesError(ctx, err)
+		}
+		summaries := make([]RoleSummary, 0, len(items))
+		for _, item := range items {
+			summaries = append(summaries, RoleSummary{Name: item.Name, Builtin: item.Builtin})
+		}
+		return &roleListOutput{Body: summaries}, nil
 	})
-	mountAuthenticated(group, huma.Operation{OperationID: "read-role", Method: http.MethodGet, Path: "/iam/roles/{name}", Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*roleOutput, error) {
+	mount(group, access.IAMRolesGet, huma.Operation{OperationID: "read-role", Summary: "Read one role with its permissions", Method: http.MethodGet, Path: "/iam/roles/{name}", Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*roleOutput, error) {
 		item, err := s.opts.Roles.GetRole(ctx, in.Name)
 		return &roleOutput{Body: item}, s.rolesError(ctx, err)
 	})
@@ -142,6 +160,8 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.IAMBindingsGet:    "Read the roles of a principal or the principals of a role.",
 		access.IAMBindingsUpdate: "Grant, revoke or replace role assignments.",
 
+		access.IAMRolesList:   "List role names.",
+		access.IAMRolesGet:    "Read a role with its permissions.",
 		access.IAMRolesUpdate: "Create or replace a custom role.",
 		access.IAMRolesDelete: "Delete a custom role.",
 

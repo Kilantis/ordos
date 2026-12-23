@@ -107,7 +107,7 @@ var rolePermissions = map[Role][]Permission{
 		RegistriesList, RegistriesUpdate, RegistriesDelete,
 		SigningKeysList, SigningKeysRotate, SigningKeysDelete,
 		WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,
-		IAMRolesUpdate, IAMRolesDelete,
+		IAMRolesList, IAMRolesGet, IAMRolesUpdate, IAMRolesDelete,
 		FederationsList, FederationsGet, FederationsCreate, FederationsUpdate, FederationsDelete,
 	},
 	RoleUser: {
@@ -156,6 +156,7 @@ var rolePermissions = map[Role][]Permission{
 		AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsDelete,
 		SecretsList, SecretsUse,
 		VariablesList, VariablesGet,
+		IAMRolesList, IAMRolesGet,
 	},
 	RoleViewer: {
 		ProjectKnowledgeList, ProjectKnowledgeGet, ProjectKnowledgeIndexGet, ProjectKnowledgePassagesGet, ProjectKnowledgeRevisionsGet,
@@ -189,6 +190,7 @@ var rolePermissions = map[Role][]Permission{
 		TriggersCallsGet,
 		AssetsObjectsList, AssetsObjectsGet,
 		VariablesList, VariablesGet,
+		IAMRolesList, IAMRolesGet,
 	},
 }
 

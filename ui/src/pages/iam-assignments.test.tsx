@@ -32,7 +32,7 @@ afterEach(() => {
 
 test("a federation identifier is shown when its display name is unavailable", async () => {
   const calls = server({
-    "GET /api/v1/auth/me": { permissions: ["iam.bindings.list"] },
+    "GET /api/v1/auth/me": { permissions: ["iam.bindings.list", "iam.roles.list"] },
     "GET /api/v1/iam/bindings": [{
       principal: "fed:constructor:subject:org/project:main",
       kind: "federation",
@@ -75,7 +75,7 @@ function server(routes: Record<string, unknown> = {}): Call[] {
         (method === "GET" && url.pathname === "/api/v1/iam/roles"
           ? rolesFixture
           : url.pathname === "/api/v1/auth/me"
-            ? { permissions: ["iam.bindings.list", "iam.bindings.update", "federations.list"] }
+            ? { permissions: ["iam.bindings.list", "iam.bindings.update", "federations.list", "iam.roles.list"] }
             : undefined);
       return new Response(
         JSON.stringify(
@@ -292,6 +292,10 @@ test("the role assignment filters narrow the list by principal and role, and res
   ];
   const fetch = vi.fn(async (path: string) => {
     const url = new URL(path, "http://localhost");
+    if (url.pathname === "/api/v1/auth/me")
+      return new Response(
+        JSON.stringify({ permissions: ["iam.bindings.list", "iam.roles.list"] }),
+      );
     if (url.pathname === "/api/v1/iam/roles")
       return new Response(JSON.stringify(rolesFixture));
     if (url.pathname !== "/api/v1/iam/bindings") return new Response("[]");
@@ -307,6 +311,12 @@ test("the role assignment filters narrow the list by principal and role, and res
   vi.stubGlobal("fetch", fetch);
   const client = draw();
   await screen.findByText("ana");
+  // Role filter values come from the role list, read once permissions are known.
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(([url]) => url === "/api/v1/iam/roles"),
+    ).toBe(true),
+  );
   fireEvent.change(screen.getByRole("combobox", { name: "Filter" }), {
     target: { value: "role:operator" },
   });
@@ -324,7 +334,7 @@ test("the role assignment filters narrow the list by principal and role, and res
 
 test("a binding reader sees roles without mutation controls", async () => {
   server({
-    "GET /api/v1/auth/me": { permissions: ["iam.bindings.list"] },
+    "GET /api/v1/auth/me": { permissions: ["iam.bindings.list", "iam.roles.list"] },
     "GET /api/v1/iam/bindings": [{ principal: "ana", kind: "user", roles: ["viewer"] }],
   });
   const client = draw();
