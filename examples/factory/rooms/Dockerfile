@@ -1,6 +1,6 @@
 # The Rooms deployer: follows the main branch of the rooms repository in Gitea,
 # builds each new commit and runs it on :8080. See deploy.sh.
-FROM node:24-bookworm-slim AS node
+FROM node:26-bookworm-slim AS node
 FROM golang:1.27-bookworm
 COPY --from=node /usr/local /usr/local
 RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates && \

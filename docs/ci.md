@@ -50,7 +50,7 @@ the copy recorded in `design-system/SOURCE`, so a change to them must come from
 Sienna. Sienna's own checks run in its repository.
 
 ordos production builds use the pinned Bookworm builder in `tools/build.Dockerfile`
-on Linux and Rust 1.98.1 on macOS. Cargo sources, native build outputs and model
+on Linux and Rust 1.100.1 on macOS. Cargo sources, native build outputs and model
 downloads are cached by their pinned inputs. Native integration tests execute on Linux amd64, Linux arm64 and macOS arm64.
 
 ## Contributor License Agreement

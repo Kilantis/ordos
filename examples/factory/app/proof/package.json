@@ -4,6 +4,6 @@
   "type": "module",
   "description": "Playwright proof scenarios; the version matches the browsers of the job image.",
   "dependencies": {
-    "playwright": "1.65.2"
+    "playwright": "1.66.1"
   }
 }

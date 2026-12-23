@@ -5,7 +5,7 @@ The job image of the factory example. Jobs run in it as the non-root user
 
 | Component | Version |
 | --- | --- |
-| Base: `mcr.microsoft.com/playwright` (Ubuntu 24.04, Node, Chromium, Firefox, WebKit) | v1.65.2-noble |
+| Base: `mcr.microsoft.com/playwright` (Ubuntu 24.04, Node, Chromium, Firefox, WebKit) | v1.66.1-noble |
 | Go | 1.27.4 |
 | opencode (`opencode-ai`) | 1.19.6 |
 | Claude Code (`@anthropic-ai/claude-code`) | 2.1.334 |

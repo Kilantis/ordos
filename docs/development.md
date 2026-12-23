@@ -7,14 +7,12 @@ changing domain boundaries or persistence contracts.
 
 ## Toolchain and layout
 
-The Go module is at the repository root and requires Go **1.26.10** or later in
+The Go module is at the repository root and requires Go **1.27.5** or later in
 [`go.mod`](../go.mod). The Linux builder uses the same patch version. With
 `GOTOOLCHAIN=auto` (the Go default), Go downloads the required toolchain when
-needed. If using Go 1.27, use **1.27.3** or later for the equivalent security
-fixes. Set `GOTOOLCHAIN=go1.26.10` to match the release builder during local
-validation. Repository scripts use Bash. Ordinary tests do not
-require a running Docker daemon or Kubernetes cluster; real-runtime probes and
-smoke tests do.
+needed. Set `GOTOOLCHAIN=go1.27.5` to match the release builder during local
+validation. Repository scripts use Bash. Ordinary tests do not require a running
+Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 
 | Path | Content |
 |---|---|

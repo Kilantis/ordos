@@ -63,10 +63,10 @@ impl Index {
             .vector(
                 "v",
                 EdgeVectorParams::builder(config.dimensions, Distance::Cosine)
-                    .on_disk(true)
+                    .memory(Memory::Cold)
                     .build(),
             )
-            .on_disk_payload(true)
+            .payload_memory(Memory::Cold)
             .hnsw_config(hnsw)
             .max_search_threads(config.threads)
             .optimizers(EdgeOptimizersConfig {
@@ -79,7 +79,7 @@ impl Index {
         let schema: PayloadFieldSchema =
             serde_json::from_value(json!({"type":"keyword", "memory":"cold"}))
                 .map_err(|e| e.to_string())?;
-        if !schema.is_on_disk() {
+        if !matches!(&schema, PayloadFieldSchema::FieldParams(params) if params.is_cold()) {
             return Err("disk-backed payload indexes are unavailable".into());
         }
         for field in ["scope", "key", "sourceName", "language"] {
