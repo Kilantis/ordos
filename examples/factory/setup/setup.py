@@ -50,6 +50,8 @@ GITEA = origin("GIT_URL", "http://git.localhost:3000")
 ROOMS = origin("APP_URL", "http://rooms.localhost:8080")
 ORDOS_PORT = os.environ.get("ORDOS_PORT") or "8444"
 BOARD_PORT = os.environ.get("BOARD_PORT") or "8443"
+FACTORY_PROJECT_ID = os.environ.get("FACTORY_PROJECT_ID") or "rooms"
+FACTORY_NETWORK = os.environ.get("FACTORY_NETWORK") or "ordos-factory"
 NATIVE_TLS = (os.environ.get("TLS") or "native") != "proxy"
 SCHEME = "https" if NATIVE_TLS else "http"
 # Addresses inside the Compose network.
@@ -171,14 +173,14 @@ listen: 0.0.0.0:{ORDOS_PORT}
 api-url: {ORDOS}
 # Job containers use the service name.
 worker-api-url: {ORDOS_INTERNAL}
-{tls}project-id: rooms
+{tls}project-id: {json.dumps(FACTORY_PROJECT_ID)}
 secrets-file: /run/factory/ordos.yaml
 store:
   disk:
     path: data/store
 driver:
   docker:
-    network: ordos-factory
+    network: {json.dumps(FACTORY_NETWORK)}
 """)
     extra = "https:\n  additional-hosts: [board]  # The name job containers use\n" if NATIVE_TLS else tls
     (SECRETS / "board/config.yaml").write_text(f"""# Written by the init service from .env; see the board's docs/configuration.md.

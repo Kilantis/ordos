@@ -33,6 +33,8 @@ services:
     environment:
       <<: *addresses
       FACTORY_PASSWORD: ${FACTORY_PASSWORD:-}
+      FACTORY_PROJECT_ID: ${FACTORY_PROJECT_ID:-rooms}
+      FACTORY_NETWORK: ${FACTORY_NETWORK:-ordos-factory}
     volumes:
       - secrets:/run/factory
       - ./setup/setup.py:/opt/factory/setup.py:ro
@@ -206,4 +208,4 @@ volumes:
 
 networks:
   factory:
-    name: ordos-factory
+    name: ${FACTORY_NETWORK:-ordos-factory}
