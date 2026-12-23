@@ -426,6 +426,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		return nil, err
 	}
 	s.api, err = api.New(api.Options{
+		ProfileRunList:      os.Getenv("ORDOS_PROFILE_RUN_LIST") == "1",
 		Guard:               guard,
 		Signer:              signer,
 		Authentication:      identities,

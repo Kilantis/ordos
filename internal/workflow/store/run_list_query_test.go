@@ -174,31 +174,67 @@ func TestStore_SearchRanksElementAndRunBeforeWorkflowAcrossPages(t *testing.T) {
 func TestStore_PipelineUsesCapturedStepsAndAllVisitEntries(t *testing.T) {
 	store := openStore(t, filepath.Join(t.TempDir(), "ordos.db"))
 	spec := workflowSpec("")
+	spec.Steps = append(spec.Steps, workflow.Step[job]{Name: "publish"})
 	if err := store.CreateWorkflow(t.Context(), "pipeline", spec); err != nil {
 		t.Fatal(err)
 	}
-	run := queuedRun("pipeline-run", "pipeline", "one", 0)
-	if err := store.CreateRun(t.Context(), run, spec); err != nil {
+	first := queuedRun("pipeline-first", "pipeline", "one", 0)
+	first.Status.StepEntry = 2
+	if err := store.CreateRun(t.Context(), first, spec); err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range []int{1, 3, 3} {
-		if err := store.AppendHistory(t.Context(), run.ID, workflow.HistoryEntry{At: began, Kind: workflow.HistoryKind("step-entered"), Step: spec.Steps[0].Name, StepEntry: entry}); err != nil {
+	spec.Steps = slices.Clone(spec.Steps)
+	slices.Reverse(spec.Steps)
+	second := queuedRun("pipeline-second", "pipeline", "two", 0)
+	if err := store.CreateRun(t.Context(), second, spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []struct {
+		run   string
+		kind  workflow.HistoryKind
+		step  string
+		entry int
+	}{
+		{first.ID, workflow.HistoryStepEntered, "compile", 3},
+		{first.ID, workflow.HistoryStepEntered, "compile", 1},
+		{first.ID, workflow.HistoryStepEntered, "compile", 3},
+		{first.ID, workflow.HistoryJobRunStarted, "publish", 4},
+		{second.ID, workflow.HistoryStepEntered, "compile", 7},
+		{second.ID, workflow.HistoryStepEntered, "publish", 5},
+	} {
+		if err := store.AppendHistory(t.Context(), event.run, workflow.HistoryEntry{
+			At: began, Kind: event.kind, Step: event.step, StepEntry: event.entry,
+		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	want := map[string][]workflow.RunStep{
+		first.ID: {
+			{Name: "compile", Visits: 3, Entries: []int{1, 2, 3}},
+			{Name: "publish", Entries: []int{}},
+		},
+		second.ID: {
+			{Name: "publish", Visits: 1, Entries: []int{5}},
+			{Name: "compile", Visits: 1, Entries: []int{7}},
+		},
 	}
 	page, err := store.ListRuns(t.Context(), workflow.RunQuery{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := page.Items[0].Pipeline
-	if len(got) != len(spec.Steps) || got[0].Name != spec.Steps[0].Name || got[0].Visits != 2 || !reflect.DeepEqual(got[0].Entries, []int{1, 3}) {
-		t.Fatalf("pipeline = %+v", got)
+	if len(page.Items) != len(want) {
+		t.Fatalf("page has %d runs, want %d", len(page.Items), len(want))
 	}
-	detail, err := store.GetRun(t.Context(), run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(detail.Pipeline, got) {
-		t.Fatalf("detail pipeline = %+v; list = %+v", detail.Pipeline, got)
+	for _, run := range page.Items {
+		if !reflect.DeepEqual(run.Pipeline, want[run.ID]) {
+			t.Errorf("run %s pipeline = %+v, want %+v", run.ID, run.Pipeline, want[run.ID])
+		}
+		detail, err := store.GetRun(t.Context(), run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(detail.Pipeline, run.Pipeline) {
+			t.Errorf("run %s detail pipeline = %+v; list = %+v", run.ID, detail.Pipeline, run.Pipeline)
+		}
 	}
 }

@@ -168,16 +168,52 @@ func (d *Database) Write(ctx context.Context, do func(*sql.Tx) error) error {
 // File databases use WAL so readers and writers can proceed concurrently;
 // Memory databases do not provide that concurrency guarantee.
 func (d *Database) Read(ctx context.Context, do func(*sql.Tx) error) error {
-	tx, err := d.reading.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	return d.read(ctx, nil, do)
+}
+
+// ReadTiming splits connection acquisition, transaction start and commit.
+type ReadTiming struct {
+	Acquire, Begin, Commit time.Duration
+}
+
+// ReadTimed runs Read and measures connection acquisition separately from SQLite's BeginTx.
+func (d *Database) ReadTimed(ctx context.Context, timing *ReadTiming, do func(*sql.Tx) error) error {
+	return d.read(ctx, timing, do)
+}
+
+func (d *Database) read(ctx context.Context, timing *ReadTiming, do func(*sql.Tx) error) error {
+	begin := d.reading.BeginTx
+	var started time.Time
+	if timing != nil {
+		started = time.Now()
+		connection, err := d.reading.Conn(ctx)
+		timing.Acquire = time.Since(started)
+		if err != nil {
+			return fmt.Errorf("reading the database %s: %w", d.path, err)
+		}
+		defer connection.Close()
+		begin = connection.BeginTx
+		started = time.Now()
+	}
+	tx, err := begin(ctx, &sql.TxOptions{ReadOnly: true})
+	if timing != nil {
+		timing.Begin = time.Since(started)
+	}
 	if err != nil {
 		return fmt.Errorf("reading the database %s: %w", d.path, err)
 	}
 	defer rollback(tx)
-
 	if err := do(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if timing != nil {
+		started = time.Now()
+	}
+	err = tx.Commit()
+	if timing != nil {
+		timing.Commit = time.Since(started)
+	}
+	if err != nil {
 		return fmt.Errorf("reading the database %s: %w", d.path, err)
 	}
 	return nil

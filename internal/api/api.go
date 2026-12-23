@@ -31,6 +31,8 @@ const userRoutes = "/api/v1"
 // Options supplies dependencies checked by New. Authentication supports an
 // external provider; Secrets, SigningKeys and Registries form an optional set.
 type Options struct {
+	// ProfileRunList logs timings for GET /runs on a diagnostic instance.
+	ProfileRunList bool
 	// Guard authorizes operators; Signer validates job tokens.
 	Guard  *access.Guard
 	Signer *access.Signer
@@ -239,6 +241,10 @@ func (s *Server) objectMetadataLimit() int64 {
 
 // ServeHTTP answers one request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.opts.ProfileRunList && r.Method == http.MethodGet && r.URL.Path == userRoutes+"/runs" {
+		s.serveProfiledRunList(w, r)
+		return
+	}
 	s.router.ServeHTTP(w, r)
 }
 

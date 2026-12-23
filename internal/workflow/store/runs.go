@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"code.kilantis.com/ordos/internal/runlistprofile"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -356,7 +357,10 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 	values = append(values, q.Limit+1)
 
 	var page workflow.Page[workflow.Run]
-	err = s.database.Read(ctx, func(tx *sql.Tx) error {
+	trace := runlistprofile.From(ctx)
+	readPage := func(tx *sql.Tx) error {
+		trace.Mark(runlistprofile.RunRows)
+		defer trace.Mark(runlistprofile.Untracked)
 		rows, err := tx.QueryContext(ctx, query, values...)
 		if err != nil {
 			return fmt.Errorf("reading the runs: %w", err)
@@ -365,8 +369,13 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 
 		page.Items = nil
 		var last int64
-		for rows.Next() {
+		for {
+			trace.Mark(runlistprofile.RunRows)
+			if !rows.Next() {
+				break
+			}
 			if len(page.Items) == q.Limit {
+				trace.Mark(runlistprofile.Untracked)
 				if q.Sort == "" {
 					page.Next = strconv.FormatInt(last, 10)
 				} else {
@@ -395,21 +404,28 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 				}
 				break
 			}
-			run, row, err := scanRunOfPage(rows)
+			run, row, err := scanRunOfPage(rows, trace)
 			if err != nil {
 				return err
 			}
 			page.Items = append(page.Items, run)
 			last = row
 		}
+		trace.Mark(runlistprofile.RunRows)
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("reading the runs: %w", err)
 		}
 		if err := rows.Close(); err != nil {
 			return err
 		}
+		trace.Mark(runlistprofile.Untracked)
 		return s.loadRunPipelines(ctx, tx, page.Items)
-	})
+	}
+	if trace == nil {
+		err = s.database.Read(ctx, readPage)
+	} else {
+		err = s.database.ReadTimed(ctx, &trace.Read, readPage)
+	}
 	if err != nil {
 		return workflow.Page[workflow.Run]{}, err
 	}
@@ -608,13 +624,15 @@ func (r *runRow) columns() []any {
 }
 
 // scanRunOfPage reads a run and its pagination row ID.
-func scanRunOfPage(rows *sql.Rows) (workflow.Run, int64, error) {
+func scanRunOfPage(rows *sql.Rows, trace *runlistprofile.Trace) (workflow.Run, int64, error) {
 	var rowID int64
 	var record runRow
 	if err := rows.Scan(append([]any{&rowID}, record.columns()...)...); err != nil {
 		return workflow.Run{}, 0, fmt.Errorf("reading a run: %w", err)
 	}
+	trace.Mark(runlistprofile.RunDecode)
 	run, err := makeRun(record)
+	trace.Mark(runlistprofile.Untracked)
 	return run, rowID, err
 }
 
@@ -750,42 +768,100 @@ func (s *Store[J]) DeleteReservedRun(ctx context.Context, runID string) error {
 	})
 }
 
-// loadRunPipelines reads one bounded page in a single query. Only step names and
-// entry identifiers leave the database; job declarations and attempts are not loaded.
+// loadRunPipelines loads captured steps and distinct history visits in two
+// reads of the same snapshot. The captured definition determines step order.
 func (s *Store[J]) loadRunPipelines(ctx context.Context, tx *sql.Tx, runs []workflow.Run) error {
 	if len(runs) == 0 {
 		return nil
 	}
 	ids := make([]any, len(runs))
-	indexes := make(map[string]int, len(runs))
+	byID := make(map[string]*workflow.Run, len(runs))
 	for i := range runs {
 		ids[i] = runs[i].ID
-		indexes[runs[i].ID] = i
+		byID[runs[i].ID] = &runs[i]
 	}
-	query := "SELECT r.id, json_extract(step.value, '$.Name'), (SELECT json_group_array(DISTINCT h.step_entry) FROM " + s.tables.runHistory + " h WHERE h.run = r.id AND h.step = json_extract(step.value, '$.Name') AND h.kind = 'step-entered') FROM " + s.tables.runs + " r, json_each(COALESCE(json_extract(r.workflow_spec, '$.Steps'), '[]')) step WHERE r.id IN (" + placeholders(len(ids)) + ") ORDER BY r.id, CAST(step.key AS INTEGER)"
-	rows, err := tx.QueryContext(ctx, query, ids...)
+	in := placeholders(len(ids))
+	trace := runlistprofile.From(ctx)
+	trace.Mark(runlistprofile.PipelineRows)
+	defer trace.Mark(runlistprofile.Untracked)
+
+	captured, err := tx.QueryContext(ctx, "SELECT id, workflow_spec FROM "+s.tables.runs+" WHERE id IN ("+in+")", ids...)
 	if err != nil {
-		return fmt.Errorf("reading run pipelines: %w", err)
+		return fmt.Errorf("reading captured workflows for run pipelines: %w", err)
 	}
-	defer rows.Close()
-	for rows.Next() {
+	defer captured.Close()
+	for {
+		trace.Mark(runlistprofile.PipelineRows)
+		if !captured.Next() {
+			break
+		}
 		var id string
-		var step workflow.RunStep
-		var entries string
-		if err := rows.Scan(&id, &step.Name, &entries); err != nil {
-			return err
+		var data []byte
+		if err := captured.Scan(&id, &data); err != nil {
+			return fmt.Errorf("reading captured workflow: %w", err)
 		}
-		run := &runs[indexes[id]]
-		if err := json.Unmarshal([]byte(entries), &step.Entries); err != nil {
-			return fmt.Errorf("reading step entries: %w", err)
+		trace.Mark(runlistprofile.PipelineAssemble)
+		var definition struct {
+			Steps []struct{ Name string }
 		}
-		// The current entry can be visible just before its diagnostic history event.
-		if run.Status.Step == step.Name && run.Status.StepEntry > 0 && !slices.Contains(step.Entries, run.Status.StepEntry) {
-			step.Entries = append(step.Entries, run.Status.StepEntry)
+		if err := json.Unmarshal(data, &definition); err != nil {
+			return fmt.Errorf("decoding captured steps for run %s: %w", id, err)
 		}
-		slices.Sort(step.Entries)
-		step.Visits = len(step.Entries)
-		run.Pipeline = append(run.Pipeline, step)
+		run := byID[id]
+		for _, step := range definition.Steps {
+			run.Pipeline = append(run.Pipeline, workflow.RunStep{Name: step.Name})
+		}
 	}
-	return rows.Err()
+	if err := captured.Err(); err != nil {
+		return fmt.Errorf("reading captured workflows for run pipelines: %w", err)
+	}
+	if err := captured.Close(); err != nil {
+		return fmt.Errorf("closing captured workflows for run pipelines: %w", err)
+	}
+
+	visits, err := tx.QueryContext(ctx,
+		"SELECT DISTINCT run, step, step_entry FROM "+s.tables.runHistory+
+			" WHERE run IN ("+in+") AND kind = 'step-entered' ORDER BY run, step, step_entry", ids...)
+	if err != nil {
+		return fmt.Errorf("reading run step entries: %w", err)
+	}
+	defer visits.Close()
+	type stepKey struct{ run, step string }
+	entries := make(map[stepKey][]int)
+	for {
+		trace.Mark(runlistprofile.PipelineRows)
+		if !visits.Next() {
+			break
+		}
+		var key stepKey
+		var entry int
+		if err := visits.Scan(&key.run, &key.step, &entry); err != nil {
+			return fmt.Errorf("reading a run step entry: %w", err)
+		}
+		trace.Mark(runlistprofile.PipelineAssemble)
+		entries[key] = append(entries[key], entry)
+	}
+	if err := visits.Err(); err != nil {
+		return fmt.Errorf("reading run step entries: %w", err)
+	}
+
+	trace.Mark(runlistprofile.PipelineAssemble)
+	for i := range runs {
+		run := &runs[i]
+		for j := range run.Pipeline {
+			step := &run.Pipeline[j]
+			recorded := entries[stepKey{run: run.ID, step: step.Name}]
+			if recorded == nil {
+				recorded = []int{}
+			}
+			// The current entry can be visible just before its diagnostic history event.
+			if run.Status.Step == step.Name && run.Status.StepEntry > 0 && !slices.Contains(recorded, run.Status.StepEntry) {
+				recorded = append(slices.Clone(recorded), run.Status.StepEntry)
+				slices.Sort(recorded)
+			}
+			step.Entries = recorded
+			step.Visits = len(recorded)
+		}
+	}
+	return nil
 }
