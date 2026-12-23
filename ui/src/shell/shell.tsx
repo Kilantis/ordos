@@ -68,7 +68,7 @@ function AccountMenu(): ReactElement {
     }
     cache.clear();
     clearPagePositions();
-    window.location.assign("/sign-in");
+    window.location.assign(result.value || "/sign-in");
   }
   return (
     <div className="ds-account-controls">

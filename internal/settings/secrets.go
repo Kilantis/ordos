@@ -7,6 +7,7 @@ import (
 )
 
 type secrets struct {
+	oidcSecret      string
 	initialPassword string
 	masterKey       []byte
 	accessKey       string
@@ -21,7 +22,8 @@ func readSecrets(text []byte) (secrets, []Fault) {
 	if !ok {
 		return secrets{}, r.faults
 	}
-	fields := r.readFields(node, "", "a mapping of installation credentials", "master-key", "store", "initial-password")
+	fields := r.readFields(node, "", "a mapping of installation credentials", "master-key", "store", "initial-password", "oidc-client-secret")
+	credentials.oidcSecret = r.readValue(fields["oidc-client-secret"], "oidc-client-secret", false)
 	credentials.initialPassword = r.readValue(fields["initial-password"], "initial-password", false)
 	credentials.masterKey = r.readMasterKey(fields["master-key"])
 	if store := fields["store"]; !blank(store) {

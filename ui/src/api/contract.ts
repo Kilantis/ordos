@@ -1670,6 +1670,10 @@ export interface ObjectSearchBody {
   workflowId?: string;
 }
 
+export interface OidcStatusBody {
+  enabled: boolean;
+}
+
 export interface Outcome {
   failed?: string;
   status?: number;
@@ -3046,6 +3050,9 @@ export const operationPermissions = {
   "memories-reindex": "memories.reindex",
   "memories-revisions-get": "memories.revisions.get",
   "memories-search": "memories.search",
+  "oidc-callback": null,
+  "oidc-start": null,
+  "oidc-status": null,
   "open-element": "elements.open",
   "patch-definitions-draft": "definitions.drafts.update",
   "patch-principal-bindings": "iam.bindings.update",

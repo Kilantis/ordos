@@ -88,7 +88,8 @@ func (l *publicLimits) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		source := sourceAddress(r.RemoteAddr)
 		retry := 0
-		if r.Method == http.MethodPost && (r.URL.Path == userRoutes+"/auth/login" || (strings.HasPrefix(r.URL.Path, userRoutes+"/auth/cli/") && r.URL.Path != userRoutes+"/auth/cli/refresh")) && !l.allowLogin(source) {
+		login := r.Method == http.MethodPost && (r.URL.Path == userRoutes+"/auth/login" || (strings.HasPrefix(r.URL.Path, userRoutes+"/auth/cli/") && r.URL.Path != userRoutes+"/auth/cli/refresh"))
+		if (login || r.Method == http.MethodGet && r.URL.Path == userRoutes+"/auth/oidc/start") && !l.allowLogin(source) {
 			retry = 5
 		}
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, userRoutes+"/workers/") {

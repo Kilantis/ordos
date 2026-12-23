@@ -26,12 +26,13 @@ One `docker compose up -d` starts everything:
 | Service | Role |
 |---|---|
 | `ordos` | Runs the workflows. Built from this checkout. Starts jobs on the host's Docker. |
+| `identity` | ordos-identity provides browser sign-in to ordos and the board over OpenID Connect. |
 | `board` | ordos-board: intents, their states, comments, proofs and Brainstorming topics. Built from source. |
 | `gitea` | The Git server: repository `factory/rooms`, pull requests and their comments. |
 | `rooms` | Follows `main` in Gitea, builds each new commit and runs it. |
 | `postgres` | Rooms's database. |
 | `worker` | Builds the job image `ordos-factory-worker:1` (see [`worker/`](worker/)), then exits. |
-| `init` | Generates the master key and stores the password on first start, and writes the ordos and board configurations from `.env`. |
+| `init` | Generates the master key and stores the password on first start, and writes the ordos, identity and board configurations from `.env`. |
 | `setup` | Configures ordos, the board and Gitea, and deploys the workflows in [`definitions/`](definitions/). It runs at every `up` and changes only what differs. |
 
 ## Prerequisites
@@ -43,10 +44,12 @@ One `docker compose up -d` starts everything:
   0.30 US dollars with the default models.
 - 8 GB of RAM for Docker (12 GB is comfortable), 4 CPUs, and 25 GB of free disk:
   the job image is about 6 GB, and the first build compiles ordos and the board.
-- Network access for the first build: it fetches ordos-board's source from
-  `ORDOS_BOARD_SOURCE` (by default <https://github.com/Kilantis/ordos-board>),
-  and packages from npm, the Go module proxy, crates.io and Docker Hub.
-- Free ports on 127.0.0.1: 8443, 8444, 3000 and 8080. To use others, see
+- Checkouts of `ordos-identity` and an OIDC-capable `ordos-board` next to
+  `ordos`. For other locations, set `ORDOS_IDENTITY_SOURCE` and
+  `ORDOS_BOARD_SOURCE` in `.env` to checkout paths or Git URLs.
+- Network access for the first build to download packages from npm,
+  the Go module proxy, crates.io and Docker Hub.
+- Free ports on 127.0.0.1: 8443, 8444, 9443, 3000 and 8080. To use others, see
   [Addresses and ports](#addresses-and-ports).
 
 ## Start
@@ -64,12 +67,13 @@ ends with the addresses and the password:
 ```text
 The factory is ready.
 
-  ordos-board  https://board.localhost:8443   sign in as alice, ben or admin
-  ordos        https://ordos.localhost:8444   sign in as admin
+  ordos-board  https://board.localhost:8443   OpenID Connect for alice or ben, local admin
+  ordos        https://ordos.localhost:8444   OpenID Connect for alice or clara, local admin
+  identity     https://identity.localhost:9443/.well-known/openid-configuration
   Gitea        http://git.localhost:3000    sign in as alice, ben or gitea-admin; ...
   Rooms        http://rooms.localhost:8080   deployed from main within a few minutes; ...
 
-  ordos, board and Gitea password: demo12345678
+  ordos, identity, board and Gitea password: demo12345678
   Rooms demonstration password: demo12345678
 ```
 
@@ -78,13 +82,58 @@ need no DNS or hosts file. The default password is `demo12345678`.
 `FACTORY_PASSWORD` changes the setup-created accounts on first start, but not
 Rooms's public demonstration accounts; see [Accounts](#accounts).
 
-ordos and the board serve HTTPS with certificates from their own certificate
+ordos, identity and the board serve HTTPS with certificates from their own certificate
 authorities. Accept the browser warning, or import their CA certificates as
 trusted authorities:
 
 ```sh
 curl -k https://ordos.localhost:8444/api/v1/ca >ordos-ca.pem
 curl -k https://board.localhost:8443/api/v1/ca >board-ca.pem
+docker compose cp ordos:/run/factory/identity-ca.pem ./identity-ca.pem
+```
+
+### Sign in with OpenID Connect
+
+Wait for `setup` to finish and check the identity certificate using the
+[discovery document](https://identity.localhost:9443/.well-known/openid-configuration).
+Open [ordos](https://ordos.localhost:8444/sign-in) or
+[ordos-board](https://board.localhost:8443/sign-in), choose **Sign in with
+OpenID Connect** and use the factory password. Test each row in a fresh
+private browser session. Start with an allowed application and then choose
+OpenID Connect in the other one in the same browser.
+
+| Identity | ordos account and role | Board account and role |
+| --- | --- | --- |
+| `alice` | `oidc-alice` · viewer | `alice` · editor |
+| `ben` | Access denied | `ben` · editor |
+| `clara` | `oidc-clara` · viewer | Access denied |
+
+Alice signs in once. For Ben and Clara the second application refuses to
+open a session. Choose OpenID Connect again after a refusal to enter another
+account.
+
+To test logout, sign out in the application and confirm **Sign out** on
+Identity. The browser returns to that application's `/sign-in` page.
+Choose OpenID Connect again and check that Identity asks for credentials.
+Even if the confirmation is interrupted, the application requests fresh
+authentication on the next attempt in that browser. Other applications
+keep their existing local sessions. Local password logout stays local.
+
+Each application maps selected subjects to existing local users and manages
+its own groups and roles. Reserve the listed IDs for the demo. Local board
+passwords still work for Alice and Ben. Both administrators sign in locally.
+The provider has separate client secrets and exact callbacks at `ORDOS_URL`
+and `BOARD_URL` followed by `/api/v1/auth/oidc/callback`. The signing key
+persists in `identity-data`. Restarting identity clears its in-memory sessions.
+
+For an existing factory, check the source paths in `.env` and run
+`docker compose up -d --build` with the existing volumes. The identity
+endpoint is loopback-only even when other services use a reverse proxy.
+Use a browser on the Docker host. After changing `ORDOS_URL`, `BOARD_URL`
+or `IDENTITY_PORT`, reload the generated configurations with
+
+```sh
+docker compose up -d --force-recreate init identity ordos board
 ```
 
 ### Accounts
@@ -93,12 +142,13 @@ curl -k https://board.localhost:8443/api/v1/ca >board-ca.pem
 |---|---|---|
 | ordos-board | `alice`, `ben` | Editors: write intents, move them, comment, brainstorm. |
 | ordos-board | `admin` | Administrator: process, webhooks, accounts. |
+| ordos via ordos-identity | `alice`, `clara` | Viewers through `oidc-alice` and `oidc-clara`. |
 | ordos | `admin` | Operator: runs, logs, definitions, knowledge and memory. |
 | Gitea | `alice`, `ben` | Write access to `factory/rooms`: review and comment pull requests. |
 | Gitea | `gitea-admin` | Administrator. The factory itself works as `factory`. |
 | Rooms | `alice`, `ben`, `chloe` (employees), `sam` (facilities) | The demonstration accounts of the app; the password is in [`app/AGENTS.md`](app/AGENTS.md). |
 
-The setup-created ordos, board and Gitea accounts use `FACTORY_PASSWORD`, or
+The local admins, identity, board and Gitea demo users use `FACTORY_PASSWORD`, or
 `demo12345678` by default. Rooms keeps its fixed demonstration password
 `demo12345678`; `FACTORY_PASSWORD` does not change it. Rooms also exposes the
 demonstration credentials and reset endpoint without authentication. Keep the
@@ -288,10 +338,11 @@ of other models under **Model prices**.
 | `APP_URL` | `http://rooms.localhost:8080` | Links to Rooms. |
 | `BIND_ADDRESS` | `127.0.0.1` | The host address the ports are published on. |
 | `ORDOS_PORT`, `BOARD_PORT` | `8444`, `8443` | The ports ordos and the board listen on, in their containers and on the host. |
+| `IDENTITY_PORT` | `9443` | HTTPS port on `identity.localhost` inside Compose and on the host loopback interface. |
 | `GIT_PORT`, `APP_PORT` | `3000`, `8080` | The host ports of Gitea and Rooms. |
 | `TLS` | `native` | `native`: ordos and the board serve HTTPS with their own certificate authorities. `proxy`: they serve HTTP behind a reverse proxy. |
 
-Inside the Compose network, `ordos.localhost`, `board.localhost`,
+Inside the Compose network, `ordos.localhost`, `identity.localhost`, `board.localhost`,
 `git.localhost` and `rooms.localhost` are aliases of the services, so the
 default addresses work for the servers too. In job containers, curl and git
 resolve every `*.localhost` name to the container itself; jobs therefore call

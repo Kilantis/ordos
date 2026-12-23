@@ -16,6 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/oidcclient"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -40,6 +41,7 @@ type Options struct {
 	// normally uses Authentication for sessions and service-account access.
 	Authenticator  Authenticator
 	Authentication Authentication
+	OIDC           *oidcclient.Client
 	CLIAccess      CLIAccess
 	// Roles resolves a caller's fresh permissions (builtin union custom role
 	// grants) and manages custom roles. Required whenever Authentication is

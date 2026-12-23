@@ -59,7 +59,7 @@ interface RequestOptions {
   body?: unknown;
   rawBody?: Blob;
   createOnly?: boolean;
-  responseFormat?: "json" | "text" | "bytes" | "none";
+  responseFormat?: "json" | "text" | "bytes" | "none" | "location";
   signal?: AbortSignal;
 }
 
@@ -134,6 +134,8 @@ async function readResponse<T>(
   format?: RequestOptions["responseFormat"],
 ): Promise<ApiResult<T>> {
   if (!response.ok) return { ok: false, error: await readError(response) };
+  if (format === "location")
+    return { ok: true, value: response.headers.get("Location") as T };
   if (format === "none" || response.status === 204)
     return { ok: true, value: undefined as T };
   try {

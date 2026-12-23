@@ -131,6 +131,31 @@ credential file like a password.
 Use `--credentials FILE` or `ORDOS_CREDENTIALS` with `ordos`; it obtains short-lived
 access tokens automatically. See [operations](operations.md).
 
+### Browser sign-in with OpenID Connect
+
+[Configure a single issuer](configuration.md#openid-connect-sign-in) to offer
+OpenID Connect alongside local password login. The server requests only
+`openid`. It validates the ID token and opens a normal browser session for
+the enabled user mapped to its issuer and subject. All permissions come
+from ordos. No account is created. Keep authorization codes and callback
+query strings out of proxy logs.
+
+A separate five-minute browser cookie binds the return to a single in-memory
+transaction. Start and callback must reach the same process. Restarting it
+or starting a second login in that browser requires restarting the first flow.
+
+Browser logout revokes the local session first. For OIDC sign-in the browser
+then visits the provider's advertised `end_session_endpoint`, when available.
+The client sends its ID and registered return URI and retains no ID token.
+Confirm logout at the provider to end SSO. A host-only cookie requests
+`prompt=login` on the next OIDC attempt even if confirmation was interrupted.
+Other applications keep their own sessions.
+
+Removing a mapping
+or disabling the external identity prevents new sign-ins through that identity.
+Existing ordos sessions and CLI credentials remain independent. To withdraw
+access, disable the local account and revoke its sessions in ordos too.
+
 ### Roles and permissions
 
 Permissions are project-wide. They do not isolate individual workflows or

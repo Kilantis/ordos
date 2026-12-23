@@ -13,6 +13,7 @@ ignore (
 
 require (
 	github.com/containerd/errdefs v1.0.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/expr-lang/expr v1.18.2
 	github.com/go-chi/chi/v5 v5.5.0
@@ -28,6 +29,7 @@ require (
 	github.com/yalue/onnxruntime_go v1.38.0
 	go.etcd.io/bbolt v1.5.1
 	golang.org/x/crypto v0.62.0
+	golang.org/x/oauth2 v0.36.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0

@@ -1248,9 +1248,9 @@ export async function signIn(
   return { ok: true, value: answer.value.session };
 }
 
-export async function signOut(): Promise<ApiResult<void>> {
-  const result = await mutate<void>("POST", "/auth/logout", {
-    responseFormat: "none",
+export async function signOut(): Promise<ApiResult<string | null>> {
+  const result = await mutate<string | null>("POST", "/auth/logout", {
+    responseFormat: "location",
   });
   if (result.ok) clearCsrfToken();
   return result;

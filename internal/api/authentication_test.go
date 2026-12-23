@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
@@ -189,5 +190,41 @@ func TestAuthenticationServiceJWTAndKeyRevocation(t *testing.T) {
 	response = authRequest(t, server, http.MethodGet, "/runs", "", serviceHeaders)
 	if response.Code != 403 {
 		t.Fatalf("revoked key access=%d %s", response.Code, response.Body)
+	}
+}
+
+func TestOIDCSessionRequiresActiveUser(t *testing.T) {
+	server, store := authenticationAPI(t)
+	if response := authRequest(t, server, http.MethodGet, "/auth/oidc", "", nil); response.Code != 200 || !strings.Contains(response.Body.String(), `"enabled":false`) {
+		t.Fatal(response.Body.String())
+	}
+	if _, err := store.LoginOIDC(t.Context(), "missing", time.Now()); err == nil {
+		t.Fatal("accepted unknown user")
+	}
+	user := access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{access.RoleOperator}}
+	if err := store.SaveIdentity(t.Context(), user, "correct horse battery", true); err != nil {
+		t.Fatal(err)
+	}
+	login, err := store.LoginOIDC(t.Context(), user.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caller, err := store.Authenticate(t.Context(), login.Token, login.CSRF, true, true, time.Now()); err != nil || caller.ID != "alice" {
+		t.Fatalf("OIDC session: %v", err)
+	}
+	user.ID = "disabled"
+	if err := store.CreateIdentity(t.Context(), user, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LoginOIDC(t.Context(), user.ID, time.Now()); err == nil {
+		t.Fatal("accepted disabled user")
+	}
+}
+
+func TestOIDCCallbackAcceptsProviderExtensionsWithoutCreatingSession(t *testing.T) {
+	server, _ := authenticationAPI(t)
+	response := authRequest(t, server, http.MethodGet, "/auth/oidc/callback?session_state=provider-value&state=unknown&code=unused", "", nil)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/sign-in?oidc=failed" || len(response.Result().Cookies()) != 0 {
+		t.Fatalf("unexpected callback response: %d %v", response.Code, response.Header())
 	}
 }

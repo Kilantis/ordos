@@ -39,6 +39,7 @@ import (
 	memorystore "code.kilantis.com/ordos/internal/memories/store"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
+	"code.kilantis.com/ordos/internal/oidcclient"
 	"code.kilantis.com/ordos/internal/pages"
 	"code.kilantis.com/ordos/internal/reporting"
 	repositoryhooks "code.kilantis.com/ordos/internal/repository/hooks"
@@ -425,7 +426,13 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		s.close()
 		return nil, err
 	}
+	oidcLogin, err := oidcclient.New(config.OIDC, config.APIURL)
+	if err != nil {
+		s.close()
+		return nil, err
+	}
 	s.api, err = api.New(api.Options{
+		OIDC:                oidcLogin,
 		ProfileRunList:      os.Getenv("ORDOS_PROFILE_RUN_LIST") == "1",
 		Guard:               guard,
 		Signer:              signer,

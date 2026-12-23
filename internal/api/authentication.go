@@ -28,6 +28,7 @@ type Authentication interface {
 	ListKeys(context.Context, string, string, int) ([]access.ServiceKey, error)
 	GetKey(context.Context, string, string) (access.ServiceKey, error)
 	DeleteKey(context.Context, string, string) error
+	LoginOIDC(context.Context, string, time.Time) (access.Login, error)
 	Login(context.Context, string, string, time.Time) (access.Login, error)
 	Exchange(context.Context, string, string, time.Time) (access.Login, error)
 	Authenticate(context.Context, string, string, bool, bool, time.Time) (access.Caller, error)
@@ -54,13 +55,14 @@ type loginInput struct {
 	}
 }
 type sessionOutput struct {
-	Cookie       string `header:"Set-Cookie"`
-	CacheControl string `header:"Cache-Control"`
+	Cookies      []string `header:"Set-Cookie"`
+	CacheControl string   `header:"Cache-Control"`
 	Body         access.Login
 }
 type logoutOutput struct {
-	Cookie       string `header:"Set-Cookie"`
-	CacheControl string `header:"Cache-Control"`
+	Location     string   `header:"Location"`
+	Cookies      []string `header:"Set-Cookie"`
+	CacheControl string   `header:"Cache-Control"`
 }
 type exchangeInput struct {
 	Body struct {
@@ -144,6 +146,7 @@ type sessionsOutput struct{ Body []access.Session }
 
 func (s *Server) mountAuthentication() {
 	public := huma.NewGroup(s.api, userRoutes)
+	s.mountOIDC(public)
 	mountOpen(public, huma.Operation{OperationID: "login", Method: http.MethodPost, Path: "/auth/login", MaxBodyBytes: 4096, Errors: refusals}, s.login)
 	mountOpen(public, huma.Operation{OperationID: "exchange-service-assertion", Method: http.MethodPost, Path: "/auth/token", MaxBodyBytes: 16384, Errors: refusals}, s.exchangeService)
 	mountOpen(public, huma.Operation{
@@ -319,11 +322,15 @@ func (s *Server) login(ctx context.Context, in *loginInput) (*sessionOutput, err
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
-	return sessionResponse(login), nil
+	out := sessionResponse(login)
+	if s.opts.OIDC != nil {
+		out.Cookies = append(out.Cookies, oidcMode(""))
+	}
+	return out, nil
 }
 func sessionResponse(login access.Login) *sessionOutput {
 	cookie := (&http.Cookie{Name: sessionCookie, Value: login.Token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: login.Session.Expires}).String()
-	return &sessionOutput{Cookie: cookie, CacheControl: "no-store", Body: login}
+	return &sessionOutput{Cookies: []string{cookie}, CacheControl: "no-store", Body: login}
 }
 func (s *Server) renewSession(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
 	caller, _ := CallerOf(ctx)
@@ -336,7 +343,7 @@ func (s *Server) renewSession(ctx context.Context, _ *struct{}) (*sessionOutput,
 	}
 	return sessionResponse(login), nil
 }
-func (s *Server) logout(ctx context.Context, _ *struct{}) (*logoutOutput, error) {
+func (s *Server) logout(ctx context.Context, in *logoutInput) (*logoutOutput, error) {
 	caller, _ := CallerOf(ctx)
 	if caller.Proof != access.BySession {
 		return nil, Refuse(Forbidden, "a browser session is required")
@@ -344,7 +351,12 @@ func (s *Server) logout(ctx context.Context, _ *struct{}) (*logoutOutput, error)
 	if err := s.opts.Authentication.RevokeSession(ctx, caller.Session, caller.ID); err != nil {
 		return nil, s.authError(ctx, err)
 	}
-	return &logoutOutput{Cookie: (&http.Cookie{Name: sessionCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1}).String(), CacheControl: "no-store"}, nil
+	out := &logoutOutput{Cookies: []string{(&http.Cookie{Name: sessionCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1}).String()}, CacheControl: "no-store"}
+	if in.Mode == "active" && s.opts.OIDC != nil {
+		out.Cookies = append(out.Cookies, oidcMode("reauth"))
+		out.Location = s.opts.OIDC.LogoutURL(ctx)
+	}
+	return out, nil
 }
 func (s *Server) exchangeService(ctx context.Context, in *exchangeInput) (*exchangeOutput, error) {
 	login, err := s.opts.Authentication.Exchange(ctx, in.Body.Assertion, s.opts.APIURL, s.opts.Now())

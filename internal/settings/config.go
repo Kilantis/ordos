@@ -10,6 +10,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
+	"code.kilantis.com/ordos/internal/oidcclient"
 	"code.kilantis.com/ordos/internal/runner"
 	"gopkg.in/yaml.v3"
 )
@@ -31,7 +32,7 @@ func readConfig(text []byte) (Settings, []Fault) {
 		return Settings{}, r.faults
 	}
 	fields := r.readFields(node, "", "a mapping of server settings",
-		"listen", "api-url", "worker-api-url", "https", "ignore-certificate", "project-id", "database", "store", "driver", "data-directory", "secrets-file", "initial-admin", "knowledge", "memory", "embedding")
+		"listen", "api-url", "worker-api-url", "https", "ignore-certificate", "project-id", "database", "store", "driver", "data-directory", "secrets-file", "initial-admin", "knowledge", "memory", "embedding", "oidc")
 
 	settings.DataDirectory = r.readText(fields["data-directory"], "data-directory", "a directory path")
 	if settings.DataDirectory == "" {
@@ -51,6 +52,7 @@ func readConfig(text []byte) (Settings, []Fault) {
 
 	settings.Listen = r.readListen(fields["listen"])
 	settings.APIURL = r.readAPIURL(fields["api-url"])
+	settings.OIDC = r.readOIDC(fields["oidc"], settings.APIURL)
 	settings.WorkerAPIURL = r.readWorkerAPIURL(fields["worker-api-url"])
 	settings.TLS = r.readTLS(fields["https"])
 	if settings.TLS.Enabled {
@@ -280,4 +282,33 @@ func (r *configReader) readListen(node *yaml.Node) []string {
 		addresses = append(addresses, address)
 	}
 	return addresses
+}
+
+func (r *configReader) readOIDC(node *yaml.Node, origin string) *oidcclient.Config {
+	if blank(node) {
+		return nil
+	}
+	fields := r.readFields(node, "oidc", "OIDC settings", "issuer", "client-id", "ca-file", "users")
+	c := &oidcclient.Config{
+		Issuer:   r.required(fields["issuer"], "oidc.issuer", "an HTTPS issuer"),
+		ClientID: r.required(fields["client-id"], "oidc.client-id", "a client identifier"),
+		CAFile:   r.readText(fields["ca-file"], "oidc.ca-file", "a PEM file path"),
+		Users:    map[string]string{},
+	}
+	if !oidcclient.HTTPS(c.Issuer) {
+		r.refuse("oidc.issuer", "an HTTPS issuer without query or fragment", "invalid issuer")
+	}
+	if !strings.HasPrefix(origin, "https://") {
+		r.refuse("api-url", "an HTTPS origin for OIDC", "invalid origin")
+	}
+	for _, entry := range r.readEntries(fields["users"], "oidc.users", "a subject to user mapping") {
+		if entry.name == "" {
+			r.refuse("oidc.users", "a nonempty subject", "empty subject")
+		}
+		c.Users[entry.name] = r.required(entry.value, entry.where, "a local user ID")
+	}
+	if len(c.Users) == 0 {
+		r.refuse("oidc.users", "at least one subject to user mapping", "no users")
+	}
+	return c
 }

@@ -1,4 +1,4 @@
-# The factory example: ordos, ordos-board, Gitea and the Rooms app it develops.
+# The factory example: ordos, ordos-identity, ordos-board, Gitea and the Rooms app it develops.
 # Start with: cp .env.example .env (add your OpenRouter key), then docker compose up -d.
 # See README.md.
 name: ordos-factory
@@ -11,6 +11,7 @@ x-addresses: &addresses
   APP_URL: ${APP_URL:-http://rooms.localhost:8080}
   ORDOS_PORT: ${ORDOS_PORT:-8444}
   BOARD_PORT: ${BOARD_PORT:-8443}
+  IDENTITY_PORT: ${IDENTITY_PORT:-9443}
   TLS: ${TLS:-native}
 
 x-trust: &trust
@@ -37,6 +38,7 @@ services:
       FACTORY_NETWORK: ${FACTORY_NETWORK:-ordos-factory}
     volumes:
       - secrets:/run/factory
+      - identity-data:/data/identity
       - ./setup/setup.py:/opt/factory/setup.py:ro
 
   ordos:
@@ -66,11 +68,34 @@ services:
       factory:
         aliases: [ordos.localhost]
 
+  identity:
+    build:
+      context: ${ORDOS_IDENTITY_SOURCE:-../../../ordos-identity}
+    image: ordos-factory-identity
+    restart: unless-stopped
+    depends_on:
+      init: {condition: service_completed_successfully}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:${IDENTITY_PORT:-9443}:${IDENTITY_PORT:-9443}"
+    volumes:
+      - identity-data:/data
+      - type: volume
+        source: secrets
+        target: /config
+        read_only: true
+        volume: {subpath: identity}
+    networks:
+      factory:
+        aliases: [identity.localhost]
+
   board:
     build:
       context: board
       additional_contexts:
-        source: ${ORDOS_BOARD_SOURCE:-https://github.com/Kilantis/ordos-board.git#main}
+        source: ${ORDOS_BOARD_SOURCE:-../../../ordos-board}
     image: ordos-factory-board
     restart: unless-stopped
     stop_grace_period: 30s
@@ -180,6 +205,7 @@ services:
     command: ["setup"]
     depends_on:
       ordos: {condition: service_started}
+      identity: {condition: service_started}
       board: {condition: service_started}
       gitea: {condition: service_healthy}
       worker: {condition: service_completed_successfully}
@@ -201,6 +227,7 @@ volumes:
   secrets:
   trust:
   ordos-data:
+  identity-data:
   board-data:
   gitea-data:
   postgres-data:

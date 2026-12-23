@@ -569,3 +569,22 @@ func requireRow(result sql.Result, err error) error {
 	}
 	return nil
 }
+
+// LoginOIDC opens a session for an explicitly mapped, verified external identity.
+func (s *Store) LoginOIDC(ctx context.Context, id string, now time.Time) (Login, error) {
+	login := newLogin(id, true, now, 12*time.Hour)
+	err := s.database.Write(ctx, func(tx *sql.Tx) error {
+		var active bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.identities+" WHERE id=? AND kind='user' AND enabled=1)", id).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return access.ErrCredentials
+		}
+		return s.saveLogin(ctx, tx, login, "")
+	})
+	if err != nil {
+		return Login{}, err
+	}
+	return login, nil
+}

@@ -2,7 +2,7 @@
 """Prepare and configure the factory example. Safe to repeat.
 
   init    generate the ordos master key and store the account password, once, and
-          write the ordos and board configurations from the environment
+          write the ordos, identity and board configurations from the environment
   setup   configure ordos, ordos-board and Gitea, deploy the definitions
 
 Environment (see .env.example): ORDOS_URL, BOARD_URL, GIT_URL and APP_URL are
@@ -13,11 +13,12 @@ terminates TLS). CLAUDE_CODE_OAUTH_TOKEN, when set, is the Claude account token
 Claude Code uses instead of OpenRouter.
 
 Files, in the secrets volume mounted at /run/factory:
-  setup/password            the password of every account the setup creates
+  setup/password            the shared demo password
   ordos/config.yaml         ordos's configuration
-  ordos/ordos.yaml          ordos's master key and initial administrator password
+  ordos/ordos.yaml          ordos's master key, initial password and OIDC secret
+  identity/identity.yaml    login accounts, client registration and key paths
   board/config.yaml         the board's configuration
-  board/board.yaml          the board's initial administrator password
+  board/board.yaml          the board's initial password and OIDC secret
   gitea/password            the Gitea administrator's password
   setup/*                   tokens and keys the setup creates
 """
@@ -60,6 +61,15 @@ BOARD_INTERNAL = f"{SCHEME}://board:{BOARD_PORT}"
 GITEA_INTERNAL = "http://gitea:3000"
 ROOMS_INTERNAL = "http://rooms:8080"
 
+IDENTITY_PORT = int(os.environ.get("IDENTITY_PORT") or "9443")
+ISSUER = f"https://identity.localhost:{IDENTITY_PORT}"
+OIDC_SUBJECTS = {
+    "alice": "c13287c7-c22e-4619-bf63-02b314616481",
+    "ben": "3815e01a-a494-4e8d-a103-68c85ce83d93",
+    "clara": "8b065385-f18e-40a4-b74c-9f2c14cbb640",
+}
+ORDOS_USERS = {"alice": "oidc-alice", "clara": "oidc-clara"}
+BOARD_USERS = {"alice": "alice", "ben": "ben"}
 SECRETS = Path("/run/factory")
 TRUST = Path("/run/factory-trust")
 STATE = SECRETS / "setup"
@@ -137,6 +147,80 @@ def write_private(path, text, owner=None):
 
 # --- init -------------------------------------------------------------------
 
+def identity_tls(directory):
+    """Issue a local server certificate and give only its public CA to the clients."""
+    ca = SECRETS / "ordos/identity-ca.pem"
+    certificate = directory / "identity.crt"
+    key = directory / "identity.key"
+    if ca.exists() and key.exists() and certificate.exists():
+        check = subprocess.run(["openssl", "x509", "-in", str(certificate), "-checkend",
+                                "86400", "-noout"], stdout=subprocess.DEVNULL)
+        if check.returncode == 0 and subprocess.run(
+                ["openssl", "verify", "-x509_strict", "-CAfile", str(ca), str(certificate)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return
+
+    # Discard the CA private key after issuing this single certificate.
+    with tempfile.TemporaryDirectory() as work:
+        def openssl(*args):
+            subprocess.run(["openssl", *args], cwd=work, check=True, stderr=subprocess.PIPE)
+
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "366",
+                "-subj", "/CN=Factory Identity CA", "-addext", "basicConstraints=critical,CA:TRUE",
+                "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                "-keyout", "ca.key", "-out", "ca.pem")
+        openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=identity.localhost",
+                "-addext", "subjectAltName=DNS:identity.localhost",
+                "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth",
+                "-keyout", "identity.key", "-out", "request.csr")
+        openssl("x509", "-req", "-in", "request.csr", "-copy_extensions", "copy",
+                "-CA", "ca.pem", "-CAkey", "ca.key", "-days", "365", "-out", "identity.crt")
+        write_private(key, (Path(work) / "identity.key").read_text(), owner=65532)
+        write_private(certificate, (Path(work) / "identity.crt").read_text(), owner=65532)
+        ca.write_bytes((Path(work) / "ca.pem").read_bytes())
+
+
+def configure_oidc(password):
+    """Register each application separately and keep the client secrets stable."""
+    os.chown("/data/identity", 65532, 65532)
+    directory = SECRETS / "identity"
+    directory.mkdir(exist_ok=True)
+    identity_tls(directory)
+    (SECRETS / "board/identity-ca.pem").write_bytes((SECRETS / "ordos/identity-ca.pem").read_bytes())
+    clients = []
+    for app, client_id, origin_url, filename in (
+        ("ordos", "ordos", ORDOS, "oidc-secret"),
+        ("board", "ordos-board", BOARD, "board-oidc-secret"),
+    ):
+        stored = STATE / filename
+        if not stored.exists():
+            write_private(stored, secrets.token_urlsafe(32) + "\n")
+        secret = read(stored)
+        credentials = SECRETS / app / f"{app}.yaml"
+        base = "".join(line for line in credentials.read_text().splitlines(keepends=True)
+                       if not line.startswith("oidc-client-secret:"))
+        write_private(credentials, base + f"oidc-client-secret: {json.dumps(secret)}\n")
+        clients.append({"id": client_id, "secret": secret,
+                        "redirect": origin_url + "/api/v1/auth/oidc/callback",
+                        "post_logout_redirect_uri": origin_url + "/sign-in"})
+    accounts = []
+    for username, subject in OIDC_SUBJECTS.items():
+        hashed = subprocess.check_output(
+            ["htpasswd", "-niBC", "12", username], input=password + "\n", text=True,
+        ).strip().split(":", 1)[1]
+        accounts.append({"sub": subject, "username": username, "bcrypt": hashed})
+    provider = {
+        "issuer": ISSUER,
+        "listen": f"0.0.0.0:{IDENTITY_PORT}",
+        "certificate": "/config/identity.crt",
+        "key": "/config/identity.key",
+        "signing_key": "/data/signing.pem",
+        "accounts": accounts,
+        "clients": clients,
+    }
+    write_private(directory / "identity.yaml", json.dumps(provider, indent=2) + "\n", owner=65532)
+
+
 def init():
     for name in ("setup", "ordos", "board", "gitea"):
         (SECRETS / name).mkdir(parents=True, exist_ok=True)
@@ -158,11 +242,21 @@ def init():
                       f"master-key: {key}\ninitial-password: {json.dumps(password)}\n")
     if not (SECRETS / "board/board.yaml").exists():
         write_private(SECRETS / "board/board.yaml", f"initial-password: {json.dumps(password)}\n")
+    configure_oidc(password)
     write_configurations()
     # Gitea runs as user 1000.
     write_private(SECRETS / "gitea/password", password + "\n", owner=1000)
     os.chown(SECRETS / "gitea", 1000, 1000)
     log("Secrets ready")
+
+
+def oidc_settings(client_id, users):
+    mapping = {OIDC_SUBJECTS[name]: account for name, account in users.items()}
+    return f"""oidc:
+  issuer: {ISSUER}
+  client-id: {client_id}
+  ca-file: /run/factory/identity-ca.pem
+  users: {json.dumps(mapping)}"""
 
 
 def write_configurations():
@@ -181,12 +275,14 @@ store:
 driver:
   docker:
     network: {json.dumps(FACTORY_NETWORK)}
+{oidc_settings("ordos", ORDOS_USERS)}
 """)
     extra = "https:\n  additional-hosts: [board]  # The name job containers use\n" if NATIVE_TLS else tls
     (SECRETS / "board/config.yaml").write_text(f"""# Written by the init service from .env; see the board's docs/configuration.md.
 listen: 0.0.0.0:{BOARD_PORT}
 api-url: {BOARD}
 {extra}secrets-file: /run/factory/board.yaml
+{oidc_settings("ordos-board", BOARD_USERS)}
 """)
 
 
@@ -290,6 +386,11 @@ def bind(client, principal, roles):
 # --- ordos ------------------------------------------------------------------
 
 def setup_ordos(ordos, board_ca):
+    for name, account in ORDOS_USERS.items():
+        path = f"/iam/users/{account}"
+        if ordos.call("GET", path, allow=(404,)) is None:
+            ordos.call("POST", path, {"name": f"{name.title()} (OIDC)", "password": secrets.token_urlsafe(32)})
+        bind(ordos, account, ["viewer"])
     role(ordos, "board-hook", [])
     # The board lists the intents' queued, running and paused runs on its Runs page.
     role(ordos, "board-reader", ["elements.list"])
@@ -481,7 +582,10 @@ def setup():
     # Jobs read the secret whether it is set or not; none selects OpenRouter.
     claude_token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() or "none"
 
-    log("Waiting for ordos and the board")
+    log("Waiting for ordos, identity and the board")
+    identity = Client(ISSUER, str(SECRETS / "ordos/identity-ca.pem"))
+    wait("ordos-identity", lambda: identity.call(
+        "GET", "/.well-known/openid-configuration").get("issuer") == ISSUER)
     wait("ordos", lambda: fetch_ca(ORDOS_INTERNAL) is not None)
     wait("ordos-board", lambda: fetch_ca(BOARD_INTERNAL) is not None)
     TRUST.mkdir(parents=True, exist_ok=True)
@@ -524,15 +628,16 @@ def setup():
     log(f"""
 The factory is ready.
 
-  ordos-board  {BOARD}   sign in as alice, ben or admin
-  ordos        {ORDOS}   sign in as admin
+  ordos-board  {BOARD}   OpenID Connect for alice or ben, local admin
+  ordos        {ORDOS}   OpenID Connect for alice or clara, local admin
+  identity     {ISSUER}/.well-known/openid-configuration
   Gitea        {GITEA}    sign in as alice, ben or {GITEA_ADMIN}; repository {GITEA}/{BOT}/{REPOSITORY}
   Rooms        {ROOMS}   deployed from main within a few minutes; accounts in AGENTS.md
 
-  ordos, board and Gitea password: {password}
+  ordos, identity, board and Gitea password: {password}
   Rooms demonstration password: {DEFAULT_PASSWORD}
 
-""" + ("""ordos and the board use their own certificate authorities: accept the browser
+""" + ("""ordos, identity and the board use their own certificate authorities: accept the browser
 warning, or trust their CA certificates (see README.md).""" if NATIVE_TLS else ""))
 
 

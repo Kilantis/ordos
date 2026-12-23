@@ -674,7 +674,7 @@ characters; details, notes and comments at most 500. An element holds at most
 | `GET /auth/me` | Read the caller's identity and resolved permissions. | *(authenticated)* |
 | `PUT /auth/password` | Change the caller's own password. | *(authenticated)* |
 | `POST /auth/renew` | Renew a browser session. | *(authenticated)* |
-| `POST /auth/logout` | Log out. | *(authenticated)* |
+| `POST /auth/logout` | Revoke the session. For OIDC, navigate the browser to the optional `Location` header on the 204 response. | *(authenticated)* |
 | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` | List/revoke the caller's own sessions. | *(authenticated)* |
 | `GET /iam/roles` | Return `name` and `builtin` for each role. | `iam.roles.list` |
 | `GET /iam/roles/{name}` | Read one role with its permissions. | `iam.roles.get` |
@@ -782,7 +782,10 @@ lists each route's filters, groupings, refusals and duration fields.
 | `GET /ca` | Generated root CA in PEM (404 if not applicable). |
 | `GET /workers/{arch}` | Worker binary download. |
 | `GET /iam/serviceAccounts/{publicId}/jwks.json` | One service account's public keys as a JWKS. |
-| `POST /auth/login` | Log in. |
+| `POST /auth/login` | Log in with a local password. |
+| `GET /auth/oidc` | Report whether OpenID Connect sign-in is configured. |
+| `GET /auth/oidc/start` | Start browser sign-in. Optional `next` preserves a local CLI approval URL. Use `prompt=login` to request fresh authentication. |
+| `GET /auth/oidc/callback` | Complete sign-in and redirect to the interface. |
 | `POST /auth/token` | Exchange a service-account assertion for an access JWT. |
 | `GET /.well-known/openid-configuration`, `/.well-known/jwks.json` | Workload identity discovery (outside `/api/v1`). |
 

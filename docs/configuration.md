@@ -51,6 +51,7 @@ zero can be written as `0`. Changing these files requires a restart.
 
 | `config.yaml` field | Default and purpose |
 |---|---|
+| `oidc` | Optional [OpenID Connect sign-in](#openid-connect-sign-in). |
 | `secrets-file` | `secrets.yaml`; credentials file, required even after initialization. |
 | `data-directory` | `data`; base for default database and disk store. |
 | `initial-admin` | `admin`; identifier created only on first initialization. |
@@ -264,6 +265,7 @@ set [`workdir`](formats.md#working-directory) to a writable path.
 |---|---|
 | `initial-password` | Required on an empty database and for `recover-admin`; 12–72 bytes. |
 | `master-key` | Required 32 random bytes encoded as base64. YAML `!!binary` is also accepted. |
+| `oidc-client-secret` | Client secret required when `oidc` is configured. |
 | `store.s3.access-key` | Required for S3. |
 | `store.s3.secret-key` | Required for S3. |
 
@@ -275,6 +277,40 @@ secret values.
 The initial account is created once from `initial-admin` and `initial-password`.
 Subsequent account management, named secrets and signing keys use the API.
 The initial password is never reapplied on restart and can be removed after setup. See [Security](security.md).
+
+### OpenID Connect sign-in
+
+To enable an additional browser sign-in method, register a confidential client
+with Authorization Code, PKCE S256 and client_secret_basic. Register the exact
+redirect URI formed by appending `/api/v1/auth/oidc/callback` to the HTTPS
+`api-url`. For example, with `api-url: https://ordos.example.net`, register
+`https://ordos.example.net/api/v1/auth/oidc/callback`. In Keycloak use the
+realm URL as the issuer and enable Standard flow and Client authentication.
+
+For [RP-Initiated Logout](https://openid.net/specs/openid-connect-rpinitiated-1_0.html),
+register the exact HTTPS `api-url` followed by `/sign-in` as a post-logout
+redirect URI. The provider must accept `client_id` without `id_token_hint`.
+
+Add this section to `config.yaml` and set `oidc-client-secret` in the secrets
+file. Restart ordos after changes.
+
+```yaml
+oidc:
+  issuer: https://login.example.net/realms/example
+  client-id: ordos
+  # ca-file: /etc/ordos/identity-ca.pem
+  users:
+    "71092449-a970-4d33-8140-46c941cb9c31": alice
+```
+
+Each key under `users` is the exact subject (`sub`) issued for this client.
+Each value names an existing local user. Verify the subject at the provider.
+Review all mappings before changing the issuer or reusing a local account ID.
+The optional PEM file replaces system roots for this client only. Discovery
+runs at first use. Provider endpoints must support HTTPS without redirects.
+
+Local password access remains available. See [session behavior](security.md#browser-sign-in-with-openid-connect)
+before disabling an account or revoking access.
 
 ## Dynamic settings
 

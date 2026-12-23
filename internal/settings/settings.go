@@ -10,6 +10,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
+	"code.kilantis.com/ordos/internal/oidcclient"
 )
 
 // Configuration files are read directly from the chosen working directory.
@@ -35,6 +36,7 @@ const (
 // Settings contains parsed installation configuration. Components validate their
 // backend-specific options and connectivity when opened.
 type Settings struct {
+	OIDC            *oidcclient.Config
 	DataDirectory   string
 	Knowledge       Index
 	Memory          Index
@@ -158,5 +160,11 @@ func read(config, secrets []byte) (Settings, error) {
 	}
 	settings.MasterKey = credentials.masterKey
 	settings.InitialPassword = credentials.initialPassword
+	if settings.OIDC != nil {
+		if credentials.oidcSecret == "" {
+			return Settings{}, fmt.Errorf("oidc-client-secret is required when oidc is configured")
+		}
+		settings.OIDC.Secret = credentials.oidcSecret
+	}
 	return settings, nil
 }
