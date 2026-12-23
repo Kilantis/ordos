@@ -19,26 +19,10 @@
       "url": "https://raw.githubusercontent.com/beling/bsuccinct-rs/e3d9535731e273e4b52f882f5e342eda018ffc22/LICENSE-MIT"
     }
   ],
-  "charabia@0.9.9": [
+  "charabia@0.10.0": [
     {
       "sha256": "b0b5aee3ad1a8cad84dd3b73dbac346bf2b903b33ea90b1d1b3d0800744f5a74",
       "url": "https://raw.githubusercontent.com/meilisearch/charabia/5b8f34af3e33f4cca3c6c7ba14ad53ddeabcf7ce/LICENSE"
-    }
-  ],
-  "crc32c@0.6.8": [
-    {
-      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
-    }
-  ],
-  "defmt-parser@1.0.0": [
-    {
-      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
-      "url": "https://raw.githubusercontent.com/knurling-rs/defmt/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-APACHE"
-    },
-    {
-      "sha256": "2710a622a896bba67356913d4d0492cab5465f61b2ecce6d880aeb483834fb50",
-      "url": "https://raw.githubusercontent.com/knurling-rs/defmt/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-MIT"
     }
   ],
   "dyn_size_of@0.4.5": [
@@ -51,23 +35,13 @@
       "url": "https://raw.githubusercontent.com/beling/bsuccinct-rs/384bae11ac192e149a84dc110972983cfe90e504/LICENSE-MIT"
     }
   ],
-  "geo@0.33.1": [
-    {
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "url": "https://raw.githubusercontent.com/georust/geo/5ab50b072e34a915a33eaa46c80763d51d61295e/LICENSE-APACHE"
-    },
-    {
-      "sha256": "2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727",
-      "url": "https://raw.githubusercontent.com/georust/geo/5ab50b072e34a915a33eaa46c80763d51d61295e/LICENSE-MIT"
-    }
-  ],
-  "i_key_sort@0.10.3": [
+  "i_key_sort@0.12.0": [
     {
       "sha256": "47e00f18b265d350a2860d3899f17dd1c7689b966545e929df8ffa7033f5acdc",
       "url": "https://raw.githubusercontent.com/iShape-Rust/iKeySort/10a9a72f0cdae785dd2185896eed138b09945515/LICENSE"
     }
   ],
-  "i_overlay@4.5.2": [
+  "i_overlay@9.4.0": [
     {
       "sha256": "59899c6091b540582ed617e8eeaac4919dc985ccfc35459ee9752b699be5205b",
       "url": "https://raw.githubusercontent.com/iShape-Rust/iOverlay/9448d8da87e11f5b7aedcf994967b18ff640c734/LICENSE-APACHE"
@@ -77,13 +51,13 @@
       "url": "https://raw.githubusercontent.com/iShape-Rust/iOverlay/9448d8da87e11f5b7aedcf994967b18ff640c734/LICENSE-MIT"
     }
   ],
-  "include-flate-codegen@0.3.4": [
+  "include-flate-codegen@0.3.5": [
     {
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "url": "https://raw.githubusercontent.com/SOF3/include-flate/4118d8e5d30b81c678f889b492945c39c019f846/LICENSE"
     }
   ],
-  "include-flate-compress@0.3.4": [
+  "include-flate-compress@0.3.5": [
     {
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "url": "https://raw.githubusercontent.com/SOF3/include-flate/4118d8e5d30b81c678f889b492945c39c019f846/LICENSE"
@@ -95,7 +69,13 @@
       "url": "https://raw.githubusercontent.com/meilisearch/charabia/ae07a589ab5fa825e7fb68777b76f81e155be1b9/LICENSE"
     }
   ],
-  "jieba-macros@0.8.1": [
+  "jieba-macros@0.10.4": [
+    {
+      "sha256": "92257c8d1c7a059fa02720b34fce017574a990bed14cee8f565597f4fbfb1f13",
+      "url": "https://raw.githubusercontent.com/messense/jieba-rs/ebcbda87aca6f3a7c88cc85ef4fd82670adea994/LICENSE"
+    }
+  ],
+  "jieba-rs@0.10.4": [
     {
       "sha256": "92257c8d1c7a059fa02720b34fce017574a990bed14cee8f565597f4fbfb1f13",
       "url": "https://raw.githubusercontent.com/messense/jieba-rs/ebcbda87aca6f3a7c88cc85ef4fd82670adea994/LICENSE"
@@ -123,7 +103,7 @@
       "url": "https://raw.githubusercontent.com/beling/bsuccinct-rs/bc13d76db96c8d45e2ead9a14c72c74851e34a3c/LICENSE-MIT"
     }
   ],
-  "qdrant-edge@0.8.0": [
+  "qdrant-edge@0.10.0": [
     {
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
@@ -135,13 +115,13 @@
       "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
     }
   ],
-  "r-efi@6.0.0": [
+  "r-efi@7.2.0": [
     {
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
     }
   ],
-  "rstar@0.12.2": [
+  "rstar@0.14.0": [
     {
       "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
       "url": "https://raw.githubusercontent.com/georust/rstar/c8c5bf9e41468281d030869d409e3f67f1aaf5b7/LICENSE-APACHE"
@@ -167,7 +147,7 @@
       "url": "https://raw.githubusercontent.com/Keats/validator/32e49fbd17eb4ca3d51e4fb5ac0180ea925fe605/LICENSE"
     }
   ],
-  "vaporetto@0.6.5": [
+  "vaporetto@0.7.0": [
     {
       "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
       "url": "https://raw.githubusercontent.com/daac-tools/vaporetto/134795643b1ceb210266ccf7543f07d19d7d0a5f/LICENSE-APACHE"
@@ -177,7 +157,7 @@
       "url": "https://raw.githubusercontent.com/daac-tools/vaporetto/134795643b1ceb210266ccf7543f07d19d7d0a5f/LICENSE-MIT"
     }
   ],
-  "whatlang@0.16.4": [
+  "whatlang@0.18.0": [
     {
       "sha256": "9fb62b415784b27e358a03677cac6b56de73425f4fdbb5f4ecf19650af5dfe0c",
       "url": "https://raw.githubusercontent.com/greyblake/whatlang-rs/e599339cf9ad5fc29fc9d46dd4ad8d3f851c3143/LICENSE"

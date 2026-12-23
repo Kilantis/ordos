@@ -18,8 +18,8 @@ END;
 -- Preserve unpublished edits when converting trigger arrays to named triggers.
 UPDATE {{prefix}}definitions_drafts
 SET definitions = json_set(definitions,
-    '$.Workflows', (
-        SELECT json_group_object(w.key, json_set(w.value, '$.IncomingHooks', (
+    '$.Workflows', json((
+        SELECT json_group_object(w.key, json_set(w.value, '$.IncomingHooks', json((
             SELECT json_group_array(json_object(
                 'Endpoint', e.key,
                 'Trigger', 'trigger-' || t.key,
@@ -28,17 +28,17 @@ SET definitions = json_set(definitions,
             FROM json_each(definitions, '$.Endpoints') e,
                  json_each(e.value, '$.triggers') t
             WHERE json_extract(t.value, '$.workflow') = w.key
-        )))
+        ))))
         FROM json_each(definitions, '$.Workflows') w
-    ),
-    '$.Endpoints', (
-        SELECT json_group_object(e.key, json_set(e.value, '$.triggers', (
+    )),
+    '$.Endpoints', json((
+        SELECT json_group_object(e.key, json_set(e.value, '$.triggers', json((
             SELECT json_group_object('trigger-' || t.key,
                 json_remove(t.value, '$.workflow', '$.step'))
             FROM json_each(e.value, '$.triggers') t
-        )))
+        ))))
         FROM json_each(definitions, '$.Endpoints') e
-    )
+    ))
 )
 WHERE EXISTS (
     SELECT 1 FROM json_each(definitions, '$.Endpoints') e

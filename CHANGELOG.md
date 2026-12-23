@@ -10,6 +10,11 @@ No version has been released yet.
 
 ### Changed
 
+- Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
+  library uses ONNX Runtime 1.31.0.
+- Definitions migrations 0002 to 0004 changed so that they keep working with
+  SQLite 3.54. A database created before this change refuses to start; delete
+  it and start again.
 - `GET /iam/roles` now requires `iam.roles.list` and returns only `name` and
   `builtin` for each role. To read permissions, use `GET /iam/roles/{name}`
   with `iam.roles.get`. All built-in roles have both permissions.

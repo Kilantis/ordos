@@ -15,11 +15,11 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 MODEL_BASE = f"https://huggingface.co/intfloat/multilingual-e5-small/resolve/{MODEL_REVISION}/"
-RUNTIME_VERSION = "1.29.0"
+RUNTIME_VERSION = "1.31.0"
 TARGETS = {
-    ("Linux", "x86_64"): ("linux_amd64", "linux-x64", "x86_64-unknown-linux-gnu", "c3fddc4f139a045b0c4902c57410f0694f1c2fdf9b6939fbe38b1aeae7cd14ba"),
-    ("Linux", "aarch64"): ("linux_arm64", "linux-aarch64", "aarch64-unknown-linux-gnu", "e1799098ebc054b370f6176a450f158720f297818c613e5dc99b92e2ec82346f"),
-    ("Darwin", "arm64"): ("darwin_arm64", "osx-arm64", "aarch64-apple-darwin", "d0706fc34f315d8c88639d0a8c81f2e09e815f282cabed3493c06a054352cf92"),
+    ("Linux", "x86_64"): ("linux_amd64", "linux-x64", "x86_64-unknown-linux-gnu", "cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57"),
+    ("Linux", "aarch64"): ("linux_arm64", "linux-aarch64", "aarch64-unknown-linux-gnu", "c5b8b3cca31f3d643a3b313b8f42e2d0f16a4fcefd02cda343d97bd5306afaab"),
+    ("Darwin", "arm64"): ("darwin_arm64", "osx-arm64", "aarch64-apple-darwin", "1031b36dd3bdaa8d976a6130d9cf2a05e9be320b93ae804f8427b91dc3432afc"),
 }
 
 
@@ -121,7 +121,7 @@ def assets(target, runtime, runtime_checksum):
             "documentPrefix": "passage: ",
             "overlapTokens": 32,
             "languages": "af am ar as az be bg bn br bs ca cs cy da de el en eo es et eu fa fi fr fy ga gd gl gu ha he hi hr hu hy id is it ja jv ka kk km kn ko ku ky la lo lt lv mg mk ml mn mr ms my ne nl no nb nn om or pa pl ps pt ro ru sa sd si sk sl so sq sr su sv sw ta te th tl tr ug uk ur uz vi xh yi zh".split(),
-            "tokenizers": "0.22.2",
+            "tokenizers": "0.23.2",
             "runtime": RUNTIME_VERSION,
             "runtimeFile": runtime_file,
             "platform": target,

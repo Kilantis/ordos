@@ -10,7 +10,7 @@
 -- either way, and the server fully recomputes it from the current
 -- definitions on every publish.
 UPDATE {{prefix}}workflows
-SET spec = json_set(spec, '$.IncomingHooks', (
+SET spec = json_set(spec, '$.IncomingHooks', json((
     SELECT json_group_array(json_object(
         'Endpoint', e.id,
         'Trigger', 'trigger-' || t.key,
@@ -18,7 +18,7 @@ SET spec = json_set(spec, '$.IncomingHooks', (
     ))
     FROM {{prefix}}hook_endpoints e, json_each(json_extract(e.definition, '$.triggers')) t
     WHERE json_extract(t.value, '$.workflow') = {{prefix}}workflows.id
-))
+)))
 WHERE EXISTS (
     SELECT 1
     FROM {{prefix}}hook_endpoints e, json_each(json_extract(e.definition, '$.triggers')) t
@@ -26,7 +26,7 @@ WHERE EXISTS (
 );
 
 UPDATE {{prefix}}hook_endpoints
-SET definition = json_set(definition, '$.triggers', (
+SET definition = json_set(definition, '$.triggers', json((
     SELECT json_group_object('trigger-' || t.key, json_remove(t.value, '$.workflow', '$.step'))
     FROM json_each(json_extract(definition, '$.triggers')) t
-));
+)));

@@ -18,7 +18,7 @@ this checkout. The rest of this page installs ordos by itself.
 | Path | You need |
 |---|---|
 | Build from source on Linux | A Git checkout, Bash, Git, Go (the version in [go.mod](../go.mod); with the default `GOTOOLCHAIN=auto`, Go downloads it) and Docker. The production build runs in a Debian Bookworm builder container that supplies Node, Rust, Python and CMake. |
-| Build from source on macOS (Apple silicon) | A Git checkout, Bash, Git, Go, Node 22 with npm, Rust 1.98.1, a C/C++ compiler (Xcode Command Line Tools) and Python 3. Building a Linux target also needs Docker. See [Development](development.md#build). |
+| Build from source on macOS (Apple silicon) | A Git checkout, Bash, Git, Go, Node 26 with npm, Rust 1.100.1, a C/C++ compiler (Xcode Command Line Tools) and Python 3. Building a Linux target also needs Docker. See [Development](development.md#build). |
 | Run directly | A built distribution or release archive, `openssl` to generate the master key, and a Docker daemon the server can use for jobs. |
 | Docker Compose | Docker with the Compose plugin, and a Linux distribution matching the Docker host architecture, including on a Mac. |
 | Helm | Helm 3 or 4, a Kubernetes cluster with a volume provisioner, a registry the cluster can pull from, and Docker to build the server image. See the [Helm chart](../examples/helm/README.md). |

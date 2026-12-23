@@ -132,7 +132,7 @@ beforeAll(() => {
     if (cookie !== "") headers.set("Cookie", cookie);
     const answer = await nodeFetch(url, {
       ...options,
-      headers,
+      headers: Object.fromEntries(headers),
       credentials: undefined,
     } as Parameters<typeof nodeFetch>[1]);
     storeResponseCookies(answer as unknown as Response);
