@@ -12,7 +12,7 @@ SQLite remains authoritative; the server checks native hits against current rows
 From the repository root, `./run.sh ordos native` prepares this library and the
 E5/ONNX Runtime files. Native library platform directories use underscores,
 for example `native/corpus/lib/linux_amd64/`.
-It requires Rust 1.98.1, a C/C++ compiler and Python 3 on the builder. Downloads are pinned
+It requires Rust 1.100.1, a C/C++ compiler and Python 3 on the builder. Downloads are pinned
 by checksum; runtime startup does not download anything. ORT telemetry is disabled before
 the library is loaded, including its uploader and device/session files. `Cargo.lock` pins Rust
 transitive dependencies. Run `./run.sh ordos test native` after preparation.

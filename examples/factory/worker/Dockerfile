@@ -1,7 +1,7 @@
 # Job image of the factory example: Node and Playwright browsers, Go, PostgreSQL
 # server binaries, git, jq, python3, and the opencode and Claude Code agent CLIs.
 # Jobs run as the non-root user pwuser in /work.
-FROM mcr.microsoft.com/playwright:v1.65.2-noble
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 ARG GO_VERSION=1.27.4
 ARG TARGETARCH
