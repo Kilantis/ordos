@@ -124,12 +124,14 @@ is needed, and ensure `listen` accepts connections at that address. See
 
 ## Open the interface
 
-Open the configured `ORDOS_SERVER` address and sign in with the administrator
-account created during installation. The interface and API share an origin. The session cookie
-is restricted to that host; authentication requests must match the configured
-API URL. With the generated certificate, the browser warns about an untrusted
-issuer on first visit; import `$ORDOS_DEMO_DIR/ca.pem` as a trusted authority to
-remove the warning, or accept the exception for local use.
+[Configure OpenID Connect](configuration.md#openid-connect-sign-in) and map a
+trusted subject to an existing local account. Open the configured `ORDOS_SERVER`
+address and choose **Login**. Enter credentials at the provider. The interface
+and API share an origin. The session cookie is restricted to that host;
+authentication requests must match the configured API URL. With the generated
+certificate, the browser warns about an untrusted issuer on first visit; import
+`$ORDOS_DEMO_DIR/ca.pem` as a trusted authority to remove the warning, or accept
+the exception for local use.
 
 ## Give the CLI access
 

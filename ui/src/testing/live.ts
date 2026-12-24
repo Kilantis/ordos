@@ -2,7 +2,8 @@
 import { afterAll, beforeAll } from "vitest";
 import { FormData as NodeFormData, fetch as nodeFetch } from "undici";
 import { Blob as NodeBlob, File as NodeFile } from "node:buffer";
-import { clearCsrfToken, setCsrfToken } from "../api/http";
+import type { Login, LoginInputBody } from "../api/contract";
+import { clearCsrfToken, mutate, setCsrfToken } from "../api/http";
 import type { Definitions } from "../api/api";
 
 const project = process.env.ORDOS_INTERFACE_ADDRESS ?? "http://127.0.0.1:18099";
@@ -66,6 +67,13 @@ export async function publishChanged(
 export const operator = process.env.ORDOS_INTERFACE_OPERATOR ?? "operator";
 export const password =
   process.env.ORDOS_INTERFACE_PASSWORD ?? "interface-development-password";
+
+// Test installations use local API sessions without an identity provider.
+export async function signIn(credentials: LoginInputBody) {
+  const result = await mutate<Login>("POST", "/auth/login", { body: credentials });
+  if (result.ok) setCsrfToken(result.value.csrf);
+  return result;
+}
 
 const jar = new Map<string, string>();
 

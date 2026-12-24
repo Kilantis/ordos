@@ -28,7 +28,6 @@ import type {
   EventEntry,
   JwksOutputBody,
   Log,
-  Login,
   Patch,
   PermissionDescriptor,
   Record as LogRecord,
@@ -180,11 +179,6 @@ export interface Statistics {
   usage: UsageSummary;
   byModel: UsageGroup[];
   byWorkflow: UsageGroup[];
-}
-
-export interface Credentials {
-  id: string;
-  password: string;
 }
 
 export interface Identity {
@@ -1235,17 +1229,6 @@ async function usageStatistics(
     { ...filters },
     (response) => response.items,
   );
-}
-
-export async function signIn(
-  credentials: Credentials,
-): Promise<ApiResult<Session>> {
-  const answer = await mutate<Login>("POST", "/auth/login", {
-    body: credentials,
-  });
-  if (!answer.ok) return answer;
-  setCsrfToken(answer.value.csrf);
-  return { ok: true, value: answer.value.session };
 }
 
 export async function signOut(): Promise<ApiResult<string | null>> {

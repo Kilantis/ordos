@@ -628,8 +628,8 @@ def setup():
     log(f"""
 The factory is ready.
 
-  ordos-board  {BOARD}   OpenID Connect for alice or ben, local admin
-  ordos        {ORDOS}   OpenID Connect for alice or clara, local admin
+  ordos-board  {BOARD}   OpenID Connect for alice or ben, admin via API
+  ordos        {ORDOS}   OpenID Connect for alice or clara, admin via API
   identity     {ISSUER}/.well-known/openid-configuration
   Gitea        {GITEA}    sign in as alice, ben or {GITEA_ADMIN}; repository {GITEA}/{BOT}/{REPOSITORY}
   Rooms        {ROOMS}   deployed from main within a few minutes; accounts in AGENTS.md

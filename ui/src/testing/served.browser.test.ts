@@ -336,5 +336,5 @@ test("a browser whose session has ended is sent to the way in", async () => {
 
   await page.reload();
   await page.waitForURL(`${served}/sign-in`);
-  await page.getByRole("button", { name: "Sign in" }).waitFor();
+  await page.getByRole("button", { name: "Login" }).waitFor();
 }, 60000);

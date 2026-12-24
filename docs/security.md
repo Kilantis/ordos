@@ -133,12 +133,12 @@ access tokens automatically. See [operations](operations.md).
 
 ### Browser sign-in with OpenID Connect
 
-[Configure a single issuer](configuration.md#openid-connect-sign-in) to offer
-OpenID Connect alongside local password login. The server requests only
-`openid`. It validates the ID token and opens a normal browser session for
-the enabled user mapped to its issuer and subject. All permissions come
-from ordos. No account is created. Keep authorization codes and callback
-query strings out of proxy logs.
+[Configure a single issuer](configuration.md#openid-connect-sign-in) for the
+browser **Login** button. Password login remains available through the API. The
+server requests only `openid`. It validates the ID token and opens a normal
+browser session for the enabled user mapped to its issuer and subject. All
+permissions come from ordos. No account is created. Keep authorization codes and
+callback query strings out of proxy logs.
 
 A separate five-minute browser cookie binds the return to a single in-memory
 transaction. Start and callback must reach the same process. Restarting it

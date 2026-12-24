@@ -280,7 +280,7 @@ The initial password is never reapplied on restart and can be removed after setu
 
 ### OpenID Connect sign-in
 
-To enable an additional browser sign-in method, register a confidential client
+To enable browser sign-in, register a confidential client
 with Authorization Code, PKCE S256 and client_secret_basic. Register the exact
 redirect URI formed by appending `/api/v1/auth/oidc/callback` to the HTTPS
 `api-url`. For example, with `api-url: https://ordos.example.net`, register
@@ -309,7 +309,8 @@ Review all mappings before changing the issuer or reusing a local account ID.
 The optional PEM file replaces system roots for this client only. Discovery
 runs at first use. Provider endpoints must support HTTPS without redirects.
 
-Local password access remains available. See [session behavior](security.md#browser-sign-in-with-openid-connect)
+Without OIDC, the **Login** button is disabled. Local passwords remain valid for
+the API. See [session behavior](security.md#browser-sign-in-with-openid-connect)
 before disabling an account or revoking access.
 
 ## Dynamic settings

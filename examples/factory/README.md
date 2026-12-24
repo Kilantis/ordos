@@ -67,8 +67,8 @@ ends with the addresses and the password:
 ```text
 The factory is ready.
 
-  ordos-board  https://board.localhost:8443   OpenID Connect for alice or ben, local admin
-  ordos        https://ordos.localhost:8444   OpenID Connect for alice or clara, local admin
+  ordos-board  https://board.localhost:8443   OpenID Connect for alice or ben, admin via API
+  ordos        https://ordos.localhost:8444   OpenID Connect for alice or clara, admin via API
   identity     https://identity.localhost:9443/.well-known/openid-configuration
   Gitea        http://git.localhost:3000    sign in as alice, ben or gitea-admin; ...
   Rooms        http://rooms.localhost:8080   deployed from main within a few minutes; ...
@@ -95,12 +95,13 @@ docker compose cp ordos:/run/factory/identity-ca.pem ./identity-ca.pem
 ### Sign in with OpenID Connect
 
 Wait for `setup` to finish and check the identity certificate using the
-[discovery document](https://identity.localhost:9443/.well-known/openid-configuration).
+[discovery
+document](https://identity.localhost:9443/.well-known/openid-configuration).
 Open [ordos](https://ordos.localhost:8444/sign-in) or
-[ordos-board](https://board.localhost:8443/sign-in), choose **Sign in with
-OpenID Connect** and use the factory password. Test each row in a fresh
-private browser session. Start with an allowed application and then choose
-OpenID Connect in the other one in the same browser.
+[ordos-board](https://board.localhost:8443/sign-in), choose **Login** and use
+the factory password. Test each row in a fresh private browser session. Start
+with an allowed application and then choose **Login** in the other one in the
+same browser.
 
 | Identity | ordos account and role | Board account and role |
 | --- | --- | --- |
@@ -109,22 +110,24 @@ OpenID Connect in the other one in the same browser.
 | `clara` | `oidc-clara` · viewer | Access denied |
 
 Alice signs in once. For Ben and Clara the second application refuses to
-open a session. Choose OpenID Connect again after a refusal to enter another
+open a session. Choose **Login** again after a refusal to enter another
 account.
 
 To test logout, sign out in the application and confirm **Sign out** on
 Identity. The browser returns to that application's `/sign-in` page.
-Choose OpenID Connect again and check that Identity asks for credentials.
+Choose **Login** again and check that Identity asks for credentials.
 Even if the confirmation is interrupted, the application requests fresh
 authentication on the next attempt in that browser. Other applications
-keep their existing local sessions. Local password logout stays local.
+keep their existing local sessions.
 
-Each application maps selected subjects to existing local users and manages
-its own groups and roles. Reserve the listed IDs for the demo. Local board
-passwords still work for Alice and Ben. Both administrators sign in locally.
-The provider has separate client secrets and exact callbacks at `ORDOS_URL`
-and `BOARD_URL` followed by `/api/v1/auth/oidc/callback`. The signing key
-persists in `identity-data`. Restarting identity clears its in-memory sessions.
+Each application maps selected subjects to existing local users and manages its
+own groups and roles. Reserve the listed IDs for the demo. The browser
+interfaces offer only **Login** through Identity. The two local administrators
+remain available through the API for setup. To use the browser as an
+administrator, explicitly map a trusted subject to that local account. The
+provider has separate client secrets and exact callbacks at `ORDOS_URL` and
+`BOARD_URL` followed by `/api/v1/auth/oidc/callback`. The signing key persists
+in `identity-data`. Restarting identity clears its in-memory sessions.
 
 For an existing factory, check the source paths in `.env` and run
 `docker compose up -d --build` with the existing volumes. The identity

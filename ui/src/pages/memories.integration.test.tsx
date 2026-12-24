@@ -1,9 +1,8 @@
 import { queryClient } from "../shell/queries";
-import { operator, password } from "../testing/live";
+import { operator, password, signIn } from "../testing/live";
 import {
   changeSettings,
   settings,
-  signIn,
   signOut,
   writeAccount,
   createBinding,

@@ -1,21 +1,16 @@
 import type { Page } from "playwright-core";
 
 export async function signIn(page: Page, origin: string): Promise<void> {
-  await page.goto(`${origin}/sign-in`);
-  await page.getByLabel("Username").fill(process.env.ORDOS_SERVED_OPERATOR!);
-  await page.getByLabel("Password").fill(process.env.ORDOS_SERVED_PASSWORD!);
+  // The test server has no OIDC provider. Seed its local session via the API.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const response = page.waitForResponse(
-      (response) =>
-        response.url().endsWith("/api/v1/auth/login") &&
-        response.request().method() === "POST",
-    );
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    const login = await response;
+    const login = await page.request.post(origin + "/api/v1/auth/login", {
+      headers: { Origin: origin },
+      data: { id: process.env.ORDOS_SERVED_OPERATOR, password: process.env.ORDOS_SERVED_PASSWORD },
+    });
     if (login.status() !== 429 || attempt === 2) {
       if (!login.ok())
         throw new Error(`Browser sign-in failed: ${login.status()}`);
-      await page.waitForURL(`${origin}/`);
+      await page.goto(`${origin}/`);
       return;
     }
     // The suite shares a server and its per-source login allowance.

@@ -68,11 +68,11 @@ const context = await engine.newContext({
 });
 const page = await context.newPage();
 
-await page.goto(`${address}/sign-in`);
-await page.getByLabel("Username", { exact: true }).fill(operator);
-await page.getByLabel("Password", { exact: true }).fill(password);
-await page.getByRole("button", { name: "Sign in" }).click();
-await page.waitForURL(`${address}/`);
+const login = await page.request.post(address + "/api/v1/auth/login", {
+  headers: { Origin: origin },
+  data: { id: operator, password },
+});
+if (!login.ok()) throw new Error(`Screenshot login failed: ${login.status()}`);
 
 for (const path of pages) {
   await page.goto(address + path);

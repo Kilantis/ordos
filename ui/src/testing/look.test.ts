@@ -1,12 +1,9 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
-  const fill = vi.fn();
   const page = {
     goto: vi.fn(),
-    getByLabel: vi.fn(() => ({ fill })),
-    getByRole: vi.fn(() => ({ click: vi.fn() })),
-    waitForURL: vi.fn(),
+    request: { post: vi.fn(async () => ({ ok: () => true })) },
     waitForLoadState: vi.fn(),
     screenshot: vi.fn(),
   };
@@ -55,8 +52,10 @@ test("screenshots sign in to the selected project through the Vite proxy", async
       }),
     }),
   );
-  expect(mocks.page.getByLabel).toHaveBeenCalledWith("Username", { exact: true });
-  expect(mocks.page.getByLabel).toHaveBeenCalledWith("Password", { exact: true });
+  expect(mocks.page.request.post).toHaveBeenCalledWith(
+    "http://127.0.0.1:5199/api/v1/auth/login",
+    { headers: { Origin: "http://127.0.0.1:19099" }, data: { id: "reviewer", password: "example" } },
+  );
   expect(mocks.page.goto).toHaveBeenCalledWith("http://127.0.0.1:5199/runs");
   expect(mocks.page.screenshot).toHaveBeenCalledOnce();
 });
