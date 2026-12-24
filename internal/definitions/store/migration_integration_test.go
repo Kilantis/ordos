@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -577,5 +578,69 @@ func TestDefinitionsVersionsMigration_UnchangedDefinitionsKeepVersionOne(t *test
 	}
 	if shown, want := showChanges(changes), map[string]string{"hook": "1 migration"}; !reflect.DeepEqual(shown, want) {
 		t.Fatalf("trigger changes = %v, want %v", shown, want)
+	}
+}
+
+func TestHookMigrationHistoricalDigests(t *testing.T) {
+	ctx := t.Context()
+	database, err := db.Memory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	for _, schema := range []func(string) (string, fs.FS, error){workflowstore.Schema, store.Schema} {
+		name, files, err := schema("ordos_")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.Migrate(ctx, name, files); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name, files, err := store.Schema("ordos_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Digests from the original release, after prefix substitution.
+	legacy := map[string]string{
+		"0002-hook-subscriptions.sql":           "9a1212a59e4e4d1bb73ad301d0a2d4f24da84c0a29f584a51aa8056bbe7e1c70",
+		"0003-draft-hook-subscriptions.sql":     "5519975a68703ac0ae3dd0d54aae932bfc7d9cad099432aca35b614f5eda3f24",
+		"0004-trigger-subscriptions-rename.sql": "8a3ad546a0ffe488ebcb4157c8942880d777addad8d9ba747bbe25f80e2cf706",
+	}
+	setDigests := func() {
+		t.Helper()
+		if err := database.Write(ctx, func(tx *sql.Tx) error {
+			for file, hash := range legacy {
+				if _, err := tx.Exec("UPDATE migrations SET digest=? WHERE schema=? AND name=?", hash, name, file); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setDigests()
+	if err := database.Migrate(ctx, name, files); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Write(ctx, func(tx *sql.Tx) error {
+		for file, want := range legacy {
+			var got string
+			if err := tx.QueryRow("SELECT digest FROM migrations WHERE schema=? AND name=?", name, file).Scan(&got); err != nil {
+				return err
+			}
+			if got != want {
+				t.Errorf("%s digest changed to %s", file, got)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacy["0002-hook-subscriptions.sql"] = legacy["0003-draft-hook-subscriptions.sql"]
+	setDigests()
+	if err := database.Migrate(ctx, name, files); err == nil || !strings.Contains(err.Error(), "has changed since it was applied") {
+		t.Fatalf("unexpected migration result: %v", err)
 	}
 }

@@ -67,10 +67,17 @@ func (d *Database) Migrate(ctx context.Context, name string, schema fs.FS) error
 	})
 }
 
+// A schema can supply an exact earlier release for ledger verification only.
+// Historical SQL is never executed or written to the ledger.
+type migrationHistory interface {
+	PreviousMigration(name string) ([]byte, error)
+}
+
 // migration contains a schema filename and its SQL bytes.
 type migration struct {
-	name       string
-	statements []byte
+	name           string
+	statements     []byte
+	previousDigest string
 }
 
 // readMigrations reads top-level SQL files in filename order. It ignores
@@ -89,7 +96,17 @@ func readMigrations(schema fs.FS) ([]migration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading the migration %s: %w", entry.Name(), err)
 		}
-		migrations = append(migrations, migration{name: entry.Name(), statements: statements})
+		m := migration{name: entry.Name(), statements: statements}
+		if history, ok := schema.(migrationHistory); ok {
+			previous, err := history.PreviousMigration(m.name)
+			if err != nil {
+				return nil, fmt.Errorf("reading previous migration %s: %w", m.name, err)
+			}
+			if previous != nil {
+				m.previousDigest = digest(migration{statements: previous})
+			}
+		}
+		migrations = append(migrations, m)
 	}
 	return migrations, nil
 }
@@ -108,7 +125,7 @@ func pending(name string, schema []migration, recorded []sqlite.Record) ([]migra
 			return nil, fmt.Errorf("migration %d of schema %s: database recorded %s, got %s",
 				i+1, name, record.Name, migration.name)
 		}
-		if digest(migration) != record.Digest {
+		if digest(migration) != record.Digest && (migration.previousDigest == "" || migration.previousDigest != record.Digest) {
 			return nil, fmt.Errorf("migration %s of schema %s has changed since it was applied; restore its original contents and add a new migration",
 				record.Name, name)
 		}

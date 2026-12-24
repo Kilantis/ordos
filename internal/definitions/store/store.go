@@ -46,6 +46,16 @@ func (s schemaFS) ReadFile(name string) ([]byte, error) {
 	return []byte(strings.ReplaceAll(string(data), "{{prefix}}", s.prefix)), nil
 }
 
+// PreviousMigration identifies databases migrated before the explicit JSON
+// casts required by SQLite 3.54. Both forms produce the same schema.
+func (s schemaFS) PreviousMigration(name string) ([]byte, error) {
+	switch name {
+	case "0002-hook-subscriptions.sql", "0003-draft-hook-subscriptions.sql", "0004-trigger-subscriptions-rename.sql":
+		return s.ReadFile("legacy/" + name)
+	}
+	return nil, nil
+}
+
 func checkPrefix(prefix string) error {
 	for i, c := range prefix {
 		if c >= 'a' && c <= 'z' || c == '_' || i > 0 && c >= '0' && c <= '9' {
