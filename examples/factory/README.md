@@ -67,10 +67,10 @@ ends with the addresses and the password:
 ```text
 The factory is ready.
 
-  ordos-board  https://board.localhost:8443   OpenID Connect for alice or ben, admin via API
-  ordos        https://ordos.localhost:8444   OpenID Connect for alice or clara, admin via API
+  ordos-board  https://board.localhost:8443   OpenID Connect for alice, ben, david, admin via API
+  ordos        https://ordos.localhost:8444   OpenID Connect for alice, clara, david, admin via API
   identity     https://identity.localhost:9443/.well-known/openid-configuration
-  Gitea        http://git.localhost:3000    sign in as alice, ben or gitea-admin; ...
+  Gitea        http://git.localhost:3000    sign in as alice, ben, gitea-admin; ...
   Rooms        http://rooms.localhost:8080   deployed from main within a few minutes; ...
 
   ordos, identity, board and Gitea password: demo12345678
@@ -108,8 +108,14 @@ same browser.
 | `alice` | `oidc-alice` · viewer | `alice` · editor |
 | `ben` | Access denied | `ben` · editor |
 | `clara` | `oidc-clara` · viewer | Access denied |
+| `david` | `oidc-david` · operator | `david` · admin |
 
-Alice signs in once. For Ben and Clara the second application refuses to
+Edit [users.yaml](users.yaml) to provision identities and local roles.
+See [Factory users and OIDC access](../../docs/factory-users.md) for examples,
+updates and revocation. David has administrative access with the shared demo
+password. Keep the Factory isolated.
+
+Alice and David each sign in once. For Ben and Clara the second application refuses to
 open a session. Choose **Login** again after a refusal to enter another
 account.
 
@@ -123,8 +129,7 @@ keep their existing local sessions.
 Each application maps selected subjects to existing local users and manages its
 own groups and roles. Reserve the listed IDs for the demo. The browser
 interfaces offer only **Login** through Identity. The two local administrators
-remain available through the API for setup. To use the browser as an
-administrator, explicitly map a trusted subject to that local account. The
+remain available through the API for setup. Use `david` for browser administration. The
 provider has separate client secrets and exact callbacks at `ORDOS_URL` and
 `BOARD_URL` followed by `/api/v1/auth/oidc/callback`. The signing key persists
 in `identity-data`. Restarting identity clears its in-memory sessions.
@@ -144,9 +149,9 @@ docker compose up -d --force-recreate init identity ordos board
 | Where | Account | Can |
 |---|---|---|
 | ordos-board | `alice`, `ben` | Editors: write intents, move them, comment, brainstorm. |
-| ordos-board | `admin` | Administrator: process, webhooks, accounts. |
+| ordos-board | `david` (OIDC), `admin` (API) | Administrator: process, webhooks, accounts. |
 | ordos via ordos-identity | `alice`, `clara` | Viewers through `oidc-alice` and `oidc-clara`. |
-| ordos | `admin` | Operator: runs, logs, definitions, knowledge and memory. |
+| ordos | `david` (OIDC), `admin` (API) | Operator: runs, logs, definitions, knowledge and memory. |
 | Gitea | `alice`, `ben` | Write access to `factory/rooms`: review and comment pull requests. |
 | Gitea | `gitea-admin` | Administrator. The factory itself works as `factory`. |
 | Rooms | `alice`, `ben`, `chloe` (employees), `sam` (facilities) | The demonstration accounts of the app; the password is in [`app/AGENTS.md`](app/AGENTS.md). |

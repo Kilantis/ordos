@@ -1,0 +1,37 @@
+# Synthetic demo accounts. Keep subjects stable. See ../../docs/factory-users.md.
+users:
+  - login: alice
+    name: Alice Martin
+    subject: c13287c7-c22e-4619-bf63-02b314616481
+    ordos:
+      account: oidc-alice
+      roles: [viewer]
+    board:
+      account: alice
+      roles: [editor]
+    gitea: true
+
+  - login: ben
+    name: Ben Okafor
+    subject: 3815e01a-a494-4e8d-a103-68c85ce83d93
+    board:
+      account: ben
+      roles: [editor]
+    gitea: true
+
+  - login: clara
+    name: Clara Martin
+    subject: 8b065385-f18e-40a4-b74c-9f2c14cbb640
+    ordos:
+      account: oidc-clara
+      roles: [viewer]
+
+  - login: david
+    name: David Martin
+    subject: a1b2c3d4-1234-4567-89ab-123456789abc
+    ordos:
+      account: oidc-david
+      roles: [operator]
+    board:
+      account: david
+      roles: [admin]

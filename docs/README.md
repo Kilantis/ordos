@@ -22,7 +22,8 @@ or YAML files.
 
 - **Deciding whether to use ordos:** [Why ordos](why.md),
   [From idea to delivery](delivery-flow.md), [Is a project ready?](adoption.md),
-  then the [factory example](../examples/factory/README.md).
+  then the [factory example](../examples/factory/README.md) and
+  [Factory users and OIDC access](factory-users.md).
 - **Writing workflows:** [Getting started](getting-started.md),
   [Workflow and hook declarations](formats.md), [Workflow behavior](workflows.md),
   [Writing agent instructions](agent-instructions.md),

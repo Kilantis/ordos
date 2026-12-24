@@ -2,7 +2,7 @@
 """Prepare and configure the factory example. Safe to repeat.
 
   init    generate the ordos master key and store the account password, once, and
-          write the ordos, identity and board configurations from the environment
+          write the ordos, identity and board configurations from users.yaml and the environment
   setup   configure ordos, ordos-board and Gitea, deploy the definitions
 
 Environment (see .env.example): ORDOS_URL, BOARD_URL, GIT_URL and APP_URL are
@@ -25,6 +25,7 @@ Files, in the secrets volume mounted at /run/factory:
 import base64
 import json
 import os
+import re
 import secrets
 import shutil
 import ssl
@@ -36,6 +37,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from uuid import UUID
+
+import yaml
 
 
 def origin(name, default):
@@ -63,13 +67,6 @@ ROOMS_INTERNAL = "http://rooms:8080"
 
 IDENTITY_PORT = int(os.environ.get("IDENTITY_PORT") or "9443")
 ISSUER = f"https://identity.localhost:{IDENTITY_PORT}"
-OIDC_SUBJECTS = {
-    "alice": "c13287c7-c22e-4619-bf63-02b314616481",
-    "ben": "3815e01a-a494-4e8d-a103-68c85ce83d93",
-    "clara": "8b065385-f18e-40a4-b74c-9f2c14cbb640",
-}
-ORDOS_USERS = {"alice": "oidc-alice", "clara": "oidc-clara"}
-BOARD_USERS = {"alice": "alice", "ben": "ben"}
 SECRETS = Path("/run/factory")
 TRUST = Path("/run/factory-trust")
 STATE = SECRETS / "setup"
@@ -79,9 +76,6 @@ APP = Path("/opt/factory/app")
 GITEA_ADMIN = "gitea-admin"
 BOT = "factory"
 REPOSITORY = "rooms"
-# People who use the board and comment in Gitea.
-PEOPLE = [("alice", "Alice Martin"), ("ben", "Ben Okafor")]
-
 # What jobs may do on the board through the `ordos` federation.
 JOB_PERMISSIONS = [
     "intents.list", "intents.get", "intents.create", "intents.update",
@@ -180,7 +174,66 @@ def identity_tls(directory):
         ca.write_bytes((Path(work) / "ca.pem").read_bytes())
 
 
-def configure_oidc(password):
+class UsersLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(node.value):
+            raise ValueError(f"duplicate key near line {node.start_mark.line + 1}")
+        return mapping
+
+
+def load_users(path):
+    """Validate all identities and mappings before writing configuration or calling APIs."""
+    def identifier(value):
+        return isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", value)
+
+    document = yaml.load(path.read_text(), Loader=UsersLoader)
+    if not isinstance(document, dict) or set(document) != {"users"}:
+        raise ValueError("expected a users list")
+    users = document["users"]
+    if not isinstance(users, list) or not users:
+        raise ValueError("users must be a non-empty list")
+    logins, subjects = set(), set()
+    accounts = {"ordos": set(), "board": set()}
+    for index, user in enumerate(users, 1):
+        if not isinstance(user, dict) or user.keys() - {"login", "name", "subject", "ordos", "board", "gitea"}:
+            raise ValueError(f"user {index}: invalid entry or unknown field")
+        login, name, subject = user.get("login"), user.get("name"), user.get("subject")
+        if not identifier(login) or login.lower() in logins:
+            raise ValueError(f"user {index}: invalid or duplicate login")
+        logins.add(login.lower())
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{login}: name is required")
+        try:
+            if not isinstance(subject, str) or str(UUID(subject)) != subject or subject in subjects:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"{login}: expected a unique lowercase UUID subject") from None
+        subjects.add(subject)
+        if not isinstance(user.get("gitea", False), bool):
+            raise ValueError(f"{login}: gitea must be a boolean")
+        if user.get("gitea") and login.lower() in (BOT, GITEA_ADMIN):
+            raise ValueError(f"{login}: reserved Gitea account")
+        for app, seen in accounts.items():
+            if app not in user:
+                continue
+            grant = user[app]
+            if not isinstance(grant, dict) or set(grant) != {"account", "roles"}:
+                raise ValueError(f"{login}: expected {app} account and roles")
+            account, roles = grant["account"], grant["roles"]
+            if not identifier(account) or account.lower() == "admin" or account in seen:
+                raise ValueError(f"{login}: invalid, reserved or duplicate {app} account")
+            seen.add(account)
+            if (not isinstance(roles, list) or not roles or not all(map(identifier, roles))
+                    or len(set(roles)) != len(roles)):
+                raise ValueError(f"{login}: expected distinct {app} roles")
+    for app, seen in accounts.items():
+        if not seen:
+            raise ValueError(f"{app} requires at least one OIDC account")
+    return users
+
+
+def configure_oidc(password, users):
     """Register each application separately and keep the client secrets stable."""
     os.chown("/data/identity", 65532, 65532)
     directory = SECRETS / "identity"
@@ -204,7 +257,8 @@ def configure_oidc(password):
                         "redirect": origin_url + "/api/v1/auth/oidc/callback",
                         "post_logout_redirect_uri": origin_url + "/sign-in"})
     accounts = []
-    for username, subject in OIDC_SUBJECTS.items():
+    for user in users:
+        username, subject = user["login"], user["subject"]
         hashed = subprocess.check_output(
             ["htpasswd", "-niBC", "12", username], input=password + "\n", text=True,
         ).strip().split(":", 1)[1]
@@ -221,7 +275,7 @@ def configure_oidc(password):
     write_private(directory / "identity.yaml", json.dumps(provider, indent=2) + "\n", owner=65532)
 
 
-def init():
+def init(users):
     for name in ("setup", "ordos", "board", "gitea"):
         (SECRETS / name).mkdir(parents=True, exist_ok=True)
     stored = STATE / "password"
@@ -242,16 +296,16 @@ def init():
                       f"master-key: {key}\ninitial-password: {json.dumps(password)}\n")
     if not (SECRETS / "board/board.yaml").exists():
         write_private(SECRETS / "board/board.yaml", f"initial-password: {json.dumps(password)}\n")
-    configure_oidc(password)
-    write_configurations()
+    configure_oidc(password, users)
+    write_configurations(users)
     # Gitea runs as user 1000.
     write_private(SECRETS / "gitea/password", password + "\n", owner=1000)
     os.chown(SECRETS / "gitea", 1000, 1000)
     log("Secrets ready")
 
 
-def oidc_settings(client_id, users):
-    mapping = {OIDC_SUBJECTS[name]: account for name, account in users.items()}
+def oidc_settings(client_id, users, app):
+    mapping = {user["subject"]: user[app]["account"] for user in users if app in user}
     return f"""oidc:
   issuer: {ISSUER}
   client-id: {client_id}
@@ -259,7 +313,7 @@ def oidc_settings(client_id, users):
   users: {json.dumps(mapping)}"""
 
 
-def write_configurations():
+def write_configurations(users):
     """ordos's and the board's config.yaml, from the environment, at every start."""
     tls = "" if NATIVE_TLS else "https: false  # A reverse proxy terminates TLS\n"
     (SECRETS / "ordos/config.yaml").write_text(f"""# Written by the init service from .env; see docs/configuration.md.
@@ -275,14 +329,14 @@ store:
 driver:
   docker:
     network: {json.dumps(FACTORY_NETWORK)}
-{oidc_settings("ordos", ORDOS_USERS)}
+{oidc_settings("ordos", users, "ordos")}
 """)
     extra = "https:\n  additional-hosts: [board]  # The name job containers use\n" if NATIVE_TLS else tls
     (SECRETS / "board/config.yaml").write_text(f"""# Written by the init service from .env; see the board's docs/configuration.md.
 listen: 0.0.0.0:{BOARD_PORT}
 api-url: {BOARD}
 {extra}secrets-file: /run/factory/board.yaml
-{oidc_settings("ordos-board", BOARD_USERS)}
+{oidc_settings("ordos-board", users, "board")}
 """)
 
 
@@ -375,22 +429,33 @@ def federation(client, body):
         client.call("PUT", f"/federations/{body['id']}", body, headers={"If-Match": client.etag})
 
 
-def bind(client, principal, roles):
+def bind(client, principal, roles, *, replace=False):
     path = "/iam/bindings/principals/" + urllib.parse.quote(principal, safe="")
-    if client.call("GET", path, allow=(404,)) is None:
+    current = client.call("GET", path, allow=(404,))
+    if current is None:
         client.call("PUT", path + "?allowMissing=true", {"roles": roles}, headers={"If-None-Match": "*"})
+    elif replace:
+        if set(current["roles"]) != set(roles):
+            client.call("PUT", path, {"roles": roles}, headers={"If-Match": client.etag})
     else:
         client.call("PATCH", path, {"add": roles})
 
 
+def provision_users(client, app, users, password=None):
+    for user in users:
+        if app not in user:
+            continue
+        account = user[app]["account"]
+        path = f"/iam/users/{account}"
+        if client.call("GET", path, allow=(404,)) is None:
+            client.call("POST", path, {"name": user["name"], "password": password or secrets.token_urlsafe(32)})
+        bind(client, account, user[app]["roles"], replace=True)
+
+
 # --- ordos ------------------------------------------------------------------
 
-def setup_ordos(ordos, board_ca):
-    for name, account in ORDOS_USERS.items():
-        path = f"/iam/users/{account}"
-        if ordos.call("GET", path, allow=(404,)) is None:
-            ordos.call("POST", path, {"name": f"{name.title()} (OIDC)", "password": secrets.token_urlsafe(32)})
-        bind(ordos, account, ["viewer"])
+def setup_ordos(ordos, board_ca, users):
+    provision_users(ordos, "ordos", users)
     role(ordos, "board-hook", [])
     # The board lists the intents' queued, running and paused runs on its Runs page.
     role(ordos, "board-reader", ["elements.list"])
@@ -450,7 +515,7 @@ def deploy_definitions():
 
 # --- board ------------------------------------------------------------------
 
-def setup_board(board, ordos_ca, password):
+def setup_board(board, ordos_ca, password, users):
     role(board, "ordos-jobs", JOB_PERMISSIONS)
     federation(board, {
         "id": "ordos", "name": "ordos jobs", "issuer": ORDOS, "audiences": [BOARD],
@@ -485,12 +550,9 @@ def setup_board(board, ordos_ca, password):
         else:
             board.call("POST", "/webhooks", body)
 
-    for account, name in PEOPLE:
-        if board.call("GET", f"/iam/users/{account}", allow=(404,)) is None:
-            board.call("POST", f"/iam/users/{account}", {"name": name, "password": password})
-        bind(board, account, ["editor"])
+    provision_users(board, "board", users, password)
     log("board: federation with ordos, ROOMS intents, process " + " → ".join(keys)
-        + f", {len(WEBHOOKS)} webhooks, people " + ", ".join(account for account, _ in PEOPLE))
+        + f", {len(WEBHOOKS)} webhooks, people " + ", ".join(u["board"]["account"] for u in users if "board" in u))
 
 
 # --- Gitea ------------------------------------------------------------------
@@ -506,11 +568,11 @@ def gitea_user(admin, login, name, password):
                                              "password": password, "must_change_password": False})
 
 
-def setup_gitea(password):
+def setup_gitea(password, people):
     admin = gitea_basic(GITEA_ADMIN, password)
     wait("Gitea", lambda: admin.call("GET", "/user"), timeout=300)
     gitea_user(admin, BOT, "Factory", password)
-    for login, name in PEOPLE:
+    for login, name in people:
         gitea_user(admin, login, name, password)
 
     token_file = STATE / "gitea-token"
@@ -533,7 +595,7 @@ def setup_gitea(password):
     bot.call("PATCH", f"/repos/{BOT}/{REPOSITORY}", {
         "allow_merge_commits": True, "allow_rebase": True, "allow_squash_merge": True,
         "default_delete_branch_after_merge": True, "default_merge_style": "merge"})
-    for login, _ in PEOPLE:
+    for login, _ in people:
         bot.call("PUT", f"/repos/{BOT}/{REPOSITORY}/collaborators/{login}", {"permission": "write"})
 
     branches = bot.call("GET", f"/repos/{BOT}/{REPOSITORY}/branches") or []
@@ -554,7 +616,7 @@ def setup_gitea(password):
         bot.call("PATCH", f"/repos/{BOT}/{REPOSITORY}/hooks/{found[0]['id']}", body)
     else:
         bot.call("POST", f"/repos/{BOT}/{REPOSITORY}/hooks", body)
-    log(f"Gitea: users {BOT}, " + ", ".join(login for login, _ in PEOPLE) + f"; repository {BOT}/{REPOSITORY}; webhook to ordos")
+    log(f"Gitea: users {BOT}, " + ", ".join(login for login, _ in people) + f"; repository {BOT}/{REPOSITORY}; webhook to ordos")
     return token, hook_secret
 
 
@@ -574,7 +636,8 @@ def seed_repository(token):
 
 # --- setup ------------------------------------------------------------------
 
-def setup():
+def setup(users):
+    people = [(u["login"], u["name"]) for u in users if u.get("gitea")]
     password = read(STATE / "password")
     openrouter = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not openrouter:
@@ -602,9 +665,9 @@ def setup():
 
     ordos = session(ORDOS_INTERNAL, ORDOS, ordos_cafile, "id", password)
     board = session(BOARD_INTERNAL, BOARD, board_cafile, "account", password)
-    setup_ordos(ordos, board_ca)
-    setup_board(board, ordos_ca, password)
-    gitea_token, hook_secret = setup_gitea(password)
+    setup_ordos(ordos, board_ca, users)
+    setup_board(board, ordos_ca, password, users)
+    gitea_token, hook_secret = setup_gitea(password, people)
 
     put_secret(ordos, "openrouter-api-key", openrouter)
     put_secret(ordos, "claude-code-oauth-token", claude_token)
@@ -628,10 +691,10 @@ def setup():
     log(f"""
 The factory is ready.
 
-  ordos-board  {BOARD}   OpenID Connect for alice or ben, admin via API
-  ordos        {ORDOS}   OpenID Connect for alice or clara, admin via API
+  ordos-board  {BOARD}   OpenID Connect for {", ".join(u["login"] for u in users if "board" in u)}, admin via API
+  ordos        {ORDOS}   OpenID Connect for {", ".join(u["login"] for u in users if "ordos" in u)}, admin via API
   identity     {ISSUER}/.well-known/openid-configuration
-  Gitea        {GITEA}    sign in as alice, ben or {GITEA_ADMIN}; repository {GITEA}/{BOT}/{REPOSITORY}
+  Gitea        {GITEA}    sign in as {", ".join([login for login, _ in people] + [GITEA_ADMIN])}; repository {GITEA}/{BOT}/{REPOSITORY}
   Rooms        {ROOMS}   deployed from main within a few minutes; accounts in AGENTS.md
 
   ordos, identity, board and Gitea password: {password}
@@ -644,11 +707,14 @@ warning, or trust their CA certificates (see README.md).""" if NATIVE_TLS else "
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
+        users = load_users(Path(__file__).with_name("users.yaml"))
         if command == "init":
-            init()
+            init(users)
         elif command == "setup":
-            setup()
+            setup(users)
         else:
             sys.exit(__doc__)
     except Failure as failure:
         sys.exit(f"setup failed: {failure}")
+    except (ValueError, yaml.YAMLError) as error:
+        sys.exit(f"Invalid Factory configuration: {error}")

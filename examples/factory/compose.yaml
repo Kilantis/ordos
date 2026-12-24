@@ -40,6 +40,7 @@ services:
       - secrets:/run/factory
       - identity-data:/data/identity
       - ./setup/setup.py:/opt/factory/setup.py:ro
+      - ./users.yaml:/opt/factory/users.yaml:ro
 
   ordos:
     build:
@@ -219,6 +220,7 @@ services:
         source: trust
         target: /run/factory-trust
       - ./setup/setup.py:/opt/factory/setup.py:ro
+      - ./users.yaml:/opt/factory/users.yaml:ro
       - ./definitions:/opt/factory/definitions:ro
       - ./app:/opt/factory/app:ro
     networks: [factory]
