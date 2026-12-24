@@ -4,3 +4,24 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /native/corpus
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directories: ["/ui", "/examples/factory/app/web"]
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
