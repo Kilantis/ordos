@@ -71,7 +71,7 @@ services:
 
   identity:
     build:
-      context: ${ORDOS_IDENTITY_SOURCE:-../../../ordos-identity}
+      context: ${ORDOS_IDENTITY_SOURCE:-../../../kilantis-tech/apps/ordos-identity}
     image: ordos-factory-identity
     restart: unless-stopped
     depends_on:

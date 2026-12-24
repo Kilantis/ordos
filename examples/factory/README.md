@@ -44,9 +44,10 @@ One `docker compose up -d` starts everything:
   0.30 US dollars with the default models.
 - 8 GB of RAM for Docker (12 GB is comfortable), 4 CPUs, and 25 GB of free disk:
   the job image is about 6 GB, and the first build compiles ordos and the board.
-- Checkouts of `ordos-identity` and an OIDC-capable `ordos-board` next to
-  `ordos`. For other locations, set `ORDOS_IDENTITY_SOURCE` and
-  `ORDOS_BOARD_SOURCE` in `.env` to checkout paths or Git URLs.
+- Checkouts of `kilantis-tech` and an OIDC-capable `ordos-board` next to
+  `ordos`. Compose builds Identity from `../../../kilantis-tech/apps/ordos-identity`
+  relative to `examples/factory`. For other locations, set `ORDOS_IDENTITY_SOURCE`
+  and `ORDOS_BOARD_SOURCE` in `.env` to build context paths or Git URLs.
 - Network access for the first build to download packages from npm,
   the Go module proxy, crates.io and Docker Hub.
 - Free ports on 127.0.0.1: 8443, 8444, 9443, 3000 and 8080. To use others, see
