@@ -33,10 +33,18 @@ export function clearCsrfToken(): void {
 }
 
 const signInPath = "/sign-in";
+let logoutPending = false;
+
+// Only the logout response knows whether the browser must visit Identity.
+// Ignore concurrent 403 redirects until navigation or a failed logout.
+export function setLogoutPending(pending: boolean): void {
+  logoutPending = pending;
+}
 
 // Only failed reads redirect: a mutation can also fail its origin check.
 function redirectToSignIn(): void {
   if (
+    logoutPending ||
     typeof window === "undefined" ||
     window.location.pathname === signInPath
   ) {

@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
 import { identity, signOut } from "../api/api";
+import { setLogoutPending } from "../api/http";
 import { useApiQuery } from "./queries";
 import { PageHeaderProvider, PageActionsProvider } from "./actions";
 import { AppShell } from "../../../design-system/src/components/AppShell";
@@ -60,9 +61,11 @@ function AccountMenu(): ReactElement {
   async function logout() {
     if (signingOut) return;
     setSigningOut(true);
+    setLogoutPending(true);
     const result = await signOut();
-    setSigningOut(false);
     if (!result.ok) {
+      setLogoutPending(false);
+      setSigningOut(false);
       setError(errorMessage(result.error));
       return;
     }

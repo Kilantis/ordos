@@ -1,9 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { get, mutate, clearCsrfToken, setCsrfToken, getCsrfToken } from "./http";
+import { get, mutate, clearCsrfToken, setCsrfToken, getCsrfToken, setLogoutPending } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   clearCsrfToken();
+  setLogoutPending(false);
 });
 
 test.each([
@@ -147,4 +148,17 @@ test("binary downloads preserve bytes and structured API refusals", async () => 
     ok: false,
     error: { code: "INSUFFICIENT_PERMISSION" },
   });
+});
+
+test("an expired session cannot interrupt provider logout", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("window", { location: { pathname: "/runs", assign } });
+  vi.stubGlobal("fetch", async () => Response.json({ errorCode: "FORBIDDEN" }, { status: 403 }));
+  const pending = get("/auth/me");
+  setLogoutPending(true);
+  await pending;
+  expect(assign).not.toHaveBeenCalled();
+  setLogoutPending(false);
+  await get("/auth/me");
+  expect(assign).toHaveBeenCalledWith("/sign-in");
 });
