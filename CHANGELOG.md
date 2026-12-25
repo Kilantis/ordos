@@ -10,6 +10,8 @@ No version has been released yet.
 
 ### Changed
 
+- Memory and knowledge refuse an element scope whose type or ID starts or
+  ends with a hyphen or contains two in a row, as runs already do.
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
   library uses ONNX Runtime 1.31.0.
 - Definitions migrations 0002 to 0004 changed so that they keep working with

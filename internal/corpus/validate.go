@@ -92,7 +92,7 @@ func (s Scope) Validate() error {
 			return nil
 		}
 	case ElementScope:
-		if part(s.Type, 20) && part(s.ID, 40) {
+		if slug(s.Type, 20) && slug(s.ID, 40) {
 			return nil
 		}
 	case RunScope:
@@ -119,6 +119,12 @@ func part(value string, limit int) bool {
 	return true
 }
 
+// slug reports lowercase letters and digits separated by single hyphens, at
+// most limit bytes: the rule runs apply to an element's type and ID.
+func slug(value string, limit int) bool {
+	return part(value, limit) && !strings.HasPrefix(value, "-") && !strings.HasSuffix(value, "-") && !strings.Contains(value, "--")
+}
+
 // workflowID accepts the identifiers workflows are published with: new ones
 // are lowercase slugs, older ones may also use capitals, dots and underscores.
 func workflowID(value string) bool {
@@ -135,7 +141,7 @@ func workflowID(value string) bool {
 
 // ValidKey reports whether a key is a usable address within a scope.
 func ValidKey(key string) bool {
-	return part(key, 120) && !strings.HasPrefix(key, "-") && !strings.HasSuffix(key, "-") && !strings.Contains(key, "--")
+	return slug(key, 120)
 }
 
 func (f Filter) Validate() error {
