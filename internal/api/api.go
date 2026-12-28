@@ -101,6 +101,8 @@ type Options struct {
 	// Selftest runs installation checks and reads their report.
 	Selftest Selftest
 	Jobs     Jobs
+	// Trials runs drafts. Without it, the API has no trial routes.
+	Trials Trials
 	// Workers serves worker binaries through an unauthenticated route.
 	Workers Workers
 	// CA serves this project's generated root certificate, when it has one.
@@ -297,6 +299,9 @@ func mountHolding[I, O any](to huma.API, want access.Permission, op huma.Operati
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-ordos-permission"] = want
+	if trial := want.ForTrial(); trial != want && strings.Contains(op.Path, "{run}") {
+		op.Extensions["x-ordos-trial-permission"] = trial
+	}
 	op.Errors = append(op.Errors, http.StatusForbidden)
 	huma.Register(to, op, handle)
 }
@@ -304,6 +309,9 @@ func mountHolding[I, O any](to huma.API, want access.Permission, op huma.Operati
 // allow refuses a request that reaches more than its caller's roles grant.
 func allow(ctx context.Context, want access.Permission, reach access.Condition) error {
 	caller, _ := CallerOf(ctx)
+	if ctx.Value(trialKey) != nil {
+		want = want.ForTrial()
+	}
 	if err := caller.Allow(want, reach); err != nil {
 		return translateAccessError(err)
 	}
@@ -353,7 +361,7 @@ func apiConfig() huma.Config {
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"operatorToken": {
 			Type: "http", Scheme: "bearer",
-			Description: "CLI or service-account access token, or a token from a configured federation. Roles must grant x-ordos-permission. A running job sends its job token: it holds the roles its definition declares, and its run's activity records its requests.",
+			Description: "CLI or service-account access token, or a token from a configured federation. Roles must grant x-ordos-permission, or x-ordos-trial-permission when the run is a trial. A running job sends its job token: it holds the roles its definition declares, and its run's activity records its requests.",
 		},
 		"sessionCookie": {Type: "apiKey", In: "cookie", Name: sessionCookie, Description: "Host-only Secure HttpOnly browser session cookie."},
 		"csrfToken":     {Type: "apiKey", In: "header", Name: "X-CSRF-Token", Description: "Session CSRF token returned by login or auth/me. Session mutations also require the configured Origin."},

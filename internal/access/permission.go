@@ -113,6 +113,16 @@ const (
 	// RunsResume gates POST /api/v1/runs/{run}:resume.
 	RunsResume Permission = "runs.resume"
 
+	// Trials are the runs of drafts. TrialsCreate gates starting one: a
+	// condition limits the paths of the workflows it covers. TrialsGet replaces
+	// runs.get, runs.jobs.logs.get and runs.activity.get on a trial, and
+	// TrialsStop runs.stop, runs.pause and runs.resume.
+	TrialsList           Permission = "trials.list"
+	TrialsGet            Permission = "trials.get"
+	TrialsCreate         Permission = "trials.create"
+	TrialsStop           Permission = "trials.stop"
+	TrialsActivityDelete Permission = "trials.activity.delete"
+
 	// WorkflowsPause gates POST /api/v1/workflows/{workflow}:pause. Existing
 	// work can finish, but a paused workflow does not advance.
 	WorkflowsPause Permission = "workflows.pause"
@@ -295,6 +305,7 @@ var permissions = []Permission{
 	RunsStop,
 	RunsPause,
 	RunsResume,
+	TrialsList, TrialsGet, TrialsCreate, TrialsStop, TrialsActivityDelete,
 	WorkflowsPause,
 	WorkflowsResume,
 	WorkflowsStop,
@@ -319,6 +330,20 @@ var permissions = []Permission{
 	WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,
 	IAMRolesList, IAMRolesGet, IAMRolesUpdate, IAMRolesDelete,
 	FederationsList, FederationsGet, FederationsCreate, FederationsUpdate, FederationsDelete,
+}
+
+// ForTrial returns the permission that replaces p when the run a request names
+// is a trial.
+func (p Permission) ForTrial() Permission {
+	switch p {
+	case RunsGet, RunsJobsLogsGet, RunsActivityGet:
+		return TrialsGet
+	case RunsActivityDelete:
+		return TrialsActivityDelete
+	case RunsStop, RunsPause, RunsResume:
+		return TrialsStop
+	}
+	return p
 }
 
 // Permissions returns a copy of the supported permissions in route order.

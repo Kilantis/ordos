@@ -173,12 +173,9 @@ const dashboard = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-const runs = createRoute({
-  getParentRoute: () => framed,
-  path: "/runs",
-  component: () => <RunList filters={runs.useSearch()} />,
-  // Store filters in the URL for navigation and sharing.
-  validateSearch: (search: Record<string, unknown>): RunListSelection => ({
+// The filters of a list of runs, which the pages of its runs keep.
+function runFilters(search: Record<string, unknown>): RunListSelection {
+  return {
     q: searchValue(search.q) || undefined,
     sort:
       search.sort === "created" ||
@@ -195,10 +192,32 @@ const runs = createRoute({
     workflow: searchValue(search.workflow) || undefined,
     elementType: searchValue(search.elementType) || undefined,
     elementId: searchValue(search.elementId) || undefined,
-  }),
+  };
+}
+
+const runs = createRoute({
+  getParentRoute: () => framed,
+  path: "/runs",
+  component: () => <RunList filters={runs.useSearch()} />,
+  // Store filters in the URL for navigation and sharing.
+  validateSearch: runFilters,
   staticData: {
     access: "list-runs",
     heading: () => messages[currentLanguage()].runs,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+const trials = createRoute({
+  getParentRoute: () => framed,
+  path: "/trials",
+  component: () => <RunList trials filters={trials.useSearch()} />,
+  validateSearch: (search: Record<string, unknown>): RunListSelection => ({
+    ...runFilters(search),
+    draft: searchValue(search.draft) || undefined,
+  }),
+  staticData: {
+    access: "list-trials",
+    heading: () => messages[currentLanguage()].trials,
   } satisfies RouteHeading & RouteAccess,
 });
 
@@ -216,22 +235,7 @@ const oneRun = createRoute({
     from?: string;
     tab?: "jobs" | "resources";
   } => ({
-    q: searchValue(search.q) || undefined,
-    sort:
-      search.sort === "created" ||
-      search.sort === "workflow" ||
-      search.sort === "element" ||
-      search.sort === "state"
-        ? search.sort
-        : undefined,
-    order:
-      search.order === "asc" || search.order === "desc"
-        ? search.order
-        : undefined,
-    state: searchValue(search.state) || undefined,
-    workflow: searchValue(search.workflow) || undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
+    ...runFilters(search),
     from: validRunOrigin(search.from),
     tab:
       search.tab === "jobs" || search.tab === "resources"
@@ -244,7 +248,7 @@ const oneRun = createRoute({
   }),
   // The run page updates its title after loading.
   staticData: {
-    access: "read-run",
+    access: { runOrTrial: "read-run" },
     heading: () => messages[currentLanguage()].run,
   } satisfies RouteHeading & RouteAccess,
 });
@@ -268,22 +272,7 @@ const oneAttempt = createRoute({
       search.resources === true || search.resources === "true"
         ? true
         : undefined,
-    q: searchValue(search.q) || undefined,
-    sort:
-      search.sort === "created" ||
-      search.sort === "workflow" ||
-      search.sort === "element" ||
-      search.sort === "state"
-        ? search.sort
-        : undefined,
-    order:
-      search.order === "asc" || search.order === "desc"
-        ? search.order
-        : undefined,
-    state: searchValue(search.state) || undefined,
-    workflow: searchValue(search.workflow) || undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
+    ...runFilters(search),
   }),
   component: () => {
     const { run, attempt } = oneAttempt.useParams();
@@ -293,7 +282,7 @@ const oneAttempt = createRoute({
     );
   },
   staticData: {
-    access: "read-run-job",
+    access: { runOrTrial: "read-run-job" },
     heading: () => messages[currentLanguage()].attempt,
   } satisfies RouteHeading & RouteAccess,
 });
@@ -934,6 +923,7 @@ const tree = root.addChildren([
     mySessions,
     dashboard,
     runs,
+    trials,
     oneRun,
     oneAttempt,
     statistics,
@@ -1002,6 +992,7 @@ const messages = defineMessages({
     mySessions: "my sessions",
     dashboard: "dashboard",
     runs: "runs",
+    trials: "trials",
     run: "a run",
     attempt: "an attempt",
     statistics: "statistics",
@@ -1047,6 +1038,7 @@ const messages = defineMessages({
     mySessions: "mes sessions",
     dashboard: "tableau de bord",
     runs: "runs",
+    trials: "essais",
     run: "un run",
     attempt: "une tentative",
     statistics: "statistiques",

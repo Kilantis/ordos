@@ -9,11 +9,13 @@ const messages = defineMessages({
   en: {
     overview: "Overview",
     runs: "Runs",
+    trials: "Trials",
     elements: "Elements",
   },
   fr: {
     overview: "Synthèse",
     runs: "Runs",
+    trials: "Essais",
     elements: "Éléments",
   },
 });
@@ -21,6 +23,7 @@ const messages = defineMessages({
 const origins: Record<string, keyof (typeof messages)["en"]> = {
   "/": "overview",
   "/runs": "runs",
+  "/trials": "trials",
   "/elements": "elements",
 };
 

@@ -211,14 +211,11 @@ type DeclaredEntry struct {
 // receiveDeclaredTx gives an element, from ordos, the declared entries
 // it never had: an entry deleted since is not created again. A full element
 // receives no more.
-func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, typ, id string, at time.Time) error {
-	if s.declared == nil {
+func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, start RunStart, declared []DeclaredEntry) error {
+	if len(declared) == 0 {
 		return nil
 	}
-	declared, err := s.declared(ctx, tx, typ)
-	if err != nil || len(declared) == 0 {
-		return err
-	}
+	typ, id := start.Type, start.ID
 	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT key FROM "+s.tables.changes+" WHERE type = ? AND id = ?", typ, id)
 	if err != nil {
 		return fmt.Errorf("reading the entries element %s/%s had: %w", typ, id, err)
@@ -240,7 +237,7 @@ func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, typ, id strin
 		if seenKeys[entry.Key] {
 			continue
 		}
-		_, err := s.changeTx(ctx, tx, typ, id, entry.Key, elements.OrdosAuthor(), at, putDecision(entry.Key, entry.Write))
+		_, err := s.changeTx(ctx, tx, typ, id, entry.Key, elements.OrdosAuthor(), start.At, putDecision(entry.Key, entry.Write))
 		if errors.Is(err, elements.ErrTooManyEntries) {
 			return nil
 		}

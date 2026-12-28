@@ -147,6 +147,47 @@ dependency is not wired in `Options`.
 A job execution belongs to exactly one run: naming it under another run answers
 404 rather than reading across runs.
 
+### Trials
+
+| Route | Purpose | Permission |
+|---|---|---|
+| `POST /trials` | Run a workflow, a step or a job of a [draft](#drafts). Answers 201 with the run. | `trials.create` |
+| `GET /trials` | Page matching trials, with the filters of `GET /runs` and `draft`. | `trials.list` |
+
+```json
+{
+  "draft": "k3…",
+  "etag": "7",
+  "workflow": "review",
+  "step": "check",
+  "job": "style",
+  "element": {"type": "issue", "id": "42"},
+  "copyContext": true,
+  "replay": {"run": "b2…"},
+  "mocks": [{"job": "style", "command": 2, "run": "echo skipped"}]
+}
+```
+
+- `draft` and `workflow` are required. With `etag`, the draft must still have it;
+  the trial is refused with 409 otherwise.
+- `element` is required without `replay`, which otherwise gives that of the past
+  run. Only a run of a published workflow can supply replay inputs.
+  `events` and `replay` exclude each other. `events` takes those of
+  `POST /runs`.
+- `replay.stepEntry` selects a visit of the past run to a step, by default its
+  last visit to the step tried. A whole workflow refuses it.
+- The answer and the lists add a `trial` field to the run: its draft and revision,
+  who started it, what it runs, its own `element`, and `ownRoles` when its jobs
+  have the [roles of the draft](security.md#roles-of-a-trial). The run's `element`
+  is the one the jobs are told.
+
+The routes under `/runs/{run}` also serve a trial. `trials.get` then replaces
+`runs.get`, `runs.jobs.logs.get` and `runs.activity.get`, and `trials.stop`
+replaces `runs.stop`, `runs.pause` and `runs.resume`. Deleting a trial's activity
+requires `trials.activity.delete`. `GET /runs` never lists a trial.
+
+[Trials](workflows.md#trials) describes what stays with the trial and what is real.
+
 ### Workflows, definitions, triggers
 
 | Route | Purpose | Permission |

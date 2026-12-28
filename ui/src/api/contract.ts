@@ -193,6 +193,14 @@ export interface Command {
   variable?: string;
 }
 
+export interface CommandMock {
+  /** Place of the command in the job, from 1. */
+  command: number;
+  job: string;
+  /** Script to run instead. */
+  run: string;
+}
+
 export interface Component {
   /** The component: db, storage, or a runner. */
   name: string;
@@ -1111,6 +1119,8 @@ export interface Execution {
    * attempt numbering. Numeric differences between entries have no meaning.
    */
   stepEntry: number;
+  /** Whether this execution belongs to a trial. */
+  trial?: boolean;
   usage?: UsageSummary;
   workflow: string;
 }
@@ -1495,6 +1505,32 @@ export interface NewOutput {
   name: string;
 }
 
+export interface NewTrial {
+  /** Starts the trial with the memory and files the element has now. */
+  copyContext?: boolean;
+  /** Draft to run. */
+  draft: string;
+  /**
+   * Element the jobs are told they work on. Required unless replay gives it. What they keep for
+   * their element goes to the trial's own element.
+   */
+  element?: Element;
+  /** ETag the draft must still have. */
+  etag?: string;
+  /** Events the trial receives as input. */
+  events?: RunEvent[];
+  /** Runs this job alone. When several steps run it, step says which one. */
+  job?: string;
+  /** Commands to replace. */
+  mocks?: CommandMock[];
+  /** Gives the trial the inputs of a past run instead of events. */
+  replay?: TrialReplay;
+  /** Runs this step alone. */
+  step?: string;
+  /** Workflow of the draft to run. */
+  workflow: string;
+}
+
 export interface Origin {
   /** For a hook or entries event: the trigger definition. */
   endpoint?: string;
@@ -1791,10 +1827,10 @@ export interface Run {
   createdAt: string;
   /**
    * Published definitions version that contained the run's workflow when the run was created.
-   * Omitted for the server's own runs and runs created before versions existed.
+   * Omitted for trials and the server's own runs.
    */
   definitionsVersion?: number;
-  /** Target element. */
+  /** Target element. For a trial, the one its jobs are told. */
   element: Element;
   /** Completion time, omitted for unfinished runs. */
   endedAt?: string;
@@ -1829,6 +1865,8 @@ export interface Run {
   stepSince?: string;
   /** Recorded within-run transition traversal counts. */
   transitions?: RunTransitionCount[];
+  /** What the trial runs. Omitted for the run of a published workflow. */
+  trial?: RunTrial;
   usage?: UsageSummary;
   /** The workflow this run executes, and on a single-run read what it has executed so far. */
   workflow: RunWorkflow;
@@ -1893,10 +1931,32 @@ export interface RunTransitionCount {
   step: string;
 }
 
+export interface RunTrial {
+  /** Whether it started with the memory and files of the run's element. */
+  copyContext?: boolean;
+  /** Draft it runs. */
+  draft: string;
+  /** Revision of the draft it runs. */
+  draftRevision: number;
+  /** The trial's own element, which keeps its memory, files and entries. */
+  element: Element;
+  /** The only job it runs. */
+  job?: string;
+  launchedBy: string;
+  /**
+   * Whether its jobs have the roles the draft declares, under a principal that ends with the
+   * trial, instead of those of the published workflow.
+   */
+  ownRoles?: boolean;
+  replay?: TrialReplay;
+  /** The only step it runs. */
+  step?: string;
+}
+
 export interface RunWorkflow {
   /** Workflow ID. */
   id: string;
-  /** Workflow revision captured when this run was created. */
+  /** Published workflow revision, or zero for a trial. */
   revision: number;
   /** Step entries in true chronological order, repeated visits included. Empty in run listings. */
   steps?: RunWorkflowStep[];
@@ -2360,6 +2420,16 @@ export interface Transition {
   workflow: string;
 }
 
+export interface TrialReplay {
+  /** Run of a published workflow to take the inputs of. */
+  run: string;
+  /**
+   * Visit to a step of that run whose inputs the trial receives. Omission selects its last visit
+   * to the step tried. Not allowed for a whole workflow, which receives what started the run.
+   */
+  stepEntry?: number;
+}
+
 export interface Trigger {
   /** Optional expression selecting the event body; omission forwards the original body. */
   body?: string;
@@ -2576,6 +2646,7 @@ export interface WorkflowDefinition {
    */
   lastChange?: DefinitionsVersionSummary;
   paused: boolean;
+  /** Published revision, or zero for a trial. */
   revision: number;
   workflow: WorkflowSpec;
 }
@@ -3012,6 +3083,7 @@ export const operationPermissions = {
   "list-service-keys": "iam.serviceAccounts.get",
   "list-service-sessions": "iam.serviceAccounts.sessions.list",
   "list-signing-keys": "signingKeys.list",
+  "list-trials": "trials.list",
   "list-trigger-calls": "triggers.calls.list",
   "list-user-sessions": "iam.users.sessions.list",
   "list-users": "iam.users.list",
@@ -3128,6 +3200,7 @@ export const operationPermissions = {
   "stand-by": "project.standby",
   "start-run": "runs.create",
   "start-selftest": "project.selftest",
+  "start-trial": "trials.create",
   "stop-run": "runs.stop",
   "stop-step": "runs.stop",
   "stop-workflow": "workflows.stop",
@@ -3150,3 +3223,29 @@ export const operationPermissions = {
 } as const;
 
 export type OperationId = keyof typeof operationPermissions;
+
+/** The permission an operation requires instead when the run it names is a trial. */
+export const trialPermissions: { readonly [id in OperationId]?: string } = {
+  "delete-run-activity": "trials.activity.delete",
+  "head-run-input-files": "trials.get",
+  "head-run-output-files": "trials.get",
+  "list-run-activity": "trials.get",
+  "list-run-job-usage": "trials.get",
+  "list-run-jobs": "trials.get",
+  "pause-run": "trials.stop",
+  "read-run": "trials.get",
+  "read-run-activity-entry": "trials.get",
+  "read-run-activity-file": "trials.get",
+  "read-run-activity-file-labels": "trials.get",
+  "read-run-events": "trials.get",
+  "read-run-input": "trials.get",
+  "read-run-input-files": "trials.get",
+  "read-run-job": "trials.get",
+  "read-run-job-log": "trials.get",
+  "read-run-output-files": "trials.get",
+  "read-run-outputs": "trials.get",
+  "read-run-workflow": "trials.get",
+  "resume-run": "trials.stop",
+  "stop-run": "trials.stop",
+  "stop-step": "trials.stop",
+};

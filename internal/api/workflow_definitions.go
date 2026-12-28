@@ -23,10 +23,10 @@ type WorkflowDefinitions interface {
 	WorkflowChanges(ctx context.Context, revisions map[string]int64) (map[string]definitions.Version, error)
 }
 
-// WorkflowDefinition is a published definition, its revision and pause status.
+// WorkflowDefinition describes a published workflow or a run's captured workflow.
 type WorkflowDefinition struct {
 	ID         string                     `json:"id"`
-	Revision   int64                      `json:"revision" minimum:"1"`
+	Revision   int64                      `json:"revision" minimum:"0" doc:"Published revision, or zero for a trial."`
 	Definition WorkflowSpec               `json:"workflow"`
 	Paused     bool                       `json:"paused" readOnly:"true"`
 	LastChange *DefinitionsVersionSummary `json:"lastChange,omitempty" doc:"Published definitions version that last created or changed this workflow. Omitted for the server's own workflows and for a run's captured workflow."`

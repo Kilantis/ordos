@@ -36,19 +36,21 @@ const outcomes: Call["outcome"][] = ["retained", "unretained", "refused"];
 // What a run's jobs, or one of them, did to memory, knowledge and files. A
 // command that transferred several files is one row, which opens its calls.
 export function RunResources({
+  trial = false,
   run,
   job,
   stepEntry,
   active,
 }: {
   run: string;
+  trial?: boolean;
   job?: string;
   stepEntry?: number;
   active: boolean;
 }): ReactElement {
   const text = useMessages(messages);
   const callText = useMessages(callMessages);
-  const allowed = useAllowed()("list-run-activity");
+  const allowed = useAllowed(trial)("list-run-activity");
   const [tags, setTags] = useState<FilterTag[]>([]);
   const [selected, setSelected] = useState<Call>();
   const [command, setCommand] = useState<Call>();
@@ -245,6 +247,7 @@ export function RunResources({
       )}
       {selected && (
         <CallDetails
+          trial={trial}
           key={selected.id}
           run={run}
           call={selected}

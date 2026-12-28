@@ -318,7 +318,7 @@ function ExecutionDetails({
               >
                 <h2>{text.grantedAccess}</h2>
                 <AccessSummary
-                  access={effectiveAccess(job)}
+                  access={effectiveAccess(job, execution.trial)}
                 />
               </section>
             )}
@@ -326,6 +326,7 @@ function ExecutionDetails({
         )}
         {tab === "resources" && (
           <RunResources
+            trial={execution.trial}
             run={run}
             job={execution.id}
             active={execution.endedAt === undefined}
@@ -336,7 +337,7 @@ function ExecutionDetails({
   );
 }
 
-function effectiveAccess(job: import("../api/api").WorkflowJob) {
+function effectiveAccess(job: import("../api/api").WorkflowJob, trial = false) {
   const read = {
     files: job.access?.read?.files ?? true,
     memory: job.access?.read?.memory ?? true,
@@ -373,7 +374,7 @@ function effectiveAccess(job: import("../api/api").WorkflowJob) {
     memory: job.access?.write?.memory ?? false,
     scratch: job.access?.write?.scratch ?? false,
     output: job.access?.write?.output ?? false,
-    knowledge: job.access?.write?.knowledge ?? [],
+    knowledge: trial ? [] : (job.access?.write?.knowledge ?? []),
   };
   return { read, write };
 }
@@ -691,7 +692,7 @@ export function ExecutionLog({
   );
 }
 
-function commandText(command: Command): string {
+export function commandText(command: Command): string {
   if (command.agent !== undefined) return command.agent;
   if (command.run !== undefined) return command.run;
   for (const kind of ordoswCommands) {

@@ -175,7 +175,11 @@ func (p *jobsPort) SetAction(ctx context.Context, executionID string, action api
 	// An action naming an element part selects a new identity for the successor
 	// run. Without one, the successor keeps the run's stored element unchecked.
 	if action.ElementType != "" || action.ElementID != "" {
-		if err := actionElement(attempt.Spec.Element, action).Check(); err != nil {
+		subject, err := subjectOf(ctx, s.engine, attempt.Spec)
+		if err != nil {
+			return err
+		}
+		if err := actionElement(subject, action).Check(); err != nil {
 			return api.Refuse(api.InvalidArgument, err.Error())
 		}
 	}
@@ -272,8 +276,11 @@ func (p *jobsPort) jobContext(ctx context.Context, attempt workflow.JobRun[defin
 	if err != nil {
 		return corpus.JobContext{}, err
 	}
-	element := attempt.Spec.Element
-	return corpus.JobContext{RunID: attempt.Spec.RunID, Element: element.Type + "/" + element.ID, Workflow: attempt.Spec.WorkflowID,
+	subject, err := subjectOf(ctx, p.server.engine, attempt.Spec)
+	if err != nil {
+		return corpus.JobContext{}, err
+	}
+	return corpus.JobContext{RunID: attempt.Spec.RunID, Element: subject.String(), Workflow: attempt.Spec.WorkflowID,
 		Languages: languages, Access: attempt.Spec.Job.Access}, nil
 }
 

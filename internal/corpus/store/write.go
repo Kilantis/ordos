@@ -351,3 +351,51 @@ func (s *Store) CollectUnusedRevisions(ctx context.Context, limit int) (int, err
 	})
 	return int(dropped), err
 }
+
+// CopyLayerTx gives an element without memory the memories another element
+// changed. Each copy keeps the global revision it accounts for.
+func (s *Store) CopyLayerTx(ctx context.Context, tx *sql.Tx, from, to string) error {
+	for _, element := range []string{from, to} {
+		if element == "" {
+			return errors.New("copying memory needs two elements")
+		}
+		if err := corpus.CheckElement(element); err != nil {
+			return err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+columns+",d.text FROM "+table+" d WHERE d.collection='memory' AND d.element=? AND d.state<>'deleted' ORDER BY d.key", from)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type copied struct {
+		entry corpus.Entry
+		text  string
+	}
+	var layer []copied
+	for rows.Next() {
+		var memory copied
+		if memory.entry, err = scan(rows, &memory.text); err != nil {
+			return err
+		}
+		layer = append(layer, memory)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, memory := range layer {
+		next := memory.entry
+		next.ID, next.Element, next.Revision = uuid.NewString(), to, 0
+		action := corpus.Write
+		switch next.State {
+		case corpus.Hidden:
+			action = corpus.Hide
+		case corpus.Excluded:
+			action = corpus.Exclude
+		}
+		if _, err := s.save(ctx, tx, nil, next, action, memory.text); err != nil {
+			return err
+		}
+	}
+	return nil
+}

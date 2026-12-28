@@ -16,7 +16,9 @@ import { useState, useRef, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { listWorkflows, runPage } from "../api/api";
+import { listDrafts, listWorkflows, runPage } from "../api/api";
+import { draftLabel } from "./definitions-drafts";
+import { trialPart } from "./trial-facts";
 import {
   useWorkflowNames,
   workflowChoice,
@@ -61,6 +63,8 @@ export interface RunListSelection {
   q?: string;
   sort?: "created" | "workflow" | "state" | "element";
   order?: "asc" | "desc";
+  // The draft that trials run.
+  draft?: string;
 }
 
 const states = [
@@ -88,6 +92,7 @@ function tagsFromFilters(filters: RunListSelection): FilterTag[] {
     tags.push({ field: "workflow", value: filters.workflow });
   const element = elementTagValue(filters);
   if (element) tags.push({ field: "element", value: element });
+  if (filters.draft) tags.push({ field: "draft", value: filters.draft });
   return tags;
 }
 
@@ -101,29 +106,39 @@ function filtersFromTags(tags: FilterTag[]): RunListSelection {
     workflow: tags.find((tag) => tag.field === "workflow")?.value,
     elementType: valid ? parts![0] : undefined,
     elementId: valid ? parts![1] : undefined,
+    draft: tags.find((tag) => tag.field === "draft")?.value,
   };
 }
 
+// The runs of the published workflows, or the trials of drafts.
 export function RunList({
   filters,
+  trials = false,
 }: {
   filters: RunListSelection;
+  trials?: boolean;
 }): ReactElement {
   const text = useMessages(messages);
+  const words = useMessages(trials ? trialWords : runWords);
+  const list = trials ? "/trials" : "/runs";
   const navigate = useNavigate();
   const runSearch = useRunNavigationSearch();
   const cache = useQueryClient();
   const can = useAllowed();
   const [starting, setStarting] = useState(false);
-  const [visibleColumns, setVisibleColumns] = useState([
-    "id",
-    "element",
-    "workflow",
-    "state",
-    "pipeline",
-    "created",
-    "duration",
-  ]);
+  const [visibleColumns, setVisibleColumns] = useState(
+    trials
+      ? ["element", "workflow", "draft", "state", "pipeline", "created"]
+      : [
+          "id",
+          "element",
+          "workflow",
+          "state",
+          "pipeline",
+          "created",
+          "duration",
+        ],
+  );
   const [density, setDensity] = useState<Density>("comfortable");
   const sort: Sort = {
     field: filters.sort ?? "created",
@@ -131,14 +146,14 @@ export function RunList({
   };
   const changeSort = (next: Sort) =>
     void navigate({
-      to: "/runs",
+      to: list,
       search: {
         ...filters,
         sort: next.field as RunListSelection["sort"],
         order: next.direction,
       },
     });
-  const position = usePageCursor(JSON.stringify(filters), 50, "runs");
+  const position = usePageCursor(JSON.stringify(filters), 50, list);
   const [preview, setPreview] = useState<string>();
   const {
     ref: collection,
@@ -182,9 +197,23 @@ export function RunList({
     workflowQuery !== undefined && workflowQuery.ok ? workflowQuery.value : []
   ).map((one) => one.id);
   const names = useWorkflowNames();
+  const draftQuery = useApiQuery(
+    ["drafts"],
+    listDrafts,
+    () => false,
+    !trials || !can("list-definitions-drafts"),
+  );
+  const drafts = new Map(
+    (draftQuery?.ok ? draftQuery.value : []).map((one) => [
+      one.id,
+      draftLabel(one),
+    ]),
+  );
   const answer = useApiQuery(
     [
       "run-page",
+      list,
+      filters.draft,
       filters.state,
       filters.workflow,
       filters.elementType,
@@ -199,6 +228,7 @@ export function RunList({
       runPage(
         {
           ...runFilters(filters),
+          trials,
           sort: filters.sort ?? "created",
           order: filters.order ?? "desc",
         },
@@ -217,7 +247,7 @@ export function RunList({
       key: "text",
       label: text.text,
       default: true,
-      placeholder: text.searchPlaceholder,
+      placeholder: words.search,
     },
     {
       key: "state",
@@ -237,12 +267,21 @@ export function RunList({
       label: text.element,
       placeholder: text.elementPlaceholder,
     },
+    ...(trials
+      ? [
+          {
+            key: "draft",
+            label: text.draft,
+            options: [...drafts].map(([value, label]) => ({ value, label })),
+          },
+        ]
+      : []),
   ];
 
   const columns: Column<Run>[] = [
     {
       key: "id",
-      header: text.runId,
+      header: words.id,
       width: "180px",
       secondary: true,
       cell: (run) => (
@@ -285,9 +324,31 @@ export function RunList({
           title={run.workflow.id}
         >
           {workflowTitle(run.workflow.id, names)}
+          {run.trial && (run.trial.job ?? run.trial.step) && (
+            <small className="run-part">
+              {trialPart(run.trial)}
+            </small>
+          )}
         </Link>
       ),
     },
+    ...(trials
+      ? [
+          {
+            key: "draft",
+            header: text.draft,
+            width: "140px",
+            secondary: true,
+            cell: ({ trial }: Run) =>
+              trial && (
+                <span className="run-cell" title={trial.draft}>
+                  {drafts.get(trial.draft) ??
+                    (draftQuery?.ok ? text.deletedDraft : trial.draft)}
+                </span>
+              ),
+          },
+        ]
+      : []),
     {
       key: "state",
       header: text.state,
@@ -336,7 +397,7 @@ export function RunList({
   return (
     <div className="runs-page">
       <PageActions>
-        {can("start-run") && (
+        {!trials && can("start-run") && (
           <Button
             variant="quiet"
             icon={<span aria-hidden="true">+</span>}
@@ -353,7 +414,7 @@ export function RunList({
             tags={tagsFromFilters(filters)}
             onChange={(tags) =>
               void navigate({
-                to: "/runs",
+                to: list,
                 search: {
                   ...filtersFromTags(tags),
                   sort: filters.sort,
@@ -361,7 +422,7 @@ export function RunList({
                 },
               })
             }
-            label={text.runFilters}
+            label={words.filters}
             trailing={
               <DisplayMenu
                 columns={columns.map((column) => ({
@@ -387,7 +448,7 @@ export function RunList({
           {workflowQuery !== undefined && !workflowQuery.ok && (
             <Note error>{errorMessage(workflowQuery.error)}</Note>
           )}
-          {answer === undefined && <Note>{text.loading}</Note>}
+          {answer === undefined && <Note>{words.loading}</Note>}
           {answer !== undefined && !answer.ok && (
             <div>
               <Note error>{errorMessage(answer.error)}</Note>
@@ -403,7 +464,7 @@ export function RunList({
           {answer?.ok && (
             <div className="runs-table">
               <Table
-                caption="Runs"
+                caption={words.caption}
                 appearance="cards"
                 rows={runs}
                 rowKey={(run) => run.id}
@@ -439,14 +500,14 @@ export function RunList({
                 )}
                 empty={
                   filters.q || tagsFromFilters(filters).length
-                    ? text.noMatch
-                    : text.noRuns
+                    ? words.noMatch
+                    : words.none
                 }
               />
             </div>
           )}
           <Pagination
-            label={text.runPages}
+            label={words.pages}
             rowCount={answer?.ok ? runs.length : undefined}
             position={position}
             next={answer?.ok ? answer.value.next : undefined}
@@ -454,7 +515,7 @@ export function RunList({
         </div>
         {preview && (
           <Preview
-            title={text.runPreview}
+            title={words.preview}
             defaultWidth={480}
             minWidth={360}
             onClose={closePreview}
@@ -520,50 +581,89 @@ export function runFilters(filters: RunListSelection): RunFilters {
     ...(filters.order ? { order: filters.order } : {}),
     ...(filters.workflow ? { workflow: filters.workflow } : {}),
     ...(element ? { element } : {}),
+    ...(filters.draft ? { draft: filters.draft } : {}),
   };
 }
 
 const messages = defineMessages({
   en: {
     text: "Text",
-    searchPlaceholder: "Search element or run ID, workflow…",
     state: "State",
     element: "Element",
     elementPlaceholder: "type/identifier",
-    runId: "Run ID",
+    draft: "Draft",
+    deletedDraft: "Deleted draft",
     started: "Started",
     duration: "Duration",
     startRun: "Start a run",
-    runFilters: "Run filters",
     created: "Created",
-    loading: "Loading runs…",
     retry: "Retry",
     view: "View",
     openFullPage: "Open full page",
-    noMatch: "No runs match this search.",
-    noRuns: "No runs yet.",
-    runPages: "Run pages",
-    runPreview: "Run preview",
   },
   fr: {
     text: "Texte",
-    searchPlaceholder: "Rechercher un élément, un ID de run, un workflow…",
     state: "État",
     element: "Élément",
     elementPlaceholder: "type/identifiant",
-    runId: "ID du run",
+    draft: "Brouillon",
+    deletedDraft: "Brouillon supprimé",
     started: "Début",
     duration: "Durée",
     startRun: "Démarrer un run",
-    runFilters: "Filtres des runs",
     created: "Création",
-    loading: "Chargement des runs…",
     retry: "Réessayer",
     view: "Afficher",
     openFullPage: "Ouvrir en pleine page",
+  },
+});
+
+const runWords = defineMessages({
+  en: {
+    caption: "Runs",
+    id: "Run ID",
+    filters: "Run filters",
+    search: "Search element or run ID, workflow…",
+    loading: "Loading runs…",
+    noMatch: "No runs match this search.",
+    none: "No runs yet.",
+    pages: "Run pages",
+    preview: "Run preview",
+  },
+  fr: {
+    caption: "Runs",
+    id: "ID du run",
+    filters: "Filtres des runs",
+    search: "Rechercher un élément, un ID de run, un workflow…",
+    loading: "Chargement des runs…",
     noMatch: "Aucun run ne correspond à cette recherche.",
-    noRuns: "Aucun run pour l'instant.",
-    runPages: "Pages des runs",
-    runPreview: "Aperçu du run",
+    none: "Aucun run pour l'instant.",
+    pages: "Pages des runs",
+    preview: "Aperçu du run",
+  },
+});
+
+const trialWords = defineMessages({
+  en: {
+    caption: "Trials",
+    id: "Trial ID",
+    filters: "Trial filters",
+    search: "Search element or trial ID, workflow…",
+    loading: "Loading trials…",
+    noMatch: "No trials match this search.",
+    none: "No trials yet. Open a draft of the definitions and choose Try.",
+    pages: "Trial pages",
+    preview: "Trial preview",
+  },
+  fr: {
+    caption: "Essais",
+    id: "ID de l'essai",
+    filters: "Filtres des essais",
+    search: "Rechercher un élément, un ID d'essai, un workflow…",
+    loading: "Chargement des essais…",
+    noMatch: "Aucun essai ne correspond à cette recherche.",
+    none: "Aucun essai pour l'instant. Ouvrez un brouillon des définitions et choisissez Essayer.",
+    pages: "Pages des essais",
+    preview: "Aperçu de l'essai",
   },
 });

@@ -162,6 +162,9 @@ wildcard.
 | `runs.get` | A run's details, engine events, captured workflow, inputs, outputs, and its job executions with their details and usage. |
 | `runs.create` | Start a run. |
 | `runs.stop`, `runs.pause`, `runs.resume` | Stop a run or its current step; pause a run; resume it. |
+| `trials.list`, `trials.get` | The [trials](workflows.md#trials) of drafts, and all a run shows for one of them, logs and activity included. `runs.get` does not open a trial. Granted to all built-in roles. |
+| `trials.activity.delete` | Delete a trial's recorded activity. Granted to operator. |
+| `trials.create`, `trials.stop` | Start a trial; stop, pause and resume it. Granted to user and operator. |
 | `definitions.get` | The published workflows and triggers, together or one by one. |
 | `definitions.drafts.list`, `definitions.drafts.get` | The list of drafts, and one draft by ID with its assets, its export and the tabs working on it. |
 | `definitions.versions.list/get` | Versions recorded by publications, and one version's definitions, assets and export; granted to all built-in roles. |
@@ -241,7 +244,7 @@ ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
 | Limit | Applies to |
 |---|---|
 | `prefix`: beginning of the key or path | `memories.*`, `knowledge.*`, `files.*`, `contexts.*` |
-| `prefix`: beginning of the [definition path](#definition-paths) | `definitions.drafts.create`, `.update`, `.delete`, `.publish` |
+| `prefix`: beginning of the [definition path](#definition-paths) | `definitions.drafts.create`, `.update`, `.delete`, `.publish`; `trials.create`, for the workflow it runs |
 | `elementType`: type of the element | `contexts.*` |
 
 - With both limits, a request must satisfy both. For example, a role with
@@ -481,6 +484,24 @@ has. See [Roles of a job](formats.md#roles-of-a-job) for the declaration.
 Anyone who can change what the job executes, its image or its input can use its
 roles. Give them to a separate job that runs commands you control, limited to
 the keys it needs, rather than to a job whose agent reads untrusted content.
+
+### Roles of a trial
+
+A [trial](workflows.md#trials) runs a draft with real secrets and roles. Someone
+with `trials.create` can replace commands and use the secrets available to the
+selected jobs, even without permission to edit the draft.
+
+- When the draft declares the roles the published jobs hold, the jobs of the trial
+  use `wf:<workflow>:<job>`. Revocations take effect immediately. New assignments
+  to that identity cannot give the trial roles outside its draft.
+- Otherwise ordos assigns the draft's roles to `trial:<run>:<job>`. Each temporary
+  assignment requires `iam.bindings.update` and must fit within the launcher's
+  permissions and conditions. An empty set needs no assignment.
+- ordos removes temporary assignments when the trial ends. `iam-binding list`
+  shows them. An administrator can remove them early. Only a new trial can create
+  them.
+- The [identity token](#outgoing-job-identity) of a trial's job names the element
+  `trial/<run>`, so another system can tell it from a published workflow.
 
 ### Expiry
 

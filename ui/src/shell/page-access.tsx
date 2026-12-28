@@ -11,12 +11,13 @@ import { pageAllowed, useAllowed } from "./permissions";
 export function PageAccess({ children }: { children: ReactNode }): ReactNode {
   const text = useMessages(messages);
   const can = useAllowed();
+  const canOnTrial = useAllowed(true);
   const { search } = useLocation();
   const matches = useMatches();
   const declared = [...matches]
     .reverse()
     .find((match) => match.staticData.access !== undefined)?.staticData.access;
-  const allowed = pageAllowed(can, declared, search);
+  const allowed = pageAllowed(can, declared, search, canOnTrial);
   if (allowed === undefined) return null;
   return allowed ? children : <Note error>{text.denied}</Note>;
 }

@@ -20,7 +20,7 @@ type Run struct {
 	Usage       *reporting.UsageSummary `json:"usage,omitempty"`
 	ID          string                  `json:"id" doc:"Unique run ID, independent of workflow contents."`
 	Workflow    RunWorkflow             `json:"workflow" doc:"The workflow this run executes, and on a single-run read what it has executed so far."`
-	Element     Element                 `json:"element" doc:"Target element."`
+	Element     Element                 `json:"element" doc:"Target element. For a trial, the one its jobs are told."`
 	State       string                  `json:"state" enum:"queued,running,paused,succeeded,failed,cancelled" doc:"Current run state."`
 	Step        string                  `json:"step,omitempty" doc:"Current or selected starting step."`
 	// StepEntry distinguishes repeated visits to the same step.
@@ -30,12 +30,14 @@ type Run struct {
 	Events []Event `json:"events,omitempty" doc:"Admitted input events in order. Fixed once the run starts and shared by all its steps and attempts."`
 	Result *Result `json:"result,omitempty" doc:"Run result, omitted when no result is recorded."`
 
-	DefinitionsVersion int64 `json:"definitionsVersion,omitempty" doc:"Published definitions version that contained the run's workflow when the run was created. Omitted for the server's own runs and runs created before versions existed."`
+	DefinitionsVersion int64 `json:"definitionsVersion,omitempty" doc:"Published definitions version that contained the run's workflow when the run was created. Omitted for trials and the server's own runs."`
 
 	CreatedAt time.Time `json:"createdAt" doc:"Run creation time."`
 	StartedAt time.Time `json:"startedAt,omitzero" doc:"Admission time, omitted before the run starts."`
 	EndedAt   time.Time `json:"endedAt,omitzero" doc:"Completion time, omitted for unfinished runs."`
 	StepSince time.Time `json:"stepSince,omitzero" doc:"Current step entry time. Timeouts use the step's active time budget."`
+
+	Trial *RunTrial `json:"trial,omitempty" doc:"What the trial runs. Omitted for the run of a published workflow."`
 
 	CameFrom []Transition `json:"cameFrom,omitempty" doc:"Prior cross-workflow transitions, oldest first. Omitted for directly requested runs."`
 }
@@ -46,7 +48,7 @@ type Run struct {
 // resource (GET /runs/{run}/workflow), and listing runs leaves Steps empty.
 type RunWorkflow struct {
 	ID       string            `json:"id" doc:"Workflow ID."`
-	Revision int64             `json:"revision" doc:"Workflow revision captured when this run was created."`
+	Revision int64             `json:"revision" doc:"Published workflow revision, or zero for a trial."`
 	Steps    []RunWorkflowStep `json:"steps,omitempty" doc:"Step entries in true chronological order, repeated visits included. Empty in run listings."`
 }
 
@@ -165,7 +167,8 @@ func showRun(run workflow.Run) Run {
 		ID:                 run.ID,
 		Workflow:           RunWorkflow{ID: run.Spec.WorkflowID, Revision: run.Spec.WorkflowRevision},
 		DefinitionsVersion: run.Spec.DefinitionsVersion,
-		Element:            showElement(run.Spec.Element),
+		Element:            showElement(run.Spec.Subject()),
+		Trial:              showTrial(run.Spec),
 		State:              string(run.Status.State),
 		Step:               run.Status.Step,
 		StepEntry:          run.Status.StepEntry,

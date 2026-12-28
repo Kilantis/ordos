@@ -26,25 +26,8 @@ func startRun(ctx context.Context, c *client, out io.Writer, p *parser) error {
 		Workflow: named[0],
 		Element:  api.Element{Type: *element, ID: *id},
 	}
-	// Send any supplied event fields and leave their validation to the engine.
-	if *event != "" || *body != "" {
-		inputEvent := api.RunEvent{Name: *event}
-		if *body != "" {
-			file, err := os.Open(*body)
-			if err != nil {
-				return fmt.Errorf("reading event body from %s: %w", *body, err)
-			}
-			content, err := io.ReadAll(io.LimitReader(file, (64<<10)+1))
-			file.Close()
-			if err != nil {
-				return fmt.Errorf("reading event body: %w", err)
-			}
-			if len(content) > 64<<10 {
-				return fmt.Errorf("event body exceeds the 64 KiB inline limit; send larger content with ordos files put and name its key")
-			}
-			inputEvent.Content = string(content)
-		}
-		request.Event = &inputEvent
+	if request.Event, err = readEvent(*event, *body); err != nil {
+		return err
 	}
 	var run api.Run
 	if err := c.call(ctx, http.MethodPost, []string{"runs"}, nil, request, &run); err != nil {
@@ -53,9 +36,45 @@ func startRun(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	return writeRun(out, run)
 }
 
-// listRuns displays one filtered page and a continuation cursor, keeping output
+// readEvent gives the event the flags describe, if any. The engine validates it.
+func readEvent(name, body string) (*api.RunEvent, error) {
+	if name == "" && body == "" {
+		return nil, nil
+	}
+	event := &api.RunEvent{Name: name}
+	if body == "" {
+		return event, nil
+	}
+	content, err := readInlineFile(body)
+	if err != nil {
+		return nil, fmt.Errorf("reading event body: %w", err)
+	}
+	event.Content = content
+	return event, nil
+}
+
+const maxInlineBytes = 64 << 10
+
+// readInlineFile reads a file whose content goes inside a request.
+func readInlineFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	content, err := io.ReadAll(io.LimitReader(file, maxInlineBytes+1))
+	if err == nil && len(content) > maxInlineBytes {
+		err = fmt.Errorf("%s exceeds the 64 KiB inline limit", path)
+	}
+	return string(content), err
+}
+
+// runPages lists runs, or trials.
+type runPages struct{ trials bool }
+
+// list displays one filtered page and a continuation cursor, keeping output
 // and memory bounded as the project's run history grows.
-func listRuns(ctx context.Context, c *client, out io.Writer, p *parser) error {
+func (r runPages) list(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	workflow := p.flags.String("workflow", "", "filter by workflow")
 	element := p.flags.String("element", "", "filter by element type (requires --id)")
 	id := p.flags.String("id", "", "filter by element identifier (requires --element)")
@@ -63,10 +82,16 @@ func listRuns(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	p.flags.Var(&states, "state", "filter by state (repeat for multiple states)")
 	limit := p.flags.Int("limit", 0, "maximum runs per page")
 	cursor := p.flags.String("cursor", "", "continuation cursor from the previous page")
+	path, draft := "runs", ""
+	if r.trials {
+		path = "trials"
+		p.flags.StringVar(&draft, "draft", "", "filter by draft")
+	}
 	if _, err := p.read(0); err != nil {
 		return err
 	}
 	query := url.Values{}
+	setQueryValue(query, "draft", draft)
 	setQueryValue(query, "workflow", *workflow)
 	setQueryValue(query, "element", *element)
 	setQueryValue(query, "id", *id)
@@ -78,10 +103,10 @@ func listRuns(ctx context.Context, c *client, out io.Writer, p *parser) error {
 		query.Set("limit", strconv.Itoa(*limit))
 	}
 	var page api.RunList
-	if err := c.call(ctx, http.MethodGet, []string{"runs"}, query, nil, &page); err != nil {
+	if err := c.call(ctx, http.MethodGet, []string{path}, query, nil, &page); err != nil {
 		return err
 	}
-	return writeRuns(out, page, showFilters(*workflow, *element, *id, states))
+	return writeRuns(out, page, showFilters(draft, *workflow, *element, *id, states))
 }
 
 // readRun displays the run's current state.

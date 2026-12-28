@@ -175,6 +175,17 @@ func writeRun(out io.Writer, run api.Run) error {
 		{"ended", showTime(run.EndedAt)},
 		{"step since", showTime(run.StepSince)},
 	}
+	if trial := run.Trial; trial != nil {
+		fields = append(fields, field{"trial of", "draft " + trial.Draft + " revision " + strconv.FormatInt(trial.DraftRevision, 10)},
+			field{"only step", trial.Step}, field{"only job", trial.Job}, field{"keeps in", showElement(trial.Element)})
+		if trial.Replay != nil {
+			inputs := "run " + trial.Replay.Run
+			if trial.Replay.StepEntry != 0 {
+				inputs += ", step entry " + showEntry(trial.Replay.StepEntry)
+			}
+			fields = append(fields, field{"inputs of", inputs})
+		}
+	}
 	for _, event := range run.Events {
 		fields = append(fields, field{"event", showEvent(event)})
 	}
@@ -243,10 +254,10 @@ func writeRuns(out io.Writer, page api.RunList, filters string) error {
 
 // showFilters repeats filters with the cursor because the API binds cursors to
 // the original query and rejects continuation under different filters.
-func showFilters(workflow, element, id string, states []string) string {
+func showFilters(draft, workflow, element, id string, states []string) string {
 	var flags []string
 	for _, filter := range []struct{ name, value string }{
-		{"workflow", workflow}, {"element", element}, {"id", id},
+		{"draft", draft}, {"workflow", workflow}, {"element", element}, {"id", id},
 	} {
 		if filter.value != "" {
 			flags = append(flags, showFlag(filter.name, filter.value))

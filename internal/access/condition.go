@@ -67,7 +67,8 @@ func (p Permission) ConditionFields() []ConditionField {
 	case MemoriesList, MemoriesGet, MemoriesUpdate, MemoriesDelete,
 		KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete,
 		FilesList, FilesGet, FilesUpdate, FilesDelete,
-		DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete, DefinitionsDraftsPublish:
+		DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete, DefinitionsDraftsPublish,
+		TrialsCreate:
 		return []ConditionField{ByPrefix}
 	case ContextsList, ContextsGet, ContextsUpdate, ContextsDelete:
 		return []ConditionField{ByPrefix, ByElementType}
@@ -107,12 +108,22 @@ func (p Permission) accepts(c Condition) bool {
 		KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete:
 		return entrykey.Prefix(c.Prefix)
 	case DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete, DefinitionsDraftsPublish:
-		return slices.ContainsFunc(definitionPaths, func(path string) bool {
-			return strings.HasPrefix(path, c.Prefix) || strings.HasSuffix(path, "/") && strings.HasPrefix(c.Prefix, path)
-		})
+		return reachesDefinitions(c.Prefix, definitionPaths...)
+	case TrialsCreate:
+		return reachesDefinitions(c.Prefix, workflowPaths)
 	}
 	return slices.Contains(fields, ByPrefix)
 }
 
+// reachesDefinitions reports whether a prefix covers some definition under one
+// of the paths.
+func reachesDefinitions(prefix string, paths ...string) bool {
+	return slices.ContainsFunc(paths, func(path string) bool {
+		return strings.HasPrefix(path, prefix) || strings.HasSuffix(path, "/") && strings.HasPrefix(prefix, path)
+	})
+}
+
+const workflowPaths = "workflows/"
+
 // definitionPaths begin the paths of the parts of the definitions.
-var definitionPaths = []string{"workflows/", "variables/", "prompts/", "context", "triggers/", "elements/", "resources/"}
+var definitionPaths = []string{workflowPaths, "variables/", "prompts/", "context", "triggers/", "elements/", "resources/"}

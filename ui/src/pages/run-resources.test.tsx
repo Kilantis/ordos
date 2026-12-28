@@ -14,13 +14,15 @@ import { RunResources } from "./run-resources";
 
 const permissionState = vi.hoisted(() => ({ grants: [] as string[] }));
 vi.mock("../shell/permissions", async () => {
-  const { operationPermissions } = await import("../api/contract");
+  const { operationPermissions, trialPermissions } =
+    await import("../api/contract");
   return {
     useAllowed:
-      () =>
+      (trial = false) =>
       (...operations: (keyof typeof operationPermissions)[]) =>
         operations.every((one) => {
-          const permission = operationPermissions[one];
+          const permission =
+            (trial && trialPermissions[one]) || operationPermissions[one];
           return (
             permission === null || permissionState.grants.includes(permission)
           );
@@ -48,8 +50,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function draw(element: React.ReactElement) {
-  permissionState.grants = ["runs.activity.get", "runs.get"];
+function draw(
+  element: React.ReactElement,
+  grants = ["runs.activity.get", "runs.get"],
+) {
+  permissionState.grants = grants;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -138,6 +143,14 @@ test("activity shows inline data even when the job cannot publish it", async () 
     version: undefined,
   });
   await screen.findByText('{"count":3}');
+});
+
+test("trial activity uses trials.get", async () => {
+  const asked = serve({ [activity]: () => ({ items: [] }) });
+  draw(<RunResources run="r" trial active={false} />, ["trials.get"]);
+  await vi.waitFor(() =>
+    expect(asked.some((url) => url.pathname === activity)).toBe(true),
+  );
 });
 
 test("the activity is filtered by resource and by outcome", async () => {

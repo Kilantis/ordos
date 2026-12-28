@@ -344,6 +344,9 @@ since their last write and by total size. Configure `cacheMaxAge` (default 14
 days) and `cacheMaxMiB` (default 10 GiB). Cleanup runs every five minutes, so
 these are retention targets rather than hard admission limits.
 
+The jobs of a [trial](workflows.md#trials) read the cache, but what they push is
+dropped.
+
 ## Run activity
 
 The activity of a run lists the calls its jobs made to memory, knowledge and
@@ -353,7 +356,7 @@ an outcome for each:
 | Outcome | Meaning |
 |---|---|
 | `retained` | The call took effect |
-| `unretained` | A write the job's access does not grant: it changed nothing |
+| `unretained` | A write the job's access does not grant, or a write of knowledge in a trial: it changed nothing |
 | `refused` | A denied read, an action the job cannot set or a request its roles do not permit |
 
 A search is recorded once per entry it found. What people read in the interface

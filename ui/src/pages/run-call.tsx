@@ -49,6 +49,7 @@ export function callPlace({ resource, element }: Call): string {
 type Versions = Pick<Call, "before" | "version">;
 
 export function CallDetails({
+  trial = false,
   run,
   call,
   jobLabel,
@@ -57,13 +58,14 @@ export function CallDetails({
   run: string;
   call: Call;
   jobLabel: string;
+  trial?: boolean;
   close: () => void;
 }): ReactElement {
   const text = useMessages(messages);
   const frame = useRef<HTMLDialogElement>(null);
   const [comparing, setComparing] = useState(false);
   const [shown, setShown] = useState<Versions>(call);
-  const can = useAllowed();
+  const can = useAllowed(trial);
   const recorded = call.version !== undefined || call.before !== undefined;
   const mayRead = can(
     holdsEntries(call) ? "read-run-activity-entry" : "read-run-activity-file",

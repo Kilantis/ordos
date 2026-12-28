@@ -15,17 +15,18 @@ import (
 
 // ResourceCache authorizes jobs and stores replaceable cache archives.
 type ResourceCache interface {
-	// OpenCache authorizes a job's cache access: the attempt named by
+	// OpenCache returns the identity from the authorized attempt. The attempt named by
 	// job.Execution must exist and not have ended, and its captured Access
 	// grant must include cache read (write=false) or cache write (write=true).
-	OpenCache(ctx context.Context, job access.Job, write bool) error
+	OpenCache(ctx context.Context, job access.Job, write bool) (access.Job, error)
 	// Get opens the archive stored under key. found is false, with a nil
 	// reader and no error, when nothing has ever been pushed under key.
 	Get(ctx context.Context, key string) (content io.ReadCloser, size int64, found bool, err error)
 	// Put atomically replaces whatever was previously stored under key.
 	// Fails with blobstore.ErrNotFound unless the key already exists, or
-	// allowMissing is set to create it.
-	Put(ctx context.Context, key string, content io.Reader, size int64, allowMissing bool) error
+	// allowMissing is set to create it. What the job of a trial sends is
+	// accepted and not kept.
+	Put(ctx context.Context, job access.Job, key string, content io.Reader, size int64, allowMissing bool) error
 }
 
 type cacheKeyInput struct {
@@ -68,7 +69,7 @@ func (s *Server) mountCache(group huma.API) {
 	huma.Register(group, huma.Operation{
 		OperationID:   "job-write-cache",
 		Summary:       "Publish a cache archive",
-		Description:   "Fails with 404 unless the key already exists, or allowMissing=true is given to create it. Concurrent pushes to the same key leave exactly one complete archive (last writer wins); there is no version precondition or conflict rejection.",
+		Description:   "Trial uploads are discarded. For published runs this fails with 404 unless the key already exists, or allowMissing=true is given to create it. Concurrent pushes to the same key leave exactly one complete archive (last writer wins); there is no version precondition or conflict rejection.",
 		Method:        http.MethodPut,
 		Path:          "/{jobRun}/cache/{key}",
 		MaxBodyBytes:  -1,
@@ -79,16 +80,16 @@ func (s *Server) mountCache(group huma.API) {
 }
 
 // cacheAuthorize checks the calling job’s cache permission.
-func (s *Server) cacheAuthorize(ctx context.Context, write bool) error {
+func (s *Server) cacheAuthorize(ctx context.Context, write bool) (access.Job, error) {
 	job, ok := JobOf(ctx)
 	if !ok {
-		return Refuse(Forbidden, "a job is required")
+		return access.Job{}, Refuse(Forbidden, "a job is required")
 	}
 	return s.opts.Cache.OpenCache(ctx, job, write)
 }
 
 func (s *Server) readCacheContent(ctx context.Context, in *cacheKeyInput) (*huma.StreamResponse, error) {
-	if err := s.cacheAuthorize(ctx, false); err != nil {
+	if _, err := s.cacheAuthorize(ctx, false); err != nil {
 		return nil, s.cacheError(ctx, err)
 	}
 	body, size, found, err := s.opts.Cache.Get(ctx, in.Key)
@@ -113,7 +114,8 @@ func (s *Server) readCacheContent(ctx context.Context, in *cacheKeyInput) (*huma
 }
 
 func (s *Server) writeCacheContent(ctx context.Context, in *cacheWriteInput) (*emptyResponse, error) {
-	if err := s.cacheAuthorize(ctx, true); err != nil {
+	job, err := s.cacheAuthorize(ctx, true)
+	if err != nil {
 		return nil, s.cacheError(ctx, err)
 	}
 	limit := s.artifactLimit()
@@ -121,7 +123,7 @@ func (s *Server) writeCacheContent(ctx context.Context, in *cacheWriteInput) (*e
 		return nil, failureOf(http.StatusRequestEntityTooLarge, "archive exceeds the configured storage size limit")
 	}
 	body := &uploadBody{ReadCloser: http.MaxBytesReader(nil, in.body, limit)}
-	err := s.opts.Cache.Put(ctx, in.Key, body, in.size, in.AllowMissing)
+	err = s.opts.Cache.Put(ctx, job, in.Key, body, in.size, in.AllowMissing)
 	if body.tooLarge {
 		return nil, failureOf(http.StatusRequestEntityTooLarge, "archive exceeds the configured storage size limit")
 	}

@@ -10,19 +10,28 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 )
 
-// JobGrantsTx reads both sets of roles in the same snapshot as the attempt.
-func (s *Store) JobGrantsTx(ctx context.Context, tx *sql.Tx, workflow, job string) ([]access.Assignment, []access.Grant, error) {
-	bindings, err := s.bindingsTx(ctx, tx, "principal IN (?,?)", access.WorkflowPrincipal(workflow, ""), access.WorkflowPrincipal(workflow, job))
+// JobGrantsTx reads the roles of a job and those of its workflow in the same
+// snapshot as the attempt. A trial can lose assignments but cannot acquire
+// new ones through a later publication. A nil filter keeps all assignments.
+func (s *Store) JobGrantsTx(ctx context.Context, tx *sql.Tx, workflow, job string, declared []access.Assignment) ([]access.Assignment, []access.Grant, error) {
+	roles, err := s.jobRolesTx(ctx, tx, workflow, job)
 	if err != nil {
 		return nil, nil, err
 	}
+	if declared != nil {
+		roles = slices.DeleteFunc(roles, func(role access.Assignment) bool { return !slices.Contains(declared, role) })
+	}
+	grants, err := s.resolveGrantsTx(ctx, tx, roles)
+	return roles, grants, err
+}
+
+func (s *Store) jobRolesTx(ctx context.Context, tx *sql.Tx, workflow, job string) ([]access.Assignment, error) {
+	bindings, err := s.bindingsTx(ctx, tx, "principal IN (?,?)", access.WorkflowPrincipal(workflow, ""), access.WorkflowPrincipal(workflow, job))
 	roles := []access.Assignment{}
 	for _, binding := range bindings {
 		roles = append(roles, binding.Roles...)
 	}
-	roles = access.SortAssignments(roles)
-	grants, err := s.resolveGrantsTx(ctx, tx, roles)
-	return roles, grants, err
+	return access.SortAssignments(roles), err
 }
 
 // WorkflowRoleChangesTx compares the roles the definitions declare with the

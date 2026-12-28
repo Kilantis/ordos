@@ -158,6 +158,10 @@ grouping use the run's end time, so only completed runs are selected. A route
 answers `INVALID_ARGUMENT` to a filter or grouping its row does not list, and to
 `time` on usage and job statistics.
 
+Usage statistics include [trials](workflows.md#trials), which cost as much as other
+runs. Run and job statistics leave them out, unless `run` or the element type
+`trial` selects them.
+
 Without `groupBy`, the whole selection forms one group. A group's `key` is its
 grouping value. For elements, it is a JSON-encoded pair such as `["issue","42"]`,
 preserving types and IDs that contain separators. Run grouping uses the run ID.

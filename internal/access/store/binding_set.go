@@ -246,7 +246,7 @@ func (s *Store) changeBindingsTx(ctx context.Context, tx *sql.Tx, add, remove []
 		}
 	}
 	for principal, changed := range changed {
-		if kind := access.KindOfPrincipal(principal); !changed || kind == access.BindingFederation || kind == access.BindingWorkflow {
+		if kind := access.KindOfPrincipal(principal); !changed || kind != access.BindingUser && kind != access.BindingService {
 			continue
 		}
 		if err := s.revokeSessionsTx(ctx, tx, strings.TrimPrefix(principal, access.ServicePrincipalPrefix)); err != nil {
@@ -271,6 +271,9 @@ func (s *Store) checkBindingPrincipalTx(ctx context.Context, tx *sql.Tx, princip
 		// Publication settles these bindings, so one may precede its workflow.
 		_, _, err := access.ParseWorkflowPrincipal(principal)
 		return err
+	}
+	if kind == access.BindingTrial {
+		return fmt.Errorf("%w: a trial binds the roles of its jobs, and stopping it removes them", access.ErrInvalidPrincipal)
 	}
 	if kind == access.BindingFederation {
 		id, attribute, _, err := access.ParseFederationPrincipal(principal)

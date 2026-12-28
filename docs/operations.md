@@ -531,6 +531,36 @@ draft, and lists them when there are several. `workflow list/read` and `trigger 
 inspect individual published definitions. Published definitions cannot be
 modified directly; save and publish the draft.
 
+### Try a draft
+
+A [trial](workflows.md#trials) runs a draft without publishing it:
+
+```sh
+ordos trial start review --draft DRAFT --element issue --id 42 \
+  --event opened --body event.json --copy-context
+ordos trial start review --draft DRAFT --step check --replay RUN
+ordos trial start review --draft DRAFT --step check --job style --replay RUN \
+  --mock style:2=./without-publication.sh
+ordos trial list --draft DRAFT
+```
+
+| Option | Effect |
+|---|---|
+| `--step`, `--job` | Run this step or this job alone. A job that several steps run needs both. |
+| `--element` with `--id` | Element the jobs are told they work on. Optional with `--replay`, which gives that of the past run. |
+| `--copy-context` | Start with the memory and files this element has now. |
+| `--event`, `--body` | Event the trial receives. |
+| `--replay RUN` | Take the inputs of a run of a published workflow. `--visit N` selects one of its visits to a step. |
+| `--mock JOB:N=FILE` | Run this script instead of command N of the job, counted from 1. Repeat it for several commands. |
+
+The commands `run show`, `run jobs`, `run events`, `run stop` and `log` accept the
+ID of a trial. Starting one requires `trials.create`, which a role can limit to
+[some workflows](security.md#limit-a-role), and `iam.bindings.update` to assign
+[temporary roles](security.md#roles-of-a-trial).
+
+What the jobs do with their roles or outside ordos is real: replace the commands
+that publish, notify or change another system.
+
 ### Parallel drafts
 
 Several drafts can be edited at once, each starting from a published version.

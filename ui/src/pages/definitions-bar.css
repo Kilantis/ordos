@@ -271,6 +271,9 @@
   .definitions-section .draft-bar__meta {
     flex-basis: 100%;
   }
+  .definitions-section .ds-button {
+    flex-shrink: 0;
+  }
 }
 
 /* Choosing or creating a draft. */

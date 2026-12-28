@@ -133,7 +133,7 @@ func (p *projectPort) Standby(ctx context.Context, force bool) error {
 	if !force {
 		return nil
 	}
-	q := workflow.RunQuery{States: []workflow.RunState{workflow.RunRunning, workflow.RunPaused}, Limit: maxPage}
+	q := workflow.RunQuery{Kind: workflow.AllRuns, States: []workflow.RunState{workflow.RunRunning, workflow.RunPaused}, Limit: maxPage}
 	var failedRuns []string
 	var faults []error
 	for {

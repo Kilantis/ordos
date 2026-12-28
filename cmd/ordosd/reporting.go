@@ -7,6 +7,7 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/execution"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 type modelPricesPort struct{ store *executionstore.Store }
@@ -38,6 +39,10 @@ func (p *executionsPort) GetExecution(ctx context.Context, id string) (api.Execu
 	if err != nil {
 		return api.Execution{}, err
 	}
+	subject, err := subjectOf(ctx, p.server.engine, attempt.Spec)
+	if err != nil {
+		return api.Execution{}, err
+	}
 	item := api.Execution{
 		Attempt: api.Attempt{
 			ID:             attempt.ID,
@@ -52,9 +57,10 @@ func (p *executionsPort) GetExecution(ctx context.Context, id string) (api.Execu
 			StartedAt:      attempt.Status.StartedAt,
 			EndedAt:        attempt.Status.EndedAt,
 		},
+		Trial:    attempt.Spec.Element.Type == workflow.TrialElementType,
 		Run:      attempt.Spec.RunID,
 		Workflow: attempt.Spec.WorkflowID,
-		Element:  api.Element{Type: attempt.Spec.Element.Type, ID: attempt.Spec.Element.ID},
+		Element:  api.Element{Type: subject.Type, ID: subject.ID},
 		Image:    attempt.Spec.Job.Image,
 		Commands: attempt.Spec.Job.Commands,
 	}

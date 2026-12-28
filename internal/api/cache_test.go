@@ -20,11 +20,11 @@ type cacheBackend struct {
 	entries   map[string]string
 }
 
-func (b *cacheBackend) OpenCache(_ context.Context, job access.Job, write bool) error {
+func (b *cacheBackend) OpenCache(_ context.Context, job access.Job, write bool) (access.Job, error) {
 	if b.openCache != nil {
-		return b.openCache(job, write)
+		return job, b.openCache(job, write)
 	}
-	return nil
+	return job, nil
 }
 func (b *cacheBackend) Get(_ context.Context, key string) (io.ReadCloser, int64, bool, error) {
 	content, found := b.entries[key]
@@ -33,7 +33,7 @@ func (b *cacheBackend) Get(_ context.Context, key string) (io.ReadCloser, int64,
 	}
 	return io.NopCloser(strings.NewReader(content)), int64(len(content)), true, nil
 }
-func (b *cacheBackend) Put(_ context.Context, key string, content io.Reader, _ int64, allowMissing bool) error {
+func (b *cacheBackend) Put(_ context.Context, _ access.Job, key string, content io.Reader, _ int64, allowMissing bool) error {
 	if _, found := b.entries[key]; !found && !allowMissing {
 		return api.Refuse(api.NotFound, "cache entry not found")
 	}

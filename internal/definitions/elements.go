@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"code.kilantis.com/ordos/internal/elements"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // ElementDeclaration declares, for one element type, the counters its page
@@ -95,6 +96,9 @@ func CheckElementDeclarations(declared map[string]ElementDeclaration) error {
 		field := "elements." + typ
 		if !elements.ValidKey(typ) {
 			refusal.Faults = append(refusal.Faults, Fault{Field: field, Want: "an element type of lowercase letters, digits and single hyphens", Got: fmt.Sprintf("%q", typ)})
+		}
+		if typ == workflow.TrialElementType {
+			refusal.Faults = append(refusal.Faults, Fault{Field: field, Want: "an element type that trials do not use", Got: fmt.Sprintf("%q", typ)})
 		}
 		declaration := declared[typ]
 		seen := map[string]bool{}

@@ -17,6 +17,11 @@ const ServicePrincipalPrefix = "sa:"
 // roles of every job of the workflow build, "wf:build:test" those of one job.
 const WorkflowPrincipalPrefix = "wf:"
 
+// TrialPrincipalPrefix begins the principals of the jobs of a trial whose draft
+// declares other roles than the published ones: "trial:<run>:<job>". They last
+// as long as the trial.
+const TrialPrincipalPrefix = "trial:"
+
 // Binding lists the roles assigned to a principal.
 type Binding struct {
 	ETag      string
@@ -31,6 +36,7 @@ const (
 	BindingService    = "service"
 	BindingFederation = "federation"
 	BindingWorkflow   = "workflow"
+	BindingTrial      = "trial"
 )
 
 // AccountPrincipal names a local account of the kind.
@@ -50,6 +56,8 @@ func KindOfPrincipal(principal string) string {
 		return BindingService
 	case strings.HasPrefix(principal, WorkflowPrincipalPrefix):
 		return BindingWorkflow
+	case strings.HasPrefix(principal, TrialPrincipalPrefix):
+		return BindingTrial
 	default:
 		return BindingUser
 	}
@@ -72,6 +80,19 @@ func ParseWorkflowPrincipal(principal string) (workflow, job string, err error) 
 		return "", "", fmt.Errorf("%w: want wf:<workflow> or wf:<workflow>:<job>", ErrInvalidPrincipal)
 	}
 	return workflow, job, nil
+}
+
+// TrialPrincipal names a job of a trial. An empty job gives the beginning of
+// the principals of all its jobs.
+func TrialPrincipal(run, job string) string { return TrialPrincipalPrefix + run + ":" + job }
+
+// TrialRoles are the roles a draft declares for the jobs of a trial, each with
+// those of its workflow.
+type TrialRoles struct {
+	Run, Workflow string
+	Jobs          map[string][]Assignment
+	// Own is set when they differ from the roles the published jobs hold.
+	Own bool
 }
 
 const maxPrincipal = 2048

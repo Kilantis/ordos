@@ -52,12 +52,33 @@ func (s *server) eventInputs(ctx context.Context, events []workflow.Event) ([]in
 	return items, nil
 }
 
-// jobInputs returns the inputs of an attempt: the run's events, then what the
+// runInputs returns the events of a run, then what a trial replays.
+func (s *server) runInputs(ctx context.Context, run workflow.Run) ([]inputItem, error) {
+	items, err := s.eventInputs(ctx, run.Spec.Events)
+	if err != nil {
+		return nil, err
+	}
+	replayed, err := s.replayed(ctx, run)
+	return append(items, replayed...), err
+}
+
+// jobInputs returns the inputs of an attempt: those of the run, then what the
 // jobs before it produced. A retry reads the same inputs.
 func (s *server) jobInputs(ctx context.Context, attempt workflow.JobRun[definitions.Job]) ([]inputItem, error) {
 	items, err := s.eventInputs(ctx, attempt.Spec.Events)
 	if err != nil {
 		return nil, err
+	}
+	if attempt.Spec.Element.Type == workflow.TrialElementType {
+		run, err := s.engine.GetRun(ctx, attempt.Spec.RunID)
+		if err != nil {
+			return nil, err
+		}
+		replayed, err := s.replayed(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, replayed...)
 	}
 	definition, err := s.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
 	if err != nil {
@@ -86,12 +107,10 @@ func placeOf(spec workflow.Spec[definitions.Job], attempt workflow.JobRun[defini
 		return place, false
 	}
 	step := spec.Steps[at]
-	if step.Prepare != nil && step.Prepare.Name == attempt.Spec.JobName {
+	switch place.phase = phaseOf(step, attempt.Spec.JobName); place.phase {
+	case 0:
 		return place, step.Prepare.SetsOutput
-	}
-	place.phase = 1
-	if step.WrapUpJob != nil && step.WrapUpJob.Name == attempt.Spec.JobName {
-		place.phase = 2
+	case 2:
 		return place, step.WrapUpJob.SetsOutput
 	}
 	for i, job := range step.Jobs {
@@ -101,6 +120,18 @@ func placeOf(spec workflow.Spec[definitions.Job], attempt workflow.JobRun[defini
 		}
 	}
 	return place, false
+}
+
+// phaseOf is 0 for the job before the others of its step, 2 for the one after
+// them, and 1 for the others.
+func phaseOf(step workflow.Step[definitions.Job], job string) int {
+	switch {
+	case step.Prepare != nil && step.Prepare.Name == job:
+		return 0
+	case step.WrapUpJob != nil && step.WrapUpJob.Name == job:
+		return 2
+	}
+	return 1
 }
 
 // produced returns what the selected jobs of a run added, for those that
@@ -208,7 +239,7 @@ func (p *filesPort) RunInputs(ctx context.Context, runID string) ([]api.Input, e
 	if err != nil {
 		return nil, err
 	}
-	items, err := p.server.eventInputs(ctx, run.Spec.Events)
+	items, err := p.server.runInputs(ctx, run)
 	if err != nil {
 		return nil, err
 	}

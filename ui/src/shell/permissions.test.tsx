@@ -92,6 +92,24 @@ test("operations are allowed from the permissions the contract declares for them
   expect(result.current("current-identity")).toBe(true);
 });
 
+test("a trial answers to its own permissions", async () => {
+  signedIn(["trials.get"]);
+  const { result } = renderHook(
+    () => ({ can: useAllowed(), canOnTrial: useAllowed(true) }),
+    { wrapper },
+  );
+  await waitFor(() =>
+    expect(result.current.canOnTrial("read-run")).toBe(true),
+  );
+  const { can, canOnTrial } = result.current;
+  expect(can("read-run")).toBe(false);
+  expect(canOnTrial("stop-run")).toBe(false);
+  expect(canOnTrial("list-runs")).toBe(false);
+  const runPage = { runOrTrial: "read-run" as const };
+  expect(pageAllowed(can, runPage, {}, canOnTrial)).toBe(true);
+  expect(pageAllowed(can, "read-run", {}, canOnTrial)).toBe(false);
+});
+
 test("a page access is one operation, one of several, or chosen by its search", async () => {
   signedIn(["contexts.list"]);
   const { result } = renderHook(() => useAllowed(), { wrapper });

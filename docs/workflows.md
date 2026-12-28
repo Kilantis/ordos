@@ -431,6 +431,49 @@ share this accounting: clearing one pause does not clear the others. Recorded
 start dates stay unchanged. A forcibly interrupted job starts a fresh attempt
 with a fresh job timeout when resumed.
 
+## Trials
+
+A trial is a run of a draft. It checks a change before its publication: the whole
+workflow, one step or one job. Only the parts it runs must be valid, so the rest
+of the draft may be unfinished. People and service accounts start trials, never a
+job, a hook or another run. See [Try a draft](operations.md#try-a-draft) for the
+commands.
+
+What the jobs keep through ordos stays with the trial:
+
+| What a job does | In a trial |
+|---|---|
+| Read and write memory and files, update the element and its entries | On the trial's own element, `trial/<run>`. It starts empty, or with a copy of the memory and files the element has now. |
+| Use scratch files, inputs and outputs | As in any run, for this trial only. |
+| Read knowledge and the build cache | As in any run. |
+| Write knowledge | Recorded as `unretained`, without effect. |
+| Save an archive in the build cache | Accepted and dropped. |
+| Hand over to another workflow | Starts nothing: the trial ends, or goes on if the transition has `continue`. |
+| Use the standard API with its [roles](security.md#roles-of-a-trial), or reach another system | **Real.** Replace the command to avoid it. |
+
+The jobs are told the element you name, not the trial's own. They run the same
+images with the same secrets, variables and resources as the draft declares.
+
+A trial receives test events or inputs from a run of a published workflow.
+Another trial cannot supply them.
+
+- For the whole workflow, it receives the events that started that run.
+- For a step or a job, it also receives what the steps before it had produced.
+  For a job, this includes outputs from earlier phases of the selected visit.
+  By default, it takes the last visit of the run to the same step.
+
+With `copyContext`, the trial copies memory and files at launch. Replay selects
+historical inputs only.
+
+A command can be replaced by a script for one trial. A job tried alone sets the
+action of its step, and the trial ends there: its transitions do not apply.
+
+Trials use project capacity. Standby pauses admission, and forced standby
+interrupts active jobs. Trials ignore the published workflow's pause and
+concurrency limits and take no slots from those limits. The default lists of
+runs and elements and the run and job statistics exclude trials. Usage and cost
+statistics include them.
+
 ## History and recovery
 
 Persisted state drives execution. History follows committed changes and can

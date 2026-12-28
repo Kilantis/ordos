@@ -8,7 +8,7 @@ events and execution results are persisted for continued processing.
 
 | Area | Features |
 |---|---|
-| Definitions | Parallel drafts with revision checks, directory sync, separate published reads, atomic publication and dependency checks. |
+| Definitions | Parallel drafts with revision checks, directory sync, separate published reads, atomic publication and dependency checks. Trials run a whole draft workflow, a step or a job, with test or past inputs. |
 | Scheduling | Before/jobs/after phases, action transitions, queue priorities, workflow/group run limits, group/element exclusion, independent retries and restart after forced standby. Run and step budgets exclude drained pauses and idle capacity waits. |
 | Inputs | Durable webhook admission, deduplication, aggregation, and inputs read on demand: the run's events and what its finished steps produced. |
 | Worker | Typed run/agent commands with attached prompts (stdin or env), logs, actions, outcomes, usage reports and explicit file transfers. |

@@ -11,6 +11,7 @@ import (
 
 type Execution struct {
 	Attempt
+	Trial    bool                  `json:"trial,omitempty" doc:"Whether this execution belongs to a trial."`
 	Run      string                `json:"run"`
 	Workflow string                `json:"workflow"`
 	Element  Element               `json:"element"`

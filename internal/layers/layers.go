@@ -13,6 +13,7 @@ import (
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // Layer sums up what one element's layer holds.
@@ -30,6 +31,8 @@ type Layer struct {
 }
 
 type Query struct {
+	// ElementType keeps the elements of one type. Empty keeps every type but
+	// the one of trials.
 	ElementType   string
 	ElementState  string
 	UpdatedAfter  time.Time
@@ -65,7 +68,9 @@ func (s *Store) List(ctx context.Context, query Query) (corpus.Page[Layer], erro
 	}
 	where, having := []string{"1"}, []string{"1"}
 	var args []any
-	if query.ElementType != "" {
+	if query.ElementType == "" {
+		where = append(where, "element NOT GLOB '"+workflow.TrialElementType+"/*'")
+	} else {
 		if err := corpus.CheckElement(query.ElementType + "/x"); err != nil {
 			return page, err
 		}

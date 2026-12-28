@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // ElementQuery selects element records. Run filters (from, to, workflow,
@@ -89,7 +91,8 @@ type ElementIdentity struct {
 	ID   string `json:"id"`
 }
 
-// Elements returns one page of element records, latest activity first.
+// Elements returns one page of element records, latest activity first. It
+// leaves out the elements of trials unless the query names their type.
 func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, error) {
 	if err := q.Query.Check(); err != nil {
 		return ElementPage{}, err
@@ -108,6 +111,9 @@ func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, erro
 			where += " AND " + field.column + "=?"
 			args = append(args, field.value)
 		}
+	}
+	if q.ElementType != workflow.TrialElementType {
+		where += " AND e.type<>'" + workflow.TrialElementType + "'"
 	}
 	if q.Search != "" {
 		where += " AND (instr(lower(e.type||'/'||e.id),lower(?))>0 OR instr(lower(e.title),lower(?))>0)"

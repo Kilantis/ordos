@@ -39,6 +39,7 @@ var commandGroups = map[string]string{
 	"files":                 "Manage global files and what elements changed in them.",
 	"knowledge files":       "Manage the files of knowledge entries.",
 	"run":                   "Start, inspect and control workflow runs.",
+	"trial":                 "Try drafts before publishing them.",
 	"step":                  "Control individual steps in a run.",
 	"project":               "Check the ordos installation.",
 	"trigger-calls":         "Inspect received trigger calls.",

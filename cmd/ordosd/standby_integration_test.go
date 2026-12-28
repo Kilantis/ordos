@@ -57,7 +57,7 @@ func TestStandby_ForceStopsActiveJobsWithoutCancellingRuns(t *testing.T) {
 	}
 	runtime := &standbyRuntime{}
 	const grace = 7 * time.Second
-	engine := workflow.New[definitions.Job](runtime, runs, workflow.Config{MaxConcurrentJobs: 2, StopGracePeriod: workflow.Duration(grace)})
+	engine := workflow.New[definitions.Job](runtime, runs, workflow.Config{MaxConcurrentJobs: 3, StopGracePeriod: workflow.Duration(grace)})
 	port := projectPort{server: &server{engine: engine}}
 	ids := make(map[workflow.RunState]string)
 	for _, state := range []workflow.RunState{workflow.RunRunning, workflow.RunPaused} {
@@ -69,11 +69,15 @@ func TestStandby_ForceStopsActiveJobsWithoutCancellingRuns(t *testing.T) {
 		}
 		ids[state] = run.ID
 	}
+	trial, err := engine.CreateTrial(t.Context(), "unpublished", definition, nil, workflow.Trial{Element: workflow.Element{Type: "issue", ID: "one"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := engine.RunScheduler(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(runtime.started) != 2 {
-		t.Fatalf("started attempts = %v, want two active jobs", runtime.started)
+	if len(runtime.started) != 3 {
+		t.Fatalf("started attempts = %v, want three active jobs", runtime.started)
 	}
 	for _, id := range runtime.started {
 		if err := engine.SetJobRunState(t.Context(), id, workflow.JobRunRunning); err != nil {
@@ -90,14 +94,14 @@ func TestStandby_ForceStopsActiveJobsWithoutCancellingRuns(t *testing.T) {
 		t.Fatalf("plain standby stopped jobs: %v", runtime.stopped)
 	}
 	status, err := engine.GetStatus(t.Context())
-	if err != nil || !status.Paused || status.JobsRunning != 2 {
-		t.Fatalf("plain standby = %+v, %v; want admission paused with two active jobs", status, err)
+	if err != nil || !status.Paused || status.JobsRunning != 3 {
+		t.Fatalf("plain standby = %+v, %v; want admission paused with three active jobs", status, err)
 	}
 	if err := port.Standby(t.Context(), true); err != nil {
 		t.Fatalf("forced standby: %v", err)
 	}
-	if len(runtime.stopped) != 2 {
-		t.Fatalf("forced standby stopped %v, want both active jobs", runtime.stopped)
+	if len(runtime.stopped) != 3 {
+		t.Fatalf("forced standby stopped %v, want all active jobs", runtime.stopped)
 	}
 	for _, got := range runtime.graces {
 		if got != grace {
@@ -129,21 +133,21 @@ func TestStandby_ForceStopsActiveJobsWithoutCancellingRuns(t *testing.T) {
 	if err := engine.RunScheduler(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range ids {
+	for _, id := range []string{ids[workflow.RunRunning], ids[workflow.RunPaused], trial.ID} {
 		run, err := engine.GetRun(t.Context(), id)
 		if err != nil || run.Status.State != workflow.RunRunning {
 			t.Fatalf("resumed interrupted step did not restart: %+v, %v", run.Status, err)
 		}
 	}
-	if len(runtime.started) != 4 {
-		t.Fatalf("resumed jobs = %v, want two new attempts", runtime.started)
+	if len(runtime.started) != 6 {
+		t.Fatalf("resumed jobs = %v, want three new attempts", runtime.started)
 	}
-	for _, id := range runtime.started[2:] {
+	for _, id := range runtime.started[3:] {
 		if err := engine.EndJobRun(t.Context(), id, workflow.JobRunSucceeded, workflow.Result{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range ids {
+	for _, id := range []string{ids[workflow.RunRunning], ids[workflow.RunPaused], trial.ID} {
 		run, err := engine.GetRun(t.Context(), id)
 		if err != nil || run.Status.State != workflow.RunSucceeded {
 			t.Fatalf("resumed run = %+v, %v; want success", run.Status, err)

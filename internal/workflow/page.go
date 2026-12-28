@@ -24,6 +24,9 @@ type WorkflowQuery struct {
 
 // RunQuery filters and paginates runs. Empty filter fields impose no restriction.
 type RunQuery struct {
+	Kind RunKind
+	// Draft selects the trials of a draft.
+	Draft            string
 	Text             string // Literal case-insensitive substring across run/workflow IDs and element type/ID.
 	Sort             string // Empty keeps insertion order; created, workflow, element or state selects a column.
 	Order            string // asc or desc; empty defaults to newest created, otherwise ascending.

@@ -7,6 +7,7 @@ import { Button } from "../../../design-system/src/components/Button";
 import { UsageDetails } from "../parts/usage";
 import { RunInputs, RunOutputs } from "./run-inputs";
 import { RunResources } from "./run-resources";
+import { TrialFacts } from "./trial-facts";
 import { useTrail } from "../shell/actions";
 import { useTitle } from "../shell/heading";
 import { useId, useState } from "react";
@@ -102,7 +103,7 @@ function RunDetails({
   preview: boolean;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = useAllowed();
+  const can = useAllowed(run.trial !== undefined);
   const canPauseOrResume = can(run.state === "paused" ? "resume-run" : "pause-run");
   const cache = useQueryClient();
   const [actionError, setActionError] = useState("");
@@ -294,6 +295,7 @@ function RunDetails({
             <dd>{backtracks}</dd>
           </div>
         </dl>
+        {run.trial && <TrialFacts run={run} trial={run.trial} />}
         {run.result && failureSummary(run.result) && (
           <section className="run-failure" aria-label={text.runError}>
             <strong>{text.error}</strong>
@@ -467,6 +469,7 @@ function RunDetails({
           {!preview && tab === "resources" && (
             <>
               <RunResources
+                trial={!!run.trial}
                 run={run.id}
                 job={selectedJob}
                 stepEntry={selectedEntry}
@@ -763,6 +766,8 @@ const messages = defineMessages({
         ? "Retour à la synthèse"
         : path === "/elements"
           ? "Retour aux éléments"
-          : "Retour aux runs",
+          : path === "/trials"
+            ? "Retour aux essais"
+            : "Retour aux runs",
   },
 });

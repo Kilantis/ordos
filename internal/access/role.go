@@ -12,7 +12,7 @@ const (
 	RoleOperator Role = "operator"
 
 	// RoleUser permits reading, editing/publishing definitions, and starting runs.
-	// Stopping existing work requires RoleOperator.
+	// Stopping published runs requires RoleOperator.
 	RoleUser Role = "user"
 
 	// RoleViewer grants read-only access to runs, logs, and received hooks.
@@ -57,6 +57,7 @@ var rolePermissions = map[Role][]Permission{
 		RunsStop,
 		RunsPause,
 		RunsResume,
+		TrialsList, TrialsGet, TrialsCreate, TrialsStop,
 		WorkflowsPause,
 		WorkflowsResume,
 		WorkflowsStop,
@@ -65,7 +66,7 @@ var rolePermissions = map[Role][]Permission{
 		DefinitionsDraftsList, DefinitionsDraftsGet,
 		DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete,
 		DefinitionsDraftsPublish,
-		RunsActivityGet, RunsActivityDelete,
+		RunsActivityGet, RunsActivityDelete, TrialsActivityDelete,
 		TriggersCallsList,
 		TriggersCallsGet,
 		IAMUsersList, IAMUsersGet, IAMUsersCreate, IAMUsersUpdate, IAMUsersResetPassword, IAMUsersDelete,
@@ -98,6 +99,7 @@ var rolePermissions = map[Role][]Permission{
 		RunsGet,
 		RunsJobsLogsGet,
 		RunsCreate,
+		TrialsList, TrialsGet, TrialsCreate, TrialsStop,
 		DefinitionsGet,
 		DefinitionsVersionsList, DefinitionsVersionsGet,
 		DefinitionsDraftsList, DefinitionsDraftsGet,
@@ -123,6 +125,7 @@ var rolePermissions = map[Role][]Permission{
 		ElementsEntriesList,
 		RunsGet,
 		RunsJobsLogsGet,
+		TrialsList, TrialsGet,
 		DefinitionsGet,
 		DefinitionsVersionsList, DefinitionsVersionsGet,
 		DefinitionsDraftsList, DefinitionsDraftsGet,

@@ -22,6 +22,7 @@ func routesOnlyServer() *Server {
 	server.opts.Federations = &struct{ Federations }{}
 	server.opts.Workload = &struct{ Workload }{}
 	server.opts.WorkloadKeys = &struct{ WorkloadKeys }{}
+	server.opts.Trials = &struct{ Trials }{}
 	server.opts.Files = &struct{ Files }{}
 	server.opts.Cache = &struct{ ResourceCache }{}
 	server.opts.Corpus = &struct{ Corpus }{}

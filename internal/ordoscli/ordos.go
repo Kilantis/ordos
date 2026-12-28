@@ -283,7 +283,7 @@ var commands = []command{
 	{name: "index rebuild", summary: "Index every memory and knowledge entry again.", usage: "ordos index rebuild", call: corpusCall(cli.Caller.RebuildIndex)},
 
 	{name: "run start", summary: "Start a workflow run for an element, with an optional event.", usage: "ordos run start <workflow> --element <type> --id <id> [--event <name>] [--body <file>]", call: startRun},
-	{name: "run list", summary: "List runs, optionally filtered by workflow, element or state.", usage: "ordos run list [--workflow <id>] [--element <type> --id <id>] [--state <state>] [--limit <n>] [--cursor <cursor>]", call: listRuns},
+	{name: "run list", summary: "List runs, optionally filtered by workflow, element or state.", usage: "ordos run list [--workflow <id>] [--element <type> --id <id>] [--state <state>] [--limit <n>] [--cursor <cursor>]", call: runPages{}.list},
 	{name: "run show", summary: "Show a run and its current state.", usage: "ordos run show <run>", call: readRun},
 	{name: "run events", summary: "Read a run's engine events.", usage: "ordos run events <run> [--limit <n>] [--cursor <cursor>]", call: readRunEvents},
 	{name: "run jobs", summary: "List a run's job executions.", usage: "ordos run jobs <run> [--limit <n>] [--cursor <cursor>]", call: listRunJobs},
@@ -291,6 +291,8 @@ var commands = []command{
 	{name: "run resume", summary: "Resume a paused run.", usage: "ordos run resume <run>", call: resumeRun},
 	{name: "run pause", summary: "Pause a run.", usage: "ordos run pause <run>", call: pauseRun},
 	{name: "run forget-history", summary: "Delete a run's recorded file, memory and knowledge activity.", usage: "ordos run forget-history <run>", call: forgetRunHistory},
+	{name: "trial start", summary: "Run a workflow of a draft, one of its steps or one of its jobs. The run and log commands take the ID of a trial.", usage: "ordos trial start <workflow> --draft <draft> [--step <step>] [--job <job>] [--element <type> --id <id>] [--copy-context] [--event <name>] [--body <file>] [--replay <run> [--visit <step-entry>]] [--mock <job>:<number>=<file>]...", call: startTrial},
+	{name: "trial list", summary: "List trials, optionally filtered by draft, workflow, element or state.", usage: "ordos trial list [--draft <draft>] [--workflow <id>] [--element <type> --id <id>] [--state <state>] [--limit <n>] [--cursor <cursor>]", call: runPages{trials: true}.list},
 	{name: "step stop", summary: "Stop the current step and mark its run as failed.", usage: "ordos step stop <run> <step> [--grace <duration>]", call: stopStep},
 
 	{name: "workflow pause", summary: "Pause workflow scheduling while current jobs finish.", usage: "ordos workflow pause <workflow>", call: pauseWorkflow},

@@ -11,6 +11,7 @@ Project and Configuration. In compact mode, each section has an icon that
 opens its page list. Status and installation checks are separate from execution
 settings.
 
+- Dashboard → **Trials**: the runs of drafts, apart from the other runs.
 - Dashboard → **Received calls**: the requests the endpoints received and what
   each started.
 - Workflows → **Definitions**: workflows, jobs and their versioned resources.
@@ -60,6 +61,7 @@ automatically.
 | **Reload** | Fetch the saved draft and versions again; confirm first if local edits would be lost. |
 | **Compare** | Compare two drafts or versions; details below. |
 | **Import** / **Export** | Import definitions or download a [definitions folder](formats.md#definitions-folders) with assets. Import never publishes. |
+| **Try** | Run the draft without publishing it; see [Trying a draft](#trying-a-draft). |
 | **Publish** | Read the draft again, review its changes and publish a new version. Save or cancel local edits first. |
 | **… → Delete the draft** | Delete the draft and its assets after confirmation. Published versions and other drafts remain. |
 
@@ -81,9 +83,26 @@ A draft marked **behind** has two publication choices:
   contents, potentially undoing intervening changes. Review the comparison first.
 
 The **…** menu also opens **View all as YAML**. On narrow screens it contains
-**Compare**, **Import** and **Export**. **Back** returns to the parent view.
+**Try**, **Compare**, **Import** and **Export**. **Back** returns to the parent view.
 Leaving an editor with unsaved changes asks whether to **Save**, **Discard** or
 **Stay here**, including when changing the selected draft or version.
+
+### Trying a draft
+
+**Try** starts a [trial](workflows.md#trials) of the saved draft. It opens the
+trial if you have `trials.get` and shows its ID otherwise.
+
+| Field | Choice |
+|---|---|
+| **Workflow**, **What to run** | A whole workflow, one step or one job. |
+| **Inputs** | An event you write, or those of a past run. For a step or a job, choose the visit to replay. |
+| **Element** | The element the jobs are told. A past run gives its own when the field is empty. |
+| **Start with the element's memory and files** | Copy what the element has now, instead of starting empty. |
+| **Replaced commands** | Scripts to run instead of some commands, such as those that publish or notify. |
+
+A trial has the page of a run. It also says which draft and revision it runs, and
+where its jobs keep what they write. Dashboard → **Trials** lists them, by draft
+if needed.
 
 ### Importing definitions
 

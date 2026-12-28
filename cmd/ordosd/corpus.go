@@ -29,6 +29,9 @@ func (p *corpusPort) JobEntries(ctx context.Context, job access.Job) (*corpussto
 	if err != nil {
 		return nil, corpus.JobContext{}, err
 	}
+	// The job of a trial is told another element than the one that keeps its
+	// memory.
+	captured.Element = attempt.Spec.Element.String()
 	return s.corpus.For(attempt.ID, s.contextCaller(attempt), s.jobLifetimeGuard(attempt.ID)), captured, nil
 }
 

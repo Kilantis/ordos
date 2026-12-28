@@ -19,13 +19,13 @@ func TestCachePortRoundTrip(t *testing.T) {
 	s := definitionServer(t)
 	port := &cachePort{server: s}
 	job := runningJob(t, s, "cache-roundtrip", objects.Access{Read: objects.ReadAccess{Cache: true}, Write: objects.WriteAccess{Cache: true}})
-	if err := port.OpenCache(t.Context(), job, true); err != nil {
+	if _, err := port.OpenCache(t.Context(), job, true); err != nil {
 		t.Fatalf("write authorization: %v", err)
 	}
-	if err := port.Put(t.Context(), "lockfile-hash", strings.NewReader("archive bytes"), 13, true); err != nil {
+	if err := port.Put(t.Context(), job, "lockfile-hash", strings.NewReader("archive bytes"), 13, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := port.OpenCache(t.Context(), job, false); err != nil {
+	if _, err := port.OpenCache(t.Context(), job, false); err != nil {
 		t.Fatalf("read authorization: %v", err)
 	}
 	content, size, found, err := port.Get(t.Context(), "lockfile-hash")
@@ -43,16 +43,16 @@ func TestCachePortAllowMissing(t *testing.T) {
 	s := definitionServer(t)
 	port := &cachePort{server: s}
 	job := runningJob(t, s, "cache-allow-missing", objects.Access{Write: objects.WriteAccess{Cache: true}})
-	if err := port.OpenCache(t.Context(), job, true); err != nil {
+	if _, err := port.OpenCache(t.Context(), job, true); err != nil {
 		t.Fatalf("write authorization: %v", err)
 	}
-	if err := port.Put(t.Context(), "new-key", strings.NewReader("archive bytes"), 13, false); !errors.Is(err, blobstore.ErrNotFound) {
+	if err := port.Put(t.Context(), job, "new-key", strings.NewReader("archive bytes"), 13, false); !errors.Is(err, blobstore.ErrNotFound) {
 		t.Fatalf("push without allowMissing: %v", err)
 	}
-	if err := port.Put(t.Context(), "new-key", strings.NewReader("archive bytes"), 13, true); err != nil {
+	if err := port.Put(t.Context(), job, "new-key", strings.NewReader("archive bytes"), 13, true); err != nil {
 		t.Fatalf("push with allowMissing: %v", err)
 	}
-	if err := port.Put(t.Context(), "new-key", strings.NewReader("replaced"), 8, false); err != nil {
+	if err := port.Put(t.Context(), job, "new-key", strings.NewReader("replaced"), 8, false); err != nil {
 		t.Fatalf("push to an existing key without allowMissing: %v", err)
 	}
 }
@@ -73,22 +73,22 @@ func TestCachePortPermissions(t *testing.T) {
 	writeOnly := runningJob(t, s, "cache-write-only", objects.Access{Write: objects.WriteAccess{Cache: true}})
 	neither := runningJob(t, s, "cache-neither", objects.Access{})
 
-	if err := port.OpenCache(t.Context(), readOnly, false); err != nil {
+	if _, err := port.OpenCache(t.Context(), readOnly, false); err != nil {
 		t.Fatalf("read-only job denied a read: %v", err)
 	}
-	if err := port.OpenCache(t.Context(), readOnly, true); err == nil {
+	if _, err := port.OpenCache(t.Context(), readOnly, true); err == nil {
 		t.Fatal("read-only job allowed a write")
 	}
-	if err := port.OpenCache(t.Context(), writeOnly, true); err != nil {
+	if _, err := port.OpenCache(t.Context(), writeOnly, true); err != nil {
 		t.Fatalf("write-only job denied a write: %v", err)
 	}
-	if err := port.OpenCache(t.Context(), writeOnly, false); err == nil {
+	if _, err := port.OpenCache(t.Context(), writeOnly, false); err == nil {
 		t.Fatal("write-only job allowed a read")
 	}
-	if err := port.OpenCache(t.Context(), neither, false); err == nil {
+	if _, err := port.OpenCache(t.Context(), neither, false); err == nil {
 		t.Fatal("ungranted job allowed a read")
 	}
-	if err := port.OpenCache(t.Context(), neither, true); err == nil {
+	if _, err := port.OpenCache(t.Context(), neither, true); err == nil {
 		t.Fatal("ungranted job allowed a write")
 	}
 }
@@ -102,11 +102,11 @@ func TestCachePort_TerminalJobIsRefused(t *testing.T) {
 	if err := s.workflows.UpdateJobRun(t.Context(), job.Execution, workflow.JobRunRunning, workflow.JobRunUpdate{State: &ended, StateSince: &endedAt, EndedAt: &endedAt}); err != nil {
 		t.Fatal(err)
 	}
-	if err := port.OpenCache(t.Context(), job, false); err == nil {
+	if _, err := port.OpenCache(t.Context(), job, false); err == nil {
 		t.Fatal("terminal job retained cache read")
 	}
 	var failure *api.Failure
-	if err := port.OpenCache(t.Context(), job, true); !errors.As(err, &failure) || failure.ErrorCode != api.Forbidden {
+	if _, err := port.OpenCache(t.Context(), job, true); !errors.As(err, &failure) || failure.ErrorCode != api.Forbidden {
 		t.Fatalf("terminal job write = %v", err)
 	}
 }

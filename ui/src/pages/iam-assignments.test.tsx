@@ -153,6 +153,28 @@ test("roles on an existing binding are edited through /iam/bindings", async () =
   client.clear();
 });
 
+test("the roles of a trial are shown without being edited", async () => {
+  server({
+    "GET /api/v1/iam/bindings": [
+      {
+        etag: '"trial-v1"',
+        principal: "trial:run-1:write",
+        kind: "trial",
+        roles: [{ role: "viewer" }],
+        updated: "2026-01-01T00:00:00Z",
+      },
+    ],
+  });
+  const client = draw();
+  const name = await screen.findByText("Trial run-1 · write");
+  expect(screen.queryByRole("button", { name: /^Edit roles/ })).toBeNull();
+  fireEvent.click(name);
+  const drawer = within(await screen.findByRole("dialog"));
+  expect(drawer.getByText(/removed when the trial ends/)).toBeDefined();
+  expect(drawer.queryByRole("button", { name: "Save roles" })).toBeNull();
+  client.clear();
+});
+
 test("a role is limited to keys and element types, once per limit", async () => {
   const calls = server({
     "GET /api/v1/iam/bindings": [

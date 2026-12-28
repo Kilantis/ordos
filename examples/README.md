@@ -20,8 +20,14 @@ checkout, that guide is `docs/distribution.md`.
 The following examples are source files, not included in server archives.
 
 `workflows/resource-access.yaml` is a small workflow demonstrating explicit
-access, input reads and outputs. Create a draft, run `ordos definitions sync DRAFT examples/workflows` from the
-repository root, check it, then publish it. Its Alpine image needs access to the configured registry.
+access, input reads and outputs. Create a draft and run these commands from the
+repository root to try it before publication. Its Alpine image needs access to
+the configured registry.
+
+```sh
+ordos definitions sync DRAFT examples/workflows
+ordos trial start resource-access --draft DRAFT --element issue --id 42 --event opened
+```
 
 `workflow-env-files.yaml` shows literal values and variable/secret references at
 workflow, step and job levels. Create its named variables and secrets before

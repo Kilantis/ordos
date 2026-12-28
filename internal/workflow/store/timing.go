@@ -47,7 +47,7 @@ func (s *Store[J]) refreshRunTiming(ctx context.Context, tx *sql.Tx, id string, 
 	var state workflow.RunState
 	var entry int
 	var paused bool
-	err = tx.QueryRowContext(ctx, "SELECT r.state, r.step_entry, COALESCE(w.paused, 0) OR "+
+	err = tx.QueryRowContext(ctx, "SELECT r.state, r.step_entry, COALESCE(w.paused, 0) AND NOT "+onTrial("r")+" OR "+
 		"(COALESCE(w.reserved, 0) = 0 AND COALESCE((SELECT value = 'true' FROM "+s.tables.engineState+" WHERE name = 'paused'), 0)) "+
 		"FROM "+s.tables.runs+" r LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", id).
 		Scan(&state, &entry, &paused)

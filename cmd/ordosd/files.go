@@ -30,7 +30,10 @@ func (s *server) openContext(files *blobstore.Files) {
 	s.activity = activity.New(s.database)
 	s.objects = objectstore.New(s.database, files, s.activity)
 	s.workflows.SetRunFinalizer(func(ctx context.Context, tx *sql.Tx, runID string) error {
-		return s.objects.Remove(ctx, tx, scratchNamespace(runID))
+		if err := s.objects.Remove(ctx, tx, scratchNamespace(runID)); err != nil {
+			return err
+		}
+		return s.endTrialTx(ctx, tx, runID)
 	})
 	s.outputs = outputs.New(s.database, s.objects, s.activity)
 	s.workflows.SetJobFinalizer(func(ctx context.Context, tx *sql.Tx, attempt string, state workflow.JobRunState) error {
@@ -123,7 +126,7 @@ func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.File
 		if err != nil {
 			return session, err
 		}
-		items, err := s.eventInputs(ctx, run.Spec.Events)
+		items, err := s.runInputs(ctx, run)
 		if err != nil {
 			return session, err
 		}
@@ -176,11 +179,10 @@ func (p *filesPort) OpenForJob(ctx context.Context, job access.Job, set api.File
 			binding.Guard = allGuards(binding.Guard, exists)
 		}
 	case api.ResourceFiles:
-		run, err := s.engine.GetRun(ctx, attempt.Spec.RunID)
-		if err != nil {
+		if session.Namespace, err = s.resourcesOf(ctx, attempt); err != nil {
 			return session, err
 		}
-		binding.Resource, session.Namespace, session.Reads = activity.Definitions, versionAssetsNamespace(run.Spec.DefinitionsVersion), true
+		binding.Resource, session.Reads = activity.Definitions, true
 	case api.InputFiles:
 		binding.Resource, session.Reads = activity.Input, granted.ReadsInput()
 		if set.Item == "" {

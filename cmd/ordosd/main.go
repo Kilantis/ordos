@@ -437,6 +437,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Engine:              &enginePort{server: s},
 		WorkflowDefinitions: &workflowDefinitionsPort{server: s},
 		DefinitionsDrafts:   &definitionsPort{server: s},
+		Trials:              &trialsPort{server: s},
 		Project:             &projectPort{server: s},
 		Logs:                &logsPort{server: s},
 		TriggerCalls:        &triggerCallsPort{receiver: s.receiver},

@@ -601,3 +601,8 @@
 .execution-diagram__jobs button[aria-pressed="true"] {
   background: var(--sienna-selected);
 }
+.run-trial {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}

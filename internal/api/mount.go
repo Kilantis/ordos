@@ -23,6 +23,7 @@ func (s *Server) mountUserAPI() {
 	s.mountWorkflowDefinitions(group)
 	s.mountDefinitionsTriggers(group)
 	s.mountDefinitions(group)
+	s.mountTrials(group)
 	s.mountTriggerCalls(group)
 	s.mountUsage(group)
 	s.mountReporting(group)

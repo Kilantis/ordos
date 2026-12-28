@@ -19,6 +19,7 @@ export const destinationNames = defineMessages({
     dashboard: "Dashboard",
     overview: "Overview",
     runs: "Runs",
+    trials: "Trials",
     statistics: "Statistics",
     received: "Received calls",
     elements: "Elements",
@@ -50,6 +51,7 @@ export const destinationNames = defineMessages({
     dashboard: "Tableau de bord",
     overview: "Synthèse",
     runs: "Runs",
+    trials: "Essais",
     statistics: "Statistiques",
     received: "Appels reçus",
     elements: "Éléments",
@@ -106,6 +108,7 @@ export interface Destination {
 export const destinations: Destination[] = [
   { path: "/", label: "overview", group: "dashboard" },
   { path: "/runs", label: "runs", group: "dashboard" },
+  { path: "/trials", label: "trials", group: "dashboard" },
   { path: "/statistics", label: "statistics", group: "dashboard" },
   { path: "/received", label: "received", group: "dashboard" },
   { path: "/elements", label: "elements", group: "dashboard" },
@@ -175,6 +178,9 @@ export function selectedDestination(
   path: string,
   search: Record<string, unknown>,
 ) {
+  // A trial opened from the list of trials belongs to it.
+  if (path.startsWith("/runs/") && String(search.from).startsWith("/trials"))
+    path = "/trials";
   return destinations.find(
     (destination) =>
       (path === destination.path ||

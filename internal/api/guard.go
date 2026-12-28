@@ -10,6 +10,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/activity"
+	"code.kilantis.com/ordos/internal/workflow"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -26,6 +27,8 @@ type contextKey int
 const (
 	callerKey contextKey = iota
 	jobKey
+	// trialKey is set when the run a request names is a trial.
+	trialKey
 )
 
 // CallerOf returns the authenticated operator attached by the user API guard.
@@ -121,6 +124,17 @@ func operatorGuard(o Options) func(huma.Context, func(huma.Context)) {
 			}
 		}
 		if want, protected := ctx.Operation().Metadata[permissionKey].(access.Permission); protected {
+			if want.ForTrial() != want {
+				trial, err := namesTrial(ctx, o)
+				if err != nil {
+					deny(ctx, o.Log, translateError(ctx.Context(), o.Log, "read the run", err))
+					return
+				}
+				if trial {
+					want = want.ForTrial()
+					ctx = huma.WithValue(ctx, trialKey, true)
+				}
+			}
 			if err := o.Guard.Check(caller, want); err != nil {
 				deny(ctx, o.Log, translateError(ctx.Context(), o.Log, "authorize caller", err))
 				return
@@ -128,6 +142,20 @@ func operatorGuard(o Options) func(huma.Context, func(huma.Context)) {
 		}
 		next(huma.WithValue(ctx, callerKey, caller))
 	}
+}
+
+// namesTrial reports whether the run in the request's path is a trial. An
+// unknown run is not: the route answers for it.
+func namesTrial(ctx huma.Context, o Options) (bool, error) {
+	id := ctx.Param("run")
+	if id == "" {
+		return false, nil
+	}
+	run, err := o.Engine.GetRun(ctx.Context(), id)
+	if errors.Is(err, workflow.ErrNoRun) {
+		return false, nil
+	}
+	return run.Spec.Trial != nil, err
 }
 
 // workerGuard admits a job to its own context: the execution in the path must be

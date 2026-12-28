@@ -74,3 +74,8 @@
 
 .runs-table .ds-table__actions { width: 68px !important; min-width: 68px; padding-left: 8px; padding-right: 16px; }
 .run-card__view { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; padding: 0; }
+.run-part {
+  display: block;
+  color: var(--sienna-muted);
+  font-size: var(--text-sm);
+}

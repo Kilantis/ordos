@@ -319,7 +319,7 @@ func TestConditionalRoleChangeAndWithdrawal(t *testing.T) {
 
 func TestWorkflowBindingPrincipal(t *testing.T) {
 	s, _ := authStore(t)
-	for _, principal := range []string{"wf:", "wf::job", "wf:build:", "wf:build:job:other"} {
+	for _, principal := range []string{"wf:", "wf::job", "wf:build:", "wf:build:job:other", "trial:run:job"} {
 		if err := assign(t, s, principal, access.Assignment{Role: access.RoleViewer}); !errors.Is(err, access.ErrInvalidPrincipal) {
 			t.Errorf("assigning %q: %v", principal, err)
 		}

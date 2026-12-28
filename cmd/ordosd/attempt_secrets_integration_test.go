@@ -47,7 +47,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	}
 	spec := workflow.JobRunSpec[definitions.Job]{RunID: "run", StepName: "build", JobName: "compile", Job: definitions.Job{Image: "alpine",
 		Secrets: map[string]string{"DEPLOY_TOKEN": "deploy"}, Variables: map[string]string{"REGION": "region"}}}
-	first, _, err := s.launcher.compose("attempt-before-rotation", spec)
+	first, _, err := s.launcher.compose("attempt-before-rotation", spec, spec.Element)
 	if err != nil || first.Environment["DEPLOY_TOKEN"] != original || first.Environment["REGION"] != firstRegion {
 		t.Fatalf("first environment=%v error=%v", first.Environment, err)
 	}
@@ -63,7 +63,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaunched, _, err := s.launcher.compose("attempt-before-rotation", spec)
+	relaunched, _, err := s.launcher.compose("attempt-before-rotation", spec, spec.Element)
 	if err != nil || relaunched.Environment["DEPLOY_TOKEN"] != original || relaunched.Environment["REGION"] != firstRegion {
 		t.Fatalf("restarted environment=%v error=%v", relaunched.Environment, err)
 	}
@@ -77,7 +77,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if strings.Contains(diagnostic, original) || !strings.Contains(diagnostic, "[REDACTED]") || !strings.Contains(diagnostic, replacement) || !strings.Contains(diagnostic, firstRegion) {
 		t.Fatalf("runtime masking used wrong secret generation: %s", diagnostic)
 	}
-	next, _, err := s.launcher.compose("attempt-after-rotation", spec)
+	next, _, err := s.launcher.compose("attempt-after-rotation", spec, spec.Element)
 	if err != nil || next.Environment["DEPLOY_TOKEN"] != replacement || next.Environment["REGION"] != secondRegion {
 		t.Fatalf("new attempt environment=%v error=%v", next.Environment, err)
 	}
@@ -95,7 +95,7 @@ func TestFileSecretsCapturedWithoutContainerEnvironment(t *testing.T) {
 	l.vault = s.vault
 	job := definitions.Job{Image: "alpine", SecretFiles: []definitions.SecretFile{{Secret: "auth", Path: "~/.tool/auth.json"}}}
 	spec := workflow.JobRunSpec[definitions.Job]{RunID: "run", StepName: "step", JobName: "job", Job: job}
-	launch, _, err := l.compose("file-attempt", spec)
+	launch, _, err := l.compose("file-attempt", spec, spec.Element)
 	if err != nil {
 		t.Fatal(err)
 	}

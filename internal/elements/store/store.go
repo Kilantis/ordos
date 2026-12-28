@@ -91,6 +91,8 @@ type RunStart struct {
 	At            time.Time
 	// Reopens is false when the run's workflow declares reopens: false.
 	Reopens bool
+	// Declared replaces the entries declared for elements of the type.
+	Declared []DeclaredEntry
 }
 
 // OpenForRunTx creates the record of a run's element, open, or reopens a
@@ -101,7 +103,24 @@ func (s *Store) OpenForRunTx(ctx context.Context, tx *sql.Tx, start RunStart) er
 	if err := s.openRecordTx(ctx, tx, start); err != nil {
 		return err
 	}
-	return s.receiveDeclaredTx(ctx, tx, start.Type, start.ID, start.At)
+	declared := start.Declared
+	if declared == nil && s.declared != nil {
+		var err error
+		if declared, err = s.declared(ctx, tx, start.Type); err != nil {
+			return err
+		}
+	}
+	return s.receiveDeclaredTx(ctx, tx, start, declared)
+}
+
+// CloseTx closes an element that is open.
+func (s *Store) CloseTx(ctx context.Context, tx *sql.Tx, typ, id string, author elements.Author, at time.Time) error {
+	current, err := s.get(ctx, tx, typ, id)
+	if err != nil || current.Status == elements.Closed {
+		return err
+	}
+	_, err = s.setStatusTx(ctx, tx, typ, id, elements.Closed, author, "", at)
+	return err
 }
 
 func (s *Store) openRecordTx(ctx context.Context, tx *sql.Tx, start RunStart) error {
@@ -182,32 +201,31 @@ func (s *Store) SetStatus(ctx context.Context, typ, id string, status elements.S
 	if err := elements.CheckNote("note", note); err != nil {
 		return elements.Record{}, err
 	}
+	var record elements.Record
+	err := s.database.Write(ctx, func(tx *sql.Tx) (err error) {
+		if record, err = s.get(ctx, tx, typ, id); err != nil || record.Status == status {
+			return err
+		}
+		record, err = s.setStatusTx(ctx, tx, typ, id, status, author, note, at)
+		return err
+	})
+	return record, err
+}
+
+func (s *Store) setStatusTx(ctx context.Context, tx *sql.Tx, typ, id string, status elements.Status, author elements.Author, note string, at time.Time) (elements.Record, error) {
 	encoded, err := json.Marshal(author)
 	if err != nil {
 		return elements.Record{}, err
 	}
-	var record elements.Record
-	err = s.database.Write(ctx, func(tx *sql.Tx) error {
-		current, err := s.get(ctx, tx, typ, id)
-		if err != nil {
-			return err
-		}
-		if current.Status == status {
-			record = current
-			return nil
-		}
-		when := formatTime(at)
-		if _, err := tx.ExecContext(ctx, "UPDATE "+s.tables.elements+" SET status = ?, status_changed_at = ?, status_author = ?, status_note = ? WHERE type = ? AND id = ?",
-			string(status), when, string(encoded), note, typ, id); err != nil {
-			return fmt.Errorf("changing the status of element %s/%s: %w", typ, id, err)
-		}
-		if err := s.recordStatus(ctx, tx, typ, id, when, status, string(encoded), note); err != nil {
-			return err
-		}
-		record, err = s.get(ctx, tx, typ, id)
-		return err
-	})
-	return record, err
+	when := formatTime(at)
+	if _, err := tx.ExecContext(ctx, "UPDATE "+s.tables.elements+" SET status = ?, status_changed_at = ?, status_author = ?, status_note = ? WHERE type = ? AND id = ?",
+		string(status), when, string(encoded), note, typ, id); err != nil {
+		return elements.Record{}, fmt.Errorf("changing the status of element %s/%s: %w", typ, id, err)
+	}
+	if err := s.recordStatus(ctx, tx, typ, id, when, status, string(encoded), note); err != nil {
+		return elements.Record{}, err
+	}
+	return s.get(ctx, tx, typ, id)
 }
 
 // Describe sets an element's title, its link, or both; nil leaves a field

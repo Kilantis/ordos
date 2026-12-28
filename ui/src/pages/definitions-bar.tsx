@@ -1,6 +1,6 @@
 import "./definitions-bar.css";
 import { useId, useRef, useState } from "react";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { createPortal } from "react-dom";
 import type { ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -66,6 +66,7 @@ import {
 } from "./definitions-versions";
 import { DraftDialog, draftLabel, useDraftUpdate } from "./definitions-drafts";
 import { DefinitionsPicker } from "./definitions-picker";
+import { TrialDialog } from "./trial-dialog";
 import { ConflictPanel } from "./definitions-conflicts";
 import { ProjectChanges } from "./definitions-project-changes";
 import { AffectedPaths } from "./definitions-affected";
@@ -242,7 +243,7 @@ export function DefinitionsBar({
   const queryClient = useQueryClient();
   const metadataId = useId();
   const [dialog, setDialog] = useState<
-    "publish" | "discard" | "reload" | "create"
+    "publish" | "discard" | "reload" | "create" | "try"
   >();
   // The version a new draft starts from, the current one when undefined.
   const [startFrom, setStartFrom] = useState<number>();
@@ -528,6 +529,14 @@ export function DefinitionsBar({
       : pending
         ? text.saveFirst
         : undefined;
+  const tryReason = !can("start-trial")
+    ? text.noTryRight
+    : !editingDraft
+      ? text.noDraftToTry
+      : pending
+        ? text.saveFirstTry
+        : undefined;
+  const { workflow } = useLocation().search;
   const updateReason = pending
     ? text.saveFirstUpdate
     : !can("rebase-definitions-draft")
@@ -619,10 +628,11 @@ export function DefinitionsBar({
             <Button
               variant="quiet"
               disabled={!canCreate || busy}
+              aria-label={text.newDraft}
               title={canCreate ? text.newDraftTitle : text.noCreateRight}
               onClick={() => create(view.readOnly ? shownNumber : undefined)}
             >
-              <Plus size={16} /> {text.newDraft}
+              <Plus size={16} /> {!narrow && text.newDraft}
             </Button>
             <ArchiveImport
               draft={editingDraft ? draft : undefined}
@@ -714,14 +724,26 @@ export function DefinitionsBar({
               </Button>
             ) : (
               !(narrow && pending) && (
-                <Button
-                  variant={pending ? "outline" : "primary"}
-                  disabled={publishReason !== undefined || busy}
-                  title={publishReason}
-                  onClick={() => open("publish")}
-                >
-                  {text.publish}
-                </Button>
+                <>
+                  {!narrow && (
+                    <Button
+                      variant="outline"
+                      disabled={tryReason !== undefined || busy}
+                      title={tryReason ?? text.tryHint}
+                      onClick={() => open("try")}
+                    >
+                      {text.try}
+                    </Button>
+                  )}
+                  <Button
+                    variant={pending ? "outline" : "primary"}
+                    disabled={publishReason !== undefined || busy}
+                    title={publishReason}
+                    onClick={() => open("publish")}
+                  >
+                    {text.publish}
+                  </Button>
+                </>
               )
             )}
             <Menu
@@ -729,6 +751,12 @@ export function DefinitionsBar({
               items={[
                 ...(narrow
                   ? [
+                      {
+                        key: "try",
+                        label: text.try,
+                        disabled: tryReason !== undefined || busy,
+                        onSelect: () => open("try"),
+                      },
                       {
                         key: "compare",
                         label: text.viewChanges,
@@ -867,6 +895,13 @@ export function DefinitionsBar({
         </section>
       )}
       <ConflictPanel editing={updating.editing} />
+      {dialog === "try" && draft && (
+        <TrialDialog
+          draft={draft}
+          workflow={workflow}
+          close={() => setDialog(undefined)}
+        />
+      )}
       <Dialog
         open={dialog === "publish"}
         title={text.publishTitle}
@@ -1230,6 +1265,11 @@ const messages = defineMessages({
     allMetadata: (count: number) => `Show all ${count} metadata`,
     lessMetadata: "Show less",
     saveFirst: "Save or cancel the changes on this page before publishing.",
+    try: "Try",
+    tryHint: "Run a workflow, a step or a job of this draft",
+    saveFirstTry: "Save or cancel the changes on this page before trying it.",
+    noTryRight: "You cannot start trials.",
+    noDraftToTry: "Choose or create a draft to try.",
     comparingNow: "The changes are shown.",
     nothingToCompare: "There is no earlier version to compare with.",
     noCreateRight: "You cannot create a draft to import into.",
@@ -1395,6 +1435,12 @@ const messages = defineMessages({
     saveHint: "Enregistrer dans le brouillon les modifications de cette page.",
     save: "Enregistrer",
     noPublishRight: "Vous ne pouvez pas publier le brouillon.",
+    try: "Essayer",
+    tryHint: "Exécuter un workflow, une étape ou un job de ce brouillon",
+    saveFirstTry:
+      "Enregistrez ou annulez les modifications de cette page avant de l'essayer.",
+    noTryRight: "Vous ne pouvez pas lancer d'essais.",
+    noDraftToTry: "Choisissez ou créez un brouillon à essayer.",
     noDraft: "Choisissez ou créez un brouillon pour publier.",
     viewChanges: "Comparer",
     notices: "Avis sur le brouillon",

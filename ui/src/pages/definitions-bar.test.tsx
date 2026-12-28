@@ -68,6 +68,7 @@ function setup(
             "definitions.drafts.publish",
             "definitions.drafts.get",
             "definitions.get",
+            "trials.create",
             ...(validation ? ["definitions.drafts.update"] : []),
           ],
         });
@@ -575,4 +576,15 @@ test("a draft created without version-list permission starts from the current pu
   );
   await waitFor(() => expect(bodies).toHaveLength(1));
   expect(bodies[0]).toEqual({});
+});
+
+test("a draft is tried from its toolbar", async () => {
+  setup(() => Response.json({}));
+  fireEvent.click(await enabledButton("Try"));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Try the draft" }),
+  );
+  expect(dialog.getByRole("combobox", { name: "Workflow" }).textContent).toBe(
+    "build",
+  );
 });

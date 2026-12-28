@@ -40,6 +40,7 @@ import type {
   RoleDescriptor,
   RoleSummary,
   Run,
+  NewTrial,
   RunList,
   SecretAudit,
   SecretMetadata,
@@ -65,6 +66,8 @@ import { clearCsrfToken, get, setCsrfToken, mutate } from "./http";
 export type { ApiError, FieldViolation, ApiResult } from "./http";
 import type { ApiError } from "./http";
 export type {
+  NewTrial,
+  RunTrial,
   AffectedPath,
   Assignment,
   Attempt,
@@ -165,6 +168,10 @@ export interface RunFilters {
   endedTo?: string;
   workflow?: string;
   element?: Element;
+  /** Lists trials instead of runs. */
+  trials?: boolean;
+  /** The draft the trials run. */
+  draft?: string;
 }
 
 export interface StartRunInput {
@@ -260,8 +267,9 @@ export async function runPage(
   filters: RunFilters,
   page: PageRequest = {},
 ): Promise<ApiResult<RunList>> {
-  return get<RunList>("/runs", {
+  return get<RunList>(filters.trials ? "/trials" : "/runs", {
     query: {
+      draft: filters.trials ? filters.draft : undefined,
       q: filters.q,
       sort: filters.sort,
       order: filters.order,
@@ -994,17 +1002,22 @@ export async function resumeRun(id: string): Promise<ApiResult<void>> {
   });
 }
 
+// An element typed as type/id. The server refuses a missing part.
+export function parseElement(text: string): Element {
+  const cut = text.indexOf("/");
+  return cut < 0
+    ? { type: text, id: "" }
+    : { type: text.slice(0, cut), id: text.slice(cut + 1) };
+}
+
+export function startTrial(trial: NewTrial): Promise<ApiResult<Run>> {
+  return mutate<Run>("POST", "/trials", { body: trial });
+}
+
 export async function startRun(
   starting: StartRunInput,
 ): Promise<ApiResult<Run>> {
-  const cut = starting.element.indexOf("/");
-  const element =
-    cut < 0
-      ? { type: starting.element, id: "" }
-      : {
-          type: starting.element.slice(0, cut),
-          id: starting.element.slice(cut + 1),
-        };
+  const element = parseElement(starting.element);
   return mutate<Run>("POST", "/runs", {
     body: {
       workflow: starting.workflow,

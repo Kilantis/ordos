@@ -46,7 +46,9 @@ function kindLabel(kind: string): string {
       ? text.service
       : kind === "workflow"
         ? text.workflow
-        : text.federation;
+        : kind === "trial"
+          ? text.trial
+          : text.federation;
 }
 
 // fed:<federation>:<attribute>:<value>, split on its first three colons; the
@@ -73,9 +75,15 @@ function decodeWorkflowPrincipal(principal: string): {
   return { workflow: workflow ?? "", job };
 }
 
+// trial:<run>:<job> for a job of a trial.
+function decodeTrialPrincipal(principal: string): { run: string; job: string } {
+  const [, run, job] = principal.split(":");
+  return { run: run ?? "", job: job ?? "" };
+}
+
 // The principal, described for an operator: an account id, a workflow with one
-// of its jobs, or a federation's display name with the one attribute that
-// scopes the grant.
+// of its jobs, a job of a trial, or a federation's display name with the one
+// attribute that scopes the grant.
 function principalLabel(
   binding: Binding,
   federationNames: Record<string, string>,
@@ -86,6 +94,10 @@ function principalLabel(
     return job === undefined
       ? messages[currentLanguage()].everyJob(workflow)
       : `${workflow} · ${job}`;
+  }
+  if (binding.kind === "trial") {
+    const { run, job } = decodeTrialPrincipal(binding.principal);
+    return messages[currentLanguage()].trialJob(run, job);
   }
   if (binding.kind !== "federation") return binding.principal;
   const { federationId, attribute, value } = decodeFederationPrincipal(
@@ -234,7 +246,7 @@ export function Assignments(): ReactElement {
           {
             key: "principal",
             header: text.principal,
-            cell: (one) => canWrite ? (
+            cell: (one) => canWrite && one.kind !== "trial" ? (
               <button
                 className="user-name"
                 aria-label={text.editRolesOf(principalLabel(one, federationNames))}
@@ -272,7 +284,7 @@ export function Assignments(): ReactElement {
           <Menu
             label={text.actions(principalLabel(one, federationNames))}
             items={[
-              ...(canWrite ? [{
+              ...(canWrite && one.kind !== "trial" ? [{
                 key: "edit",
                 label: text.editRoles,
                 disabled: busy !== undefined,
@@ -320,7 +332,7 @@ export function Assignments(): ReactElement {
         <AssignmentDrawer
           key={editing.principal}
           binding={editing}
-          canEdit={canWrite === true}
+          canEdit={canWrite === true && editing.kind !== "trial"}
           label={principalLabel(editing, federationNames)}
           onClose={() => setEditing(undefined)}
           onSaved={async (text) => {
@@ -550,6 +562,7 @@ function AssignmentDrawer({
 }): ReactElement {
   const text = useMessages(messages);
   const frame = useRef<HTMLDialogElement>(null);
+  const canOpenTrial = useAllowed(true)("read-run");
   const canOpenWorkflow = useAllowed()("list-definitions-workflows");
   const [roles, setRoles] = useState<Assignment[]>(binding.roles);
   const [error, setError] = useState<string>();
@@ -593,14 +606,24 @@ function AssignmentDrawer({
           >
             {label}
           </Link>
+        ) : binding.kind === "trial" && canOpenTrial ? (
+          <Link
+            to="/runs/$run"
+            params={{ run: decodeTrialPrincipal(binding.principal).run }}
+          >
+            {label}
+          </Link>
         ) : (
           label
         ),
     },
     { label: text.type, value: kindLabel(binding.kind) },
   ];
-  const declared = binding.kind === "workflow" && (
-    <p className="iam-group__n">{text.declared}</p>
+  const declared = (binding.kind === "workflow" ||
+    binding.kind === "trial") && (
+    <p className="iam-group__n">
+      {binding.kind === "trial" ? text.ofTrial : text.declared}
+    </p>
   );
 
   if (!canEdit) {
@@ -697,6 +720,10 @@ const messages = defineMessages({
     everyJob: (workflow: string) => `${workflow} · every job`,
     declared:
       "Changes here take effect immediately. The next publication restores the roles declared in the workflow.",
+    trial: "Trial",
+    trialJob: (run: string, job: string) => `Trial ${run} · ${job}`,
+    ofTrial:
+      "The draft it runs declares these roles. They are removed when the trial ends.",
     principal: "Principal",
     principalPlaceholder: "principal:value",
     role: "Role",
@@ -750,6 +777,10 @@ const messages = defineMessages({
     everyJob: (workflow) => `${workflow} · chaque job`,
     declared:
       "Les modifications prennent effet immédiatement. La prochaine publication rétablit les rôles déclarés dans le workflow.",
+    trial: "Essai",
+    trialJob: (run, job) => `Essai ${run} · ${job}`,
+    ofTrial:
+      "Le brouillon qu'il exécute déclare ces rôles. Ils sont retirés quand l'essai se termine.",
     principal: "Principal",
     principalPlaceholder: "principal:valeur",
     role: "Rôle",

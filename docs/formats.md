@@ -720,7 +720,7 @@ elements:
 | `entries.<key>` | An entry with this key, as `ordosw entries put` writes it: `title` (required), `section`, `state`, `who`, `link` and `detail`. Its section must be declared; at most 50 entries per type. |
 
 Element types, counter keys and section keys use lowercase letters, digits and
-single hyphens. Counter keys are limited to 64 bytes, matching usage reports;
+single hyphens. The type `trial` is reserved for [trials](workflows.md#trials). Counter keys are limited to 64 bytes, matching usage reports;
 element type, section and entry keys to 120 bytes. A write naming an
 undeclared section or counter, or reporting a counter in the other mode,
 succeeds with a warning: an entry outside the declared sections appears under

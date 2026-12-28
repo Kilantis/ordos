@@ -132,3 +132,15 @@ func TestPrefix_FitsPathsOfDefinitions(t *testing.T) {
 		}
 	}
 }
+
+func TestPrefix_OfTrialsNamesWorkflows(t *testing.T) {
+	for prefix, fits := range map[string]bool{"workflows/": true, "workflows/team/": true, "variables/": false, "resources/skills/": false} {
+		grant := access.Grant{
+			Assignment:  access.Assignment{Role: "tester", Condition: access.Condition{Prefix: prefix}},
+			Permissions: []access.Permission{access.TrialsCreate},
+		}
+		if err := grant.Check(); (err == nil) != fits {
+			t.Errorf("prefix %q = %v, want accepted %t", prefix, err, fits)
+		}
+	}
+}

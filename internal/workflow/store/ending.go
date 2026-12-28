@@ -73,9 +73,10 @@ func (s *Store[J]) RequestRunEnd(ctx context.Context, id string, expectedEntry i
 //
 // ordos pause does not stop reserved runs: verifying an installation must
 // remain possible while admission of ordinary work is closed. A workflow's own
-// pause still applies, so an operator can stop the reserved workflow itself.
+// pause still applies, so an operator can stop the reserved workflow itself. A
+// trial follows only ordos pause.
 func (s *Store[J]) progressAllowedSQL() string {
 	reserved := "EXISTS (SELECT 1 FROM " + s.tables.workflows + " w WHERE w.id = " + s.tables.runs + ".workflow AND w.reserved = 1)"
 	projectRunning := "NOT EXISTS (SELECT 1 FROM " + s.tables.engineState + " WHERE name = 'paused' AND value = 'true')"
-	return "pending_end IS NULL AND (" + projectRunning + " OR " + reserved + ") AND NOT EXISTS (SELECT 1 FROM " + s.tables.workflows + " w WHERE w.id = " + s.tables.runs + ".workflow AND w.paused = 1)"
+	return "pending_end IS NULL AND (" + projectRunning + " OR " + reserved + ") AND (" + onTrial("") + " OR NOT EXISTS (SELECT 1 FROM " + s.tables.workflows + " w WHERE w.id = " + s.tables.runs + ".workflow AND w.paused = 1))"
 }

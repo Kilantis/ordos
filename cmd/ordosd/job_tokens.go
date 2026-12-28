@@ -29,7 +29,26 @@ func (p *jobsPort) IdentifyJob(ctx context.Context, job access.Job) (access.Call
 		}
 		identity := jobIdentity(attempt)
 		caller = access.Caller{ID: access.WorkflowPrincipal(identity.Workflow, identity.Name), Proof: access.ByJobToken, Job: identity}
-		caller.Roles, caller.Grants, err = p.server.identities.JobGrantsTx(ctx, tx, identity.Workflow, identity.Name)
+		var declared []access.Assignment
+		if onTrial(identity) {
+			run, err := p.server.workflows.GetRunTx(ctx, tx, identity.Run)
+			if err != nil {
+				return err
+			}
+			if run.Spec.Trial == nil || run.Status.State.IsTerminal() {
+				return errJobEnded
+			}
+			if run.Spec.Trial.OwnRoles {
+				caller.ID = access.TrialPrincipal(identity.Run, identity.Name)
+				caller.Roles, caller.Grants, err = p.server.identities.TrialGrantsTx(ctx, tx, identity.Run, identity.Name)
+				return err
+			}
+			declared = attempt.Spec.Job.Roles
+			if declared == nil {
+				declared = []access.Assignment{}
+			}
+		}
+		caller.Roles, caller.Grants, err = p.server.identities.JobGrantsTx(ctx, tx, identity.Workflow, identity.Name, declared)
 		return err
 	})
 	return caller, err

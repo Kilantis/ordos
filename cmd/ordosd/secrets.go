@@ -64,6 +64,9 @@ func (s *server) checkRunReferencesTx(ctx context.Context, tx *sql.Tx, runID str
 	if err := json.Unmarshal([]byte(data), &spec); err != nil {
 		return err
 	}
+	if launch, ok := ctx.Value(trialLaunchKey{}).(trialLaunch); ok {
+		return s.checkTrialTx(ctx, tx, launch, spec)
+	}
 	for _, kind := range []struct {
 		field, want string
 		names       map[string]bool

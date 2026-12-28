@@ -104,6 +104,10 @@ command.
 
 - **Drafts**: several at once, checked, compared, brought up to date, then
   published. operations.md, Publish definitions and Parallel drafts.
+- **Trials**: `ordos trial start` runs a workflow, a step or a job of a draft before
+  its publication, with test events or the inputs of a past run (`--replay`).
+  What it keeps stays apart, but its roles and calls outside ordos are real:
+  replace those commands with `--mock`. workflows.md, Trials.
 - **Versions**: each publication is numbered, with an optional name and
   metadata; a version can be restored or exported. operations.md, Definitions
   versions.

@@ -13,6 +13,7 @@ import (
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/hooks"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // elementDeclarations reads the element declarations of the published definitions.
@@ -27,11 +28,15 @@ func (s *server) declaredEntriesTx(ctx context.Context, tx *sql.Tx, typ string) 
 	if err != nil {
 		return nil, err
 	}
-	var entries []elementstore.DeclaredEntry
+	return declaredEntries(declared, typ), nil
+}
+
+func declaredEntries(declared map[string]definitions.ElementDeclaration, typ string) []elementstore.DeclaredEntry {
+	entries := []elementstore.DeclaredEntry{}
 	for _, entry := range declared[typ].Entries {
 		entries = append(entries, elementstore.DeclaredEntry{Key: entry.Key, Write: entry.Write()})
 	}
-	return entries, nil
+	return entries
 }
 
 // entriesTriggers reads the published entries triggers of an element type.
@@ -148,7 +153,7 @@ func webhookEndpoints(endpoints []definitions.HookEndpoint) []definitions.HookEn
 // counterWarnings names the counters of a report the element type does not
 // declare, or declares in the other mode. The report is kept either way: such
 // counters appear only in the element's statistics.
-func (s *server) counterWarnings(ctx context.Context, typ string, report protocol.UsageReport) ([]string, error) {
+func (s *server) counterWarnings(ctx context.Context, spec workflow.JobRunSpec[definitions.Job], report protocol.UsageReport) ([]string, error) {
 	mode, names := "sum", slices.Sorted(maps.Keys(report.Counts))
 	if report.Values != nil {
 		mode, names = "last", slices.Sorted(maps.Keys(report.Values))
@@ -156,18 +161,22 @@ func (s *server) counterWarnings(ctx context.Context, typ string, report protoco
 	if len(names) == 0 {
 		return nil, nil
 	}
-	declarations, err := s.elementDeclarations(ctx)
+	declaration, err := s.elementDeclaration(ctx, spec.Element.Type, spec.Element.ID)
+	if err != nil {
+		return nil, err
+	}
+	subject, err := subjectOf(ctx, s.engine, spec)
 	if err != nil {
 		return nil, err
 	}
 	var warnings []string
 	for _, name := range names {
-		counter, declared := declarations[typ].Counter(name)
+		counter, declared := declaration.Counter(name)
 		switch {
 		case !declared:
-			warnings = append(warnings, fmt.Sprintf("element type %s declares no counter %s; it appears only in the statistics", typ, name))
+			warnings = append(warnings, fmt.Sprintf("element type %s declares no counter %s; it appears only in the statistics", subject.Type, name))
 		case counter.Mode != mode:
-			warnings = append(warnings, fmt.Sprintf("element type %s declares counter %s in mode %s; this report appears only in the statistics", typ, name, counter.Mode))
+			warnings = append(warnings, fmt.Sprintf("element type %s declares counter %s in mode %s; this report appears only in the statistics", subject.Type, name, counter.Mode))
 		}
 	}
 	return warnings, nil

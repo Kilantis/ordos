@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,7 +43,15 @@ func (s *server) openElementTx(ctx context.Context, tx *sql.Tx, runID string) er
 		return err
 	}
 	start.Run, start.Reopens = runID, reopens
-	return s.elementRecords.OpenForRunTx(ctx, tx, start)
+	launch, onTrial := ctx.Value(trialLaunchKey{}).(trialLaunch)
+	if onTrial != (start.Type == workflow.TrialElementType) {
+		return errors.New("trial launch and run element disagree")
+	}
+	start.Declared = launch.entries
+	if err := s.elementRecords.OpenForRunTx(ctx, tx, start); err != nil || !onTrial {
+		return err
+	}
+	return s.prepareTrialTx(ctx, tx, runID, launch)
 }
 
 // storedTimeLayout is the layout of times in the workflow store.
@@ -86,11 +95,11 @@ func (p *elementsPort) Detail(ctx context.Context, typ, id string) (api.ElementD
 	if record.Status == elements.Closed {
 		detail.ClosedAt = record.StatusChangedAt
 	}
-	declarations, err := p.server.elementDeclarations(ctx)
+	declaration, err := p.server.elementDeclaration(ctx, typ, id)
 	if err != nil {
 		return api.ElementDetail{}, err
 	}
-	for _, counter := range declarations[typ].Counters {
+	for _, counter := range declaration.Counters {
 		shown := api.Counter{Key: counter.Key, Title: counter.Title, Mode: counter.Mode, Unit: counter.Unit}
 		values := figures.Counts
 		if counter.Mode == "last" {
@@ -100,6 +109,26 @@ func (p *elementsPort) Detail(ctx context.Context, typ, id string) (api.ElementD
 		detail.Counters = append(detail.Counters, shown)
 	}
 	return detail, nil
+}
+
+// A trial keeps its draft's sections and counters across publications.
+func (s *server) elementDeclaration(ctx context.Context, typ, id string) (definitions.ElementDeclaration, error) {
+	if typ != workflow.TrialElementType {
+		declared, err := s.elementDeclarations(ctx)
+		return declared[typ], err
+	}
+	var declaration definitions.ElementDeclaration
+	run, err := s.engine.GetRun(ctx, id)
+	if err != nil {
+		return declaration, err
+	}
+	if run.Spec.Trial == nil {
+		return declaration, elements.ErrNotFound
+	}
+	if data := run.Spec.Trial.Declaration; len(data) > 0 {
+		err = json.Unmarshal(data, &declaration)
+	}
+	return declaration, err
 }
 
 func (p *elementsPort) Describe(ctx context.Context, typ, id string, title, link *string) (api.ElementDetail, error) {
@@ -125,7 +154,7 @@ func (p *elementsPort) Entries(ctx context.Context, typ, id string) (api.EntryLi
 	if err != nil {
 		return api.EntryList{}, err
 	}
-	declarations, err := p.server.elementDeclarations(ctx)
+	declaration, err := p.server.elementDeclaration(ctx, typ, id)
 	if err != nil {
 		return api.EntryList{}, err
 	}
@@ -134,7 +163,7 @@ func (p *elementsPort) Entries(ctx context.Context, typ, id string) (api.EntryLi
 		return api.EntryList{}, err
 	}
 	list := api.EntryList{Sections: []api.EntrySection{}, Entries: make([]api.EntryView, 0, len(entries))}
-	for _, section := range declarations[typ].Sections {
+	for _, section := range declaration.Sections {
 		list.Sections = append(list.Sections, api.EntrySection{Key: section.Key, Title: section.Title, Watchers: watchers(triggers, func(t elements.Trigger) bool { return t.Section == section.Key })})
 	}
 	for _, entry := range entries {
@@ -178,11 +207,11 @@ func (p *elementsPort) PutEntry(ctx context.Context, typ, id, key string, write 
 		return api.EntryView{}, err
 	}
 	view := entryView(entry, triggers)
-	declarations, err := p.server.elementDeclarations(ctx)
+	declaration, err := p.server.elementDeclaration(ctx, typ, id)
 	if err != nil {
 		return api.EntryView{}, err
 	}
-	if entry.Section != "" && !declarations[typ].DeclaresSection(entry.Section) {
+	if entry.Section != "" && !declaration.DeclaresSection(entry.Section) {
 		view.Warnings = append(view.Warnings, fmt.Sprintf("element type %s declares no section %s; the entry appears under Other", typ, entry.Section))
 	}
 	return view, nil

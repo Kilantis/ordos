@@ -87,6 +87,17 @@ type RunSpec struct {
 	// Handover identifies the source transition for deduplication. It is nil
 	// for directly requested runs.
 	Handover *Handover
+	// Trial is set for a run of a draft.
+	Trial *Trial
+}
+
+// Subject is the element the jobs are told they work on. A trial's own element
+// only keeps what they write.
+func (s RunSpec) Subject() Element {
+	if s.Trial != nil {
+		return s.Trial.Element
+	}
+	return s.Element
 }
 
 // Handover identifies the step entry that started a run in another workflow.

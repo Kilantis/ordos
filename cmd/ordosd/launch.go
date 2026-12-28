@@ -84,7 +84,11 @@ func (l *launcher) Start(ctx context.Context, jobRunID string, spec workflow.Job
 	if _, err := l.workerSettings(ctx, jobRunID); err != nil {
 		return err
 	}
-	launch, token, err := l.compose(jobRunID, spec)
+	subject, err := subjectOf(ctx, l.engine, spec)
+	if err != nil {
+		return err
+	}
+	launch, token, err := l.compose(jobRunID, spec, subject)
 	if err != nil {
 		return err
 	}
@@ -162,8 +166,9 @@ func (l *launcher) stopLaunch(jobRunID string) bool {
 	return true
 }
 
-// compose resolves the job environment and worker token.
-func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions.Job]) (execution.Launch, string, error) {
+// compose resolves the job environment and worker token. The job is told it works
+// on the subject, and its token names the element of the run.
+func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions.Job], subject workflow.Element) (execution.Launch, string, error) {
 	// Job settings and grants come from the captured attempt.
 	captured, err := l.attemptValues(jobRunID, spec.Job)
 	if err != nil {
@@ -188,8 +193,8 @@ func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions
 	environment[executionVariable] = jobRunID
 	environment[tokenVariable] = token
 	// Job variables take precedence over declared entries.
-	environment[protocol.ElementTypeVariable] = spec.Element.Type
-	environment[protocol.ElementIDVariable] = spec.Element.ID
+	environment[protocol.ElementTypeVariable] = subject.Type
+	environment[protocol.ElementIDVariable] = subject.ID
 	environment[protocol.RunIDVariable] = spec.RunID
 	environment[protocol.WorkflowVariable] = spec.WorkflowID
 	environment[protocol.StepVariable] = spec.StepName
@@ -432,7 +437,12 @@ func (l *launcher) settle(jobRunID string, state workflow.JobRunState, failed wo
 				l.log.Error("reading attempt element failed; completion deferred", "attempt", jobRunID, "reason", l.maskRuntimeError(jobRunID, err))
 				return false
 			}
-			element := actionElement(attempt.Spec.Element, *action)
+			subject, err := subjectOf(l.lifetime, l.engine, attempt.Spec)
+			if err != nil {
+				l.log.Error("reading attempt element failed; completion deferred", "attempt", jobRunID, "reason", l.maskRuntimeError(jobRunID, err))
+				return false
+			}
+			element := actionElement(subject, *action)
 			result.Element = &element
 		}
 	}

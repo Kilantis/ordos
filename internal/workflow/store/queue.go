@@ -10,8 +10,8 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// ListStartableRuns returns queued runs of unpaused workflows in effective-arrival
-// order, breaking ties by insertion order. Filter eligibility before the limit so
+// ListStartableRuns returns queued trials and runs of unpaused workflows in
+// effective-arrival order, breaking ties by insertion order. Filter eligibility before the limit so
 // paused work and occupied groups cannot consume the entire candidate page.
 //
 // The stored effective-arrival key includes the workflow's priority offset,
@@ -30,7 +30,7 @@ func (s *Store[J]) listStartableRuns(ctx context.Context, _ time.Time, limit int
 	if err := checkLimit(limit); err != nil {
 		return nil, err
 	}
-	lane := " AND w.reserved = 0"
+	lane := " AND COALESCE(w.reserved, 0) = 0"
 	if reserved {
 		lane = " AND w.reserved = 1"
 	}
@@ -38,8 +38,8 @@ func (s *Store[J]) listStartableRuns(ctx context.Context, _ time.Time, limit int
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
 			"SELECT "+prefix(runColumns, "r")+" FROM "+s.tables.runs+" r"+
-				" JOIN "+s.tables.workflows+" w ON w.id = r.workflow"+
-				" WHERE r.state = ? AND w.paused = 0 AND r.pending_end IS NULL"+lane+
+				" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow"+
+				" WHERE r.state = ? AND ("+onTrial("r")+" OR w.paused = 0) AND r.pending_end IS NULL"+lane+
 				" AND NOT EXISTS (SELECT 1 FROM "+s.tables.runs+" active"+
 				" WHERE active.lock = r.group_name || '|' || r.element_type || '/' || r.element_id"+
 				" AND active.state IN ('running', 'paused'))"+
@@ -71,7 +71,7 @@ func (s *Store[J]) listStartableRuns(ctx context.Context, _ time.Time, limit int
 }
 
 // ListStartableJobRuns returns queued attempts whose backoff has elapsed, from
-// running runs and unpaused workflows. It orders by parent effective arrival,
+// running trials and runs of unpaused workflows. It orders by parent effective arrival,
 // then attempt insertion. The scheduler queries these before starting new runs.
 // Eligibility filters precede the limit to avoid wasting available capacity.
 func (s *Store[J]) ListStartableJobRuns(ctx context.Context, at time.Time, limit int) ([]workflow.JobRun[J], error) {
@@ -88,7 +88,7 @@ func (s *Store[J]) listStartableJobRuns(ctx context.Context, at time.Time, limit
 	if err := checkLimit(limit); err != nil {
 		return nil, err
 	}
-	lane := " AND w.reserved = 0"
+	lane := " AND COALESCE(w.reserved, 0) = 0"
 	if reserved {
 		lane = " AND w.reserved = 1"
 	}
@@ -97,8 +97,8 @@ func (s *Store[J]) listStartableJobRuns(ctx context.Context, at time.Time, limit
 		rows, err := tx.QueryContext(ctx,
 			"SELECT "+prefix(jobRunColumns, "j")+" FROM "+s.tables.jobRuns+" j"+
 				" JOIN "+s.tables.runs+" r ON r.id = j.run"+
-				" JOIN "+s.tables.workflows+" w ON w.id = r.workflow"+
-				" WHERE j.state = ? AND r.state = ? AND w.paused = 0 AND r.pending_end IS NULL"+lane+
+				" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow"+
+				" WHERE j.state = ? AND r.state = ? AND ("+onTrial("r")+" OR w.paused = 0) AND r.pending_end IS NULL"+lane+
 				" AND j.start_not_before <= ?"+
 				" ORDER BY r.effective_arrival, j.rowid LIMIT ?",
 			string(workflow.JobRunQueued), string(workflow.RunRunning), formatTime(at), limit)
@@ -211,4 +211,13 @@ func (s *Store[J]) IsReservedRun(ctx context.Context, id string) (bool, error) {
 		return false, fmt.Errorf("reading whether the run %s is reserved: %w", id, err)
 	}
 	return reserved, nil
+}
+
+// onTrial tells trials from the runs of published workflows in SQL. The table
+// is the alias of the runs, or empty when the statement reads no other table.
+func onTrial(table string) string {
+	if table != "" {
+		table += "."
+	}
+	return table + "element_type = '" + workflow.TrialElementType + "'"
 }

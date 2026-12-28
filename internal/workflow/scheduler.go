@@ -330,7 +330,7 @@ func (e *Engine[J]) overJobBound(ctx context.Context, definitions map[string]Wor
 
 // sweepRuns handles run and step timeouts, then advances completed steps.
 func (e *Engine[J]) sweepRuns(ctx context.Context, definitions map[string]Workflow[J], at time.Time) error {
-	q := RunQuery{States: []RunState{RunQueued, RunRunning, RunPaused}, Limit: maxPage}
+	q := RunQuery{Kind: AllRuns, States: []RunState{RunQueued, RunRunning, RunPaused}, Limit: maxPage}
 	var faults error
 	for {
 		page, err := e.store.ListRuns(ctx, q)

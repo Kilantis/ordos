@@ -9,6 +9,7 @@ import (
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/corpus/entrykey"
 	"code.kilantis.com/ordos/internal/corpus/index"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // View selects the entries of one collection a caller reads or writes.
@@ -20,7 +21,7 @@ type View struct {
 	// what a job must not see: it is the view of the element's jobs.
 	Overlay bool
 	// Layers selects every element's layer, narrowed by ElementType and
-	// ElementState.
+	// ElementState. Those of trials need their type.
 	Layers       bool
 	ElementType  string
 	ElementState string
@@ -108,7 +109,9 @@ func (s *Store) viewed(view View) (condition, error) {
 	switch {
 	case view.Layers:
 		c.add("d.element<>''")
-		if view.ElementType != "" {
+		if view.ElementType == "" {
+			c.add("d.element NOT GLOB '" + workflow.TrialElementType + "/*'")
+		} else {
 			if err := corpus.CheckElement(view.ElementType + "/x"); err != nil {
 				return c, err
 			}

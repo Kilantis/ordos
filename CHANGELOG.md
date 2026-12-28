@@ -120,6 +120,10 @@ No version has been released yet.
   type of element, for memory, knowledge and files.
 - A knowledge entry can have files.
 - A run's page shows its inputs and outputs.
+- Trials run a workflow, a step or a job of a draft, with test events or the inputs
+  of a past run, and with some commands replaced. Their memory, files and entries
+  stay apart. Use **Try** in the definitions, `ordos trial` or `/trials`, with the
+  permissions `trials.*`.
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
   variables, prompts or element declarations of a draft and leaves the others.
 
