@@ -16,10 +16,6 @@ type Store interface {
 	Activity(context.Context, ActivityQuery) (corpus.Page[Activity], error)
 	IndexOverview(context.Context, string) (corpus.IndexOverview, error)
 	IndexStatus(context.Context, string) (corpus.IndexStatus, error)
-	IndexPending(context.Context, SearchQuery) (int64, error)
-	HasVectors(context.Context, SearchQuery) (bool, error)
-	Materialize(context.Context, SearchQuery, []corpus.Hit) ([]Match, bool, error)
-	CurrentMatches(context.Context, SearchQuery, []Match) ([]Match, error)
 	Reindex(context.Context, string, int64) (string, error)
 	Get(context.Context, string) (Entry, error)
 	Lookup(context.Context, Identity) (Entry, error)
@@ -28,7 +24,8 @@ type Store interface {
 	Replace(context.Context, string, int64, Publication, string) (Result, error)
 	Apply(context.Context, string, int64, Action, string) (Result, error)
 	List(context.Context, ListQuery) (corpus.Page[ListItem], error)
-	Search(context.Context, SearchQuery) ([]Match, error)
+	// Search ranks by the text of the query, and by the vector when there is one.
+	Search(context.Context, SearchQuery, *corpus.QueryVector) (SearchResponse, error)
 	ReadContent(context.Context, string, int64, int64, int, bool) (ContentPage, error)
 	RecordRead(context.Context, string, string, string, int64) error
 	Revision(context.Context, string, int64) (Revision, error)
@@ -464,12 +461,11 @@ func (s *Service) IndexOverview(ctx context.Context, request string) (corpus.Ind
 	}
 	if s.engine != nil {
 		overview.Engine = s.engine.Status()
-		usage := s.engine.DiskUsage(ctx)
-		overview.Disk = &usage
+		overview.Disk.ModelBytes, err = s.engine.ModelBytes()
 	} else {
-		overview.Engine.Error = "native knowledge engine is not included in this build"
+		overview.Engine.Error = "this build does not include the embedding model"
 	}
-	return overview, nil
+	return overview, err
 }
 
 func (s *Service) Activity(ctx context.Context, q ActivityQuery) (corpus.Page[Activity], error) {

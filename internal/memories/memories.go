@@ -84,11 +84,11 @@ type ListQuery struct {
 }
 
 type SearchQuery struct {
-	Candidates int // Internal ranking bound; zero uses Limit.
-	Languages  []string
-	Filter     corpus.Filter
-	Text       string
-	Limit      int
+	Languages []string
+	Filter    corpus.Filter
+	Text      string
+	Mode      string // Empty is VectorSearch.
+	Limit     int
 }
 
 type Match struct {

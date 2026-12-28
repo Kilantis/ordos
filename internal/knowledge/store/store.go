@@ -3,11 +3,8 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"embed"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +14,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/corpus"
+	"code.kilantis.com/ordos/internal/corpus/index"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/knowledge"
 )
@@ -62,20 +60,17 @@ func Schema(prefix string) (string, fs.FS, error) {
 // This layer does not authorize access: callers must check rights before reading
 // by ID, reading excluded content, or accessing the mutation journal.
 type Store struct {
-	db         *db.Database
-	table      string
-	index      string
-	journal    string
-	reads      string
-	activity   string
-	runID      string
-	jobID      string
-	revisions  string
-	targets    string
-	points     string
-	indexState string
-	limits     *atomic.Pointer[corpus.Limits]
-	guard      func(context.Context, *sql.Tx) error
+	db        *db.Database
+	table     string
+	index     *index.Index
+	journal   string
+	reads     string
+	activity  string
+	runID     string
+	jobID     string
+	revisions string
+	limits    *atomic.Pointer[corpus.Limits]
+	guard     func(context.Context, *sql.Tx) error
 }
 
 func New(database *db.Database, prefix string, limits corpus.Limits) (*Store, error) {
@@ -85,7 +80,7 @@ func New(database *db.Database, prefix string, limits corpus.Limits) (*Store, er
 	if err := checkPrefix(prefix); err != nil {
 		return nil, err
 	}
-	s := &Store{db: database, table: prefix + "entries", index: prefix + "search", journal: prefix + "mutations", reads: prefix + "reads", activity: prefix + "activity", revisions: prefix + "revisions", targets: prefix + "targets", points: prefix + "points", indexState: prefix + "index", limits: new(atomic.Pointer[corpus.Limits])}
+	s := &Store{db: database, table: prefix + "entries", index: index.New(database, prefix), journal: prefix + "mutations", reads: prefix + "reads", activity: prefix + "activity", revisions: prefix + "revisions", limits: new(atomic.Pointer[corpus.Limits])}
 	if err := s.SetLimits(limits); err != nil {
 		return nil, err
 	}
@@ -143,15 +138,21 @@ func (s *Store) persist(ctx context.Context, tx *sql.Tx, d knowledge.Entry, body
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO "+s.table+" ("+columns+",text,input_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"+
+	_, err = tx.ExecContext(ctx, "INSERT INTO "+s.table+" ("+columns+",text) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"+
 		" ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,state=excluded.state,"+
 		"title=excluded.title,media_type=excluded.media_type,language=excluded.language,source_name=excluded.source_name,"+
 		"source_id=excluded.source_id,source_url=excluded.source_url,source_version=excluded.source_version,"+
-		"refs=excluded.refs,updated_at=excluded.updated_at,updated_by=excluded.updated_by,text=excluded.text,input_hash=excluded.input_hash",
+		"refs=excluded.refs,updated_at=excluded.updated_at,updated_by=excluded.updated_by,text=excluded.text",
 		d.ID, d.Identity.Scope.String(), d.Identity.Key, d.Revision, d.State,
 		d.Title, d.MediaType, d.Language, d.Source.Name, d.Source.ID, d.Source.URL, d.Source.Version, string(refs),
-		d.CreatedAt.UTC().Format(timestampFormat), d.UpdatedAt.UTC().Format(timestampFormat), d.UpdatedBy, body, inputHash(d.Title, d.MediaType, body))
-	return err
+		d.CreatedAt.UTC().Format(timestampFormat), d.UpdatedAt.UTC().Format(timestampFormat), d.UpdatedBy, body)
+	if err != nil {
+		return err
+	}
+	if d.State == corpus.Deleted {
+		return s.index.Forget(ctx, tx, d.ID)
+	}
+	return s.index.Track(ctx, tx, d.ID, d.Title, d.MediaType, d.Language, body)
 }
 
 func (s *Store) record(ctx context.Context, tx *sql.Tx, d knowledge.Entry, action knowledge.Action) error {
@@ -163,23 +164,7 @@ func (s *Store) record(ctx context.Context, tx *sql.Tx, d knowledge.Entry, actio
 	_, err := tx.ExecContext(ctx, "INSERT INTO "+s.journal+
 		" (entry,scope,key,revision,action,actor,at) VALUES (?,?,?,?,?,?,?)",
 		d.ID, d.Identity.Scope.String(), d.Identity.Key, d.Revision, action, d.UpdatedBy, d.UpdatedAt.UTC().Format(timestampFormat))
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO "+s.targets+" (entry,revision,input_hash) SELECT id,revision,input_hash FROM "+s.table+" WHERE id=?"+
-		" ON CONFLICT(entry) DO UPDATE SET revision=excluded.revision,input_hash=excluded.input_hash,state='pending',attempts=0,next_attempt=0,error=''", d.ID)
 	return err
-}
-
-func inputHash(title, mediaType, body string) string {
-	h := sha256.New()
-	for _, value := range []string{title, mediaType, body} {
-		var length [8]byte
-		binary.BigEndian.PutUint64(length[:], uint64(len(value)))
-		h.Write(length[:])
-		h.Write([]byte(value))
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 func checkID(id string) error {
@@ -192,7 +177,7 @@ func checkID(id string) error {
 // ForRequest fixes limits and the mutation guard for one request. Cross-store
 // guards require both stores to share this Database instance.
 func (s *Store) ForRequest(limits corpus.Limits, check func(context.Context, *sql.Tx) error) (*Store, error) {
-	request := &Store{db: s.db, table: s.table, index: s.index, journal: s.journal, reads: s.reads, activity: s.activity, runID: s.runID, jobID: s.jobID, revisions: s.revisions, targets: s.targets, points: s.points, indexState: s.indexState, limits: new(atomic.Pointer[corpus.Limits]), guard: check}
+	request := &Store{db: s.db, table: s.table, index: s.index, journal: s.journal, reads: s.reads, activity: s.activity, runID: s.runID, jobID: s.jobID, revisions: s.revisions, limits: new(atomic.Pointer[corpus.Limits]), guard: check}
 	if err := request.SetLimits(limits); err != nil {
 		return nil, err
 	}

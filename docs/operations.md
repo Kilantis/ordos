@@ -795,10 +795,10 @@ to read a cited excerpt.
 
 Publication updates text search immediately and queues vector indexing. The
 `indexingPending` count covers only the caller's selected, authorized entries.
-`partial` means candidate or response limits prevented completing the result.
-Refine the query or filters rather than treating this as a full listing.
+`partial` means the response size limit left results out. Refine the query or
+filters rather than treating this as a full listing.
 Vector and hybrid searches return `INDEX_UNAVAILABLE` while rebuilding or when
-the native engine is unavailable. Portable development builds support `--mode text`.
+the embedding model is unavailable. Portable development builds support `--mode text`.
 
 ```sh
 ordos knowledge status
@@ -811,10 +811,8 @@ ordos knowledge status --request REQUEST_ID
 
 The interface exposes the same controls in **Content → Knowledge** and **Content → Memories** (content) and **Configuration → Search index** (index settings).
 Knowledge and memories are indexed separately, so `status` reports on one
-index at a time: engine state, disk usage and per-state counts of entries and
-passages. Authenticated status includes allocated file-byte estimates for Edge
-and the model cache, refreshed at most every 30 seconds. Concurrent file
-changes and hard links can affect these estimates. Public health reports only
+index at a time: engine state, per-state counts of entries and passages, the
+size of the embeddings in the database and of the model's files. Public health reports only
 whether the `knowledge` and `memories` components are available, without model
 names, paths or error details.
 
@@ -828,10 +826,9 @@ Reindexing returns a request ID and runs asynchronously. Repeating an already
 pending reindex request returns its existing ID. Failed entries remain visible;
 retry them explicitly after correcting their content or language. Model loading
 failures leave entries pending and retry automatically without consuming their
-per-entry attempts. Loading retries back off from two seconds to one minute;
-the healthy index stays open.
+per-entry attempts. Loading retries back off from two seconds to one minute.
 A job can use `ordosw knowledge index --scope run --key KEY` with read or write access;
-it receives only indexing state and indexed revision, without global statistics.
+it receives only the indexing state, without global statistics.
 
 For operator element scopes, supply `--element-type` and `--element-id`; for run
 scopes, supply `--run-id`. Jobs use `ordosw knowledge` and `ordosw memory` with the
@@ -865,15 +862,11 @@ cannot undo it. Excluded content is hidden from jobs; operators can still inspec
 knowledge and memory access. Run memories and references to the revisions the
 job read remain available afterward.
 
-SQLite stores current content, administrative state and read references for both
-resources, in one table set each. The native indexes are reconstructible;
-knowledge and memories each have their own. To restore SQLite, stop ordosd, restore
-the database, remove the configured knowledge and memory index directories, then restart. Keep
-the object store and model cache. Do not restore a live database under a running ordosd.
-The server detects mismatched index checkpoints, but an identical coherent backup
-pair cannot reveal that a restore occurred. Process-crash recovery is tested with
-SIGKILL; this does not establish power-loss guarantees for the native engine or
-underlying storage.
+The database stores current content, administrative state, read references and
+embeddings for both resources, in one table set each. An entry and its
+embeddings change in one transaction, so a backup of the database holds a
+coherent index and a restore needs no reindexing. Do not restore a live
+database under a running ordosd.
 
 ## Control execution
 

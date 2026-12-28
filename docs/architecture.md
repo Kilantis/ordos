@@ -36,7 +36,8 @@ and work that has become eligible without another notification.
 | `objects` | Scope permissions, object catalog, conditional publication and immutable input snapshots. |
 | `knowledge` | Copies of external sources, with source identity, revisions and access rules. |
 | `memories` | Agent-authored text, revisions and access rules. |
-| `corpus` | Shared scopes, limits, validation and indexing for knowledge and memories. |
+| `corpus` | Shared scopes, limits and validation for knowledge and memories, and the engine that embeds them. |
+| `corpus/index` | Full-text index, passages, embeddings and search ranking, in the tables of each resource. |
 | `execution/store` | Live log batches, outcomes, actions, usage, model prices and archival state. |
 | `reporting` | Read-only aggregation of run states, attempt durations and usage across component stores. |
 | `execution/protocol` | Shared manifests, records, actions, outcomes and wire validation. |

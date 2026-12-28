@@ -420,13 +420,14 @@ writes global memory and files.
 
 ## Search engine
 
-Search combines SQLite FTS5 with vector search in sqlite-vec, exact and
-filtered, and merges the two rankings by reciprocal rank fusion. Embeddings
-come from the native library's ONNX Runtime model, as today; sqlite-vec
-replaces qdrant-edge.
+Search combines SQLite FTS5 with vector search, exact and filtered, and merges
+the two rankings by reciprocal rank fusion. Embeddings come from the native
+library's ONNX Runtime model and are stored in the database, beside the entry
+they describe. sqlite-vec compares them; the SQLite driver includes it as Go
+code.
 
-A database adapter selects the engine. The default is SQLite with sqlite-vec,
-built with cgo. squo is a second adapter behind a build tag.
+A database adapter selects the engine: SQLite by default, or squo, for a build
+that links squo's driver.
 
 ## Factory settings
 
@@ -562,8 +563,8 @@ definition: {}
 
 ## Builds
 
-Every build uses cgo, the development build included, since sqlite-vec is a C
-extension.
+The development build stays pure Go. Only the embedding model needs cgo, in the
+builds that include it.
 
 ## Not part of this change
 

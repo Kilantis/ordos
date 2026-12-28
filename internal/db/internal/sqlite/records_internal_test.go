@@ -63,7 +63,7 @@ func TestRecords_ApplicationOrder(t *testing.T) {
 // openMigrationDatabase creates migration tracking and returns the writer pool.
 func openMigrationDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	writing, reading, err := Open(t.Context(), filepath.Join(t.TempDir(), "ordos.db"), 2, 5*time.Second)
+	writing, reading, err := SQLite.Open(t.Context(), filepath.Join(t.TempDir(), "ordos.db"), 2, 5*time.Second)
 	if err != nil {
 		t.Fatalf("opening database: %v", err)
 	}

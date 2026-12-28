@@ -132,7 +132,8 @@ No host path or CA volume is required. The CLI operator's `--ca` and
 
 ### Database and storage
 
-`database` selects `sqlite`. `store` selects exactly one of `disk` and `s3`.
+`database` selects one of `sqlite` and `squo`. `store` selects exactly one of
+`disk` and `s3`.
 Omitting these sections selects SQLite and disk under `data-directory`.
 Explicit backend paths remain relative to the process working directory.
 
@@ -141,11 +142,17 @@ Explicit backend paths remain relative to the process working directory.
 | `database.sqlite.path` | Defaults to `data-directory/ordos.db` when `database` is omitted; created if absent. `:memory:` is unsupported. |
 | `database.sqlite.readers` | Reader connections. Zero or omission uses the CPU count, with a minimum of two. A separate writer is used. |
 | `database.sqlite.wait` | Defaults to `5s`; `0s` disables waiting. Positive values range from `1ms` to 2,147,483,647 ms. |
+| `database.squo` | The same fields as `database.sqlite` plus an `options` mapping for squo. Distributed builds include SQLite only. |
 | `store.disk.path` | Required when selecting disk explicitly; created at startup. |
 | `store.disk.wait` | Index-lock wait. Zero or omission uses `5s` to avoid Bolt's unlimited wait. |
 | `store.s3.endpoint` | Required URL including `http://` or `https://`. |
 | `store.s3.bucket` | Required existing bucket. |
 | `store.s3.region` | As required by the S3 service. |
+
+A build with the squo driver reads nonsecret options from
+`database.squo.options` in `config.yaml` and credentials directly from
+`database.squo` in `secrets.yaml`. Each option must appear in only one file.
+Connection settings for durability, locking and read-only access are reserved.
 
 See [Objects](objects.md) for publication and retention guarantees.
 
@@ -405,53 +412,26 @@ allocation. Its initial 16 MiB value is an operational default, not a provider
 quota or a bound on model consumption. It bounds retained measurements for one
 attempt; it does not impose a global database quota or automatic expiry.
 
-## Knowledge and memory indexes
+## Search index
 
 ```yaml
-knowledge:
-  index-path: data/knowledge
-  search-threads: 2
-memory:
-  index-path: data/memory
-  search-threads: 2
 embedding:
   threads: 1
 ```
 
-Knowledge and memories are indexed separately. Each index directory defaults to
-`knowledge` or `memory` under `data-directory` and holds that resource's vector
-index directly; relative overrides are resolved from the server's working
-directory. One ordosd process owns them. `search-threads` bounds each index's native
-search threads and concurrent search requests. `embedding.threads` sets native
-threads per inference for the embedding model both indexes share. All three
-accept 1–256. `knowledgeIndexConcurrency` and `memoryIndexConcurrency`
-independently control concurrent preparation and embedding tasks without
-reloading the model. Each concurrent indexing task holds one entry body in
-memory.
+Knowledge and memories are indexed in the database, beside their entries: a
+full-text index, and the embeddings of each entry's passages. Vector search
+compares the query with every selected passage, so its results are exact, and
+its duration grows with the number of passages. An embedding takes 1.5 KiB.
+
+`embedding.threads` sets the threads one inference uses, from 1 to 256.
+`knowledgeIndexConcurrency` and `memoryIndexConcurrency` independently control
+how many entries are embedded at once, without reloading the model. Each one
+holds its entry's body in memory.
 
 The bundled multilingual model loads on the first indexing or vector-search need,
-then stays loaded; both indexes share the one loaded model. An empty project does
-not load it. Measured on Linux amd64 with the model files embedded in the
-executable, a production ordosd used 62 MiB RSS before loading, 694 MiB after
-first indexing, and 739 MiB after the workload below. Loaded idle CPU was below
-0.01 core over five seconds. These measurements are not memory caps. Index data uses disk-backed
-vectors, graph and payload indexes.
-
-On a shared six-vCPU Haswell host, with `search-threads: 2` and
-`embedding.threads: 1`, three successive phases each added 60 short English/French
-knowledge entries (240 passages) while two clients made 30 hybrid searches:
-
-| Index concurrency | Phase duration | Mean CPU cores | Peak RSS / PSS | Search p95 |
-|---|---|---|---|---|
-| 1 | 16.2 s | 1.00 | 723 / 721 MiB | 34 ms |
-| 2 | 9.0 s | 1.80 | 732 / 729 MiB | 42 ms |
-| 4 | 4.8 s | 3.30 | 739 / 736 MiB | 56 ms |
-
-Measurements include the whole ordosd process, not only the Go heap. Phases include
-publication and indexing completion; all search samples overlapped pending
-indexing. The final index held 181 entries and 724 passages. The corpus and
-query set were small and repeated; these results do not establish maximum load,
-large-index memory use or tail latency under sustained traffic.
+then stays loaded; knowledge and memories share it. A vector or hybrid query
+loads the model even on an empty project.
 
 Searches return up to three excerpts per entry. Tune `snippetBytes`,
 `searchResults` and `searchResponseKiB` together; a response that reaches the byte

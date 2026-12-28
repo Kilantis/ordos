@@ -149,12 +149,12 @@ func TestOperatorSearchFiltersAndJobScope(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].Key != "french" {
 		t.Fatalf("filtered operator list: %+v %v", page, err)
 	}
-	matches, err := operator.Search(t.Context(), knowledge.SearchQuery{Text: "network", Sources: []string{"tracker"}, Languages: []string{"FR"}, Limit: 1}, "text")
+	matches, err := operator.Search(t.Context(), knowledge.SearchQuery{Text: "network", Mode: knowledge.TextSearch, Sources: []string{"tracker"}, Languages: []string{"FR"}, Limit: 1})
 	if err != nil || len(matches.Results) != 1 || matches.Results[0].Key != "french" || matches.Results[0].Score <= 0 {
 		t.Fatalf("filtered operator search: %+v %v", matches, err)
 	}
 	job := knowledge.NewService(s, knowledge.Access{Read: corpus.Filter{{Scope: corpus.Scope{Kind: corpus.RunScope, ID: "own-run"}}}}, nil)
-	matches, err = job.Search(t.Context(), knowledge.SearchQuery{Text: "network", Limit: 1}, "text")
+	matches, err = job.Search(t.Context(), knowledge.SearchQuery{Text: "network", Mode: knowledge.TextSearch, Limit: 1})
 	if err != nil || len(matches.Results) != 0 {
 		t.Fatalf("another run's knowledge entry: %+v %v", matches, err)
 	}

@@ -71,14 +71,14 @@ results. `./run.sh package --examples-only` regenerates the Docker YAML examples
 from each application's reference configuration. The production tags are
 `ui,native`.
 
-Native knowledge and memory search also requires Rust and a C/C++ compiler on the builder.
-`./run.sh ordos native` compiles Edge/tokenizers and prepares the checksum-pinned
+Vector search needs the embedding model, whose library requires Rust and a C/C++ compiler on the builder.
+`./run.sh ordos native` compiles the tokenizer and prepares the checksum-pinned
 model and ONNX Runtime package. The production root build runs this step; `./run.sh ordos build prod`
-requires these resources to have been prepared. Development builds omit the native
-engine. `./run.sh ordos test native`
-runs real native integration tests. Ordinary Go checks omit the native engine;
+requires these resources to have been prepared. Development builds omit the
+model and need no C compiler: SQLite and its vector functions are Go code. `./run.sh ordos test native`
+runs real native integration tests. Ordinary Go checks test search with a substitute model;
 the Darwin vet pass does not verify its native linkage. See
-[native search](../native/corpus/README.md) for targets and packaging.
+[the native library](../native/corpus/README.md) for targets and packaging.
 
 For Linux releases and Compose archives, use the Debian Bookworm builder so the
 native binary does not require a newer libc than the runtime image:

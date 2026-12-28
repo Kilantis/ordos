@@ -356,9 +356,9 @@ func (s *Server) memorySearch(ctx context.Context, in memories.SearchRequest) (*
 		limit = session.Limits.SearchResults
 	}
 	results, err := session.Service.Search(ctx, memories.SearchQuery{
-		Filter: filter, Text: in.Query, Limit: limit,
+		Filter: filter, Text: in.Query, Mode: in.Mode, Limit: limit,
 		Languages: in.Languages,
-	}, in.Mode)
+	})
 	if err != nil {
 		return nil, s.memoryError(ctx, err, false)
 	}

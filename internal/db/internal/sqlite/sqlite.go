@@ -1,5 +1,6 @@
 // Package sqlite configures SQLite pools and records applied migrations. It
-// contains SQLite-specific SQL rather than a shared database abstraction.
+// contains SQLite-specific SQL rather than a shared database abstraction; an
+// Engine is another implementation of the same dialect.
 //
 // File databases use one durable writer, a read-only pool, WAL for concurrent
 // reads and writes, and a configurable timeout for lock contention. In-memory
@@ -13,12 +14,43 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the Go SQLite driver as "sqlite"
+	_ "modernc.org/sqlite"     // registers the Go SQLite driver as "sqlite"
+	_ "modernc.org/sqlite/vec" // adds sqlite-vec's functions to its connections
 )
+
+// Engine names a database/sql driver that speaks SQLite's dialect, with
+// sqlite-vec's functions, and takes this package's data source names.
+type Engine struct {
+	Driver string
+	// Options are added to the data source name of every connection.
+	Options map[string]string
+}
+
+// SQLite is the engine built into ordos.
+var SQLite = Engine{Driver: "sqlite"}
+
+func (e Engine) open(path string, settings []string) (*sql.DB, error) {
+	if !slices.Contains(sql.Drivers(), e.Driver) {
+		return nil, fmt.Errorf("this build does not include the database engine %s", e.Driver)
+	}
+	for _, name := range slices.Sorted(maps.Keys(e.Options)) {
+		// Driver options must not override durability, locking or read-only access.
+		switch name {
+		case "_pragma", "_txlock", "_query_only", "_busy_timeout", "_timeout", "_journal_mode", "_journal",
+			"_foreign_keys", "_fk", "_synchronous", "_sync", "mode", "immutable", "nolock":
+			return nil, fmt.Errorf("database option %q is reserved for SQLite connections", name)
+		}
+		settings = append(settings, url.QueryEscape(name)+"="+url.QueryEscape(e.Options[name]))
+	}
+	return sql.Open(e.Driver, dataSource(path, settings...))
+}
 
 // migrationsTable records applied files by schema name and filename.
 const migrationsTable = "migrations"
@@ -31,8 +63,8 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 // creates a missing file but requires its parent directory to exist, helping
 // catch mistaken paths. The writer is initialized first to enable WAL before
 // readers connect. On failure, all opened pools are closed.
-func Open(ctx context.Context, path string, readers int, wait time.Duration) (writing, reading *sql.DB, err error) {
-	writing, err = sql.Open("sqlite", dataSource(path, writerSettings(wait)...))
+func (e Engine) Open(ctx context.Context, path string, readers int, wait time.Duration) (writing, reading *sql.DB, err error) {
+	writing, err = e.open(path, writerSettings(wait))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -42,7 +74,7 @@ func Open(ctx context.Context, path string, readers int, wait time.Duration) (wr
 		return nil, nil, errors.Join(err, writing.Close())
 	}
 
-	reading, err = sql.Open("sqlite", dataSource(path, readerSettings(wait)...))
+	reading, err = e.open(path, readerSettings(wait))
 	if err != nil {
 		return nil, nil, errors.Join(err, writing.Close())
 	}

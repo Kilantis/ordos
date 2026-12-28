@@ -49,7 +49,7 @@ func Open(paths Paths, threads, concurrency int) (*Model, error) {
 	if threads < 1 || threads > 256 || concurrency < 1 || concurrency > 256 {
 		return nil, errors.New("embedding thread and concurrency limits must be between 1 and 256")
 	}
-	tokenizer, err := native.Open(2, map[string]string{"path": paths.Tokenizer})
+	tokenizer, err := native.Open(map[string]string{"path": paths.Tokenizer})
 	if err != nil {
 		return nil, fmt.Errorf("tokenizer: %w", err)
 	}

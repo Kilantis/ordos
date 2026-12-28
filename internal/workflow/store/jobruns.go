@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -61,7 +62,7 @@ func (s *Store[J]) insertJobRuns(ctx context.Context, tx *sql.Tx, attempts []wor
 			formatTime(attempt.Status.StartNotBefore),
 			nullableTime(attempt.Status.StartedAt), nullableTime(attempt.Status.EndedAt),
 			writeSlot(attempt.Status.Slot), result)
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			return workflow.ErrJobRunTaken
 		}
 		if err != nil {
@@ -83,7 +84,7 @@ func (s *Store[J]) TakeSlot(ctx context.Context, jobRunID string, slot int, at t
 			"UPDATE "+s.tables.jobRuns+" SET slot = ?, state = ?, state_since = ? WHERE id = ? AND state = ? AND EXISTS (SELECT 1 FROM "+s.tables.runs+" WHERE id = "+s.tables.jobRuns+".run AND state = 'running' AND "+s.progressAllowedSQL()+")",
 			slot, string(workflow.JobRunCreating), formatTime(at), jobRunID,
 			string(workflow.JobRunQueued))
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			return workflow.ErrSlotTaken
 		}
 		if err != nil {
@@ -244,7 +245,7 @@ func (s *Store[J]) UpdateJobRun(ctx context.Context, id string, expectedState wo
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx,
 			"UPDATE "+s.tables.jobRuns+" SET "+strings.Join(set, ", ")+" WHERE id = ? AND state = ?", values...)
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			return workflow.ErrSlotTaken
 		}
 		if err != nil {

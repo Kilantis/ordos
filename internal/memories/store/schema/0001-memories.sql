@@ -1,6 +1,6 @@
 -- Memories are text an agent wrote for itself: they have no source, so this
--- table has no source columns and no source-identity index, unlike documents
--- (internal/documents/store).
+-- table has no source columns and no source-identity index, unlike knowledge entries
+-- (internal/knowledge/store).
 CREATE TABLE {{prefix}}entries (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -9,14 +9,14 @@ CREATE TABLE {{prefix}}entries (
     revision INTEGER NOT NULL,
     state TEXT NOT NULL,
     title TEXT NOT NULL,
-    text TEXT NOT NULL,
-    input_hash TEXT NOT NULL,
     media_type TEXT NOT NULL,
     language TEXT NOT NULL,
     refs TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     updated_by TEXT NOT NULL,
+    -- Last, so reading the other columns skips the text.
+    text TEXT NOT NULL,
     UNIQUE(scope,key)
 );
 CREATE INDEX {{prefix}}updated_order ON {{prefix}}entries(updated_at,id);
@@ -60,6 +60,7 @@ CREATE TABLE {{prefix}}reads (
     UNIQUE(attempt,memory,revision)
 );
 CREATE INDEX {{prefix}}reads_run ON {{prefix}}reads(run_id,seq);
+CREATE INDEX {{prefix}}reads_revision ON {{prefix}}reads(memory, revision);
 
 CREATE TABLE {{prefix}}activity (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,6 +77,9 @@ CREATE TABLE {{prefix}}activity (
 );
 CREATE INDEX {{prefix}}activity_run ON {{prefix}}activity(run_id,seq);
 CREATE INDEX {{prefix}}activity_job ON {{prefix}}activity(run_id,job_id,seq);
+CREATE INDEX {{prefix}}activity_version ON {{prefix}}activity(run_id,memory,revision,before_revision);
+CREATE INDEX {{prefix}}activity_revision ON {{prefix}}activity(memory, revision);
+CREATE INDEX {{prefix}}activity_before_revision ON {{prefix}}activity(memory, before_revision);
 
 -- Retains a memory's pre-replace body, keyed by the revision that body was
 -- live under. A row here is retained only while {{prefix}}reads still cites
@@ -85,30 +89,25 @@ CREATE TABLE {{prefix}}revisions (
     revision INTEGER NOT NULL,
     title TEXT NOT NULL,
     text TEXT NOT NULL,
+    metadata TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (memory, revision)
 );
 
+-- The search index (internal/corpus/index). An entry's passages and their
+-- embeddings describe its current text; targets queues the entries to embed.
 CREATE TABLE {{prefix}}index (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    epoch TEXT NOT NULL DEFAULT '',
-    fingerprint TEXT NOT NULL DEFAULT '',
-    checkpoint INTEGER NOT NULL DEFAULT 0,
-    last_batch TEXT NOT NULL DEFAULT '',
-    pending_batch TEXT NOT NULL DEFAULT '',
-    rebuilding INTEGER NOT NULL DEFAULT 1,
-    reset_requested INTEGER NOT NULL DEFAULT 0,
-    request TEXT NOT NULL DEFAULT ''
+    fingerprint TEXT NOT NULL,
+    rebuilding INTEGER NOT NULL,
+    request TEXT NOT NULL
 );
-INSERT INTO {{prefix}}index(id) VALUES(1);
+INSERT INTO {{prefix}}index VALUES('',1,'');
 
 CREATE TABLE {{prefix}}targets (
-    memory TEXT PRIMARY KEY,
-    revision INTEGER NOT NULL,
+    entry TEXT PRIMARY KEY,
     input_hash TEXT NOT NULL,
-    indexed_revision INTEGER NOT NULL DEFAULT 0,
-    indexed_hash TEXT NOT NULL DEFAULT '',
+    -- A new attempt invalidates outstanding results even for identical text.
+    attempt_id BLOB NOT NULL DEFAULT (randomblob(16)),
     state TEXT NOT NULL DEFAULT 'pending',
-    force INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0,
     next_attempt INTEGER NOT NULL DEFAULT 0,
     error TEXT NOT NULL DEFAULT '',
@@ -116,16 +115,12 @@ CREATE TABLE {{prefix}}targets (
 );
 CREATE INDEX {{prefix}}targets_due ON {{prefix}}targets(state,next_attempt);
 
-CREATE TABLE {{prefix}}points (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    memory TEXT NOT NULL,
-    input_hash TEXT NOT NULL,
-    ordinal INTEGER NOT NULL,
+CREATE TABLE {{prefix}}passages (
+    id INTEGER PRIMARY KEY,
+    entry TEXT NOT NULL,
     start INTEGER NOT NULL,
     end INTEGER NOT NULL,
     section TEXT NOT NULL,
-    generation TEXT NOT NULL,
-    pending_batch TEXT NOT NULL DEFAULT ''
+    embedding BLOB NOT NULL
 );
-CREATE INDEX {{prefix}}points_memory ON {{prefix}}points(memory);
-CREATE INDEX {{prefix}}points_pending ON {{prefix}}points(pending_batch) WHERE pending_batch<>'';
+CREATE INDEX {{prefix}}passages_entry ON {{prefix}}passages(entry);

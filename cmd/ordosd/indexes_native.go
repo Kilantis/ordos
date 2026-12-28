@@ -9,14 +9,11 @@ import (
 
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/corpus"
-	"code.kilantis.com/ordos/internal/corpus/edge"
 	"code.kilantis.com/ordos/internal/corpus/embedding"
-	"code.kilantis.com/ordos/internal/settings"
 )
 
-// startIndexes opens separate knowledge and memory indexes because each store
-// allocates its own point IDs. Both engines share the same embedding model to
-// avoid loading it twice.
+// startIndexes starts the engines that embed knowledge and memories. They share
+// one embedding model, which is large to load.
 func (s *server) startIndexes(ctx context.Context) error {
 	manifest, manifestErr := embedding.BundledManifest()
 	embedder := &sharedEmbedder{open: func() (corpus.Embedder, error) {
@@ -28,10 +25,10 @@ func (s *server) startIndexes(ctx context.Context) error {
 	}}
 	s.embedder = embedder
 
-	engineOptions := func(index settings.Index, concurrency func(configuration.Settings) int) corpus.EngineOptions {
+	engineOptions := func(concurrency func(configuration.Settings) int) corpus.EngineOptions {
 		options := corpus.EngineOptions{
-			ModelDirectory: filepath.Join(under(s.dir, s.settings.DataDirectory), "models"),
-			Path:           under(s.dir, index.IndexPath), SearchConcurrency: index.SearchThreads, Log: s.log,
+			ModelDirectory:      filepath.Join(under(s.dir, s.settings.DataDirectory), "models"),
+			Log:                 s.log,
 			Concurrency:         func() int { return concurrency(*s.runtimeSettings.current.Load()) },
 			InitializationError: manifestErr,
 		}
@@ -43,20 +40,17 @@ func (s *server) startIndexes(ctx context.Context) error {
 		options.Fingerprint = manifest.Fingerprint + ":" + corpus.IndexFormatVersion
 		options.Limits = corpus.ModelLimits{Tokens: manifest.MaxTokens, InputBytes: manifest.MaxInputBytes, Overlap: manifest.OverlapTokens, PassagePrefix: manifest.DocumentPrefix}
 		options.SupportsLanguage = manifest.Supports
-		options.OpenIndex = func(path string) (corpus.Index, error) {
-			return edge.Open(path, manifest.Dimensions, index.SearchThreads)
-		}
 		options.OpenEmbedder = embedder.borrow
 		return options
 	}
 
 	var err error
-	s.knowledgeEngine, err = corpus.NewEngine(ctx, s.knowledge, engineOptions(s.settings.Knowledge,
+	s.knowledgeEngine, err = corpus.NewEngine(ctx, s.knowledge.Index(), engineOptions(
 		func(c configuration.Settings) int { return c.KnowledgeIndexConcurrency }))
 	if err != nil {
 		return err
 	}
-	s.memoryEngine, err = corpus.NewEngine(ctx, s.memories, engineOptions(s.settings.Memory,
+	s.memoryEngine, err = corpus.NewEngine(ctx, s.memories.Index(), engineOptions(
 		func(c configuration.Settings) int { return c.MemoryIndexConcurrency }))
 	return err
 }

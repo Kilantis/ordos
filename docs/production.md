@@ -70,16 +70,15 @@ Back up these items together:
 
 | Item | Location with the example paths | Notes |
 |---|---|---|
-| SQLite database | `data/ordos.db` | Definitions, runs, identities, settings and encrypted secrets. Back it up with ordosd stopped, or with SQLite's online backup. |
+| SQLite database | `data/ordos.db` | Definitions, runs, identities, settings, encrypted secrets, and knowledge and memories with their search index. Back it up with ordosd stopped, or with SQLite's online backup. |
 | Object store | `data/store/` for disk, or the S3 bucket | Assets, run and element objects, archived logs. |
 | Master key | `secrets.yaml` | Required to read encrypted values. |
 | Configuration | `config.yaml` | Restore with the same `project-id`. |
 | Generated CA | `data/tls/` | Keeps clients' trust after a restore. |
 
-Knowledge and memory indexes and the model cache are reconstructible. To
-restore, stop ordosd, restore the database and the object store, remove the
-knowledge and memory index directories, then start ordosd. Do not restore a
-database under a running ordosd. See [knowledge and memory](operations.md#knowledge-and-memory)
+The model cache is reconstructible. To restore, stop ordosd, restore the
+database and the object store, then start ordosd. Do not restore a database
+under a running ordosd. See [knowledge and memory](operations.md#knowledge-and-memory)
 and [local embedding files](configuration.md#local-embedding-files).
 
 ## Monitoring and logs

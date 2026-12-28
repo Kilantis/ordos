@@ -33,3 +33,22 @@ func TestSettings_InvalidPath(t *testing.T) {
 		})
 	}
 }
+
+func TestOpen_EngineMissingFromTheBuild(t *testing.T) {
+	database, err := db.Open(t.Context(), db.Settings{Engine: "unlinked-test-driver", Path: "unused.db"})
+	if err == nil {
+		t.Fatalf("Open accepted an engine this build does not include; cleanup error: %v", database.Close())
+	}
+	if !strings.Contains(err.Error(), "does not include the database engine unlinked-test-driver") {
+		t.Fatalf("Open error = %v", err)
+	}
+}
+
+func TestEngineOptionsCannotOverridePoolSettings(t *testing.T) {
+	for _, name := range []string{"_pragma", "_query_only", "_fk", "_sync", "mode", "nolock"} {
+		_, err := db.Open(t.Context(), db.Settings{Engine: "sqlite", Path: "unused.db", Options: map[string]string{name: "hidden"}})
+		if err == nil || !strings.Contains(err.Error(), "reserved") || strings.Contains(err.Error(), "hidden") {
+			t.Fatalf("option %s: %v", name, err)
+		}
+	}
+}

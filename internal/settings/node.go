@@ -175,6 +175,18 @@ func (r *configReader) readText(node *yaml.Node, where, want string) string {
 	return node.Value
 }
 
+// readOptions reads a mapping of scalars whose names this package does not know.
+func (r *configReader) readOptions(node *yaml.Node, where string) map[string]string {
+	var options map[string]string
+	for _, option := range r.readEntries(node, where, "a mapping of engine options") {
+		if options == nil {
+			options = map[string]string{}
+		}
+		options[option.name] = r.readValue(option.value, option.where, false)
+	}
+	return options
+}
+
 // readNumber parses an integer, returning zero for absent or null fields.
 func (r *configReader) readNumber(node *yaml.Node, where, want string) int {
 	if blank(node) {

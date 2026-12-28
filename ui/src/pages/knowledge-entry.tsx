@@ -301,10 +301,7 @@ function KnowledgeEntryDetail({
               <>
                 <dt>{text.index}</dt>
                 <dd>
-                  {text.indexed(
-                    indexStateLabel(index.value.state),
-                    index.value.indexedRevision,
-                  )}
+                  {indexStateLabel(index.value.state)}
                   {index.value.error && <Note error>{index.value.error}</Note>}
                 </dd>
               </>
@@ -440,8 +437,6 @@ const messages = defineMessages({
     updated: "Updated",
     source: "Source",
     index: "Index",
-    indexed: (state: string, revision: number) =>
-      `${state} · indexed revision ${revision}`,
     references: "References",
     invalidCitation:
       "Invalid knowledge citation. A passage requires its revision.",
@@ -484,7 +479,6 @@ const messages = defineMessages({
     updated: "Mise à jour",
     source: "Source",
     index: "Index",
-    indexed: (state, revision) => `${state} · révision indexée ${revision}`,
     references: "Références",
     invalidCitation:
       "Citation de connaissance invalide. Un passage nécessite sa révision.",

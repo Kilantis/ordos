@@ -1,13 +1,13 @@
-# Native search for knowledge and memories
+# Embedding model library
 
-The `ordos_corpus` Rust crate is the native search library that serves both the
-knowledge and memory indexes. It builds the static library `libordos_corpus.a`
-under `lib/<platform>/`, which the Go bridge in `internal/corpus/native`
-links. It wraps Qdrant Edge 0.8.0 and tokenizers 0.22.2 through synchronous
-C calls (`ordos_corpus_open`, `ordos_corpus_call`, `ordos_corpus_close`, `ordos_corpus_free`).
-Go owns handle lifetimes; Rust owns returned buffers until Go frees them.
-Edge stores vectors, graph and payload on disk and uses explicit thread limits.
-SQLite remains authoritative; the server checks native hits against current rows.
+The `ordos_corpus` Rust crate holds the tokenizer of the embedding model that
+knowledge and memory search use. It builds the static library
+`libordos_corpus.a` under `lib/<platform>/`, which the Go bridge in
+`internal/corpus/native` links. It wraps the tokenizers crate in synchronous C
+calls (`ordos_corpus_open`, `ordos_corpus_call`, `ordos_corpus_close`,
+`ordos_corpus_free`). Go owns handle lifetimes; Rust owns returned buffers until
+Go frees them. Inference runs in ONNX Runtime, and the embeddings are stored and
+compared in the database.
 
 From the repository root, `./run.sh ordos native` prepares this library and the
 E5/ONNX Runtime files. Native library platform directories use underscores,
@@ -30,7 +30,7 @@ full-precision model. Evaluate relevance on the project corpus and target CPU.
 The manifest records artifact URLs, revisions, checksums, language coverage,
 pooling, prefixes and runtime version. Model updates are distribution releases.
 
-Qdrant Edge and tokenizers use Apache-2.0; ONNX Runtime and its Go binding use MIT.
+The tokenizers crate uses Apache-2.0; ONNX Runtime and its Go binding use MIT.
 The distribution includes model/runtime licenses, runtime third-party notices
 and license texts from the locked Rust dependency graph and Go runtime binding.
 `licenses.json` pins upstream supplements for crates that omit their license text.

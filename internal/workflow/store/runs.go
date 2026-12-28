@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -86,7 +87,7 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 		nullableTime(run.Status.StartTime), nullableTime(run.Status.EndTime),
 		followed, passes, nullableVersion(run.Spec.DefinitionsVersion),
 		formatTime(policy.Position(run.Status.CreationTime, run.Spec.Priority)), snapshot, definition.Group(run.Spec.WorkflowID))
-	if isUniqueConflict(err) && run.Spec.Handover != nil {
+	if db.ConflictOf(err) == db.UniqueConflict && run.Spec.Handover != nil {
 		// A conflicting insert leaves the existing run unchanged.
 		return workflow.ErrHandoverTaken
 	}
@@ -135,7 +136,7 @@ func (s *Store[J]) StartRun(ctx context.Context, id string, at time.Time, config
 		result, err := tx.ExecContext(ctx,
 			"UPDATE "+s.tables.runs+" SET state = ?, started_at = ?, lock = ? WHERE id = ? AND state = ? AND "+s.progressAllowedSQL(),
 			string(workflow.RunRunning), formatTime(at), lock, id, string(workflow.RunQueued))
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			return workflow.ErrGroupTaken
 		}
 		if err != nil {
@@ -429,7 +430,7 @@ func (s *Store[J]) ChangeRunState(ctx context.Context, id string, expected, next
 		result, err := tx.ExecContext(ctx,
 			"UPDATE "+s.tables.runs+" SET state = ? WHERE id = ? AND state = ?",
 			string(next), id, string(expected))
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			// Resuming conflicts with another run's lock; leave this run unchanged.
 			return workflow.ErrGroupTaken
 		}

@@ -1,6 +1,7 @@
 //go:build native
 
-// Package native owns the synchronous Rust handles used by entry search.
+// Package native calls the Rust library that holds the embedding model's
+// tokenizer.
 package native
 
 /*
@@ -9,9 +10,9 @@ package native
 #cgo darwin,arm64 LDFLAGS: ${SRCDIR}/../../../native/corpus/lib/darwin_arm64/libordos_corpus.a -framework Security -framework CoreFoundation -framework IOKit -liconv -lc++
 #include <stdlib.h>
 #include <string.h>
-void *ordos_corpus_open(unsigned int kind, const char *config, char **error);
-char *ordos_corpus_call(const void *engine, const char *request);
-char *ordos_corpus_close(void *engine);
+void *ordos_corpus_open(const char *config, char **error);
+char *ordos_corpus_call(const void *tokens, const char *request);
+char *ordos_corpus_close(void *tokens);
 void ordos_corpus_free(char *value);
 */
 import "C"
@@ -25,12 +26,13 @@ import (
 	"unsafe"
 )
 
+// Handle is one open tokenizer. Close waits for the calls in progress.
 type Handle struct {
 	mu  sync.RWMutex
 	ptr unsafe.Pointer
 }
 
-func Open(kind uint32, config any) (*Handle, error) {
+func Open(config any) (*Handle, error) {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return nil, err
@@ -38,11 +40,11 @@ func Open(kind uint32, config any) (*Handle, error) {
 	data = append(data, 0)
 	input := (*C.char)(unsafe.Pointer(&data[0]))
 	var failure *C.char
-	ptr := C.ordos_corpus_open(C.uint(kind), input, &failure)
+	ptr := C.ordos_corpus_open(input, &failure)
 	runtime.KeepAlive(data)
 	if ptr == nil {
 		if failure == nil {
-			return nil, errors.New("native engine did not open")
+			return nil, errors.New("native tokenizer did not open")
 		}
 		return nil, decode(failure, nil)
 	}
@@ -59,7 +61,7 @@ func (h *Handle) Call(request, result any) error {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if h.ptr == nil {
-		return errors.New("native engine is closed")
+		return errors.New("native tokenizer is closed")
 	}
 	reply := C.ordos_corpus_call(h.ptr, input)
 	runtime.KeepAlive(data)
@@ -79,7 +81,7 @@ func (h *Handle) Close() error {
 
 func decode(value *C.char, result any) error {
 	if value == nil {
-		return errors.New("native engine returned no response")
+		return errors.New("native tokenizer returned no response")
 	}
 	defer C.ordos_corpus_free(value)
 	var reply struct {

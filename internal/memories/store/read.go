@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/corpus"
+	"code.kilantis.com/ordos/internal/corpus/index"
 	"code.kilantis.com/ordos/internal/memories"
 )
 
@@ -67,48 +68,6 @@ func pageParams(limit, max int, cursor string) (int64, error) {
 	return n, nil
 }
 
-// selected is used in WHERE, before ranking or pagination.
-func selected(filter corpus.Filter) (string, []any, error) {
-	// Stay below SQLite's expression-depth and bound-parameter limits.
-	const maxSelectors, maxKeys = 256, 8192
-	if len(filter) > maxSelectors {
-		return "", nil, fmt.Errorf("filter exceeds %d selectors: %w", maxSelectors, corpus.ErrInvalid)
-	}
-	keys := 0
-	for _, selector := range filter {
-		if len(selector.Keys) > maxKeys-keys {
-			return "", nil, fmt.Errorf("filter exceeds %d keys: %w", maxKeys, corpus.ErrInvalid)
-		}
-		keys += len(selector.Keys)
-	}
-	if err := filter.Validate(); err != nil {
-		return "", nil, err
-	}
-	var clauses []string
-	var args []any
-	for _, f := range filter {
-		if f.Keys != nil && len(f.Keys) == 0 {
-			continue
-		}
-		clause := "(1"
-		if !f.AllScopes {
-			clause += " AND d.scope=?"
-			args = append(args, f.Scope.String())
-		}
-		if f.Keys != nil {
-			clause += " AND d.key IN (" + strings.TrimSuffix(strings.Repeat("?,", len(f.Keys)), ",") + ")"
-			for _, key := range f.Keys {
-				args = append(args, key)
-			}
-		}
-		clauses = append(clauses, clause+")")
-	}
-	if len(clauses) == 0 {
-		return "0", nil, nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args, nil
-}
-
 type memoryListCursor struct{ Sort, Order, Value, ID string }
 
 func listOrder(sort, order string) (column, direction, comparison string, err error) {
@@ -160,7 +119,7 @@ func (s *Store) List(ctx context.Context, q memories.ListQuery) (corpus.Page[mem
 	if len(states) == 0 {
 		states = []corpus.State{corpus.Active}
 	}
-	where, args, err := selected(q.Filter)
+	where, args, err := index.Selection(q.Filter)
 	if err != nil {
 		return page, err
 	}
@@ -184,7 +143,7 @@ func (s *Store) List(ctx context.Context, q memories.ListQuery) (corpus.Page[mem
 		if !slices.Contains([]string{"pending", "ready", "failed", "excluded", "deleted"}, q.IndexState) {
 			return page, fmt.Errorf("indexState: %w", corpus.ErrInvalid)
 		}
-		where += " AND CASE WHEN d.state<>'active' THEN d.state ELSE t.state END=?"
+		where += " AND " + index.State + "=?"
 		args = append(args, q.IndexState)
 	}
 	if q.Sort == "" {
@@ -200,7 +159,7 @@ func (s *Store) List(ctx context.Context, q memories.ListQuery) (corpus.Page[mem
 		order += ", d.id " + direction
 	}
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT d."+strings.ReplaceAll(columns, ",", ",d.")+",d.seq,CASE WHEN d.state<>'active' THEN d.state ELSE t.state END,t.indexed_revision,t.error,t.attempts,t.next_attempt FROM "+s.table+" d JOIN "+s.targets+" t ON t.memory=d.id WHERE "+where+" ORDER BY "+order+" LIMIT ?", args...)
+		rows, err := tx.QueryContext(ctx, "SELECT d."+strings.ReplaceAll(columns, ",", ",d.")+",d.seq,"+index.StatusColumns+" FROM "+s.table+" d"+s.index.Join()+" WHERE "+where+" ORDER BY "+order+" LIMIT ?", args...)
 		if err != nil {
 			return err
 		}
@@ -224,17 +183,12 @@ func (s *Store) List(ctx context.Context, q memories.ListQuery) (corpus.Page[mem
 				}
 				break
 			}
-			var index corpus.IndexStatus
-			var next int64
-			d, err := scan(rows, &last, &index.State, &index.IndexedRevision, &index.Error, &index.Attempts, &next)
+			var status index.StatusRow
+			d, err := scan(rows, append([]any{&last}, status.Fields()...)...)
 			if err != nil {
 				return err
 			}
-			if next != 0 {
-				at := time.UnixMilli(next).UTC()
-				index.NextAttempt = &at
-			}
-			page.Items = append(page.Items, memories.ListItem{Memory: d, Index: index})
+			page.Items = append(page.Items, memories.ListItem{Memory: d, Index: status.Status()})
 		}
 		return rows.Err()
 	})

@@ -1,7 +1,6 @@
 import { Properties } from "../../../design-system/src/components/Properties";
 import "./settings-sections.css";
 import { Button } from "../../../design-system/src/components/Button";
-import { formatDateTime } from "../format";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -148,6 +147,7 @@ function useIndexStatus(
     () => read(request),
     (answer) =>
       answer.ok &&
+      answer.value.engine.available &&
       (answer.value.rebuilding ||
         answer.value.request?.state === "pending" ||
         answer.value.counts.some((count) => count.state === "pending")),
@@ -226,7 +226,7 @@ function IndexCard({
       {status?.ok && (
         <>
           <p>
-            {status.value.rebuilding
+            {status.value.engine.available && status.value.rebuilding
               ? text.rebuilding
               : status.value.engine.ready
                 ? text.ready
@@ -258,34 +258,19 @@ function IndexCard({
             <summary>{text.fingerprint}</summary>
             <code>{status.value.engine.fingerprint || "—"}</code>
           </details>
-          {status.value.disk && (
-            <>
-              <h3>{text.diskUsage}</h3>
-              <Properties
-                items={[
-                  {
-                    label: text.searchIndex,
-                    value: status.value.disk.error
-                      ? text.unavailable
-                      : bytes(status.value.disk.indexBytes),
-                  },
-                  {
-                    label: text.modelCache,
-                    value: status.value.disk.error
-                      ? text.unavailable
-                      : bytes(status.value.disk.modelBytes),
-                  },
-                  {
-                    label: text.measured,
-                    value: formatDateTime(status.value.disk.measuredAt),
-                  },
-                ]}
-              />
-            </>
-          )}
-          {status.value.disk?.error && (
-            <Note error>{status.value.disk.error}</Note>
-          )}
+          <h3>{text.diskUsage}</h3>
+          <Properties
+            items={[
+              {
+                label: text.embeddings,
+                value: bytes(status.value.disk.indexBytes),
+              },
+              {
+                label: text.modelCache,
+                value: bytes(status.value.disk.modelBytes),
+              },
+            ]}
+          />
           <table>
             <caption>{text.entriesAndPassages}</caption>
             <thead>
@@ -612,9 +597,8 @@ const messages = defineMessages({
     supported: (count: number) => `${count} supported`,
     fingerprint: "Model fingerprint",
     diskUsage: "Disk usage",
-    searchIndex: "Search index",
+    embeddings: "Stored embeddings",
     modelCache: "Model cache",
-    measured: "Measured",
     entriesAndPassages: "Entries and passages",
     state: "State",
     entries: "Entries",
@@ -681,9 +665,8 @@ const messages = defineMessages({
       count <= 1 ? `${count} prise en charge` : `${count} prises en charge`,
     fingerprint: "Empreinte du modèle",
     diskUsage: "Occupation du disque",
-    searchIndex: "Index de recherche",
+    embeddings: "Vecteurs enregistrés",
     modelCache: "Cache du modèle",
-    measured: "Date de mesure",
     entriesAndPassages: "Entrées et passages",
     state: "État",
     entries: "Entrées",

@@ -63,8 +63,8 @@ func TestMemoryLifecycle(t *testing.T) {
 	}
 	found, err := s.Search(t.Context(), memories.SearchQuery{
 		Filter: corpus.Filter{{Scope: first.Scope}}, Text: "uniqueword", Limit: 10,
-	})
-	if err != nil || len(found) != 2 {
+	}, nil)
+	if err != nil || len(found.Results) != 2 {
 		t.Fatalf("search: %+v %v", found, err)
 	}
 	replaced, err := s.Replace(t.Context(), first.ID, first.Revision, publication("second uniqueword"), "job")
@@ -134,8 +134,8 @@ func TestMemoryExclusion(t *testing.T) {
 	}
 	found, err := s.Search(t.Context(), memories.SearchQuery{
 		Filter: corpus.Filter{{Scope: d.Scope}}, Text: "hiddenword", Limit: 10,
-	})
-	if err != nil || len(found) != 0 {
+	}, nil)
+	if err != nil || len(found.Results) != 0 {
 		t.Fatalf("excluded match: %+v %v", found, err)
 	}
 	content, err := s.Content(t.Context(), d.ID)

@@ -305,10 +305,7 @@ function MemoryDetail({
               <>
                 <dt>{text.index}</dt>
                 <dd>
-                  {text.indexed(
-                    indexStateLabel(index.value.state),
-                    index.value.indexedRevision,
-                  )}
+                  {indexStateLabel(index.value.state)}
                   {index.value.error && <Note error>{index.value.error}</Note>}
                 </dd>
               </>
@@ -477,8 +474,6 @@ const messages = defineMessages({
     format: "Format",
     updated: "Updated",
     index: "Index",
-    indexed: (state: string, revision: number) =>
-      `${state} · indexed revision ${revision}`,
     references: "References",
     invalidCitation:
       "Invalid memory citation. A passage requires its revision.",
@@ -523,7 +518,6 @@ const messages = defineMessages({
     format: "Format",
     updated: "Mise à jour",
     index: "Index",
-    indexed: (state, revision) => `${state} · révision indexée ${revision}`,
     references: "Références",
     invalidCitation:
       "Citation de mémoire invalide. Un passage nécessite sa révision.",

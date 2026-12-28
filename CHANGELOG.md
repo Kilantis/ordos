@@ -10,6 +10,11 @@ No version has been released yet.
 
 ### Changed
 
+- Knowledge and memory search keeps its embeddings in the database instead of a
+  separate index directory. The `knowledge` and `memory` sections of
+  `config.yaml` no longer exist. A database created before this change refuses
+  to start; delete it and start again.
+- `database` can select squo, in a server built with its driver.
 - Memory and knowledge refuse an element scope whose type or ID starts or
   ends with a hyphen or contains two in a row, as runs already do.
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search

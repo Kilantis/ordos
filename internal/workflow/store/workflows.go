@@ -9,15 +9,12 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"strconv"
 	"strings"
 	"time"
-
-	"modernc.org/sqlite"
 
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -199,34 +196,6 @@ func readJSON[T any](text string) (T, error) {
 		return value, fmt.Errorf("decoding stored %T: %w", value, err)
 	}
 	return value, nil
-}
-
-// SQLite's extended uniqueness codes distinguish contention from other errors.
-// Local constants avoid importing generated headers for these values.
-const (
-	constraintUnique     = 2067
-	constraintPrimaryKey = 1555
-	constraintForeignKey = 787
-	constraintTrigger    = 1811
-)
-
-// isUniqueConflict identifies unique-index and primary-key conflicts.
-func isUniqueConflict(err error) bool {
-	var sqliteErr *sqlite.Error
-	if !errors.As(err, &sqliteErr) {
-		return false
-	}
-	return sqliteErr.Code() == constraintUnique || sqliteErr.Code() == constraintPrimaryKey
-}
-
-func isForeignKeyConflict(err error) bool {
-	var sqliteErr *sqlite.Error
-	if !errors.As(err, &sqliteErr) {
-		return false
-	}
-	// SQLite reports ON DELETE RESTRICT through its internal FK trigger.
-	return sqliteErr.Code() == constraintForeignKey ||
-		sqliteErr.Code() == constraintTrigger && strings.Contains(sqliteErr.Error(), "FOREIGN KEY constraint failed")
 }
 
 // checkLimit requires an explicit positive page size. The engine applies its

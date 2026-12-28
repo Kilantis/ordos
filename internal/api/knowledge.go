@@ -357,9 +357,9 @@ func (s *Server) knowledgeSearch(ctx context.Context, in knowledge.SearchRequest
 		limit = session.Limits.SearchResults
 	}
 	results, err := session.Service.Search(ctx, knowledge.SearchQuery{
-		Filter: filter, Text: in.Query, Limit: limit,
+		Filter: filter, Text: in.Query, Mode: in.Mode, Limit: limit,
 		Sources: in.Sources, Languages: in.Languages,
-	}, in.Mode)
+	})
 	if err != nil {
 		return nil, s.knowledgeError(ctx, err, false)
 	}

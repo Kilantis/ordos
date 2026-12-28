@@ -31,14 +31,12 @@ func readConfig(text []byte) (Settings, []Fault) {
 		return Settings{}, r.faults
 	}
 	fields := r.readFields(node, "", "a mapping of server settings",
-		"listen", "api-url", "worker-api-url", "https", "ignore-certificate", "project-id", "database", "store", "driver", "data-directory", "secrets-file", "initial-admin", "knowledge", "memory", "embedding")
+		"listen", "api-url", "worker-api-url", "https", "ignore-certificate", "project-id", "database", "store", "driver", "data-directory", "secrets-file", "initial-admin", "embedding")
 
 	settings.DataDirectory = r.readText(fields["data-directory"], "data-directory", "a directory path")
 	if settings.DataDirectory == "" {
 		settings.DataDirectory = "data"
 	}
-	settings.Knowledge = r.readIndex(fields["knowledge"], "knowledge", settings.DataDirectory)
-	settings.Memory = r.readIndex(fields["memory"], "memory", settings.DataDirectory)
 	settings.Embedding = r.readEmbedding(fields["embedding"])
 	settings.SecretsFile = r.readText(fields["secrets-file"], "secrets-file", "a secrets file path")
 	if settings.SecretsFile == "" {
@@ -73,13 +71,21 @@ func readConfig(text []byte) (Settings, []Fault) {
 		fields["store"].Encode(map[string]any{"disk": map[string]string{"path": filepath.Join(settings.DataDirectory, "store")}})
 	}
 
-	if _, section := r.readOneName(fields["database"], "database", SQLite); section != nil {
-		where := at("database", SQLite)
-		database := r.readFields(section, where, "a mapping of SQLite settings", "path", "readers", "wait")
+	if name, section := r.readOneName(fields["database"], "database", SQLite, Squo); section != nil {
+		where := at("database", name)
+		known := []string{"path", "readers", "wait"}
+		if name == Squo {
+			known = append(known, "options")
+		}
+		database := r.readFields(section, where, "a mapping of database settings", known...)
 		settings.Database = db.Settings{
-			Path:    r.readText(database["path"], at(where, "path"), "the SQLite file path"),
+			Path:    r.readText(database["path"], at(where, "path"), "the database path"),
 			Readers: r.readNumber(database["readers"], at(where, "readers"), "an integer reader connection count"),
-			Wait:    r.readText(database["wait"], at(where, "wait"), "the SQLite busy timeout"),
+			Wait:    r.readText(database["wait"], at(where, "wait"), "the busy timeout"),
+			Options: r.readOptions(database["options"], at(where, "options")),
+		}
+		if name != SQLite {
+			settings.Database.Engine = name
 		}
 	}
 

@@ -79,11 +79,11 @@ func search(t *testing.T, s *store.Store, id knowledge.Identity, word string) []
 	t.Helper()
 	r, err := s.Search(t.Context(), knowledge.SearchQuery{
 		Filter: corpus.Filter{{Scope: id.Scope}}, Text: word, Limit: 10,
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r
+	return r.Results
 }
 
 func TestLifecycleAndPersistence(t *testing.T) {
@@ -284,14 +284,14 @@ func TestFilteringPaginationAndLimits(t *testing.T) {
 	}
 	filter := corpus.Filter{{Scope: allowed.Scope, Keys: []string{allowed.Key}}}
 	for range 3 {
-		matches, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1})
-		if err != nil || len(matches) != 1 || matches[0].Identity != allowed {
-			t.Fatalf("filter before top-k: %+v %v", matches, err)
+		found, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1}, nil)
+		if matches := found.Results; err != nil || len(matches) != 1 || matches[0].Identity != allowed {
+			t.Fatalf("filter before top-k: %+v %v", found, err)
 		}
 	}
-	matches, err := s.Search(t.Context(), knowledge.SearchQuery{Text: "needle", Limit: 1})
-	if err != nil || len(matches) != 0 {
-		t.Fatalf("empty grant: %+v %v", matches, err)
+	found, err := s.Search(t.Context(), knowledge.SearchQuery{Text: "needle", Limit: 1}, nil)
+	if err != nil || len(found.Results) != 0 {
+		t.Fatalf("empty grant: %+v %v", found, err)
 	}
 	filter[0].Keys = []string{}
 	page, err := s.List(t.Context(), knowledge.ListQuery{Filter: filter, Limit: 1})
@@ -313,18 +313,19 @@ func TestFilteringPaginationAndLimits(t *testing.T) {
 	if err := s.SetLimits(limits); err != nil {
 		t.Fatal(err)
 	}
-	matches, err = s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1})
-	if err != nil || len(matches) != 1 || len(matches[0].Excerpts[0].Text) > 13 || !utf8.ValidString(matches[0].Excerpts[0].Text) {
-		t.Fatalf("snippet: %+v %v", matches, err)
+	found, err = s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1}, nil)
+	if matches := found.Results; err != nil || len(matches) != 1 || len(matches[0].Excerpts[0].Text) > 13 || !utf8.ValidString(matches[0].Excerpts[0].Text) {
+		t.Fatalf("snippet: %+v %v", found, err)
 	}
-	if _, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle extra", Limit: 1}); !errors.Is(err, corpus.ErrInvalid) {
+	reader := knowledge.NewService(s, knowledge.Access{Read: filter}, nil)
+	if _, err := reader.Search(t.Context(), knowledge.SearchQuery{Text: "needle extra", Mode: knowledge.TextSearch, Limit: 1}); !errors.Is(err, corpus.ErrInvalid) {
 		t.Fatalf("query limit: %v", err)
 	}
 	limits.QueryChars = 0
 	if err := s.SetLimits(limits); !errors.Is(err, corpus.ErrInvalid) {
 		t.Fatalf("invalid limits: %v", err)
 	}
-	if _, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1}); err != nil {
+	if _, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1}, nil); err != nil {
 		t.Fatalf("invalid limits replaced snapshot: %v", err)
 	}
 
@@ -335,7 +336,7 @@ func TestFilteringPaginationAndLimits(t *testing.T) {
 				if err := s.SetLimits(corpus.DefaultLimits()); err != nil {
 					t.Error(err)
 				}
-				if _, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1}); err != nil {
+				if _, err := s.Search(t.Context(), knowledge.SearchQuery{Filter: filter, Text: "needle", Limit: 1}, nil); err != nil {
 					t.Error(err)
 				}
 			}

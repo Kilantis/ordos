@@ -537,9 +537,7 @@ export interface DiscoveryOutputBody {
 }
 
 export interface DiskUsage {
-  error?: string;
   indexBytes: number;
-  measuredAt: string;
   modelBytes: number;
 }
 
@@ -1091,7 +1089,7 @@ export interface IndexCount {
 
 export interface IndexOverview {
   counts: IndexCount[];
-  disk?: DiskUsage;
+  disk: DiskUsage;
   engine: EngineStatus;
   rebuilding: boolean;
   request?: IndexRequest;
@@ -1106,7 +1104,6 @@ export interface IndexRequest {
 export interface IndexStatus {
   attempts?: number;
   error?: string;
-  indexedRevision: number;
   nextAttempt?: string;
   state: string;
 }
