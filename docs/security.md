@@ -135,12 +135,13 @@ access tokens automatically. See [operations](operations.md).
 A role is a list of permissions. An assignment gives a role to a principal,
 everywhere or [within a limit](#limit-a-role). Several assignments grant the
 union of what each one gives. Workflows and their runs cannot be isolated from
-one another: a limit only applies to memory, knowledge and files.
+one another: a limit only applies to memory, knowledge, files, parameters,
+definition paths and conversations.
 
 | Role | Authority |
 |---|---|
-| `viewer` | Read runs, statistics, model prices, logs, files, trigger calls, definitions, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
-| `user` | Viewer access, run creation, definition editing/publication, file, memory and knowledge writing, element and entry editing, entry approval, secret metadata and secret references. |
+| `viewer` | Read runs, statistics, model prices, logs, conversations, files, trigger calls, definitions, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
+| `user` | Viewer access, run creation, conversation upload, definition editing/publication, file, memory and knowledge writing, element and entry editing, entry approval, secret metadata and secret references. |
 | `operator` | All supported permissions, including stop, pause, standby, resume and the audit. |
 
 The `user` role can change executable workflow definitions and assets.
@@ -172,6 +173,8 @@ wildcard.
 | `definitions.drafts.publish` | Atomic publication. |
 | `workflows.pause/resume/stop` | Pause a workflow, resume it, stop its runs. |
 | `runs.jobs.logs.get` | Job execution output. |
+| `conversations.list`, `conversations.get` | The [conversations](conversations.md) of agents, those of trials included; granted to all built-in roles. |
+| `conversations.create` | Upload a conversation; granted to user and operator. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
 | `memories.list/get`, `knowledge.list/get`, `files.list/get`, `contexts.list/get` | List and read global memories, knowledge with its files, global files, and the memory and files elements changed. Searches and past revisions included. Granted to all built-in roles. |
 | `memories.update`, `knowledge.update`, `files.update`, `contexts.update` | Create and replace them, exclude and include entries, change a file's labels; granted to user and operator. |
@@ -247,7 +250,7 @@ ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
 | `prefix`: beginning of the key or path | `memories.*`, `knowledge.*`, `files.*`, `contexts.*` |
 | `prefix`: beginning of the name | `parameters.*` |
 | `prefix`: beginning of the [definition path](#definition-paths) | `definitions.drafts.create`, `.update`, `.delete`, `.publish`; `trials.create`, for the workflow it runs |
-| `elementType`: type of the element | `contexts.*` |
+| `elementType`: type of the element | `contexts.*`, `conversations.*` |
 
 - With both limits, a request must satisfy both. For example, a role with
   `--prefix docs/ --element-type intent` applies only to keys starting with

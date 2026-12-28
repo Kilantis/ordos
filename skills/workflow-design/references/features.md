@@ -45,8 +45,11 @@ command.
 - **Image, workdir, compute, runner tags**, declared on the workflow, a step or
   a job and inherited downwards. formats.md, Shared settings.
 - **Commands**: `run` for shell, `agent` for an agent receiving its prompt on
-  stdin or in `ORDOS_PROMPT`, and `ordosw` shortcuts. The commands of a job share one
-  shell. formats.md, Command shortcuts.
+  stdin, in `ORDOS_PROMPT` or through the Agent Client Protocol, and `ordosw`
+  shortcuts. The commands of a job share one shell. formats.md, Command shortcuts.
+- **Conversations**: with `input: acp`, ordos keeps what the agent said and did,
+  apart from the logs. Others can be uploaded with `ordos conversations`.
+  conversations.md.
 - **Environment and files**: literal text, `{variable: name}`,
   `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
   Environment and files.

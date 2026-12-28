@@ -383,7 +383,7 @@ func TestApply_LifecycleDocumentReplacesRulesAndMergesLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(written["lifecycle.yaml"]); got != "type: lifecycle\nrules:\n  - kind: runs\n    runEndedFor: 90d\nlimits:\n  memory:\n    entryKiB: 64\n  knowledge:\n    entryKiB: 1024\n  scratch:\n    runGiB: 5\n" {
+	if got := string(written["lifecycle.yaml"]); got != "type: lifecycle\nrules:\n  - kind: runs\n    runEndedFor: 90d\nlimits:\n  memory:\n    entryKiB: 64\n  knowledge:\n    entryKiB: 1024\n  scratch:\n    runGiB: 5\n  conversations:\n    conversationMiB: 16\n" {
 		t.Fatalf("lifecycle.yaml = %q", got)
 	}
 	if _, err = apply(t, m, files("lifecycle.yaml", "type: lifecycle\n"), Request{}); err != nil || !reflect.DeepEqual(m.settings.Lifecycle, lifecycle.Defaults()) {

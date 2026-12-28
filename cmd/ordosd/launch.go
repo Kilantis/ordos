@@ -15,6 +15,7 @@ import (
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
+	conversationstore "code.kilantis.com/ordos/internal/conversations/store"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
@@ -43,6 +44,7 @@ type launcher struct {
 
 	executions     *executionstore.Store
 	files          *blobstore.Files
+	conversations  *conversationstore.Store
 	maxRunLogBytes int64
 
 	// server is the address used by the worker and its download command.

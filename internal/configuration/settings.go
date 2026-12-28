@@ -168,6 +168,10 @@ func (s Settings) MaxFileLabelsBytes() int64 { return s.FileLabelsKiB << 10 }
 
 func (s Settings) MaxScratchBytes() int64 { return int64(s.Lifecycle.Limits.Scratch.RunGiB) << 30 }
 
+func (s Settings) MaxConversationBytes() int64 {
+	return int64(s.Lifecycle.Limits.Conversations.ConversationMiB) << 20
+}
+
 func (s Settings) MaxRunLogBytes() int64 { return s.LogMaxRunMiB << 20 }
 func (s Settings) MaxCacheBytes() int64  { return s.CacheMaxMiB << 20 }
 
@@ -204,9 +208,10 @@ type LifecyclePatch struct {
 }
 
 type LifecycleLimitsPatch struct {
-	Memory    *EntryLimitPatch   `json:"memory,omitempty"`
-	Knowledge *EntryLimitPatch   `json:"knowledge,omitempty"`
-	Scratch   *ScratchLimitPatch `json:"scratch,omitempty"`
+	Memory        *EntryLimitPatch        `json:"memory,omitempty"`
+	Knowledge     *EntryLimitPatch        `json:"knowledge,omitempty"`
+	Scratch       *ScratchLimitPatch      `json:"scratch,omitempty"`
+	Conversations *ConversationLimitPatch `json:"conversations,omitempty"`
 }
 
 type EntryLimitPatch struct {
@@ -215,6 +220,10 @@ type EntryLimitPatch struct {
 
 type ScratchLimitPatch struct {
 	RunGiB *int `json:"runGiB,omitempty" minimum:"1" maximum:"1048576"`
+}
+
+type ConversationLimitPatch struct {
+	ConversationMiB *int `json:"conversationMiB,omitempty" minimum:"1" maximum:"64"`
 }
 
 func (p LifecyclePatch) apply(s lifecycle.Settings) lifecycle.Settings {
@@ -232,6 +241,9 @@ func (p LifecyclePatch) apply(s lifecycle.Settings) lifecycle.Settings {
 	}
 	if scratch := p.Limits.Scratch; scratch != nil && scratch.RunGiB != nil {
 		s.Limits.Scratch.RunGiB = *scratch.RunGiB
+	}
+	if one := p.Limits.Conversations; one != nil && one.ConversationMiB != nil {
+		s.Limits.Conversations.ConversationMiB = *one.ConversationMiB
 	}
 	return s
 }

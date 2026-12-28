@@ -77,6 +77,9 @@ type Options struct {
 	// Audit keeps the requests of authenticated callers. Optional: nil records
 	// nothing and disables the /audit route.
 	Audit Audit
+	// Conversations keeps what the agents of the jobs said. Optional: nil
+	// disables the /conversations routes and refuses those workers send.
+	Conversations Conversations
 	// Activity is the journal of the calls the runs' jobs make.
 	Activity *activity.Store
 	Settings Settings
@@ -357,6 +360,7 @@ func schemaName(t reflect.Type, hint string) string {
 		{"internal/compute", "Compute"},
 		{"internal/audit", "Audit"},
 		{"internal/lifecycle", "Lifecycle"},
+		{"internal/conversations", "Conversation"},
 	} {
 		if strings.Contains(identity, family.path) && !strings.HasPrefix(name, family.prefix) {
 			return family.prefix + name

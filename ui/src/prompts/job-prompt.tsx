@@ -201,12 +201,17 @@ export function JobPrompt({
                 label={text.inputLabel}
                 width="medium"
                 value={current.input ?? "stdin"}
-                options={["stdin", "env"]}
+                options={["stdin", "env", "acp"]}
                 optionLabel={(value) =>
-                  value === "stdin" ? text.stdin : text.env
+                  text[value as NonNullable<JobInstruction["input"]>]
                 }
-                set={(input) => update({ input: input as "stdin" | "env" })}
+                set={(input) =>
+                  update({ input: input as JobInstruction["input"] })
+                }
               />
+              {current.input === "acp" && (
+                <p className="prompt-notice">{text.acpNotice}</p>
+              )}
               {current.input === "env" && (
                 <p className="prompt-notice">
                   {text.envNotice(
@@ -280,6 +285,9 @@ const messages = defineMessages({
     inputLabel: "How does the command receive its instructions?",
     stdin: "Standard input (stdin)",
     env: "Environment (ORDOS_PROMPT)",
+    acp: "Agent Client Protocol (ACP)",
+    acpNotice:
+      "The command starts an agent that speaks ACP on its standard input and output. ordos sends it the instructions, accepts what it asks to do and keeps the conversation.",
     envNotice: (variable: ReactNode, placeholder: ReactNode) => (
       <>
         ordos supplies {variable} to this command. Use {placeholder} to
@@ -317,6 +325,9 @@ const messages = defineMessages({
     inputLabel: "Comment la commande reçoit-elle ses instructions ?",
     stdin: "Entrée standard (stdin)",
     env: "Environnement (ORDOS_PROMPT)",
+    acp: "Agent Client Protocol (ACP)",
+    acpNotice:
+      "La commande lance un agent qui parle ACP sur son entrée et sa sortie standard. ordos lui envoie les instructions, accepte ce qu'il demande à faire et conserve la conversation.",
     envNotice: (variable, placeholder) => (
       <>
         ordos fournit {variable} à cette commande. Utilisez {placeholder}{" "}

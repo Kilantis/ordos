@@ -151,7 +151,17 @@ func (l *Log) trimRun(ctx context.Context, tx *sql.Tx, runID string, maximum int
 // Close prevents new batches without publishing an archive. Retention may still
 // remove old records while other attempts of the run continue producing logs.
 func (l *Log) Close(ctx context.Context) error {
+	return l.CloseWith(ctx, nil)
+}
+
+// CloseWith closes related streams in the transaction that stops new batches.
+func (l *Log) CloseWith(ctx context.Context, closeStreams func(context.Context, *sql.Tx, string) error) error {
 	return l.database.Write(ctx, func(tx *sql.Tx) error {
+		if closeStreams != nil {
+			if err := closeStreams(ctx, tx, l.jobRun); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO "+l.progress+" (job_run, log_closed) VALUES (?, 1) ON CONFLICT(job_run) DO UPDATE SET log_closed = 1", l.jobRun)
 		if err != nil {
 			return err
@@ -163,13 +173,18 @@ func (l *Log) Close(ctx context.Context) error {
 
 func (l *Log) IsClosed(ctx context.Context) (bool, error) {
 	var closed bool
-	err := l.database.Read(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT log_closed FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&closed)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
+	err := l.database.Read(ctx, func(tx *sql.Tx) (err error) {
+		closed, err = l.IsClosedTx(ctx, tx)
 		return err
 	})
+	return closed, err
+}
+
+func (l *Log) IsClosedTx(ctx context.Context, tx *sql.Tx) (closed bool, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT log_closed FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&closed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	return closed, err
 }
 

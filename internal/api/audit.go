@@ -51,14 +51,10 @@ func track(ctx huma.Context, store Audit) (huma.Context, tracking) {
 func callerRecord(caller access.Caller) audit.Record {
 	if caller.Proof == access.ByJobToken {
 		record := jobRecord(caller.Job)
-		record.Principal = caller.ID
+		record.Principal = caller.Principal()
 		return record
 	}
-	principal := caller.ID
-	if caller.Proof == access.ByServiceToken {
-		principal = access.AccountPrincipal(access.BindingService, caller.ID)
-	}
-	return audit.Record{Principal: principal, Proof: string(caller.Proof)}
+	return audit.Record{Principal: caller.Principal(), Proof: string(caller.Proof)}
 }
 
 // jobRecord starts the record of a job that uses its context.

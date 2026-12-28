@@ -204,6 +204,13 @@ func statusOf(ctx context.Context, err error) (int, error) {
 	return 0, err
 }
 
+// commandOutput receives what a command writes to one stream.
+type commandOutput interface {
+	io.Writer
+	// flushPartialLine handles a final line without a newline.
+	flushPartialLine()
+}
+
 // commandPipe owns a command's output pipe. Passing a file to os/exec avoids
 // its implicit copy goroutine, whose completion could be blocked by descendants
 // retaining inherited descriptors. We control when reading stops instead.
@@ -213,7 +220,7 @@ type commandPipe struct {
 	// from is the read end, owned by copyOutput until it signals stopped.
 	from *os.File
 	// to receives output while the command runs and during the final drain.
-	to *commandStream
+	to commandOutput
 	// capacity is the initial pipe capacity, used if the final query fails.
 	capacity int
 	// stopped signals that copyOutput has finished; the final drain may still write.

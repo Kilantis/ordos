@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
@@ -69,8 +70,10 @@ type retryingHost struct {
 	accepted    []protocol.Batch
 }
 
-// noResources stands for a job that declares none.
+// noResources stands for a job that declares none and has no agent.
 type noResources struct{}
+
+func (noResources) Converse(context.Context, conversations.Batch) error { return nil }
 
 func (noResources) Resources(context.Context) (io.ReadCloser, error) {
 	return nil, errors.New("this job declares no resource")
@@ -578,4 +581,38 @@ func TestBatch_FlushesBeforeNextCommand(t *testing.T) {
 		}
 	}
 	t.Error("delivered batches lack first-command statistics")
+}
+
+func TestTranscript_SurvivesAnOutageAndGivesUpAfterALongOne(t *testing.T) {
+	for name, test := range map[string]struct{ outage, takes time.Duration }{
+		"restart": {30 * time.Second, 30 * time.Second},
+		"broken":  {time.Hour, deliveryPatience},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var errs bytes.Buffer
+				started := time.Now()
+				host := &testHost{conversationFailure: func() error {
+					if time.Since(started) < test.outage {
+						return errors.New("unavailable")
+					}
+					return nil
+				}}
+				w := newRecorder(t.Context(), job{IO: IO{Errs: &errs}, MaxRetryDelay: time.Second}, host)
+				transcript := w.newTranscript(0)
+				transcript.add(conversations.Message{Role: conversations.Agent, Text: "Done"})
+				w.endOnStatus(0)
+				if took := time.Since(started); took < test.takes || took > test.takes+time.Second {
+					t.Errorf("delivery took %s", took)
+				}
+				delivered := len(host.conversation) == 1 && len(host.conversation[0].Messages) == 1
+				if givenUp := strings.Contains(errs.String(), "no longer collected"); delivered == givenUp || givenUp != (name == "broken") {
+					t.Errorf("delivered %t, stderr %q", delivered, errs.String())
+				}
+				if transcript.pending() || commandStatus(t, host) != 0 {
+					t.Error("the job did not end")
+				}
+			})
+		})
+	}
 }

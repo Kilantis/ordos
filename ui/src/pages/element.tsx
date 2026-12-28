@@ -34,6 +34,7 @@ import { useTitle } from "../shell/heading";
 import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
+import { ElementConversations } from "./conversations";
 import { ElementFiles } from "./files";
 import { ElementMemory } from "./entries";
 import {
@@ -51,6 +52,7 @@ const tabs = [
   "statistics",
   "files",
   "memory",
+  "conversations",
 ] as const;
 export type ElementTab = (typeof tabs)[number];
 
@@ -206,6 +208,9 @@ function ElementView({
           { key: "statistics", label: text.statistics },
           { key: "files", label: text.files },
           { key: "memory", label: text.memory },
+          ...(can("list-conversations")
+            ? [{ key: "conversations", label: text.conversations }]
+            : []),
         ]}
       >
         <div className="elp__panel">
@@ -230,6 +235,12 @@ function ElementView({
           )}
           {tab === "memory" && (
             <ElementMemory element={`${element.type}/${element.id}`} />
+          )}
+          {tab === "conversations" && (
+            <ElementConversations
+              elementType={element.type}
+              elementId={element.id}
+            />
           )}
         </div>
       </Tabs>
@@ -666,6 +677,7 @@ const messages = defineMessages({
     statistics: "Statistics",
     files: "Files",
     memory: "Memory",
+    conversations: "Conversations",
   },
   fr: {
     elements: "Éléments",
@@ -714,5 +726,6 @@ const messages = defineMessages({
     statistics: "Statistiques",
     files: "Fichiers",
     memory: "Mémoire",
+    conversations: "Conversations",
   },
 });

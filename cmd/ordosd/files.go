@@ -14,6 +14,7 @@ import (
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/blobstore"
+	conversationstore "code.kilantis.com/ordos/internal/conversations/store"
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/definitions"
@@ -25,8 +26,8 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// openContext opens the stores of memory, knowledge and files. The workflow
-// and element stores must be open.
+// openContext opens the stores of memory, knowledge, files and conversations.
+// The workflow and element stores must be open.
 func (s *server) openContext(files *blobstore.Files) {
 	s.activity = activity.New(s.database)
 	s.objects = objectstore.New(s.database, files, s.activity)
@@ -35,6 +36,7 @@ func (s *server) openContext(files *blobstore.Files) {
 	s.workflows.SetJobFinalizer(func(ctx context.Context, tx *sql.Tx, attempt string, state workflow.JobRunState) error {
 		return s.outputs.Finish(ctx, tx, attempt, state == workflow.JobRunSucceeded)
 	})
+	s.conversations = conversationstore.New(s.database, s.objects)
 	s.corpus = corpusstore.New(corpusstore.Options{Database: s.database, Activity: s.activity, Limits: s.corpusLimits, ElementState: s.elementRecords.StatusCondition,
 		RemoveFiles: func(ctx context.Context, tx *sql.Tx, key string) error {
 			return s.objects.Remove(ctx, tx, objects.Attachments(key))

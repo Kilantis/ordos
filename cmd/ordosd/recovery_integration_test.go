@@ -241,6 +241,7 @@ func recoveryLauncher(t *testing.T) (*launcher, *db.Database) {
 	return &launcher{
 		lifetime: t.Context(), engine: workflow.New[definitions.Job](nil, runs, workflow.Config{}), executions: executions,
 		files: disk.Files(), log: slog.New(slog.DiscardHandler), wake: func() {}, configuration: func() configuration.Settings { return policy },
-		watching: map[string]attemptWatch{}, maxRunLogBytes: 64 << 20,
+		conversations: openConversations(t, database, disk.Files()),
+		watching:      map[string]attemptWatch{}, maxRunLogBytes: 64 << 20,
 	}, database
 }

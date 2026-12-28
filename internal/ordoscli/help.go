@@ -26,6 +26,7 @@ var commandGroups = map[string]string{
 	"profile":               "Manage saved server connections.",
 	"secrets":               "Manage secrets used by workflows.",
 	"parameters":            "Manage the project's non-secret parameters, which workflows read.",
+	"conversations":         "Read and upload the conversations of agents.",
 	"audit":                 "List who called the API and with what result.",
 	"signing-keys":          "Manage the project's signing keys.",
 	"registry":              "Manage container registry credentials.",

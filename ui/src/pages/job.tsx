@@ -36,6 +36,7 @@ import { Note } from "../parts/note";
 import { Pill, stateName } from "../parts/pill";
 import { errorMessage } from "../api/errors";
 import { useApiQuery } from "../shell/queries";
+import { JobConversations, useJobConversations } from "./conversations";
 import { groupCommandLogs } from "./job-log";
 import type { CommandLog } from "./job-log";
 import {
@@ -119,6 +120,11 @@ function ExecutionDetails({
       : undefined;
 
   const [tab, setTab] = useState("logs");
+  const conversations = useJobConversations(
+    execution.id,
+    execution.trial ? "trial" : execution.element.type,
+    execution.endedAt === undefined,
+  );
   const hasUsage =
     !!execution.usage &&
     (execution.usage.lines.length > 0 ||
@@ -182,12 +188,16 @@ function ExecutionDetails({
       {workflowQuery !== undefined && !workflowQuery.ok && (
         <Note error>{errorMessage(workflowQuery.error)}</Note>
       )}
+      {conversations.error && <Note error>{conversations.error}</Note>}
       <Tabs
         label={text.jobViews}
         active={tab}
         onChange={setTab}
         tabs={[
           { key: "logs", label: "Logs" },
+          ...(conversations.items.length > 0
+            ? [{ key: "conversations", label: text.conversations }]
+            : []),
           { key: "resources", label: text.resources },
           { key: "details", label: text.details },
           ...(hasUsage ? [{ key: "usage", label: text.usage }] : []),
@@ -208,6 +218,12 @@ function ExecutionDetails({
           />
         </div>
 
+        {tab === "conversations" && (
+          <JobConversations
+            items={conversations.items}
+            more={conversations.more}
+          />
+        )}
         {tab === "usage" && <UsageDetails usage={execution.usage} />}
         {tab === "details" && (
           <div className="job-settings">
@@ -628,7 +644,9 @@ export function ExecutionLog({
                           title={text.agentPrompt(
                             command.input === "env"
                               ? "ORDOS_PROMPT"
-                              : text.standardInput,
+                              : command.input === "acp"
+                                ? "Agent Client Protocol"
+                                : text.standardInput,
                           )}
                         >
                           <p className="sub">{text.afterBrief}</p>
@@ -719,6 +737,7 @@ const messages = defineMessages({
     jobViews: "Job views",
     resource: "Resource",
     parameter: "Parameter",
+    conversations: "Conversations",
     resources: "Resources",
     details: "Details",
     usage: "Usage",
@@ -777,6 +796,7 @@ const messages = defineMessages({
     jobViews: "Vues du job",
     resource: "Ressource",
     parameter: "Paramètre",
+    conversations: "Conversations",
     resources: "Ressources",
     details: "Détails",
     usage: "Consommation",

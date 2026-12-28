@@ -135,6 +135,7 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 		Files:               &filesPort{server: s},
 		Layers:              s.layers,
 		Activity:            s.activity,
+		Conversations:       &conversationsPort{Store: s.conversations, server: s},
 		Usage:               &usagePort{server: s},
 		Workers:             &workers{},
 		MaxArtifactBytes:    64 << 20,

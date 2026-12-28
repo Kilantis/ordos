@@ -6,6 +6,9 @@ job record includes the attempt number, start time and command list. A failure
 before the first command can therefore have an opening record without command
 output; the execution outcome carries its failure reason.
 
+What an agent says and does is also kept as a [conversation](conversations.md) when
+its command declares `input: acp`.
+
 | Stage | Storage |
 |---|---|
 | Active run | Numbered batches in the database, keyed by execution and batch number; the oldest records are removed at the run's byte limit. |

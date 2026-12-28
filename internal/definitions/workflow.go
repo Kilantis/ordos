@@ -229,7 +229,7 @@ type Command struct {
 	Variable  *string `json:"variable,omitempty"`
 	Parameter *string `json:"parameter,omitempty"`
 	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these, joined in order by a blank line. Not allowed for other commands."`
-	Input     string  `json:"input,omitempty" doc:"Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared."`
+	Input     string  `json:"input,omitempty" doc:"How the agent receives its prompt: stdin, env, or acp for the Agent Client Protocol, which also collects the conversation. Without an agent, the arguments of ordosw input."`
 }
 
 func (c Command) shell() (string, error) {
@@ -291,13 +291,8 @@ func (c Command) resolve() (string, error) {
 		if err := (protocol.Prompt{Input: c.Input, Body: body}).Check(); err != nil {
 			return "", err
 		}
-	} else if c.Input != "stdin" && c.Input != "env" {
-		return "", fmt.Errorf("prompt input must be stdin or env")
 	}
-	if c.Input == "stdin" && strings.Contains(*c.Agent, protocol.PromptMarker) {
-		return "", fmt.Errorf("stdin agent cannot use %s", protocol.PromptMarker)
-	}
-	return command, nil
+	return command, protocol.CheckPromptInput(c.Input, *c.Agent)
 }
 
 // ExecutionCommands translates validated declarations into the worker protocol.

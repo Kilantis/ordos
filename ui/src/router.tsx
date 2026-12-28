@@ -8,6 +8,11 @@ import {
   useMessages,
 } from "../../design-system/src/i18n";
 import { Audit, readAuditSelection } from "./pages/audit";
+import { ConversationPage } from "./pages/conversation";
+import {
+  Conversations,
+  readConversationSelection,
+} from "./pages/conversations";
 import { Parameters } from "./pages/parameters";
 import { Files, readFilesSearch } from "./pages/files";
 import { Entries } from "./pages/entries";
@@ -285,6 +290,31 @@ const oneAttempt = createRoute({
   staticData: {
     access: { runOrTrial: "read-run-job" },
     heading: () => messages[currentLanguage()].attempt,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+const conversations = createRoute({
+  getParentRoute: () => framed,
+  path: "/conversations",
+  component: () => <Conversations selection={conversations.useSearch()} />,
+  validateSearch: readConversationSelection,
+  staticData: {
+    access: "list-conversations",
+    heading: () => messages[currentLanguage()].conversations,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+const oneConversation = createRoute({
+  getParentRoute: () => framed,
+  path: "/conversations/$conversation",
+  component: () => {
+    const { conversation } = oneConversation.useParams();
+    return <ConversationPage key={conversation} id={conversation} />;
+  },
+  // The page updates its title after loading.
+  staticData: {
+    access: { allOf: ["read-conversation", "read-conversation-messages"] },
+    heading: () => messages[currentLanguage()].conversation,
   } satisfies RouteHeading & RouteAccess,
 });
 
@@ -956,6 +986,8 @@ const tree = root.addChildren([
     trials,
     oneRun,
     oneAttempt,
+    conversations,
+    oneConversation,
     statistics,
     workflows,
     hookTriggers,
@@ -1026,6 +1058,8 @@ const messages = defineMessages({
     trials: "trials",
     run: "a run",
     attempt: "an attempt",
+    conversations: "conversations",
+    conversation: "a conversation",
     statistics: "statistics",
     workflows: "workflows",
     hooks: "hooks",
@@ -1073,6 +1107,8 @@ const messages = defineMessages({
     trials: "essais",
     run: "un run",
     attempt: "une tentative",
+    conversations: "conversations",
+    conversation: "une conversation",
     statistics: "statistiques",
     workflows: "workflows",
     hooks: "hooks",

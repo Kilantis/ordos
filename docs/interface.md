@@ -346,7 +346,8 @@ The Elements list shows open elements by default. Filter by status, type or
 identity/title, then open an element to see its tracking, active runs and
 figures. Returning to the list restores its filters and page.
 
-An element's page provides Overview, Runs, Statistics, Files and Memory tabs.
+An element's page provides Overview, Runs, Statistics, Files, Memory and
+Conversations tabs.
 Close or reopen the element without stopping its runs. Its title and link come
 from its jobs (`ordosw elements set`) or the API. Entries are read-only on the
 page: open an entry's history, or approve and refuse an entry awaiting a
@@ -363,6 +364,17 @@ Edit element declarations in the definitions' global YAML view, under
 `project.elements`. Entry triggers use the endpoint's YAML editor. See
 [Element declarations](formats.md#element-declarations) and
 [Entries triggers](formats.md#entries-triggers).
+
+## Conversations
+
+Dashboard → Conversations lists the conversations of agents, newest first, with
+filters for the element, run, job run and origin. Text search covers the title,
+agent, step and job. The conversation page shows messages in order and follows
+the agent while it works. Thoughts, tool calls and long instructions start
+collapsed. The pages of a job, a run and an element show their own conversations.
+
+**Upload a conversation** attaches one kept elsewhere to an element or a run. See
+[Conversations of agents](conversations.md).
 
 ## Installation check
 
@@ -401,7 +413,7 @@ run. Configuration → Audit settings chooses what is recorded. See
 Configuration → Lifecycle lists the rules that delete what the project no longer
 needs, with how many items each one matches now. Saving a rule that matches
 something asks for a confirmation. The page also sets the size limits of a
-memory, a knowledge entry and a run's temporary files. See
+memory, a knowledge entry, a conversation and a run's temporary files. See
 [the lifecycle](configuration.md#lifecycle).
 
 ## Registries

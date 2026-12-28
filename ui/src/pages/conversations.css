@@ -1,0 +1,66 @@
+.conversation-list__name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.conversation-list__name > span,
+.run-conversations li > span:not(.ds-status) {
+  color: var(--sienna-muted);
+  font-size: var(--text-xs);
+}
+.conversation-list--tab {
+  margin-top: var(--space-4);
+}
+.run-conversations li {
+  padding: 4px 0;
+}
+.job-conversations__name {
+  margin: 0;
+}
+.run-conversations li,
+.job-conversations__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.conversation-upload {
+  display: grid;
+  gap: var(--space-4);
+}
+.conversation-upload__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+@media (max-width: 640px) {
+  .conversation-list .ds-table thead {
+    display: none;
+  }
+  .conversation-list .ds-table tbody {
+    display: block;
+  }
+  .conversation-list .ds-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding: 12px;
+    border-bottom: 1px solid var(--sienna-line);
+  }
+  .conversation-list .ds-table tbody td,
+  .conversation-list .ds-table tbody td:first-child {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .conversation-list .ds-table tbody td:first-child {
+    grid-column: 1 / -1;
+  }
+  .conversation-list .ds-table td:last-child {
+    grid-column: 1 / -1;
+    color: var(--sienna-muted);
+    font-size: 12px;
+  }
+}

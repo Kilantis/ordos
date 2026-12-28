@@ -47,6 +47,14 @@ func AccountPrincipal(kind, id string) string {
 	return id
 }
 
+// Principal names the caller as a role assignment does.
+func (c Caller) Principal() string {
+	if c.Proof == ByServiceToken {
+		return AccountPrincipal(BindingService, c.ID)
+	}
+	return c.ID
+}
+
 // KindOfPrincipal derives a binding's display kind from its principal prefix.
 func KindOfPrincipal(principal string) string {
 	switch {

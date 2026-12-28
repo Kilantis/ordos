@@ -84,6 +84,13 @@ func (s *Items) matching(rule Rule, now time.Time) selection {
 		q.from = "SELECT o.key AS item FROM ordos_resource_objects o"
 		q.and("o.namespace=?", objects.Files)
 		written, size = "o.updated_at", "o.size"
+	case Conversations:
+		q.from = "SELECT c.id AS item FROM ordos_conversations c"
+		if rule.ElementOlderThan != nil || rule.ElementClosedFor != nil {
+			q.from += " JOIN " + s.elements + " e ON e.type=c.element_type AND e.id=c.element_id"
+		}
+		q.and("c.closed=1 AND NOT EXISTS(SELECT 1 FROM " + s.runs + " u WHERE u.id=c.run AND " + unfinished("u") + ")")
+		written, size, element = "c.updated_at", "c.bytes", "e"
 	case Audit:
 		q.from = "SELECT a.id AS item FROM ordos_audit a"
 		written = "a.at"

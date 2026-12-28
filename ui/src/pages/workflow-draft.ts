@@ -88,14 +88,14 @@ export const ordoswCommands = [
   "parameter",
 ] as const;
 
-// Agent commands receive a prompt through stdin or an environment variable.
+// Agent commands receive a prompt through stdin, the environment or ACP.
 export interface JobInstruction {
   type: "cmd" | "agent" | (typeof ordoswCommands)[number];
   id: string;
   command: string;
   // An agent's instructions, in order.
   prompt?: PromptPiece[];
-  input?: "stdin" | "env";
+  input?: "stdin" | "env" | "acp";
 }
 
 export interface JobDraft {

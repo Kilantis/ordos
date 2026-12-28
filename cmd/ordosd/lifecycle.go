@@ -98,13 +98,16 @@ func (s *server) removeItem(ctx context.Context, kind lifecycle.Kind, item strin
 		return err
 	case lifecycle.Files:
 		return s.objects.Bind(objectstore.Binding{Guard: check}).Delete(ctx, objects.Address{Namespace: objects.Files, Key: item}, objects.Condition{})
-	case lifecycle.Scratch, lifecycle.Logs:
+	case lifecycle.Scratch, lifecycle.Logs, lifecycle.Conversations:
 		return s.database.Write(ctx, func(tx *sql.Tx) error {
 			if err := check(ctx, tx); err != nil {
 				return err
 			}
-			if kind == lifecycle.Logs {
+			switch kind {
+			case lifecycle.Logs:
 				return s.items.RemoveLogsTx(ctx, tx, item)
+			case lifecycle.Conversations:
+				return s.conversations.RemoveTx(ctx, tx, item)
 			}
 			return s.objects.Remove(ctx, tx, objects.Scratch(item))
 		})
@@ -158,7 +161,8 @@ func (e errArchivesLeft) Error() string {
 }
 
 // removeRun deletes a finished run with all that belongs to it: its jobs, logs,
-// activity, inputs, outputs and scratch files, and for a trial its element.
+// activity, inputs, outputs and scratch files, and for a trial its element and
+// its conversations.
 // Installation checks pass a nil guard and remove archives synchronously.
 func (s *server) removeRun(ctx context.Context, runID string, check func(context.Context, *sql.Tx) error) error {
 	// An archive in progress would outlive the run.
@@ -206,6 +210,7 @@ func (s *server) removeRun(ctx context.Context, runID string, check func(context
 		}
 		if run.Spec.Trial != nil {
 			removals = append(removals,
+				func() error { return s.conversations.RemoveRunTx(ctx, tx, runID) },
 				func() error { return s.objects.Remove(ctx, tx, trialAssetsNamespace(runID)) },
 				func() error { return s.removeLayers(ctx, tx, run.Spec.Element.String()) },
 				func() error { return s.elementRecords.RemoveTx(ctx, tx, run.Spec.Element.Type, run.Spec.Element.ID) })

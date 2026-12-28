@@ -38,6 +38,7 @@ and work that has become eligible without another notification.
 | `objects/cli` | The file commands `ordos` and `ordosw` share. |
 | `outputs` | The items jobs hand over to the later steps. |
 | `layers` | The elements that changed memory or files. |
+| `conversations` and `conversations/store` | What agents said and did, their messages in SQL and then in files. |
 | `activity` | The calls the jobs of a run made, with their outcome and the versions they cite. |
 | `corpus` | Memory and knowledge: their entries, limits and validation, and the engine that embeds them. |
 | `corpus/store` | Entries, element layers, revisions and the views jobs and people read. |
@@ -70,7 +71,8 @@ worker imports the shared protocol, without server persistence or runtime SDKs.
 Local streams belong to `worker.IO`, not the transmitted manifest.
 
 Agent instructions travel in that manifest as a prompt, its input mode and a
-command. The worker handles stdin or environment delivery; the scheduler still
+command. The worker handles delivery on stdin, in the environment or through the
+Agent Client Protocol, whose client is `worker/internal/acp`; the scheduler still
 sees a job with the same lifecycle. Model tariffs are captured with accepted token
 reports. Reporting derives exact costs from these retained prices and never
 changes scheduling state. See [Usage and statistics](reporting.md).

@@ -353,10 +353,11 @@ type PutOptions struct {
 	Base *string
 }
 
-// StageInput holds a content-addressed input until admission. The caller
-// publishes it inside the admission transaction and releases it after commit
-// or rollback. Equal inputs share one immutable namespace.
-func (s *Store) StageInput(ctx context.Context, address objects.Address, content io.Reader, size int64) (publish func(context.Context, *sql.Tx) error, release func(), err error) {
+// StageFile stores the only file of a namespace ahead of a transaction of the
+// caller, which publishes it there and releases it after the commit or the
+// rollback. Publishing the same content again changes nothing; another content
+// is refused.
+func (s *Store) StageFile(ctx context.Context, address objects.Address, content io.Reader, size int64) (publish func(context.Context, *sql.Tx) error, release func(), err error) {
 	if err := validateAddress(address); err != nil {
 		return nil, nil, err
 	}

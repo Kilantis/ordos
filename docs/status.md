@@ -11,7 +11,7 @@ events and execution results are persisted for continued processing.
 | Definitions | Parallel drafts with revision checks, directory sync, separate published reads, atomic publication and dependency checks. Trials run a whole draft workflow, a step or a job, with test or past inputs. Experiments give each element one value of a variable among several. |
 | Scheduling | Before/jobs/after phases, action transitions, queue priorities, workflow/group run limits, group/element exclusion, independent retries and restart after forced standby. Run and step budgets exclude drained pauses and idle capacity waits. |
 | Inputs | Durable webhook admission, deduplication, aggregation, and inputs read on demand: the run's events and what its finished steps produced. |
-| Worker | Typed run/agent commands with attached prompts (stdin or env), logs, actions, outcomes, usage reports and explicit file transfers. |
+| Worker | Typed run/agent commands with attached prompts (stdin, env or Agent Client Protocol), logs, conversations of agents, actions, outcomes, usage reports and explicit file transfers. |
 | Reporting | Model tariffs with prices captured per report, exact historical costs, run/attempt usage, paginated period/group statistics and filtered element queries. |
 | Debugging | Historical workflow definition per run, its inputs and outputs, and every call its jobs made to files, memory and knowledge, with the versions they used. |
 | Runtime | Docker and Kubernetes, container tracking and recovery after server restart. |
@@ -36,9 +36,10 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
   sessions currently use the same origin as the API.
 - **Masking:** fragmented secrets can cross record boundaries, and short patterns
   can hide ordinary text. Runtime logs are unmasked. See [security](security.md#log-redaction).
-- **Data growth:** by default, runs, their logs, global memory, knowledge and
-  global files are kept until a [lifecycle rule](configuration.md#lifecycle)
-  deletes them. There is no global quota.
+- **Data growth:** by default, runs, their logs, conversations, global memory,
+  knowledge and global files are kept until a
+  [lifecycle rule](configuration.md#lifecycle) deletes them. There is no global
+  quota.
   Usage has a configurable byte limit per attempt, preserving accepted reports
   and refusing additional ones at the limit; no global usage quota is imposed.
 - **Log storage:** run logs remain in SQL until the run ends and all its logs

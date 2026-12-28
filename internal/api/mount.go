@@ -21,6 +21,7 @@ func (s *Server) mountUserAPI() {
 	s.mountRunsActivity(group)
 	s.mountSettings(group)
 	s.mountAudit(group)
+	s.mountConversations(group)
 	s.mountWorkflowDefinitions(group)
 	s.mountDefinitionsTriggers(group)
 	s.mountDefinitions(group)
@@ -239,6 +240,7 @@ func (s *Server) mountWorkerAPI() {
 	s.mountCache(group)
 	s.mountJobValues(group)
 	s.mountWorkerUsage(group)
+	s.mountWorkerConversations(group)
 	s.mountWorkerElements(group)
 	if s.opts.Workload != nil {
 		s.mountIdentityToken(group)

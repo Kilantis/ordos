@@ -46,6 +46,12 @@ const (
 	IndexGet     Permission = "index.get"
 	IndexRebuild Permission = "index.rebuild"
 
+	// Conversations are what the agents of the jobs said and did. Get covers the
+	// messages, and Create uploading one.
+	ConversationsList   Permission = "conversations.list"
+	ConversationsGet    Permission = "conversations.get"
+	ConversationsCreate Permission = "conversations.create"
+
 	// AuditList gates reading who called the API and with what result.
 	AuditList Permission = "audit.list"
 
@@ -288,6 +294,7 @@ var permissions = []Permission{
 	FilesList, FilesGet, FilesUpdate, FilesDelete,
 	ContextsList, ContextsGet, ContextsUpdate, ContextsDelete,
 	IndexGet, IndexRebuild,
+	ConversationsList, ConversationsGet, ConversationsCreate,
 	AuditList,
 	SettingsGet, SettingsUpdate, ModelsList, ModelsGet, ModelsUpdate, ModelsDelete,
 	ProjectGet,

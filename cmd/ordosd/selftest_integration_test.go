@@ -142,7 +142,7 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 	s.engine = workflow.New[definitions.Job](runtime, runs, defaults.WorkflowConfig())
 	migrateContext(t, database)
 	s.openContext(disk.Files())
-	s.launcher = &launcher{lifetime: t.Context(), engine: s.engine, executions: executions, files: disk.Files(), log: s.log}
+	s.launcher = &launcher{lifetime: t.Context(), engine: s.engine, executions: executions, files: disk.Files(), conversations: s.conversations, log: s.log}
 	reports, err := selfteststore.New(database, "ordos_")
 	if err != nil {
 		t.Fatal(err)

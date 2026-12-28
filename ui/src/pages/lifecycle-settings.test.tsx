@@ -34,6 +34,7 @@ function draw(permissions = ["settings.get", "settings.update"]) {
       memory: { entryKiB: 64 },
       knowledge: { entryKiB: 1024 },
       scratch: { runGiB: 10 },
+      conversations: { conversationMiB: 16 },
     },
   };
   const calls: { method: string; path: string; body?: any }[] = [];

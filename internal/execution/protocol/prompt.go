@@ -9,12 +9,36 @@ import (
 // MaxPromptBytes limits prompt text retained in manifests and attempt snapshots.
 const MaxPromptBytes = 65536
 
-// Prompt supplies instructions to one command through stdin or the environment.
+// The ways a command receives its instructions.
+const (
+	PromptOnStdin = "stdin"
+	PromptInEnv   = "env"
+	// PromptOverACP makes the worker instruct the command through the Agent
+	// Client Protocol, on its standard input and output, and collect the
+	// conversation.
+	PromptOverACP = "acp"
+)
+
+// Prompt supplies instructions to one command.
 type Prompt struct {
 	// Command is the zero-based index in the job's commands.
 	Command int    `json:"command" minimum:"0"`
-	Input   string `json:"input" enum:"stdin,env"`
+	Input   string `json:"input" enum:"stdin,env,acp"`
 	Body    string `json:"body"`
+}
+
+// CheckPromptInput validates how a command receives its instructions.
+func CheckPromptInput(input, command string) error {
+	switch input {
+	case PromptInEnv:
+		return nil
+	case PromptOnStdin, PromptOverACP:
+		if strings.Contains(command, PromptMarker) {
+			return fmt.Errorf("a command with the prompt input %s cannot use %s", input, PromptMarker)
+		}
+		return nil
+	}
+	return fmt.Errorf("prompt input must be stdin, env or acp")
 }
 
 // Check validates the command index, transport and prompt text.
@@ -26,10 +50,7 @@ func (p Prompt) Check() error {
 		!utf8.ValidString(p.Body) || strings.ContainsRune(p.Body, 0) {
 		return fmt.Errorf("prompt body must contain 1 to %d UTF-8 bytes without NUL", MaxPromptBytes)
 	}
-	if p.Input != "stdin" && p.Input != "env" {
-		return fmt.Errorf("prompt input must be stdin or env")
-	}
-	return nil
+	return CheckPromptInput(p.Input, "")
 }
 
 // CheckPrompts validates prompt assignments and rejects duplicate command indices.
@@ -46,9 +67,8 @@ func CheckPrompts(prompts []Prompt, commands []string) error {
 			return fmt.Errorf("command %d is given two prompts", prompt.Command)
 		}
 		given[prompt.Command] = true
-		if prompt.Input == "stdin" && strings.Contains(commands[prompt.Command], PromptMarker) {
-			return fmt.Errorf("command %d reads its prompt on standard input and cannot use %s",
-				prompt.Command, PromptMarker)
+		if err := CheckPromptInput(prompt.Input, commands[prompt.Command]); err != nil {
+			return fmt.Errorf("command %d: %w", prompt.Command, err)
 		}
 	}
 	return nil

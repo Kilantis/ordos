@@ -298,7 +298,7 @@ type runsPort struct {
 
 func (p *runsPort) CreateRun(ctx context.Context, request hooks.RunRequest, delivery hooks.Delivery) (string, error) {
 	key := payloadNamespace(delivery.Body)
-	publish, release, err := p.server.objects.StageInput(ctx, objects.Address{Namespace: key, Key: payloadKey}, bytes.NewReader(delivery.Body), int64(len(delivery.Body)))
+	publish, release, err := p.server.objects.StageFile(ctx, objects.Address{Namespace: key, Key: payloadKey}, bytes.NewReader(delivery.Body), int64(len(delivery.Body)))
 	if err != nil {
 		return "", fmt.Errorf("storing the trigger's payload: %w", err)
 	}

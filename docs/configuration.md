@@ -408,6 +408,7 @@ limits:
   memory: {entryKiB: 64}
   knowledge: {entryKiB: 1024}
   scratch: {runGiB: 10}
+  conversations: {conversationMiB: 16}
 ```
 
 ### Rules
@@ -427,6 +428,7 @@ least one condition. A project can have up to 100 rules.
 | `runs` | A run with its jobs, logs, activity, inputs, outputs and scratch files. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
 | `trials` | A [trial](workflows.md#trials), with the context it had. | `runEndedFor` |
 | `logs` | The logs of a run's jobs. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `conversations` | A [conversation](conversations.md) that has ended, once its run has finished. | `entryUnchangedFor`, `elementClosedFor`, `elementOlderThan`, `sizeOver` |
 | `audit` | A record of the [audit](security.md#audit). | `entryUnchangedFor` |
 
 | Condition | Meets it |
@@ -434,7 +436,7 @@ least one condition. A project can have up to 100 rules.
 | `elementClosedFor` | An element closed for that long. An open element never does. |
 | `elementOlderThan` | An element ordos has known for that long. |
 | `runEndedFor` | A run that ended that long ago. `0s` selects every finished run. |
-| `entryUnchangedFor` | An entry or a file last written that long ago, or a record of that age. |
+| `entryUnchangedFor` | An entry or a file last written that long ago, a conversation whose last message is that old, or a record of that age. |
 | `sizeOver` | A content larger than that size. The size of a knowledge entry includes its files, and that of scratch adds up the run's files. |
 
 Write a time as a whole number of days, hours, minutes or seconds, such as `30d`
@@ -453,6 +455,7 @@ its logs.
   outputs it would need.
 - A deleted run leaves the statistics, with its usage. A webhook delivery sent
   again after its run was deleted starts another run.
+- A deleted run leaves its conversations. A deleted trial does not.
 - The memories and files an element changed outlive the run that wrote them:
   only a `context` rule deletes them. Rules on `memory` and `files` cover global
   ones.
@@ -471,6 +474,7 @@ uses the same snapshot, so adding them can count an item more than once.
 | `limits.memory.entryKiB` | 64 | Maximum text of a memory, in KiB of UTF-8; 1–65536. |
 | `limits.knowledge.entryKiB` | 1024 | Maximum text of a knowledge entry, in KiB of UTF-8; 1–65536. |
 | `limits.scratch.runGiB` | 10 | Maximum total size of the scratch files of a run, in GiB. ordos refuses a file that exceeds it. |
+| `limits.conversations.conversationMiB` | 16 | Maximum size of the texts of a conversation, in MiB; 1–64. What an agent says beyond it is left out, and a larger upload is refused. |
 
 Reducing a limit does not delete anything. The other bounds are fixed: a key has
 at most 200 bytes, a summary 300 characters, a search query 1,024 characters, and

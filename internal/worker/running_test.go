@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
@@ -30,6 +31,10 @@ type testHost struct {
 	batches  []protocol.Batch
 	accepted []protocol.Batch
 	outcomes []protocol.Outcome
+	// conversation holds the batches of agents. conversationFailure, when set,
+	// says what answers each one.
+	conversation        []conversations.Batch
+	conversationFailure func() error
 	// resources are the archives successive calls answer.
 	resources [][]byte
 	// batchesBeforeOutcome checks outcome ordering relative to log delivery.
@@ -52,6 +57,18 @@ func (h *testHost) Resources(context.Context) (io.ReadCloser, error) {
 	archive := h.resources[0]
 	h.resources = h.resources[1:]
 	return io.NopCloser(bytes.NewReader(archive)), nil
+}
+
+func (h *testHost) Converse(ctx context.Context, batch conversations.Batch) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.conversationFailure != nil {
+		if err := h.conversationFailure(); err != nil {
+			return err
+		}
+	}
+	h.conversation = append(h.conversation, batch)
+	return ctx.Err()
 }
 
 // ReportOutcome records the outcome and the number of preceding log requests.

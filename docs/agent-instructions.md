@@ -97,7 +97,8 @@ Adjust instructions one change at a time:
    where the agent gets it wrong. A role often fits in a few lines.
 2. **Run it** on several representative items, not one. A change that works
    once can be luck.
-3. **Read the traces.** The run's logs show where the agent hesitated,
+3. **Read the traces.** The [conversation](conversations.md) of an agent started
+   with `input: acp`, or else the run's logs, show where the agent hesitated,
    improvised, ignored or misread an instruction. Usage reports show what it
    cost.
 4. **Change the right layer**, publish, and compare runs before and after.

@@ -312,7 +312,7 @@ commands:
 ```
 
 Declare exactly one command per entry. On an `agent` entry, `input` retains its
-prompt-delivery meaning (`stdin` or `env`); alone, it invokes `ordosw input`.
+prompt-delivery meaning (`stdin`, `env` or `acp`); alone, it invokes `ordosw input`.
 `knowledge` and `memory` address the two stored-text resources.
 
 ### Command environment and shell
@@ -486,7 +486,7 @@ commands:
 |---|---|
 | `run` | Shell command; mutually exclusive with `agent`. |
 | `agent` | Agent launch command; mutually exclusive with `run`. |
-| `input` | Required for an agent: `stdin` or `env`. Not allowed for `run`. |
+| `input` | Required for an agent: `stdin`, `env` or `acp`. Not allowed for `run`. |
 | `prompt` | Agent instructions: text, `{prompt: name}`, `{prompt: {variable: name}}` or a list of these; see [Prompts and context](#prompts-and-context). Joined with the context, 1 to 64 KiB of UTF-8 without NUL. Not allowed for `run`. |
 
 With `env`, the worker supplies `ORDOS_PROMPT` to that command alone. The unquoted
@@ -498,6 +498,11 @@ source. `ORDOS_PROMPT` is reserved and cannot also be declared in `env` or
 With `stdin`, the command reads the prompt on standard input and receives EOF
 after it. For example, use `agent: agent-cli` when that program
 accepts stdin. This mode does not accept the `{{prompt}}` marker.
+
+With `acp`, the command starts an agent that speaks the Agent Client Protocol on
+its standard streams. The worker sends it the prompt and ordos
+[keeps the conversation](conversations.md). This mode does not accept the
+`{{prompt}}` marker either.
 
 A `run` command uses the job's standard input and receives no
 `ORDOS_PROMPT` variable. Validation runs on draft check and publication.
@@ -1117,8 +1122,8 @@ jobs:
 ### Agent brief
 
 The server writes a brief in English using Markdown. The worker puts it before
-the inherited context and instructions of every agent command, for both
-`stdin` and `env`. Agents can find the following information in the brief.
+the inherited context and instructions of every agent command, whatever its
+`input`. Agents can find the following information in the brief.
 
 - Project, element identifier and languages to use
 - Workflow ID, name and description, plus step and job descriptions

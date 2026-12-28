@@ -18,6 +18,8 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/blobstore"
+	conversationstore "code.kilantis.com/ordos/internal/conversations/store"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
@@ -31,7 +33,7 @@ import (
 // migrateContext creates the tables of the stores openContext opens.
 func migrateContext(t *testing.T, database *db.Database) {
 	t.Helper()
-	for _, schema := range []schema{activity.Schema, corpusstore.Schema, objectsSchema, outputs.Schema} {
+	for _, schema := range []schema{activity.Schema, corpusstore.Schema, objectsSchema, outputs.Schema, conversationstore.Schema} {
 		name, files, err := schema()
 		if err == nil {
 			err = database.Migrate(t.Context(), name, files)
@@ -40,6 +42,14 @@ func migrateContext(t *testing.T, database *db.Database) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// openConversations opens the conversations of a launcher built without a
+// server.
+func openConversations(t *testing.T, database *db.Database, files *blobstore.Files) *conversationstore.Store {
+	t.Helper()
+	migrateContext(t, database)
+	return conversationstore.New(database, objectstore.New(database, files, activity.New(database)))
 }
 
 // key64 encodes a key as paths address it.

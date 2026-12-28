@@ -760,6 +760,25 @@ dedicated route (checked where definitions are validated/published).
 
 Optional dependency: the whole family is absent when `Options.Parameters` is nil.
 
+### Conversations
+
+| Route | Purpose | Permission |
+|---|---|---|
+| `GET /conversations` | Page the [conversations](conversations.md) of agents, newest first. | `conversations.list` |
+| `POST /conversations` | Upload a whole conversation, attached to a run or an element. | `conversations.create` |
+| `GET /conversations/{conversation}` | Read what a conversation is about. | `conversations.get` |
+| `GET /conversations/{conversation}/messages` | Read messages in order, after the number `after`. | `conversations.get` |
+
+`elementType`, `elementId`, `run`, `jobRun` and `source` select exact values, `q`
+a part of the title, the agent, the step or the job, `createdAfter` and
+`createdBefore` a period. The conversations of trials are left out unless the
+request names a run, a job run or an element type. A caller limited to an element
+type must give it to list.
+
+A page of messages has up to `limit` items, 50 by default and 200 at most, and
+fewer when they are large. Send its `next` as `after` to continue. `closed` says
+that no message will follow; an empty page is then the end.
+
 ### Audit
 
 | Route | Purpose | Permission |
@@ -861,6 +880,7 @@ than here. Listed for completeness:
 | `GET /{jobRun}/manifest` | Read commands, file destinations and redaction list. |
 | `GET /{jobRun}/manifest/resources` | Stream the resources declared by the active job as one gzip-compressed tar archive from the run's definitions version. |
 | `POST /{jobRun}/records` | Submit a numbered batch of log records. |
+| `POST /{jobRun}/conversations` | Add numbered messages to the [conversation](conversations.md) of a command. |
 | `POST /{jobRun}/output/action` | Submit the step action, output body and optional successor element type or ID; the resulting element must be a slug. |
 | `POST /{jobRun}/outcome` | Report command exit status or an execution fault. |
 | `POST /{jobRun}/usage` | Report incremental counts, values or token consumption; the answer lists `warnings` for counters the element type does not declare in that mode. |

@@ -30,6 +30,7 @@ import (
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
+	conversationstore "code.kilantis.com/ordos/internal/conversations/store"
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
@@ -172,10 +173,11 @@ type server struct {
 	stdout io.Writer
 	corpus *corpusstore.Store
 	// searchEngine embeds the entries. It is nil in a build without a model.
-	searchEngine *corpus.Engine
-	objects      *objectstore.Store
-	outputs      *outputs.Store
-	layers       *layers.Store
+	searchEngine  *corpus.Engine
+	objects       *objectstore.Store
+	outputs       *outputs.Store
+	conversations *conversationstore.Store
+	layers        *layers.Store
 	// items finds what the lifecycle rules match.
 	items            *lifecycle.Items
 	executions       *executionstore.Store
@@ -370,6 +372,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	s.launcher.engine = s.engine
 	s.workflows = workflowStore
 	s.openContext(files)
+	s.launcher.conversations = s.conversations
 	reportStore, err := selfteststore.New(database, "ordos_")
 	if err != nil {
 		s.close()
@@ -443,6 +446,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Layers:              s.layers,
 		Activity:            s.activity,
 		Audit:               s.audit,
+		Conversations:       &conversationsPort{Store: s.conversations, server: s},
 		Lifecycle:           s.items,
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,

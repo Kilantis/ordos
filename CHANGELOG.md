@@ -170,6 +170,10 @@ No version has been released yet.
   elements by weight. A variable can also choose a prompt, with
   `{prompt: {variable: name}}`. Runs and elements show their arms, and
   `groupBy=arm` with `experiment` compares them in the statistics.
+- An agent command with `input: acp` is instructed through the Agent Client
+  Protocol, and ordos keeps the conversation. `ordos conversations`, the routes
+  under `/conversations` and the interface list, read and upload conversations,
+  with the permissions `conversations.*`. The lifecycle can delete them.
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
   variables, experiments, prompts or element declarations of a draft and leaves
   the others.

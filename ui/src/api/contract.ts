@@ -216,7 +216,10 @@ export interface CLILogin {
 export interface Command {
   agent?: string;
   files?: string;
-  /** Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared. */
+  /**
+   * How the agent receives its prompt: stdin, env, or acp for the Agent Client Protocol, which
+   * also collects the conversation. Without an agent, the arguments of ordosw input.
+   */
   input?: string;
   knowledge?: string;
   memory?: string;
@@ -487,6 +490,92 @@ export interface ContextSearch {
   updatedAfter?: string;
   /** Select entries changed before this time. */
   updatedBefore?: string;
+}
+
+export interface Conversation {
+  /** Name and version of the agent. */
+  agent?: string;
+  /** Who added it, written as in a role assignment. */
+  author: string;
+  /** Size of the texts of the messages. */
+  bytes: number;
+  /** Whether no message will follow. */
+  closed: boolean;
+  /** Index in the job of the command whose agent it is. */
+  command?: number;
+  createdAt: string;
+  elementId: string;
+  elementType: string;
+  id: string;
+  job?: string;
+  jobRunId?: string;
+  /** Number of messages. */
+  messages: number;
+  runId?: string;
+  /** acp was collected by a worker while the agent worked, upload was sent by a caller of the API. */
+  source: "acp" | "upload";
+  step?: string;
+  /**
+   * Why the agent stopped, such as end_turn or max_tokens. A closed one that a worker collected
+   * was interrupted when it has none.
+   */
+  stopReason?: string;
+  title?: string;
+  /** Whether messages were left out because the conversation reached the size the project keeps. */
+  truncated: boolean;
+  /** When the last message arrived. */
+  updatedAt: string;
+  workflow?: string;
+}
+
+export interface ConversationBatch {
+  /** Name and version the agent gave. */
+  agent?: string;
+  /** Index of the command in the job. */
+  command: number;
+  /** Number of the first message. The first message of a conversation has the number 1. */
+  first: number;
+  messages: ConversationMessage[];
+  /** Why the agent stopped, which ends the conversation. */
+  stopReason?: string;
+  /** Latest title the agent gave. */
+  title?: string;
+}
+
+export interface ConversationLimitPatch {
+  conversationMiB?: number;
+}
+
+export interface ConversationMessage {
+  /** When the message began. */
+  at?: string;
+  /** user instructs the agent, agent is its answer, thought its reasoning and tool a call it made. */
+  role: "user" | "agent" | "thought" | "tool";
+  /** Markdown. */
+  text?: string;
+  /** The call, with the role tool. */
+  tool?: ToolCall;
+  /** Whether the end of a text was left out for its size. */
+  truncated?: boolean;
+}
+
+export interface ConversationNumbered {
+  /** When the message began. */
+  at?: string;
+  number: number;
+  /** user instructs the agent, agent is its answer, thought its reasoning and tool a call it made. */
+  role: "user" | "agent" | "thought" | "tool";
+  /** Markdown. */
+  text?: string;
+  /** The call, with the role tool. */
+  tool?: ToolCall;
+  /** Whether the end of a text was left out for its size. */
+  truncated?: boolean;
+}
+
+export interface ConversationPageOfConversation {
+  items: Conversation[];
+  nextPageToken?: string;
 }
 
 export interface Counter {
@@ -1531,18 +1620,25 @@ export interface LanguagesPatch {
   exchange?: string;
 }
 
+export interface LifecycleConversationLimit {
+  /** Maximum size of a conversation, in MiB. What an agent says beyond it is left out. */
+  conversationMiB: number;
+}
+
 export interface LifecycleEntryLimit {
   /** Maximum size of an entry's content, in KiB. */
   entryKiB: number;
 }
 
 export interface LifecycleLimits {
+  conversations: LifecycleConversationLimit;
   knowledge: LifecycleEntryLimit;
   memory: LifecycleEntryLimit;
   scratch: LifecycleScratchLimit;
 }
 
 export interface LifecycleLimitsPatch {
+  conversations?: ConversationLimitPatch;
   knowledge?: EntryLimitPatch;
   memory?: EntryLimitPatch;
   scratch?: ScratchLimitPatch;
@@ -1567,14 +1663,17 @@ export interface LifecycleRule {
   elementClosedFor?: string;
   /** Time since ordos has known the element. */
   elementOlderThan?: string;
-  /** Time since the entry, the file or the record was last written. */
+  /**
+   * Time since the entry, the file or the record was last written, or since the last message of
+   * the conversation.
+   */
   entryUnchangedFor?: string;
-  kind: "context" | "memory" | "knowledge" | "files" | "scratch" | "runs" | "trials" | "logs" | "audit";
+  kind: "context" | "memory" | "knowledge" | "files" | "scratch" | "runs" | "trials" | "logs" | "conversations" | "audit";
   /** Time since the run ended. */
   runEndedFor?: string;
   /**
-   * Size of the content: of the entry with its files, of the file, or of all the scratch files of
-   * the run.
+   * Size of the content: of the entry with its files, of the file, of the conversation, or of all
+   * the scratch files of the run.
    */
   sizeOver?: string;
 }
@@ -1684,6 +1783,14 @@ export interface MergeResolution {
   take: "mine" | "theirs";
 }
 
+export interface MessagePage {
+  /** Whether the conversation accepts no more messages. An empty page is then the end. */
+  closed: boolean;
+  items: ConversationNumbered[];
+  /** Number of the last message returned, to use as after for the next page. */
+  next: number;
+}
+
 export interface ModelFigures {
   costs: { [key: string]: string };
   model: string;
@@ -1698,6 +1805,21 @@ export interface ModelPrice {
    * categories are unpriced, not free.
    */
   prices: { [key: string]: string };
+}
+
+export interface NewConversation {
+  /** Name and version of the agent. */
+  agent?: string;
+  elementId?: string;
+  /** With elementId, the element it is about when it belongs to no run. */
+  elementType?: string;
+  messages: ConversationMessage[];
+  /**
+   * Run it belongs to, which gives its element. A calling job that names neither a run nor an
+   * element adds to its own run.
+   */
+  runId?: string;
+  title: string;
 }
 
 export interface NewOutput {
@@ -1875,7 +1997,7 @@ export interface Principal {
 export interface Prompt {
   body: string;
   command: number;
-  input: "stdin" | "env";
+  input: "stdin" | "env" | "acp";
 }
 
 export interface ProofDeclaration {
@@ -2635,6 +2757,18 @@ export interface TokenUsage {
   model: string;
 }
 
+export interface ToolCall {
+  /** Parameters of the call. JSON when they are structured. */
+  input?: string;
+  /** Category the agent gave, such as read, edit, search or execute. */
+  kind?: string;
+  output?: string;
+  /** State the agent gave last, such as completed or failed. */
+  status?: string;
+  /** What the call does. */
+  title: string;
+}
+
 export interface Transition {
   /** Successful step action that selected this transition. */
   action: string;
@@ -3309,6 +3443,7 @@ export const operationPermissions = {
   "list-context-files": "contexts.list",
   "list-context-memories": "contexts.list",
   "list-contexts": "contexts.list",
+  "list-conversations": "conversations.list",
   "list-definitions-draft-presence": "definitions.drafts.get",
   "list-definitions-drafts": "definitions.drafts.list",
   "list-definitions-triggers": "definitions.get",
@@ -3374,6 +3509,8 @@ export const operationPermissions = {
   "read-configuration-files": null,
   "read-context-files": "contexts.get",
   "read-context-memories": "contexts.get",
+  "read-conversation": "conversations.get",
+  "read-conversation-messages": "conversations.get",
   "read-definitions-draft": "definitions.drafts.get",
   "read-definitions-trigger": "definitions.get",
   "read-definitions-version": "definitions.versions.get",
@@ -3458,6 +3595,7 @@ export const operationPermissions = {
   "search-knowledge": "knowledge.get",
   "search-memories": "memories.get",
   "send-action": null,
+  "send-conversation": null,
   "send-outcome": null,
   "send-records": null,
   "signal-definitions-draft-presence": "definitions.drafts.update",
@@ -3475,6 +3613,7 @@ export const operationPermissions = {
   "update-service-account": "iam.serviceAccounts.update",
   "update-settings": "settings.update",
   "update-user": "iam.users.update",
+  "upload-conversation": "conversations.create",
   "validate-definitions": "definitions.drafts.update",
   "validate-definitions-draft": "definitions.drafts.update",
   "write-context-files": "contexts.update",

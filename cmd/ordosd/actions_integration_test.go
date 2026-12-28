@@ -108,7 +108,7 @@ func TestAction_NewLauncherUsesPersistedAction(t *testing.T) {
 	}
 	// This new launcher must recover the action from persistent state.
 	launcher := &launcher{lifetime: t.Context(), engine: engine, executions: executions,
-		files: disk.Files(), log: log, wake: func() {}}
+		files: disk.Files(), conversations: openConversations(t, database, disk.Files()), log: log, wake: func() {}}
 	launcher.settle("attempt", workflow.JobRunSucceeded, workflow.Failure{}, "")
 	attempt, err := engine.GetJobRun(t.Context(), "attempt")
 	if err != nil {

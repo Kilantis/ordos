@@ -39,7 +39,9 @@ type recorder struct {
 	host    Host
 	attempt int
 	mask    func(string) string
-	errs    io.Writer
+	// longestMasked is the size of the longest value mask hides.
+	longestMasked int
+	errs          io.Writer
 	// maxRetryDelay is the project's retry backoff cap.
 	maxRetryDelay    time.Duration
 	logFlushInterval time.Duration
@@ -66,6 +68,10 @@ type recorder struct {
 	pending *protocol.Batch
 	// logsRejected disables collection after the host permanently refuses a batch.
 	logsRejected bool
+
+	// transcripts are the conversations of the agent commands. Only the
+	// goroutine that runs the commands adds one, while no other sends them.
+	transcripts []*transcript
 }
 
 // newRecorder initializes log collection for one attempt.
@@ -78,7 +84,12 @@ func newRecorder(ctx context.Context, job job, host Host) *recorder {
 	if interval == 0 {
 		interval = defaultLogFlushInterval
 	}
+	longest := 0
+	for _, value := range job.MaskValues {
+		longest = max(longest, len(value))
+	}
 	return &recorder{
+		longestMasked:    longest,
 		logFlushInterval: interval,
 		ctx:              ctx,
 		host:             host,
@@ -107,6 +118,7 @@ func (w *recorder) startPeriodicFlush() func() {
 			case <-ticker.C:
 				if ctx.Err() == nil {
 					w.send(ctx)
+					w.sendTranscripts(ctx)
 				}
 			}
 		}
@@ -227,6 +239,7 @@ func (w *recorder) flush() {
 	for w.hasRecords() && w.ctx.Err() == nil {
 		w.send(w.ctx)
 	}
+	w.flushTranscripts(w.ctx)
 }
 
 // close sends remaining records in bounded batches using the shutdown context.
@@ -236,6 +249,7 @@ func (w *recorder) close() {
 	for w.hasRecords() {
 		w.send(w.shutdownCtx)
 	}
+	w.flushTranscripts(w.shutdownCtx)
 }
 
 // endOnStatus reports command status before flushing final logs.

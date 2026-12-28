@@ -53,6 +53,7 @@ or YAML files.
 | [Usage and statistics](reporting.md) | Model prices, historical costs, run statistics and element queries |
 | [Files, inputs and outputs](files.md) | What jobs exchange through ordos, versions, run activity and the build cache |
 | [Execution logs](logs.md) | What a job's log holds, its limits and how to read it |
+| [Conversations of agents](conversations.md) | Collecting them from jobs, uploading, reading and deleting them |
 | [Security](security.md) | Roles, tokens, webhook proofs, trust boundaries and the threat model for agent jobs |
 | [Connecting ordos-board](ordos-board.md) | Webhooks from the tracker, identities and job access to the board |
 | [Architecture](architecture.md) | Components, contracts, persistence, and runtime recovery |

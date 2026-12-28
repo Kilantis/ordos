@@ -73,7 +73,8 @@ func TestCaller_AllowRequiresOneRoleCoveringTheRequest(t *testing.T) {
 
 func TestCaller_ConditionWithholdsPermissionsItCannotLimit(t *testing.T) {
 	caller := access.Caller{Roles: []access.Assignment{{Role: access.RoleOperator, Condition: access.Condition{ElementType: "intent"}}}}
-	want := []access.Permission{access.ContextsList, access.ContextsGet, access.ContextsUpdate, access.ContextsDelete}
+	want := []access.Permission{access.ContextsList, access.ContextsGet, access.ContextsUpdate, access.ContextsDelete,
+		access.ConversationsList, access.ConversationsGet, access.ConversationsCreate}
 	if held := caller.Permissions(); !slices.Equal(held, want) {
 		t.Errorf("operator limited to an element type holds %v, want %v", held, want)
 	}

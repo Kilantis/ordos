@@ -30,9 +30,9 @@ var everything = objects.Access{
 	Write: objects.WriteAccess{Memory: true, Files: true, Knowledge: []string{"*"}, Scratch: true, Output: true},
 }
 
-func lifecycleServer(t *testing.T) *server {
+func lifecycleServer(t *testing.T, configure ...func(*api.Options)) *server {
 	t.Helper()
-	s := definitionServer(t)
+	s := definitionServer(t, configure...)
 	addSteps(t, s, "build", workflow.Step[definitions.Job]{Name: "work", Jobs: []workflow.Job[definitions.Job]{declared("code", true)}},
 		workflow.Step[definitions.Job]{Name: "ship", Jobs: []workflow.Job[definitions.Job]{declared("send", true)}})
 	return s

@@ -349,7 +349,7 @@ export function fromJob(
           }
         : {}),
       ...(kind === "agent" && command.input !== undefined
-        ? { input: command.input as "stdin" | "env" }
+        ? { input: command.input as JobInstruction["input"] }
         : {}),
     };
   });

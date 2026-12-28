@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/worker"
 )
@@ -155,6 +156,11 @@ func (h *host) Resources(ctx context.Context) (io.ReadCloser, error) {
 // Log uploads a batch of job output.
 func (h *host) Log(ctx context.Context, batch protocol.Batch) error {
 	return h.finish(h.sendJSON(ctx, "records", batch))
+}
+
+// Converse uploads messages of an agent's conversation.
+func (h *host) Converse(ctx context.Context, batch conversations.Batch) error {
+	return h.finish(h.sendJSON(ctx, "conversations", batch))
 }
 
 // ReportOutcome sends the job outcome.

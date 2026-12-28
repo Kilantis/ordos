@@ -34,6 +34,12 @@ const conditions: Record<Kind, Condition[]> = {
   runs: ["runEndedFor", "elementOlderThan", "elementClosedFor"],
   trials: ["runEndedFor"],
   logs: ["runEndedFor", "elementOlderThan", "elementClosedFor"],
+  conversations: [
+    "entryUnchangedFor",
+    "elementOlderThan",
+    "elementClosedFor",
+    "sizeOver",
+  ],
   scratch: ["runEndedFor", "elementOlderThan", "elementClosedFor", "sizeOver"],
   context: ["elementOlderThan", "elementClosedFor"],
   memory: ["entryUnchangedFor", "sizeOver"],
@@ -106,10 +112,14 @@ interface Row {
 const rowsOf = (rules: LifecycleRule[]): Row[] =>
   rules.map((rule, key) => ({ key, rule }));
 
-type LimitField = "memory" | "knowledge" | "scratch";
+type LimitField = "memory" | "knowledge" | "scratch" | "conversations";
 
 const limitValue = (limits: LifecycleLimits, field: LimitField): number =>
-  field === "scratch" ? limits.scratch.runGiB : limits[field].entryKiB;
+  field === "scratch"
+    ? limits.scratch.runGiB
+    : field === "conversations"
+      ? limits.conversations.conversationMiB
+      : limits[field].entryKiB;
 
 function Editor({
   saved,
@@ -204,6 +214,7 @@ function Editor({
       memory?: { entryKiB: number };
       knowledge?: { entryKiB: number };
       scratch?: { runGiB: number };
+      conversations?: { conversationMiB: number };
     } = {};
     for (const field of changedLimits) {
       const number = Number(limits[field]);
@@ -212,6 +223,8 @@ function Editor({
         return;
       }
       if (field === "scratch") patch.scratch = { runGiB: number };
+      else if (field === "conversations")
+        patch.conversations = { conversationMiB: number };
       else patch[field] = { entryKiB: number };
     }
     const answer = await changeSettings({
@@ -308,6 +321,7 @@ function Editor({
           {limit("memory")}
           {limit("knowledge")}
           {limit("scratch")}
+          {limit("conversations")}
         </div>
       </fieldset>
       {failure && <Note error>{failure}</Note>}
@@ -412,6 +426,7 @@ const messages = defineMessages({
         runs: "Runs",
         trials: "Trials",
         logs: "Logs",
+        conversations: "Conversations",
         scratch: "Temporary files",
         context: "Element contexts",
         memory: "Global memories",
@@ -424,6 +439,7 @@ const messages = defineMessages({
         runs: "The run with its jobs, logs, activity, inputs, outputs and temporary files. Its usage leaves the statistics.",
         trials: "The trial with all that belongs to it, its context included.",
         logs: "The logs of the run's jobs. The run stays.",
+        conversations: "Those that have ended. They outlive their run.",
         scratch: "All the files the jobs of the run shared.",
         context:
           "What the element changed in memory and files, and what its finished runs output. The runs stay.",
@@ -472,6 +488,8 @@ const messages = defineMessages({
     knowledgeHint: "Without its files.",
     scratch: "Temporary files of a run (GiB)",
     scratchHint: "In total. ordos refuses the files beyond it.",
+    conversations: "Size of a conversation (MiB)",
+    conversationsHint: "ordos leaves out what an agent says beyond it.",
     wholeNumbers: "Limits are whole numbers greater than zero.",
     save: "Save lifecycle",
     updated: "Lifecycle updated.",
@@ -503,6 +521,7 @@ const messages = defineMessages({
         runs: "Runs",
         trials: "Essais",
         logs: "Logs",
+        conversations: "Conversations",
         scratch: "Fichiers temporaires",
         context: "Contextes des éléments",
         memory: "Mémoires globales",
@@ -516,6 +535,7 @@ const messages = defineMessages({
         trials:
           "L'essai avec tout ce qui lui appartient, son contexte compris.",
         logs: "Les logs des jobs du run. Le run reste.",
+        conversations: "Celles qui sont terminées. Elles survivent à leur run.",
         scratch: "Tous les fichiers que les jobs du run ont partagés.",
         context:
           "Ce que l'élément a changé dans la mémoire et les fichiers, et les sorties de ses runs terminés. Les runs restent.",
@@ -568,6 +588,8 @@ const messages = defineMessages({
     knowledgeHint: "Sans ses fichiers.",
     scratch: "Fichiers temporaires d'un run (Gio)",
     scratchHint: "Au total. ordos refuse les fichiers au-delà.",
+    conversations: "Taille d'une conversation (Mio)",
+    conversationsHint: "ordos laisse de côté ce que dit un agent au-delà.",
     wholeNumbers: "Les limites sont des nombres entiers supérieurs à zéro.",
     save: "Enregistrer le cycle de vie",
     updated: "Cycle de vie mis à jour.",

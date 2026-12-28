@@ -33,21 +33,24 @@ const (
 	Runs   Kind = "runs"
 	Trials Kind = "trials"
 	// Logs are the logs of the jobs of one run.
-	Logs  Kind = "logs"
-	Audit Kind = "audit"
+	Logs Kind = "logs"
+	// Conversations are those that have ended.
+	Conversations Kind = "conversations"
+	Audit         Kind = "audit"
 )
 
 // conditions lists what each kind can be selected on.
 var conditions = map[Kind][]string{
-	Context:   {elementOlderThan, elementClosedFor},
-	Memory:    {entryUnchangedFor, sizeOver},
-	Knowledge: {entryUnchangedFor, sizeOver},
-	Files:     {entryUnchangedFor, sizeOver},
-	Scratch:   {runEndedFor, elementOlderThan, elementClosedFor, sizeOver},
-	Runs:      {runEndedFor, elementOlderThan, elementClosedFor},
-	Trials:    {runEndedFor},
-	Logs:      {runEndedFor, elementOlderThan, elementClosedFor},
-	Audit:     {entryUnchangedFor},
+	Context:       {elementOlderThan, elementClosedFor},
+	Memory:        {entryUnchangedFor, sizeOver},
+	Knowledge:     {entryUnchangedFor, sizeOver},
+	Files:         {entryUnchangedFor, sizeOver},
+	Scratch:       {runEndedFor, elementOlderThan, elementClosedFor, sizeOver},
+	Runs:          {runEndedFor, elementOlderThan, elementClosedFor},
+	Trials:        {runEndedFor},
+	Logs:          {runEndedFor, elementOlderThan, elementClosedFor},
+	Conversations: {entryUnchangedFor, elementOlderThan, elementClosedFor, sizeOver},
+	Audit:         {entryUnchangedFor},
 }
 
 const (
@@ -60,12 +63,12 @@ const (
 
 // Rule deletes the items of a kind that meet all its conditions.
 type Rule struct {
-	Kind              Kind  `json:"kind" enum:"context,memory,knowledge,files,scratch,runs,trials,logs,audit"`
+	Kind              Kind  `json:"kind" enum:"context,memory,knowledge,files,scratch,runs,trials,logs,conversations,audit"`
 	ElementOlderThan  *Age  `json:"elementOlderThan,omitempty" doc:"Time since ordos has known the element."`
 	ElementClosedFor  *Age  `json:"elementClosedFor,omitempty" doc:"Time since the element was closed. An open element does not match."`
-	EntryUnchangedFor *Age  `json:"entryUnchangedFor,omitempty" doc:"Time since the entry, the file or the record was last written."`
+	EntryUnchangedFor *Age  `json:"entryUnchangedFor,omitempty" doc:"Time since the entry, the file or the record was last written, or since the last message of the conversation."`
 	RunEndedFor       *Age  `json:"runEndedFor,omitempty" doc:"Time since the run ended."`
-	SizeOver          *Size `json:"sizeOver,omitempty" doc:"Size of the content: of the entry with its files, of the file, or of all the scratch files of the run."`
+	SizeOver          *Size `json:"sizeOver,omitempty" doc:"Size of the content: of the entry with its files, of the file, of the conversation, or of all the scratch files of the run."`
 }
 
 func (r Rule) given() []string {
@@ -141,9 +144,10 @@ func (r Rules) Check() error {
 
 // Limits bound what is kept at once.
 type Limits struct {
-	Memory    EntryLimit   `json:"memory"`
-	Knowledge EntryLimit   `json:"knowledge"`
-	Scratch   ScratchLimit `json:"scratch"`
+	Memory        EntryLimit        `json:"memory"`
+	Knowledge     EntryLimit        `json:"knowledge"`
+	Scratch       ScratchLimit      `json:"scratch"`
+	Conversations ConversationLimit `json:"conversations"`
 }
 
 type EntryLimit struct {
@@ -154,17 +158,23 @@ type ScratchLimit struct {
 	RunGiB int `json:"runGiB" minimum:"1" maximum:"1048576" doc:"Maximum size of all the scratch files of a run, in GiB."`
 }
 
+type ConversationLimit struct {
+	ConversationMiB int `json:"conversationMiB" minimum:"1" maximum:"64" doc:"Maximum size of a conversation, in MiB. What an agent says beyond it is left out."`
+}
+
 const (
 	// maxEntryKiB bounds what one request holds in memory.
 	maxEntryKiB = 64 << 10
 	maxRunGiB   = 1 << 20
+	// maxConversationMiB bounds what an upload holds in memory.
+	maxConversationMiB = 64
 )
 
 func (l Limits) check() error {
 	for _, field := range []struct {
 		name           string
 		value, maximum int
-	}{{"memory.entryKiB", l.Memory.EntryKiB, maxEntryKiB}, {"knowledge.entryKiB", l.Knowledge.EntryKiB, maxEntryKiB}, {"scratch.runGiB", l.Scratch.RunGiB, maxRunGiB}} {
+	}{{"memory.entryKiB", l.Memory.EntryKiB, maxEntryKiB}, {"knowledge.entryKiB", l.Knowledge.EntryKiB, maxEntryKiB}, {"scratch.runGiB", l.Scratch.RunGiB, maxRunGiB}, {"conversations.conversationMiB", l.Conversations.ConversationMiB, maxConversationMiB}} {
 		if field.value < 1 || field.value > field.maximum {
 			return fmt.Errorf("%w: limits.%s must be between 1 and %d", ErrInvalid, field.name, field.maximum)
 		}
@@ -187,7 +197,7 @@ func Defaults() Settings {
 			{Kind: Trials, RunEndedFor: new(30 * day)},
 			{Kind: Audit, EntryUnchangedFor: new(365 * day)},
 		},
-		Limits: Limits{Memory: EntryLimit{EntryKiB: 64}, Knowledge: EntryLimit{EntryKiB: 1024}, Scratch: ScratchLimit{RunGiB: 10}},
+		Limits: Limits{Memory: EntryLimit{EntryKiB: 64}, Knowledge: EntryLimit{EntryKiB: 1024}, Scratch: ScratchLimit{RunGiB: 10}, Conversations: ConversationLimit{ConversationMiB: 16}},
 	}
 }
 

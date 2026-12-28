@@ -73,6 +73,8 @@ func (p Permission) ConditionFields() []ConditionField {
 		return []ConditionField{ByPrefix}
 	case ContextsList, ContextsGet, ContextsUpdate, ContextsDelete:
 		return []ConditionField{ByPrefix, ByElementType}
+	case ConversationsList, ConversationsGet, ConversationsCreate:
+		return []ConditionField{ByElementType}
 	}
 	return []ConditionField{}
 }
