@@ -118,7 +118,7 @@ test("a role is assigned to an account that already exists", async () => {
     true,
   );
   expect(created.ok).toBe(true);
-  expect((await createBinding("role-test", ["viewer"])).ok).toBe(true);
+  expect((await createBinding("role-test", [{ role: "viewer" }])).ok).toBe(true);
   try {
     draw(<IAM section="assignments" />);
     await screen.findByRole("button", { name: "Edit roles of role-test" });
@@ -133,6 +133,9 @@ test("a role is assigned to an account that already exists", async () => {
       drawer.getByRole("combobox", { name: "Add another role" }),
       { target: { value: "user" } },
     );
+    fireEvent.change(drawer.getAllByLabelText("Keys starting with")[1], {
+      target: { value: "docs/" },
+    });
     fireEvent.click(drawer.getByRole("button", { name: "Save roles" }));
     await waitFor(() =>
       expect(
@@ -146,10 +149,13 @@ test("a role is assigned to an account that already exists", async () => {
     const roles = listed.ok
       ? (listed.value.find((one) => one.id === "role-test")?.roles ?? [])
       : [];
-    expect([...roles].sort(), "the roles ordos now holds").toEqual([
-      "user",
-      "viewer",
+    expect(roles, "the roles ordos now holds").toEqual([
+      { role: "user", condition: { prefix: "docs/" } },
+      { role: "viewer" },
     ]);
+    expect(
+      (await screen.findByText("user (keys starting with docs/)")).tagName,
+    ).toBe("LI");
   } finally {
     await deleteAccount("users", "role-test");
   }

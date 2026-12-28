@@ -1,7 +1,6 @@
 package access
 
 import (
-	"encoding/base64"
 	"errors"
 	"strings"
 )
@@ -11,12 +10,12 @@ var ErrNoBinding = errors.New("IAM binding does not exist")
 // ServicePrincipalPrefix begins a service-account principal, e.g. "sa:ci-bot".
 const ServicePrincipalPrefix = "sa:"
 
-// Binding is a local or federated principal’s role assignment.
+// Binding is what a local or federated principal is assigned.
 type Binding struct {
-	ETag      string `json:"-"`
-	Principal string `json:"principal"`
-	Kind      string `json:"kind"`
-	Roles     []Role `json:"roles"`
+	ETag      string
+	Principal string
+	Kind      string
+	Roles     []Assignment
 }
 
 // Binding kinds, derived from the principal's prefix for display grouping.
@@ -26,13 +25,12 @@ const (
 	BindingFederation = "federation"
 )
 
-// bindingEncoding is unpadded base64url, matching the token encoding
-// convention used elsewhere for opaque identifiers.
-var bindingEncoding = base64.RawURLEncoding
-
-// BindingID returns the opaque binding identifier for a principal.
-func BindingID(principal string) string {
-	return bindingEncoding.EncodeToString([]byte(principal))
+// AccountPrincipal names a local account of the kind.
+func AccountPrincipal(kind, id string) string {
+	if kind == BindingService {
+		return ServicePrincipalPrefix + id
+	}
+	return id
 }
 
 // KindOfPrincipal derives a binding's display kind from its principal prefix.

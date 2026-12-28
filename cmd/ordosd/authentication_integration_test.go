@@ -13,8 +13,11 @@ import (
 type testOperatorAuthenticator struct{}
 
 func (testOperatorAuthenticator) Identify(_ context.Context, token, origin string) (access.Caller, error) {
+	if token == "limited-operator" {
+		return access.Caller{Roles: []access.Assignment{{Role: access.RoleOperator, Condition: access.Condition{Prefix: "docs/"}}}, Proof: access.ByServiceToken}, nil
+	}
 	if token != "test-operator" {
 		return access.Caller{}, api.Refuse(api.Forbidden, "invalid fixture credential")
 	}
-	return access.Caller{Roles: []access.Role{access.RoleOperator}, Proof: access.ByServiceToken, Origin: origin}, nil
+	return access.Caller{Roles: access.Everywhere(access.RoleOperator), Proof: access.ByServiceToken, Origin: origin}, nil
 }

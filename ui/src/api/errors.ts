@@ -2,6 +2,7 @@ import {
   currentLanguage,
   defineMessages,
 } from "../../../design-system/src/i18n";
+import { conditionLabel } from "./assignments";
 import type { ApiError } from "./http";
 import { formatWhen } from "../format";
 
@@ -70,6 +71,8 @@ const messages = defineMessages({
           ? `${author} changed the draft${at}.`
           : `The draft changed${at}.`;
     },
+    limitedTo: (limits: string[]) =>
+      `Your roles allow this operation only on ${limits.join(" or ")}.`,
     keptLocally: "Your edits are kept on this page.",
   },
   fr: {
@@ -84,11 +87,16 @@ const messages = defineMessages({
           ? `${author} a modifié le brouillon${at}.`
           : `Le brouillon a été modifié${at}.`;
     },
+    limitedTo: (limits) =>
+      `Vos rôles n'autorisent cette opération que pour les ${limits.join(" ou les ")}.`,
     keptLocally: "Vos modifications sont conservées sur cette page.",
   },
 });
 
 export function errorMessage(error: ApiError): string {
+  const limits = permissionLimits(error);
+  if (limits.length > 0)
+    return messages[currentLanguage()].limitedTo(limits);
   const message = categoryMessage(error);
   const problems = violations(error);
   if (problems.length === 0) return message;
@@ -100,6 +108,15 @@ export function categoryMessage(error: ApiError): string {
   return Object.hasOwn(codes[language], error.code)
     ? codes[language][error.code as keyof (typeof codes)["en"]]
     : messages[language].failed;
+}
+
+// What the caller's roles limit the refused permission to.
+function permissionLimits(error: ApiError): string[] {
+  return (error.details ?? [])
+    .flatMap((detail) =>
+      detail.type === "permission_limits" ? (detail.limits ?? []) : [],
+    )
+    .map(conditionLabel);
 }
 
 // Keep full paths: two jobs can have errors on fields with the same name.

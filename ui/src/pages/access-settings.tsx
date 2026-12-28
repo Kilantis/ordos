@@ -45,6 +45,7 @@ import type {
   RoleDescriptor,
   RoleSummary,
 } from "../api/api";
+import { assignmentLabel } from "../api/assignments";
 import { errorMessage } from "../api/errors";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { formatDateTime } from "../format";
@@ -61,6 +62,7 @@ import {
 } from "../../../design-system/src/components/Preview";
 import { PageActions, useTrail } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
+import { AssignmentList } from "../parts/role-assignments";
 import { ConfigurationSource } from "./configuration-source";
 import { useAllowed } from "../shell/permissions";
 import { Assignments } from "./iam-assignments";
@@ -330,7 +332,7 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
         <dt>{text.identifier}</dt>
         <dd>{account.id}</dd>
         <dt>{text.roles}</dt>
-        <dd>{account.roles.join(", ") || text.noRoles}</dd>
+        <dd>{account.roles.map(assignmentLabel).join(", ") || text.noRoles}</dd>
         <dt>{text.signIn}</dt>
         <dd>{kind === "users" ? text.password : text.ed25519Key}</dd>
         {kind === "serviceAccounts" && (
@@ -424,7 +426,7 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
                 <Table
                   mobileMetadata={(account) =>
                     account.roles.length
-                      ? text.rolesList(account.roles.join(", "))
+                      ? text.rolesList(account.roles.map(assignmentLabel).join(", "))
                       : text.noRoles
                   }
                   caption={table}
@@ -471,11 +473,7 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
                       width: "35%",
                       cell: (account) =>
                         account.roles.length ? (
-                          <ul className="ds-role-list">
-                            {account.roles.map((role) => (
-                              <li key={role}>{role}</li>
-                            ))}
-                          </ul>
+                          <AssignmentList roles={account.roles} />
                         ) : (
                           text.noRoles
                         ),
@@ -746,7 +744,7 @@ function AccountDrawer({
     >
       <div className="drawer__b">
         <p>
-          {text.rolesLine(account.roles.join(", ") || text.noRole)}{" "}
+          {text.rolesLine(account.roles.map(assignmentLabel).join(", ") || text.noRole)}{" "}
           <Link to="/iam/assignments">{text.manageRoles}</Link>
         </p>
         {can(kind === "users" ? "update-user" : "update-service-account") && (

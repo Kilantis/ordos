@@ -166,7 +166,7 @@ func whoAmI(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	if _, err := p.read(0); err != nil {
 		return err
 	}
-	var caller access.Caller
+	var caller api.Principal
 	if err := c.call(ctx, http.MethodGet, []string{"auth", "me"}, nil, nil, &caller); err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func logoutUser(ctx context.Context, c *client, out io.Writer, p *parser) error 
 		return fmt.Errorf("select a logged-in user profile")
 	}
 	if !*local {
-		var caller access.Caller
+		var caller api.Principal
 		if err := c.call(ctx, "GET", []string{"auth", "me"}, nil, nil, &caller); err != nil {
 			return err
 		}

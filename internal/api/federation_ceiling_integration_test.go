@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -19,10 +20,10 @@ type federationGrantBeforeUpdate struct {
 }
 
 func (s federationGrantBeforeUpdate) PutFederation(ctx context.Context, f access.Federation, caller access.Caller) error {
-	items := []access.Binding{{Principal: "fed:external:team:core", Roles: []access.Role{access.RoleOperator}}}
+	items := []access.Binding{{Principal: "fed:external:team:core", Roles: access.Everywhere(access.RoleOperator)}}
 	if err := s.EditBindingSet(ctx, access.BindingScope{Principal: items[0].Principal}, access.BindingEdit{
 		Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true},
-	}, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	}, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		return err
 	}
 	return s.Store.PutFederation(ctx, f, caller)
@@ -50,7 +51,7 @@ func TestFederationTrustChangeChecksGrantsAtCommit(t *testing.T) {
 		t.Fatalf("refused update changed trust: %+v, %v", found, err)
 	}
 	bindings, err := identities.ReadBindingSet(t.Context(), access.BindingScope{Principal: "fed:external:team:core"}, "", 1)
-	if err != nil || len(bindings.Items) != 1 || len(bindings.Items[0].Roles) != 1 || bindings.Items[0].Roles[0] != access.RoleOperator {
+	if err != nil || len(bindings.Items) != 1 || !slices.Equal(bindings.Items[0].Roles, access.Everywhere(access.RoleOperator)) {
 		t.Fatalf("concurrent administrator grant was lost: %+v, %v", bindings, err)
 	}
 }

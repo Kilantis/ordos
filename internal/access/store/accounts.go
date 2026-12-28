@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"unicode/utf8"
@@ -15,15 +14,15 @@ import (
 func (s *Store) GetIdentity(ctx context.Context, id, kind string) (access.Identity, error) {
 	var account access.Identity
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		var roles string
-		err := tx.QueryRowContext(ctx, "SELECT id,kind,name,enabled,roles,public_id FROM "+s.identities+" WHERE id=? AND kind=?", id, kind).Scan(&account.ID, &account.Kind, &account.Name, &account.Enabled, &roles, &account.PublicID)
+		err := tx.QueryRowContext(ctx, "SELECT id,kind,name,enabled,public_id FROM "+s.identities+" WHERE id=? AND kind=?", id, kind).Scan(&account.ID, &account.Kind, &account.Name, &account.Enabled, &account.PublicID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return access.ErrNoIdentity
 		}
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal([]byte(roles), &account.Roles)
+		account.Roles, err = s.assignmentsTx(ctx, tx, access.AccountPrincipal(account.Kind, account.ID))
+		return err
 	})
 	return account, err
 }
@@ -33,27 +32,16 @@ func (s *Store) UpdateIdentity(ctx context.Context, id, kind string, patch acces
 		return fmt.Errorf("%w: name must contain at most 200 characters", access.ErrInvalidIdentity)
 	}
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		var enabled bool
-		err := tx.QueryRowContext(ctx, "SELECT enabled FROM "+s.identities+" WHERE id=? AND kind=?", id, kind).Scan(&enabled)
-		if errors.Is(err, sql.ErrNoRows) {
-			return access.ErrNoIdentity
-		}
-		if err != nil {
-			return err
-		}
-		if enabled && patch.Enabled != nil && !*patch.Enabled && kind == "user" {
-			if err := s.keepAdministrator(ctx, tx, id); err != nil {
+		return s.keepAdministrator(ctx, tx, func() error {
+			result, err := tx.ExecContext(ctx, "UPDATE "+s.identities+" SET name=COALESCE(?,name),enabled=COALESCE(?,enabled) WHERE id=? AND kind=?", patch.Name, patch.Enabled, id, kind)
+			if err := requireRow(result, err); err != nil {
 				return err
 			}
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE "+s.identities+" SET name=COALESCE(?,name),enabled=COALESCE(?,enabled) WHERE id=? AND kind=?", patch.Name, patch.Enabled, id, kind)
-		if err != nil {
-			return err
-		}
-		if patch.Enabled != nil && !*patch.Enabled {
-			_, err = tx.ExecContext(ctx, "DELETE FROM "+s.sessions+" WHERE account_id=?", id)
-		}
-		return err
+			if patch.Enabled == nil || *patch.Enabled {
+				return nil
+			}
+			return s.revokeSessionsTx(ctx, tx, id)
+		})
 	})
 }
 
@@ -81,15 +69,15 @@ func (s *Store) GetServiceAccountByPublicID(ctx context.Context, publicID string
 		return account, access.ErrNoIdentity
 	}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		var roles string
-		err := tx.QueryRowContext(ctx, "SELECT id,kind,name,enabled,roles,public_id FROM "+s.identities+" WHERE public_id=? AND kind='service'", publicID).Scan(&account.ID, &account.Kind, &account.Name, &account.Enabled, &roles, &account.PublicID)
+		err := tx.QueryRowContext(ctx, "SELECT id,kind,name,enabled,public_id FROM "+s.identities+" WHERE public_id=? AND kind='service'", publicID).Scan(&account.ID, &account.Kind, &account.Name, &account.Enabled, &account.PublicID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return access.ErrNoIdentity
 		}
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal([]byte(roles), &account.Roles)
+		account.Roles, err = s.assignmentsTx(ctx, tx, access.AccountPrincipal(account.Kind, account.ID))
+		return err
 	})
 	return account, err
 }

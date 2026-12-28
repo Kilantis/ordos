@@ -3,9 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -14,27 +12,32 @@ import (
 
 // ResetPassword preserves roles and revokes all user sessions.
 func (s *Store) ResetPassword(ctx context.Context, user, password string) error {
-	if len(password) < 12 || len(password) > 72 {
-		return fmt.Errorf("%w: password must contain 12 to 72 bytes", access.ErrInvalidIdentity)
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := hashPassword(password)
 	if err != nil {
 		return err
 	}
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE "+s.identities+" SET password=? WHERE id=? AND kind='user'", hash, user)
-		if err := requireRow(result, err); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM "+s.sessions+" WHERE account_id=?", user)
-		return err
+		return s.setPasswordTx(ctx, tx, user, hash)
 	})
+}
+
+func (s *Store) setPasswordTx(ctx context.Context, tx *sql.Tx, user string, hash []byte) error {
+	result, err := tx.ExecContext(ctx, "UPDATE "+s.identities+" SET password=? WHERE id=? AND kind='user'", hash, user)
+	if err := requireRow(result, err); err != nil {
+		return err
+	}
+	return s.revokeSessionsTx(ctx, tx, user)
+}
+
+func (s *Store) revokeSessionsTx(ctx context.Context, tx *sql.Tx, account string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM "+s.sessions+" WHERE account_id=?", account)
+	return err
 }
 
 // ChangeOwnPassword verifies the current password and revokes all sessions.
 func (s *Store) ChangeOwnPassword(ctx context.Context, user, current, next string, now time.Time) error {
-	if len(next) < 12 || len(next) > 72 {
-		return fmt.Errorf("%w: password must contain 12 to 72 bytes", access.ErrInvalidIdentity)
+	if err := checkPassword(next); err != nil {
+		return err
 	}
 	if err := s.logins.acquire(now); err != nil {
 		return err
@@ -70,24 +73,34 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, user, current, next strin
 		if changed != 1 {
 			return access.ErrCredentials
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM "+s.sessions+" WHERE account_id=?", user)
-		return err
+		return s.revokeSessionsTx(ctx, tx, user)
 	})
 }
 
 // RecoverAdministrator is available only to local installation commands.
 // Unlike password reset, it can recreate a deleted user and restore its role.
 func (s *Store) RecoverAdministrator(ctx context.Context, user, password string) error {
-	identity := access.Identity{ID: user, Kind: "user", Roles: []access.Role{access.RoleOperator}}
-	err := s.SaveIdentity(ctx, identity, password, true)
-	if errors.Is(err, access.ErrIdentityExists) {
-		if err := s.SaveIdentity(ctx, identity, password, false); err != nil {
+	if err := access.CheckIdentityID(user); err != nil {
+		return err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	return s.database.Write(ctx, func(tx *sql.Tx) error {
+		err := s.createIdentityTx(ctx, tx, access.Identity{ID: user, Kind: "user", Enabled: true}, hash)
+		if errors.Is(err, access.ErrIdentityExists) {
+			if _, err := tx.ExecContext(ctx, "UPDATE "+s.identities+" SET enabled=1 WHERE id=? AND kind='user'", user); err != nil {
+				return err
+			}
+			err = s.setPasswordTx(ctx, tx, user, hash)
+		}
+		if err != nil {
 			return err
 		}
-		enabled := true
-		return s.UpdateIdentity(ctx, user, "user", access.IdentityPatch{Enabled: &enabled})
-	}
-	return err
+		_, err = s.addAssignmentTx(ctx, tx, user, access.Assignment{Role: access.RoleOperator}, user)
+		return err
+	})
 }
 
 func (s *Store) HasAdministrator(ctx context.Context) (bool, error) {
@@ -100,28 +113,20 @@ func (s *Store) HasAdministrator(ctx context.Context) (bool, error) {
 	return found, err
 }
 
+// An administrator is an enabled user who may change bindings.
 func (s *Store) hasAdministratorTx(ctx context.Context, tx *sql.Tx) (bool, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT roles FROM "+s.identities+" WHERE kind='user' AND enabled=1")
+	bindings, err := s.bindingsTx(ctx, tx, "principal IN (SELECT id FROM "+s.identities+" WHERE kind='user' AND enabled=1)")
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
-			return false, err
-		}
-		var roles []access.Role
-		if err := json.Unmarshal([]byte(data), &roles); err != nil {
-			return false, err
-		}
-		manages, err := s.canManageIdentitiesTx(ctx, tx, roles)
+	for _, binding := range bindings {
+		grants, err := s.resolveGrantsTx(ctx, tx, binding.Roles)
 		if err != nil {
 			return false, err
 		}
-		if manages {
+		if (access.Caller{Grants: grants}).Holds(access.IAMBindingsUpdate) {
 			return true, nil
 		}
 	}
-	return false, rows.Err()
+	return false, nil
 }

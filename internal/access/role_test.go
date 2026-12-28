@@ -1,6 +1,7 @@
 package access_test
 
 import (
+	"slices"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -87,20 +88,14 @@ func TestRole_UnknownRoleGrantsNothing(t *testing.T) {
 	}
 }
 
-func TestRole_GrantsReturnsOrderedUnion(t *testing.T) {
-	// Permission displays and ceiling checks use this deterministic union.
-	grants := access.Grants([]access.Role{access.RoleViewer, access.RoleUser})
-	want := access.RoleUser.Permissions()
-	if len(grants) != len(want) {
-		t.Fatalf("viewer and user union = %v, want user permissions %v", grants, want)
+func TestCaller_PermissionsReturnsOrderedUnion(t *testing.T) {
+	caller := access.Caller{Roles: access.Everywhere(access.RoleViewer, access.RoleUser)}
+	want := slices.DeleteFunc(access.Permissions(), func(p access.Permission) bool { return !access.RoleUser.Holds(p) })
+	if held := caller.Permissions(); !slices.Equal(held, want) {
+		t.Fatalf("viewer and user union = %v, want the user's permissions in catalog order %v", held, want)
 	}
-	for index := range grants {
-		if grants[index] != want[index] {
-			t.Fatalf("permission union = %v, want declaration order %v without duplicates", grants, want)
-		}
-	}
-	if none := access.Grants(nil); len(none) != 0 {
-		t.Errorf("Grants(nil) = %v, want none", none)
+	if none := (access.Caller{}).Permissions(); len(none) != 0 {
+		t.Errorf("permissions without a role = %v, want none", none)
 	}
 }
 

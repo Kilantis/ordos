@@ -78,6 +78,7 @@ func TestHookIdentityAuthenticatesBeforeRecording(t *testing.T) {
 	}{
 		{"allowed", "", http.StatusForbidden},
 		{"allowed", "invalid", http.StatusForbidden},
+		{"allowed", "limited-operator", http.StatusForbidden},
 		{"denied", "test-operator", http.StatusForbidden},
 		{"allowed", "test-operator", http.StatusAccepted},
 	} {

@@ -311,6 +311,101 @@ func TestEachPermissionOpensItsRoutesOnly(t *testing.T) {
 	}
 }
 
+func TestConditionsBoundRequests(t *testing.T) {
+	f := newCorpusAPI(t)
+	for _, key := range []string{"docs/a", "notes"} {
+		f.want(http.StatusCreated, "PUT", "memories/"+key64(key), documentBody("text"), createOnly)
+		f.want(http.StatusCreated, "PUT", "knowledge/"+key64(key), copyBody(key, "text"), createOnly)
+		f.want(http.StatusCreated, "PUT", "files/"+key64(key), "text", createOnly)
+		for _, element := range []string{"ticket/one", "issue/one"} {
+			f.want(http.StatusCreated, "PUT", "contexts/"+element+"/memories/"+key64(key), documentBody("text"), createOnly)
+			f.want(http.StatusCreated, "PUT", "contexts/"+element+"/files/"+key64(key), "text", createOnly)
+		}
+	}
+	docs, notes := key64("docs/a"), key64("notes")
+	type request struct{ method, path, body string }
+	for _, test := range []struct {
+		name             string
+		condition        access.Condition
+		allowed, refused []request
+	}{
+		{"prefix", access.Condition{Prefix: "docs/"}, []request{
+			{"GET", "memories?prefix=docs/", ""},
+			{"GET", "memories/" + docs, ""},
+			{"GET", "memories/" + docs + "/revisions", ""},
+			{"POST", "memories:search", `{"query":"text","prefix":"docs/"}`},
+			{"PUT", "knowledge/" + docs, copyBody("docs/a", "text")},
+			{"GET", "knowledge/" + docs + "/files", ""},
+			{"GET", "files?prefix=docs/a", ""},
+			{"PUT", "files/" + docs, "text"},
+			{"POST", "files/" + docs + ":rename", `{"key":"docs/b"}`},
+			{"GET", "contexts/ticket/one/memories?prefix=docs/", ""},
+			{"GET", "contexts/issue/one/files/" + docs, ""},
+			{"POST", "contexts:search", `{"query":"text","prefix":"docs/"}`},
+			{"DELETE", "memories/" + docs, ""},
+		}, []request{
+			{"GET", "memories", ""},
+			{"GET", "memories?prefix=doc", ""},
+			{"GET", "memories/" + notes, ""},
+			{"PUT", "memories/" + notes, documentBody("text")},
+			{"DELETE", "memories/" + notes, ""},
+			{"POST", "memories/" + notes + ":exclude", ""},
+			{"POST", "memories:search", `{"query":"text"}`},
+			{"GET", "knowledge/" + notes + "/files", ""},
+			{"GET", "files", ""},
+			{"GET", "files/" + notes, ""},
+			{"POST", "files/" + key64("docs/b") + ":rename", `{"key":"notes-b"}`},
+			{"POST", "files/" + notes + ":rename", `{"key":"docs/notes"}`},
+			{"GET", "contexts/ticket/one/memories", ""},
+			{"POST", "contexts:search", `{"query":"text"}`},
+			{"GET", "contexts", ""},
+			{"GET", "searchIndex", ""},
+			{"GET", "runs", ""},
+		}},
+		{"both limits", access.Condition{Prefix: "docs/", ElementType: "ticket"}, []request{
+			{"GET", "contexts/ticket/one/files/" + docs, ""},
+			{"POST", "contexts:search", `{"query":"text","prefix":"docs/","elementType":"ticket"}`},
+		}, []request{
+			{"GET", "contexts/ticket/one/files/" + notes, ""},
+			{"GET", "contexts/issue/one/memories/" + docs, ""},
+			{"GET", "contexts?elementType=ticket", ""},
+			{"POST", "contexts:search", `{"query":"text","elementType":"ticket"}`},
+			{"POST", "contexts:search", `{"query":"text","prefix":"docs/"}`},
+		}},
+		{"element type", access.Condition{ElementType: "ticket"}, []request{
+			{"GET", "contexts?elementType=ticket", ""},
+			{"GET", "contexts/ticket/one/memories", ""},
+			{"GET", "contexts/ticket/one/files/" + notes, ""},
+			{"POST", "contexts:search", `{"query":"text","elementType":"ticket"}`},
+		}, []request{
+			{"GET", "contexts", ""},
+			{"GET", "contexts?elementType=issue", ""},
+			{"GET", "contexts/issue/one/memories", ""},
+			{"PUT", "contexts/issue/one/files/" + notes, "text"},
+			{"POST", "contexts:search", `{"query":"text"}`},
+			{"GET", "memories", ""},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f.T, f.project.condition = t, test.condition
+			for _, r := range test.allowed {
+				if got := f.call(r.method, r.path, r.body, anyVersion); got.status >= 300 {
+					t.Errorf("%s %s: %d %v", r.method, r.path, got.status, got.body)
+				}
+			}
+			for _, r := range test.refused {
+				if got := f.call(r.method, r.path, r.body, anyVersion); got.status != http.StatusForbidden || got.body["errorCode"] != "INSUFFICIENT_PERMISSION" {
+					t.Errorf("%s %s: %d %v, want a refusal", r.method, r.path, got.status, got.body)
+				}
+			}
+		})
+	}
+	limited := f.want(http.StatusForbidden, "GET", "contexts", "")
+	if got, want := fmt.Sprint(limited.body["details"]), "[map[limits:[map[elementType:ticket]] type:permission_limits]]"; got != want {
+		t.Errorf("refusal details = %s, want %s", got, want)
+	}
+}
+
 func TestJobSeesItsElementsMemory(t *testing.T) {
 	f := newCorpusAPI(t)
 	f.granted.Write.Memory = true

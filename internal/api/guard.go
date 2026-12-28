@@ -106,9 +106,10 @@ func operatorGuard(o Options) func(huma.Context, func(huma.Context)) {
 			deny(ctx, o.Log, translateError(ctx.Context(), o.Log, "authenticate caller", err))
 			return
 		}
-		// Resolve roles on each request so permission changes apply immediately.
-		if o.Roles != nil {
-			caller.Permissions, err = o.Roles.ResolvePermissions(ctx.Context(), caller.Roles)
+		// Some authenticators supply only assignments. Keep grants already
+		// resolved in the same transaction as the caller's assignments.
+		if caller.Grants == nil && o.Roles != nil {
+			caller.Grants, err = o.Roles.ResolveGrants(ctx.Context(), caller.Roles)
 			if err != nil {
 				deny(ctx, o.Log, translateError(ctx.Context(), o.Log, "resolve caller permissions", err))
 				return

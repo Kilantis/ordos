@@ -16,7 +16,7 @@ type Roles interface {
 	GetRole(ctx context.Context, name string) (access.RoleDescriptor, error)
 	PutRole(ctx context.Context, role access.CustomRole, allowMissing bool) error
 	DeleteRole(ctx context.Context, name string) error
-	ResolvePermissions(ctx context.Context, roles []access.Role) ([]access.Permission, error)
+	ResolveGrants(ctx context.Context, assignments []access.Assignment) ([]access.Grant, error)
 }
 
 type roleNameInput struct {
@@ -32,8 +32,9 @@ type putRoleInput struct {
 
 // RoleSummary names a role without its permissions.
 type RoleSummary struct {
-	Name    string `json:"name"`
-	Builtin bool   `json:"builtin"`
+	Name       string                  `json:"name"`
+	Builtin    bool                    `json:"builtin"`
+	Conditions []access.ConditionField `json:"conditions" doc:"What an assignment of the role can be limited to."`
 }
 
 type roleListOutput struct{ Body []RoleSummary }
@@ -43,7 +44,7 @@ type permissionListOutput struct{ Body []access.PermissionDescriptor }
 func (s *Server) mountRoles(group huma.API) {
 	mount(group, access.IAMRolesList, huma.Operation{
 		OperationID: "list-roles", Summary: "List role names",
-		Description: "Names the builtin and custom roles without their permissions; read one role for its permissions.",
+		Description: "Names the builtin and custom roles, with what can limit their assignments; read one role for its permissions.",
 		Method:      http.MethodGet, Path: "/iam/roles", Errors: refusals,
 	}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
 		items, err := s.opts.Roles.ListRoles(ctx)
@@ -52,7 +53,7 @@ func (s *Server) mountRoles(group huma.API) {
 		}
 		summaries := make([]RoleSummary, 0, len(items))
 		for _, item := range items {
-			summaries = append(summaries, RoleSummary{Name: item.Name, Builtin: item.Builtin})
+			summaries = append(summaries, RoleSummary{Name: item.Name, Builtin: item.Builtin, Conditions: access.LimitedBy(item.Permissions)})
 		}
 		return &roleListOutput{Body: summaries}, nil
 	})
@@ -66,7 +67,7 @@ func (s *Server) mountRoles(group huma.API) {
 		Method:      http.MethodPut, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals,
 	}, func(ctx context.Context, in *putRoleInput) (*struct{}, error) {
 		caller, _ := CallerOf(ctx)
-		if err := access.CheckCeiling(caller, in.Body.Permissions); err != nil {
+		if err := access.CheckCeiling(caller, in.Body.Permissions, access.Condition{}); err != nil {
 			return nil, s.rolesError(ctx, err)
 		}
 		err := s.opts.Roles.PutRole(ctx, access.CustomRole{Name: in.Name, Permissions: in.Body.Permissions}, in.AllowMissing)
@@ -189,7 +190,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 		if description == "" {
 			description = humanizeVerb(verb) + " " + strings.NewReplacer("-", " ", ".", " ").Replace(resource) + "."
 		}
-		out = append(out, access.PermissionDescriptor{Name: permission, Resource: resource, Verb: verb, Description: description})
+		out = append(out, access.PermissionDescriptor{Name: permission, Resource: resource, Verb: verb, Description: description, Conditions: permission.ConditionFields()})
 	}
 	return out
 }

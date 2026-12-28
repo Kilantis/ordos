@@ -29,12 +29,12 @@ type elementCallers struct{}
 func (elementCallers) Identify(_ context.Context, token, origin string) (access.Caller, error) {
 	switch token {
 	case "test-operator":
-		return access.Caller{ID: "operator", Roles: []access.Role{access.RoleOperator}, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{ID: "operator", Roles: access.Everywhere(access.RoleOperator), Proof: access.ByServiceToken, Origin: origin}, nil
 	case "test-viewer":
-		return access.Caller{ID: "viewer", Roles: []access.Role{access.RoleViewer}, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{ID: "viewer", Roles: access.Everywhere(access.RoleViewer), Proof: access.ByServiceToken, Origin: origin}, nil
 	case "test-approver":
 		granted := append(access.RoleViewer.Permissions(), access.ElementsEntriesApprove)
-		return access.Caller{ID: "lea", Permissions: granted, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{ID: "lea", Grants: []access.Grant{{Permissions: granted}}, Proof: access.ByServiceToken, Origin: origin}, nil
 	}
 	return access.Caller{}, api.Refuse(api.Forbidden, "invalid fixture credential")
 }

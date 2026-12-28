@@ -158,9 +158,11 @@ var commands = []command{
 	{name: "permission list", summary: "List the permission catalog.", usage: "ordos permission list", call: listPermissions},
 
 	{name: "iam-binding list", summary: "List IAM bindings.", usage: "ordos iam-binding list [--principal-prefix <p>] [--role <r>] [--after <id>] [--limit <n>]", call: listIAMBindings},
-	{name: "iam-binding create", summary: "Create an IAM binding for a principal with no existing binding.", usage: "ordos iam-binding create --principal <p> --role <r> (repeatable)", call: createIAMBinding},
+	{name: "iam-binding create", summary: "Create an IAM binding for a principal with no existing binding.", usage: "ordos iam-binding create --principal <p> --role <r> (repeatable) [--prefix <p>] [--element-type <t>]", call: createIAMBinding},
+	{name: "iam-binding add", summary: "Assign roles to a principal, everywhere or limited to a prefix or an element type.", usage: "ordos iam-binding add <principal> --role <r> (repeatable) [--prefix <p>] [--element-type <t>]", call: addIAMRoles},
+	{name: "iam-binding remove", summary: "Withdraw roles from a principal, naming the limits they were assigned with.", usage: "ordos iam-binding remove <principal> --role <r> (repeatable) [--prefix <p>] [--element-type <t>]", call: removeIAMRoles},
 	{name: "iam-binding show", summary: "Show one IAM binding.", usage: "ordos iam-binding show <principal>", call: showIAMBinding},
-	{name: "iam-binding update", summary: "Replace an IAM binding's roles.", usage: "ordos iam-binding update <principal> --etag <etag> --role <r> (repeatable)", call: updateIAMBinding},
+	{name: "iam-binding update", summary: "Replace an IAM binding's roles.", usage: "ordos iam-binding update <principal> --etag <etag> --role <r> (repeatable) [--prefix <p>] [--element-type <t>]", call: updateIAMBinding},
 	{name: "iam-binding delete", summary: "Delete an IAM binding.", usage: "ordos iam-binding delete <principal>", call: deleteIAMBinding},
 
 	{name: "federation list", summary: "List incoming federations.", usage: "ordos federation list [--after <id>] [--limit <n>]", call: listFederations},

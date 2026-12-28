@@ -1,0 +1,6 @@
+.ds-role-select .ds-role-list .role-row { display:grid; grid-template-columns:minmax(0, 1fr); gap:4px; }
+.ds-role-select .ds-role-list .role-row--limited { padding-bottom:12px; }
+.role-row__head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.role-row__limits { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:12px; padding-right:4px; }
+.role-row__limits > * { margin:0; min-width:0; }
+.role-assignments__n { margin:0; font-size:var(--text-xs); color:var(--tx-3); line-height:var(--leading-ui); }

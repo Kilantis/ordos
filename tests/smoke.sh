@@ -738,7 +738,7 @@ authenticateOperator() {
 	curl --fail -sS --connect-timeout 5 --max-time 30 -X POST -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
 		-H 'Content-Type: application/json' -d '{}' "http://$listen/api/v1/iam/serviceAccounts/smoke" >/dev/null
 	curl --fail -sS --connect-timeout 5 --max-time 30 -X PUT -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
-		-H 'Content-Type: application/json' -H 'If-None-Match: *' -d '{"roles":["operator"]}' "http://$listen/api/v1/iam/bindings/principals/sa:smoke?allowMissing=true" >/dev/null
+		-H 'Content-Type: application/json' -H 'If-None-Match: *' -d '{"roles":[{"role":"operator"}]}' "http://$listen/api/v1/iam/bindings/principals/sa:smoke?allowMissing=true" >/dev/null
 	(umask 077; curl --fail -sS --connect-timeout 5 --max-time 30 -X POST -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
 		-H 'Content-Type: application/json' -d '{"mode":"generate"}' "http://$listen/api/v1/iam/serviceAccounts/smoke/keys" | jq -e '.credentials' >"$work/operator.json")
 	curl --fail -sS --connect-timeout 5 --max-time 30 -X POST -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \

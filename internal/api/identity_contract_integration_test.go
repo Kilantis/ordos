@@ -92,9 +92,7 @@ func TestServiceAccountContractAndNameFilter(t *testing.T) {
 
 func TestServiceAccountJWKSPublishesAllKeys(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "builder", Kind: "service", Roles: []access.Role{}}, "", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, identities, access.Identity{ID: "builder", Kind: "service", Roles: access.Everywhere()}, "")
 	_, public, err := access.GenerateServiceCredentials("builder", "initial")
 	if err != nil {
 		t.Fatal(err)
@@ -139,8 +137,8 @@ func TestFederationTrustChangeChecksExistingGrants(t *testing.T) {
 	if err := identities.CreateFederation(t.Context(), f); err != nil {
 		t.Fatal(err)
 	}
-	items := []access.Binding{{Principal: "fed:external:team:core", Roles: []access.Role{access.RoleOperator}}}
-	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: "fed:external:team:core"}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	items := []access.Binding{{Principal: "fed:external:team:core", Roles: access.Everywhere(access.RoleOperator)}}
+	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: "fed:external:team:core"}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatal(err)
 	}
 	server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, roles: []access.Role{"federation-manager"}}, func(o *api.Options) { o.Federations = identities; o.IAMBindings = identities })

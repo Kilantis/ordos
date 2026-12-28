@@ -293,13 +293,13 @@ def setup_ordos(ordos, board_ca):
         **({"caBundle": board_ca} if board_ca else {}), "attributes": [{"name": "issuer", "value": "{{iss}}"}],
         "subject": {"value": "{{sub}}"}, "enabled": True,
     })
-    bind(ordos, f"fed:board:issuer:{BOARD}", ["board-hook"])
+    bind(ordos, f"fed:board:issuer:{BOARD}", [{"role": "board-hook"}])
     # The setup's own service account, for the CLI.
     credentials = STATE / "ordos-credentials.json"
     if ordos.call("GET", "/iam/serviceAccounts/factory-setup", allow=(404,)) is None:
         ordos.call("POST", "/iam/serviceAccounts/factory-setup", {"name": "Factory setup"})
         credentials.unlink(missing_ok=True)
-    bind(ordos, "sa:factory-setup", ["operator"])
+    bind(ordos, "sa:factory-setup", [{"role": "operator"}])
     if not credentials.exists():
         created = ordos.call("POST", "/iam/serviceAccounts/factory-setup/keys", {"mode": "generate"})
         write_private(credentials, json.dumps(created["credentials"]))

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/hooks"
 )
@@ -46,8 +47,11 @@ func (s *server) receive(w http.ResponseWriter, r *http.Request) {
 				writeRefusal(w, err)
 				return
 			}
-			for _, role := range caller.Roles {
-				roles = append(roles, string(role))
+			// A role held under a condition does not cover a hook.
+			for _, assignment := range caller.Roles {
+				if assignment.Condition == (access.Condition{}) {
+					roles = append(roles, string(assignment.Role))
+				}
 			}
 			break
 		}

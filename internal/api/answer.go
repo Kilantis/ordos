@@ -54,8 +54,11 @@ func translateError(ctx context.Context, log *slog.Logger, operation string, err
 func translateAccessError(err error) *Failure {
 	var refused *access.Refusal
 	if errors.As(err, &refused) {
-		return Refuse(InsufficientPermission, refused.Error(),
-			WithArgs(Args{"permission": refused.Want.String()}))
+		options := []Option{WithArgs(Args{"permission": refused.Want.String()})}
+		if len(refused.Limits) > 0 {
+			options = append(options, WithDetail(Detail{Type: OfPermissionLimits, Limits: refused.Limits}))
+		}
+		return Refuse(InsufficientPermission, refused.Error(), options...)
 	}
 	switch {
 	case errors.Is(err, access.ErrForeignOrigin),

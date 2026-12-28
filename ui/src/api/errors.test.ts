@@ -62,6 +62,23 @@ test("authorization and client failures have distinct messages without raw diagn
     }),
   ).toBe("Your account does not have permission for this operation.");
   expect(
+    errorMessage({
+      code: "INSUFFICIENT_PERMISSION",
+      message: "private diagnostic",
+      details: [
+        {
+          type: "permission_limits",
+          limits: [
+            { prefix: "docs/" },
+            { prefix: "plans/", elementType: "intent" },
+          ],
+        },
+      ],
+    }),
+  ).toBe(
+    "Your roles allow this operation only on keys starting with docs/ or keys starting with plans/ and elements of type intent.",
+  );
+  expect(
     errorMessage({ code: "CLIENT_ERROR", message: "private diagnostic" }),
   ).toBe("The interface could not load this data.");
 });

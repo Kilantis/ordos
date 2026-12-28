@@ -64,22 +64,20 @@ No version has been released yet.
 - Definitions migrations 0002 to 0004 changed so that they keep working with
   SQLite 3.54. A database created before this change refuses to start; delete
   it and start again.
-- `GET /iam/roles` now requires `iam.roles.list` and returns only `name` and
-  `builtin` for each role. To read permissions, use `GET /iam/roles/{name}`
+- Role assignments are objects: `{"role": "user"}`, with an optional
+  `condition`. The routes under `/iam/bindings`, accounts and `GET /auth/me`
+  use this form. Removing an assignment the principal does not hold answers 404.
+- `GET /iam/roles` requires `iam.roles.list` and returns `name`, `builtin` and
+  `conditions` for each role. To read permissions, use `GET /iam/roles/{name}`
   with `iam.roles.get`. All built-in roles have both permissions.
-- On upgrade, custom roles with `iam.bindings.update` gain `iam.roles.list`.
-  Those with `iam.roles.update` or `iam.roles.delete` gain both read permissions.
-  Grant other custom roles the read permissions they need.
 - The interface uses the API contract to show the pages and actions available
   to the signed-in user. Opening a restricted page directly shows an access
   denied message.
-- Review custom roles before upgrading. A role that could only revoke a
-  principal's assignments can now grant roles and replace all assignments
-  with `iam.bindings.update`, subject to the caller's grant limits.
+- `iam.bindings.update` covers granting roles and replacing all assignments,
+  subject to the caller's grant limits.
 - Operations on the same data share one permission. Reading a resource covers
   its metadata, export, files and revisions, and changing a draft covers every
-  change to it. Custom roles holding a merged permission hold the permission
-  that now covers its routes:
+  change to it:
   - `definitions.workflows.*` and `definitions.triggers.*` become
     `definitions.get`; `definitions.drafts.validate` and
     `definitions.drafts.presence.update` become `definitions.drafts.update`;
@@ -100,6 +98,8 @@ No version has been released yet.
 
 ### Added
 
+- A role assignment can be limited to the keys starting with a prefix or to one
+  type of element, for memory, knowledge and files.
 - A knowledge entry can have files.
 - A run's page shows its inputs and outputs.
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,

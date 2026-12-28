@@ -134,7 +134,7 @@ type draftEditor struct{ testOperatorAuthenticator }
 
 func (e draftEditor) Identify(ctx context.Context, token, origin string) (access.Caller, error) {
 	if token == "draft-editor" {
-		return access.Caller{Permissions: []access.Permission{access.DefinitionsDraftsCreate, access.DefinitionsDraftsGet, access.DefinitionsDraftsUpdate}, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{Grants: []access.Grant{{Permissions: []access.Permission{access.DefinitionsDraftsCreate, access.DefinitionsDraftsGet, access.DefinitionsDraftsUpdate}}}, Proof: access.ByServiceToken, Origin: origin}, nil
 	}
 	return e.testOperatorAuthenticator.Identify(ctx, token, origin)
 }

@@ -210,3 +210,27 @@ func TestShowRefusal_FieldViolationsEscapeTerminalControls(t *testing.T) {
 		t.Fatalf("unsafe field diagnostic: %q", got)
 	}
 }
+
+func TestIAMBindingCommands(t *testing.T) {
+	for _, change := range []string{"add", "remove"} {
+		r, _, err := callOrdos(t, nil, "iam-binding", change, "alice", "--role", "viewer", "--prefix", "docs/", "--element-type", "intent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"` + change + `":[{"role":"viewer","condition":{"prefix":"docs/","elementType":"intent"}}]}`
+		if len(r.requests) != 1 || r.requests[0].Method != "PATCH" || strings.TrimSpace(r.bodies[0]) != want {
+			t.Errorf("%s: %v", change, r.bodies)
+		}
+	}
+	for _, args := range [][]string{
+		{"create", "--principal", "alice"},
+		{"update", "alice", "--etag", "v1"},
+		{"add", "alice", "--role", "operator", "--prefix="},
+		{"remove", "alice", "--role", "user", "--element-type="},
+	} {
+		r, _, err := callOrdos(t, nil, append([]string{"iam-binding"}, args...)...)
+		if err == nil || len(r.requests) > 0 {
+			t.Errorf("%v sent %v, error %v", args, r.bodies, err)
+		}
+	}
+}

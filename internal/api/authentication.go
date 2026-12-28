@@ -101,6 +101,16 @@ type setPasswordInput struct {
 	}
 }
 
+// Principal is who a request comes from.
+type Principal struct {
+	ID          string              `json:"id,omitempty"`
+	Session     string              `json:"session,omitempty"`
+	Roles       []access.Assignment `json:"roles"`
+	Permissions []access.Permission `json:"permissions" doc:"What the roles grant, everywhere or under their condition."`
+	Proof       access.Proof        `json:"proof"`
+	CSRF        string              `json:"csrf,omitempty"`
+}
+
 type identityIDInput struct {
 	ID string `path:"id"`
 }
@@ -155,15 +165,11 @@ func (s *Server) mountAuthentication() {
 	group := huma.NewGroup(s.api, userRoutes)
 	group.UseMiddleware(operatorGuard(s.opts))
 	group.UseSimpleModifier(s.operatorSecurity)
-	mountAuthenticated(group, huma.Operation{OperationID: "current-identity", Method: http.MethodGet, Path: "/auth/me", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*struct{ Body access.Caller }, error) {
+	mountAuthenticated(group, huma.Operation{OperationID: "current-identity", Method: http.MethodGet, Path: "/auth/me", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*struct{ Body Principal }, error) {
 		caller, _ := CallerOf(ctx)
-		// Permissions is already resolved fresh (builtin union custom role
-		// grants) by operatorGuard whenever Options.Roles is wired; fall back
-		// to builtin-only grants otherwise so this route stays useful without it.
-		if caller.Permissions == nil {
-			caller.Permissions = access.Grants(caller.Roles)
-		}
-		return &struct{ Body access.Caller }{caller}, nil
+		return &struct{ Body Principal }{Principal{
+			ID: caller.ID, Session: caller.Session, Roles: caller.Roles, Permissions: caller.Permissions(), Proof: caller.Proof, CSRF: caller.CSRF,
+		}}, nil
 	})
 	if s.opts.Roles != nil {
 		s.mountRoles(group)
@@ -222,11 +228,11 @@ func (s *Server) mountAuthentication() {
 		createOp := huma.Operation{OperationID: "create-" + resource, Method: http.MethodPost, Path: path + "/{id}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals}
 		if kind == "service" {
 			mount(group, createByKind[kind], createOp, func(ctx context.Context, in *serviceIdentityInput) (*struct{}, error) {
-				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled, Roles: []access.Role{}}, ""))
+				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled}, ""))
 			})
 		} else {
 			mount(group, createByKind[kind], createOp, func(ctx context.Context, in *identityInput) (*struct{}, error) {
-				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled, Roles: []access.Role{}}, in.Body.Password))
+				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled}, in.Body.Password))
 			})
 		}
 		mount(group, updateByKind[kind], huma.Operation{OperationID: "update-" + resource, Method: http.MethodPatch, Path: path + "/{id}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals}, func(ctx context.Context, in *identityPatchInput) (*struct{}, error) {

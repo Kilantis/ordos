@@ -108,10 +108,9 @@ local access to configuration, secrets and SQLite. Stop the server, set the
 recovery password as `initial-password`, then run
 `ordosd recover-admin USER --config FILE` from the installation's working directory.
 It creates or restores a user with the operator role and revokes their sessions.
-The identity API refuses deletion or demotion of the last human who can restore
-administrative access: create or update users, or create or update IAM bindings.
-Service accounts and permissions limited to deletion or session revocation do
-not satisfy this requirement.
+The last enabled user with `iam.bindings.update` cannot be deleted, disabled
+or stripped of that permission. An unrestricted custom role can provide it.
+Service accounts and federated identities do not count.
 
 Service accounts have the same roles as users and authenticate with Ed25519
 keys. A signed assertion proves possession for one token exchange; its audience
@@ -133,8 +132,10 @@ access tokens automatically. See [operations](operations.md).
 
 ### Roles and permissions
 
-Permissions are project-wide. They do not isolate individual workflows or
-elements, and multiple roles grant the union of their permissions.
+A role is a list of permissions. An assignment gives a role to a principal,
+everywhere or [within a limit](#limit-a-role). Several assignments grant the
+union of what each one gives. Workflows and their runs cannot be isolated from
+one another: a limit only applies to memory, knowledge and files.
 
 | Role | Authority |
 |---|---|
@@ -192,7 +193,7 @@ wildcard.
 | `secrets.update`, `secrets.delete`, `secrets.use` | Secret value replacement/deletion, and references in executable definitions. |
 | `signingKeys.list`, `workloadKeys.list` | Signing-key and workload-identity-key metadata, in their separate namespaces. |
 | `signingKeys.rotate/delete`, `workloadKeys.rotate/delete` | Hot rotation and retirement of signing keys and workload identity keys. |
-| `iam.roles.list` | List role names and whether each role is built in. All built-in roles have this permission. The assignment form uses it to offer role choices. |
+| `iam.roles.list` | List role names, whether each role is built in and what can limit it. All built-in roles have this permission. The assignment form uses it to offer role choices. |
 | `iam.roles.get` | Read one role and its permissions. All built-in roles have this permission. |
 | `iam.roles.update`, `iam.roles.delete` | Create/replace or delete a custom role. |
 | `federations.list/get` | Incoming federation configuration listing and detail. |
@@ -222,8 +223,50 @@ ordos permission list
 ```
 
 Permissions are resolved on each request. You can grant only permissions you
-hold. Builtin roles are read-only; a custom role cannot be deleted while it is
-assigned. Account and role changes cannot remove the last human administrator.
+hold, within your own limits. Built-in roles are read-only. You can delete a
+custom role once all its assignments have been removed.
+
+### Limit a role
+
+An assignment can limit its role to some keys or to one type of element:
+
+```sh
+ordos iam-binding add alice@example.com --role user --prefix docs/billing/
+ordos iam-binding add alice@example.com --role viewer --element-type intent
+ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
+```
+
+| Limit | Applies to |
+|---|---|
+| `prefix`: beginning of the key or path | `memories.*`, `knowledge.*`, `files.*`, `contexts.*` |
+| `elementType`: type of the element | `contexts.*` |
+
+- With both limits, a request must satisfy both. For example, a role with
+  `--prefix docs/ --element-type intent` applies only to keys starting with
+  `docs/` in the memory and files of intent elements.
+- Prefixes are literal and case-sensitive. Memory and knowledge keys use
+  lowercase slugs separated by slashes. File paths also allow spaces and
+  uppercase letters. Element types are lowercase slugs of up to 20 characters.
+- A limited role gives nothing outside those permissions: `user` limited to
+  `docs/` neither starts runs nor edits definitions. Assign another role for
+  the rest.
+- A new limited assignment must grant at least one permission. If a
+  later change to a custom role leaves none, the assignment stays in place
+  and grants nothing until the role changes again. You can still remove it.
+- The files of a knowledge entry follow the key of the entry.
+- A list or a search must stay within the limit: request the prefix `docs/` or
+  a longer one. It is refused otherwise, and its results are never filtered
+  silently. The context overview (`GET /contexts`) can be limited by element
+  type. Its counts span all keys, so an assignment with a prefix never
+  grants access to the overview.
+- Renaming a global file requires `files.update` on both keys and
+  `files.delete` on the old key.
+- For each permission, one assignment must cover the requested resource or
+  list. Separate assignments can grant different prefixes. Adding a limited
+  assignment leaves existing unrestricted access intact.
+- Use `add` and `remove` to change one assignment. Repeat its exact limits
+  when removing it. `update` replaces all assignments for the principal.
+- `ordos permission list` shows what can limit each permission.
 
 ### Incoming federation
 
@@ -578,8 +621,9 @@ does not fetch a source URL when an operator opens a knowledge entry.
 
 The interface hides the pages, controls and fields whose API operations the
 caller may not call. Each names the operations it calls; the contract gives the
-permission each operation requires, and `/auth/me` the caller's effective
-permissions. A page declares on its route what opening it requires; the
+permission each operation requires, and `/auth/me` lists permissions held on
+at least one resource. An available action can still be refused for a particular
+key or element type. A page declares on its route what opening it requires; the
 navigation offers it and it opens only when that is allowed, otherwise it shows
 a refusal. The API independently authorizes every read and mutation. Memory edits
 send the ETag obtained from the server; a conflict never triggers an automatic
@@ -597,10 +641,11 @@ proof:
 ```
 
 ordos accepts a local service token or an identity from a configured federation.
-The sender's current IAM roles must include a listed role. Browser sessions,
-CLI credentials and worker protocol tokens are refused. A dedicated role may
-have no API permissions: the endpoint declaration grants access to that hook,
-not to arbitrary run creation. Shared-secret fields are invalid in this mode.
+The sender's current IAM roles must include a listed role, assigned without a
+limit. Browser sessions, CLI credentials and worker protocol tokens are
+refused. A dedicated role may have no API permissions: the endpoint declaration
+grants access to that hook, not to arbitrary run creation. Shared-secret fields
+are invalid in this mode.
 
 These are bearer credentials, not body signatures. TLS protects them in transit;
 anyone holding an unexpired token can act within its granted roles. Delivery

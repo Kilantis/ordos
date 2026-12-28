@@ -24,13 +24,12 @@ func TestFederationCeilingUsesEveryBindingAndCurrentCustomRole(t *testing.T) {
 	}
 	items := make([]access.Binding, 201)
 	for i := range items {
-		items[i] = access.Binding{Principal: access.CallerPrincipal(f.ID, fmt.Sprintf("person-%03d", i)), Roles: []access.Role{"reader"}}
+		items[i] = access.Binding{Principal: access.CallerPrincipal(f.ID, fmt.Sprintf("person-%03d", i)), Roles: access.Everywhere("reader")}
 	}
-	operator := access.Caller{Roles: []access.Role{access.RoleOperator}}
 	if err := s.EditBindingSet(ctx, access.BindingScope{}, access.BindingEdit{Replace: &items}, operator); err != nil {
 		t.Fatal(err)
 	}
-	editor := access.Caller{Permissions: []access.Permission{access.FederationsUpdate, access.RunsGet}}
+	editor := access.Caller{Grants: []access.Grant{{Permissions: []access.Permission{access.FederationsUpdate, access.RunsGet}}}}
 	f.Name = "Permitted edit"
 	if err := s.PutFederation(ctx, f, editor); err != nil {
 		t.Fatalf("custom role within ceiling: %v", err)
@@ -62,17 +61,7 @@ func TestFederationCeilingUsesEveryBindingAndCurrentCustomRole(t *testing.T) {
 	if err := s.PutRole(ctx, role, false); err != nil {
 		t.Fatal(err)
 	}
-	// Put the privileged assignment beyond the first ListGrants page so a
-	// bounded collection read cannot accidentally serve as the ceiling check.
-	page, err := s.ListGrants(ctx, f.ID, "", 200)
-	if err != nil || len(page) != 200 {
-		t.Fatalf("first page: %d, %v", len(page), err)
-	}
-	last, err := s.ListGrants(ctx, f.ID, page[199].ID, 200)
-	if err != nil || len(last) != 1 {
-		t.Fatalf("last page: %d, %v", len(last), err)
-	}
-	addition := []access.Binding{{Principal: last[0].Principal(), Roles: []access.Role{access.RoleOperator}}}
+	addition := []access.Binding{{Principal: access.CallerPrincipal(f.ID, "person-200"), Roles: access.Everywhere(access.RoleOperator)}}
 	if err := s.EditBindingSet(ctx, access.BindingScope{Principal: addition[0].Principal}, access.BindingEdit{Add: addition}, operator); err != nil {
 		t.Fatal(err)
 	}

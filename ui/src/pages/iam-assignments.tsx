@@ -20,14 +20,19 @@ import {
   putBinding,
   roles as fetchRoles,
 } from "../api/api";
-import type { Binding, Federation } from "../api/api";
+import type { Assignment, Binding, Federation } from "../api/api";
+import {
+  assignmentKey,
+  assignmentLabel,
+  normalizeAssignments,
+} from "../api/assignments";
 import { errorMessage } from "../api/errors";
 import { Drawer, confirmDiscard } from "../parts/drawer";
 import { FilterTags } from "../parts/filter-tags";
 import type { FilterTag } from "../parts/filter-tags";
 import { Note } from "../parts/note";
 import { Pagination, usePageCursor } from "../parts/pagination";
-import { RoleChoice } from "../parts/role-choice";
+import { AssignmentList, RoleAssignments } from "../parts/role-assignments";
 import { useApiQuery } from "../shell/queries";
 
 type BindingAddKind = "user" | "service" | "federation";
@@ -233,11 +238,7 @@ export function Assignments(): ReactElement {
             header: text.roles,
             cell: (one) =>
               one.roles.length ? (
-                <ul className="ds-role-list">
-                  {one.roles.map((role) => (
-                    <li key={role}>{role}</li>
-                  ))}
-                </ul>
+                <AssignmentList roles={one.roles} />
               ) : (
                 text.noRole
               ),
@@ -333,7 +334,7 @@ function AddAssignmentDrawer({
   const [federationId, setFederationId] = useState("");
   const [attribute, setAttribute] = useState("");
   const [value, setValue] = useState("");
-  const [roles, setRoles] = useState<string[]>([]);
+  const [roles, setRoles] = useState<Assignment[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const federation = federations.find((one) => one.id === federationId);
@@ -344,25 +345,27 @@ function AddAssignmentDrawer({
       ? federationId === "" || attribute === "" || value === ""
         ? ""
         : `fed:${federationId}:${attribute}:${value}`
-      : id.trim() === ""
+      : id.trim() === "" || /^(sa|fed):/.test(id.trim())
         ? ""
         : kind === "service"
           ? `sa:${id.trim()}`
           : id.trim();
+  const canCreate = principal !== "" && roles.length > 0;
   const dirty =
     id !== "" || federationId !== "" || value !== "" || roles.length > 0;
 
   async function submit(): Promise<void> {
-    if (busy || principal === "") return;
+    if (busy || !canCreate) return;
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await createBinding(principal, roles);
+      const wanted = normalizeAssignments(roles);
+      const answer = await createBinding(principal, wanted);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
         return;
       }
-      await onSaved(text.nowHolds(principal, roles));
+      await onSaved(text.nowHolds(principal, wanted.map(assignmentLabel)));
       frame.current?.close();
     } finally {
       setBusy(false);
@@ -485,14 +488,14 @@ function AddAssignmentDrawer({
               </span>
             </div>
           )}
-          <RoleChoice of={text.thisAssignment} roles={roles} set={setRoles} />
+          <RoleAssignments of={text.thisAssignment} roles={roles} set={setRoles} />
           {error !== undefined && (
             <p className="iam-warn" role="alert">
               {error}
             </p>
           )}
           <div className="admin-actions">
-            <Button variant="primary" type="submit" disabled={principal === ""}>
+            <Button variant="primary" type="submit" disabled={!canCreate}>
               {busy ? text.adding : text.add}
             </Button>
             <Button
@@ -527,19 +530,20 @@ function AssignmentDrawer({
 }): ReactElement {
   const text = useMessages(messages);
   const frame = useRef<HTMLDialogElement>(null);
-  const [roles, setRoles] = useState<string[]>(binding.roles);
+  const [roles, setRoles] = useState<Assignment[]>(binding.roles);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const wanted = normalizeAssignments(roles);
   const dirty =
-    roles.length !== binding.roles.length ||
-    roles.some((role) => !binding.roles.includes(role));
+    JSON.stringify(wanted.map(assignmentKey).sort()) !==
+    JSON.stringify(binding.roles.map(assignmentKey).sort());
 
   async function submit(): Promise<void> {
-    if (busy) return;
+    if (busy || !dirty) return;
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await putBinding(binding.principal, roles, binding.etag);
+      const answer = await putBinding(binding.principal, wanted, binding.etag);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
         return;
@@ -568,7 +572,7 @@ function AssignmentDrawer({
               ...identity,
               {
                 label: text.roles,
-                value: binding.roles.join(", ") || text.noRole,
+                value: binding.roles.length ? <AssignmentList roles={binding.roles} /> : text.noRole,
               },
             ]}
           />
@@ -603,7 +607,7 @@ function AssignmentDrawer({
       >
         <fieldset disabled={busy}>
           <Properties columns={1} items={identity} />
-          <RoleChoice of={label} roles={roles} set={setRoles} />
+          <RoleAssignments of={label} roles={roles} set={setRoles} />
           {error !== undefined && (
             <p className="iam-warn" role="alert">
               {error}
@@ -678,7 +682,7 @@ const messages = defineMessages({
       "This federation maps no attribute yet: only its identity can be required. Add attributes on the federations page.",
     userId: "User identifier",
     serviceId: "Service account identifier",
-    mustExist: "The account must already exist.",
+    mustExist: "Enter an existing account ID without a sa: or fed: prefix.",
     thisAssignment: "this role assignment",
     adding: "Adding…",
     cancel: "Cancel",
@@ -727,7 +731,8 @@ const messages = defineMessages({
       "Cette fédération ne définit encore aucun attribut : seule son identité peut être exigée. Ajoutez des attributs sur la page des fédérations.",
     userId: "Identifiant de l'utilisateur",
     serviceId: "Identifiant du compte de service",
-    mustExist: "Le compte doit déjà exister.",
+    mustExist:
+      "Saisissez l'identifiant d'un compte existant, sans préfixe sa: ou fed:.",
     thisAssignment: "cette attribution de rôle",
     adding: "Ajout…",
     cancel: "Annuler",

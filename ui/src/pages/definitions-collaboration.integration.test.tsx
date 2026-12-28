@@ -132,7 +132,7 @@ beforeAll(async () => {
   // A second operator: created once per server, then reused.
   const account = await writeAccount("users", "paul", { password: paulPassword }, true);
   expect(account.ok).toBe(true);
-  const binding = await createBinding("paul", ["operator"]);
+  const binding = await createBinding("paul", [{ role: "operator" }]);
   expect(binding.ok).toBe(true);
   await paul.signIn("paul", paulPassword);
 });

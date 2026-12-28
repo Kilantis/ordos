@@ -75,7 +75,9 @@ type testProject struct {
 	roles  []access.Role
 	// permissions, when set, is the caller's resolved permission set and
 	// replaces the roles' grants, the way a custom role does.
-	permissions   []access.Permission
+	permissions []access.Permission
+	// condition limits every role and permission.
+	condition     access.Condition
 	callerID      string
 	proof         access.Proof
 	authenticated bool
@@ -250,7 +252,14 @@ func (f *testProject) Identify(_ context.Context, presented, origin string) (acc
 	if !f.authenticated || presented != "the-key" {
 		return access.Caller{}, api.Refuse(api.Forbidden, "invalid credentials")
 	}
-	return access.Caller{ID: f.callerID, Roles: f.roles, Permissions: f.permissions, Proof: f.proof, Origin: origin}, nil
+	caller := access.Caller{ID: f.callerID, Proof: f.proof, Origin: origin}
+	for _, role := range f.roles {
+		caller.Roles = append(caller.Roles, access.Assignment{Role: role, Condition: f.condition})
+	}
+	if f.permissions != nil {
+		caller.Grants = []access.Grant{{Assignment: access.Assignment{Condition: f.condition}, Permissions: f.permissions}}
+	}
+	return caller, nil
 }
 
 func (f *testProject) Entries(access.Caller) *corpusstore.Store { return nil }

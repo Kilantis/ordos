@@ -12,7 +12,7 @@ afterEach(() => {
 test("a terminal is approved only after an explicit confirmation with the browser CSRF token", async () => {
   const fetch = vi.fn(async (_path: string, options?: RequestInit) => {
     if (options?.method === "GET")
-      return new Response(JSON.stringify({ id: "alice", roles: ["user"], csrf: "csrf-value", proof: "session" }));
+      return new Response(JSON.stringify({ id: "alice", roles: [{ role: "user" }], csrf: "csrf-value", proof: "session" }));
     return new Response(null, { status: 204 });
   });
   vi.stubGlobal("fetch", fetch);
@@ -33,7 +33,7 @@ test("a terminal is approved only after an explicit confirmation with the browse
 test("refused approval stays on the page and shows the error", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_path: string, options?: RequestInit) =>
     options?.method === "GET"
-      ? new Response(JSON.stringify({ id: "alice", roles: ["user"], proof: "session", csrf: "csrf-value" }))
+      ? new Response(JSON.stringify({ id: "alice", roles: [{ role: "user" }], proof: "session", csrf: "csrf-value" }))
       : new Response(JSON.stringify({ errorCode: "FORBIDDEN", message: "invalid code" }), { status: 403 })
   ));
   render(<CliLogin />);

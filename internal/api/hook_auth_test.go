@@ -10,7 +10,7 @@ import (
 type hookIdentity struct{ proof access.Proof }
 
 func (h hookIdentity) Identify(context.Context, string, string) (access.Caller, error) {
-	return access.Caller{ID: "sender", Proof: h.proof, Roles: []access.Role{"ordos-board-hook"}}, nil
+	return access.Caller{ID: "sender", Proof: h.proof, Roles: access.Everywhere("ordos-board-hook")}, nil
 }
 
 func TestHookAcceptsOnlyMachineIdentities(t *testing.T) {

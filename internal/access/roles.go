@@ -28,10 +28,11 @@ type RoleDescriptor struct {
 
 // PermissionDescriptor describes one catalog entry for GET /permissions.
 type PermissionDescriptor struct {
-	Name        Permission `json:"name"`
-	Resource    string     `json:"resource"`
-	Verb        string     `json:"verb"`
-	Description string     `json:"description"`
+	Name        Permission       `json:"name"`
+	Resource    string           `json:"resource"`
+	Verb        string           `json:"verb"`
+	Description string           `json:"description"`
+	Conditions  []ConditionField `json:"conditions" doc:"What a role assignment can limit the permission to. An assignment limited to anything else does not grant it."`
 }
 
 // CustomRole defines permissions resolved from storage on each request.

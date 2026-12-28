@@ -1,3 +1,5 @@
+import type { Condition } from "./contract";
+
 // Same-origin API requests use the session cookie and an in-memory CSRF token.
 export interface ApiError {
   code: string;
@@ -7,6 +9,7 @@ export interface ApiError {
     type: string;
     violations?: FieldViolation[];
     retryAfterSeconds?: number;
+    limits?: Condition[];
   }[];
 }
 

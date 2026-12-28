@@ -26,12 +26,12 @@ var (
 )
 
 type Identity struct {
-	ID       string `json:"id"`
-	PublicID string `json:"publicId,omitempty"`
-	Name     string `json:"name"`
-	Enabled  bool   `json:"enabled"`
-	Kind     string `json:"kind"`
-	Roles    []Role `json:"roles"`
+	ID       string       `json:"id"`
+	PublicID string       `json:"publicId,omitempty"`
+	Name     string       `json:"name"`
+	Enabled  bool         `json:"enabled"`
+	Kind     string       `json:"kind"`
+	Roles    []Assignment `json:"roles"`
 }
 
 type IdentityPatch struct {

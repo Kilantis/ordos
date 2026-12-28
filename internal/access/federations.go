@@ -15,7 +15,6 @@ var (
 	ErrNoFederation      = errors.New("federation does not exist")
 	ErrFederationExists  = errors.New("federation already exists")
 	ErrInvalidFederation = errors.New("invalid federation")
-	ErrGrantExists       = errors.New("IAM binding already exists")
 	ErrAttributeOrphaned = errors.New("attribute mapping change would orphan an existing grant")
 	ErrUnknownAttribute  = errors.New("attribute is not declared in the federation's mapping")
 )
@@ -51,23 +50,6 @@ type Federation struct {
 	Enabled      bool        `json:"enabled"`
 	Created      time.Time   `json:"created"`
 	Updated      time.Time   `json:"updated"`
-}
-
-// FederationGrant is the federated half of an IAM binding: one attribute
-// that must render to one value, and the roles that earns.
-type FederationGrant struct {
-	ID           string    `json:"id"`
-	FederationID string    `json:"federationID"`
-	Attribute    string    `json:"attribute"`
-	Value        string    `json:"value"`
-	Roles        []Role    `json:"roles"`
-	Created      time.Time `json:"created"`
-	CreatedBy    string    `json:"createdBy"`
-}
-
-// Principal renders the grant's binding principal.
-func (g FederationGrant) Principal() string {
-	return EncodeFederationPrincipal(g.FederationID, g.Attribute, g.Value)
 }
 
 // CheckIssuer requires an absolute HTTPS issuer URL without query or fragment.

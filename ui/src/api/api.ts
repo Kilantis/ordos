@@ -1,9 +1,9 @@
 // Typed API calls. Wire types are generated from the server OpenAPI document.
 import type {
+  Assignment,
   Attempt,
   JobList,
   BindingView as Binding,
-  Caller,
   Component,
   Definitions,
   DefinitionsDraft,
@@ -30,6 +30,7 @@ import type {
   Log,
   Login,
   Patch,
+  Principal,
   PermissionDescriptor,
   Record as LogRecord,
   Identity as Account,
@@ -63,12 +64,14 @@ import { clearCsrfToken, get, setCsrfToken, mutate } from "./http";
 export type { ApiError, FieldViolation, ApiResult } from "./http";
 import type { ApiError } from "./http";
 export type {
+  Assignment,
   Attempt,
   Attribute,
   BindingView as Binding,
   Component,
   ComputeAmounts,
   ComputeResources,
+  Condition,
   Definitions,
   DefinitionsDraft,
   DefinitionsVersion,
@@ -189,7 +192,7 @@ export interface Identity {
   permissions?: string[];
   id: string;
   kind: string;
-  roles: string[];
+  roles: Assignment[];
 }
 
 export const windows = ["24 hours", "7 days", "30 days"];
@@ -690,7 +693,7 @@ export async function bindings(
 
 export function createBinding(
   principal: string,
-  roles: string[],
+  roles: Assignment[],
 ): Promise<ApiResult<void>> {
   return mutate<void>(
     "PUT",
@@ -706,7 +709,7 @@ export function createBinding(
 
 export function putBinding(
   principal: string,
-  roles: string[],
+  roles: Assignment[],
   etag: string,
 ): Promise<ApiResult<void>> {
   return mutate<void>(
@@ -1238,7 +1241,7 @@ export async function changePassword(
 }
 
 export async function identity(): Promise<ApiResult<Identity>> {
-  const answer = await get<Caller>("/auth/me");
+  const answer = await get<Principal>("/auth/me");
   if (!answer.ok) return answer;
   setCsrfToken(answer.value.csrf);
   return {

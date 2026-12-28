@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/access"
 )
 
 // Code is a stable, append-only UPPER_SNAKE error category used for client
@@ -111,14 +113,18 @@ const (
 
 	// OfMergeConflicts lists the conflicts a draft update leaves to settle.
 	OfMergeConflicts = "merge_conflicts"
+
+	// OfPermissionLimits lists what the caller's roles limit the permission to.
+	OfPermissionLimits = "permission_limits"
 )
 
 // Detail is a discriminated payload; only fields belonging to Type are populated.
 type Detail struct {
-	Type              string           `json:"type" doc:"Detail category: field_violations, retry_info or merge_conflicts."`
-	Violations        []FieldViolation `json:"violations,omitempty" doc:"Invalid request fields for a field_violations detail."`
-	RetryAfterSeconds int              `json:"retryAfterSeconds,omitempty" doc:"Retry delay in seconds for a retry_info detail."`
-	Conflicts         []MergeConflict  `json:"conflicts,omitempty" doc:"Conflicts to settle for a merge_conflicts detail."`
+	Type              string             `json:"type" doc:"Detail category: field_violations, retry_info, merge_conflicts or permission_limits."`
+	Violations        []FieldViolation   `json:"violations,omitempty" doc:"Invalid request fields for a field_violations detail."`
+	RetryAfterSeconds int                `json:"retryAfterSeconds,omitempty" doc:"Retry delay in seconds for a retry_info detail."`
+	Conflicts         []MergeConflict    `json:"conflicts,omitempty" doc:"Conflicts to settle for a merge_conflicts detail."`
+	Limits            []access.Condition `json:"limits,omitempty" doc:"What the caller's roles limit the permission to, for a permission_limits detail."`
 }
 
 // FieldViolation identifies an invalid request field and its diagnostic. Code

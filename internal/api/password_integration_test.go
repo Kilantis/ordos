@@ -13,9 +13,7 @@ import (
 
 func TestChangeOwnPassword(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{}}, "old password for alice", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: access.Everywhere()}, "old password for alice")
 	response := authRequest(t, server, http.MethodPost, "/auth/login", `{"id":"alice","password":"old password for alice"}`, map[string]string{"Origin": testOrigin})
 	if response.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", response.Code, response.Body)
@@ -55,10 +53,8 @@ func TestChangeOwnPassword(t *testing.T) {
 
 func TestSetPasswordPreservesRoles(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	roles := []access.Role{access.RoleViewer}
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "alice", Kind: "user", Roles: roles}, "old password for alice", true); err != nil {
-		t.Fatal(err)
-	}
+	roles := access.Everywhere(access.RoleViewer)
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: roles}, "old password for alice")
 	login, err := identities.Login(t.Context(), "alice", "old password for alice", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +72,7 @@ func TestSetPasswordPreservesRoles(t *testing.T) {
 		t.Fatalf("set password: %d %s", response.Code, response.Body)
 	}
 	accounts, err := identities.ListIdentities(t.Context(), "user", "alice", "", 10)
-	if err != nil || len(accounts) != 1 || len(accounts[0].Roles) != 1 || accounts[0].Roles[0] != access.RoleViewer {
+	if err != nil || len(accounts) != 1 || len(accounts[0].Roles) != 1 || accounts[0].Roles[0] != roles[0] {
 		t.Fatalf("roles changed: %+v %v", accounts, err)
 	}
 	response = authRequest(t, server, http.MethodGet, "/auth/me", "", map[string]string{"Cookie": "__Host-ordos-session=" + login.Token, "Origin": testOrigin})

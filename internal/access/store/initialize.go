@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 
-	"golang.org/x/crypto/bcrypt"
-
 	"code.kilantis.com/ordos/internal/access"
 )
 
@@ -30,15 +28,14 @@ func (s *Store) InitializeAdministrator(ctx context.Context, id, password string
 			if err := access.CheckIdentityID(id); err != nil {
 				return err
 			}
-			if len(password) < 12 || len(password) > 72 {
-				return fmt.Errorf("initial-password must contain 12 to 72 bytes")
-			}
-			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+			hash, err := hashPassword(password)
 			if err != nil {
+				return fmt.Errorf("initial password: %w", err)
+			}
+			if err := s.createIdentityTx(ctx, tx, access.Identity{ID: id, Kind: "user", Enabled: true}, hash); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO "+s.identities+" (id,kind,roles,password) VALUES (?,'user',?,?)", id, `["operator"]`, hash)
-			if err != nil {
+			if _, err := s.addAssignmentTx(ctx, tx, id, access.Assignment{Role: access.RoleOperator}, id); err != nil {
 				return err
 			}
 		}

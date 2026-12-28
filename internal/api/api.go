@@ -41,9 +41,8 @@ type Options struct {
 	Authenticator  Authenticator
 	Authentication Authentication
 	CLIAccess      CLIAccess
-	// Roles resolves a caller's fresh permissions (builtin union custom role
-	// grants) and manages custom roles. Required whenever Authentication is
-	// set, since every authenticated request resolves permissions through it.
+	// Roles manages custom roles and resolves assignments for authenticators
+	// that do not return grants. Required with Authentication.
 	Roles Roles
 	// IAMBindings is the unified read/write surface over identity roles and
 	// federation grants. Optional: nil disables the /iam/bindings routes.
@@ -260,8 +259,16 @@ func (s *Server) OpenAPI() ([]byte, error) {
 // declared alongside the route and read by shared middleware.
 const permissionKey = "ordos.permission"
 
-// mount registers a protected operator route with its required permission.
+// mount registers an operator route whose permission must be held without a
+// condition.
 func mount[I, O any](to huma.API, want access.Permission, op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
+	mountReaching(to, want, func(*I) (access.Condition, error) { return access.Condition{}, nil }, op, handle)
+}
+
+// mountReaching registers an operator route whose permission may be held under
+// a condition. reach describes what a request touches: the guard admits callers
+// holding the permission on some resource, then one of their roles must cover it.
+func mountReaching[I, O any](to huma.API, want access.Permission, reach func(*I) (access.Condition, error), op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
 	if op.Metadata == nil {
 		op.Metadata = map[string]any{}
 	}
@@ -271,7 +278,25 @@ func mount[I, O any](to huma.API, want access.Permission, op huma.Operation, han
 	}
 	op.Extensions["x-ordos-permission"] = want
 	op.Errors = append(op.Errors, http.StatusForbidden)
-	huma.Register(to, op, handle)
+	huma.Register(to, op, func(ctx context.Context, in *I) (*O, error) {
+		touched, err := reach(in)
+		if err != nil {
+			return nil, err
+		}
+		if err := allow(ctx, want, touched); err != nil {
+			return nil, err
+		}
+		return handle(ctx, in)
+	})
+}
+
+// allow refuses a request that reaches more than its caller's roles grant.
+func allow(ctx context.Context, want access.Permission, reach access.Condition) error {
+	caller, _ := CallerOf(ctx)
+	if err := caller.Allow(want, reach); err != nil {
+		return translateAccessError(err)
+	}
+	return nil
 }
 
 // mountAuthenticated requires operator authentication without a specific permission.

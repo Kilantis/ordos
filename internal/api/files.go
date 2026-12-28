@@ -201,13 +201,19 @@ func (f fileFamily) operation(op huma.Operation) huma.Operation {
 
 // registerFileRoute declares a route of the family, behind a permission for
 // people.
-func registerFileRoute[I, O any](group huma.API, family fileFamily, permission access.Permission, op huma.Operation, handle func(context.Context, *I) (*O, error)) {
+func registerFileRoute[I, O any, P fileRequest[I]](group huma.API, family fileFamily, permission access.Permission, op huma.Operation, handle func(context.Context, *I) (*O, error)) {
 	op = family.operation(op)
 	if family.job {
 		huma.Register(group, op, handle)
 		return
 	}
-	mount(group, permission, op, handle)
+	mountReaching(group, permission, func(in *I) (access.Condition, error) { return P(in).reach(family) }, op, handle)
+}
+
+// fileRequest is a request on the files of a family.
+type fileRequest[I any] interface {
+	*I
+	reach(fileFamily) (access.Condition, error)
 }
 
 // FileRequest is what every request on files has: the path of its family, read
@@ -247,6 +253,24 @@ func (r FileRequest) set(kind FileKind) (FileSet, error) {
 		return set, err
 	}
 	return set, nil
+}
+
+// within describes the files under a prefix, as the permissions of the family
+// tell them apart: the files of a knowledge entry go with their entry.
+func (r FileRequest) within(family fileFamily, prefix string) (access.Condition, error) {
+	set, err := r.set(family.kind)
+	if err != nil {
+		return access.Condition{}, err
+	}
+	switch family.kind {
+	case SharedFiles:
+		return access.Condition{Prefix: prefix}, nil
+	case ContextFiles:
+		return access.Condition{Prefix: prefix, ElementType: r.param("type")}, nil
+	case KnowledgeFiles:
+		return access.Condition{Prefix: set.Entry}, nil
+	}
+	return access.Condition{}, nil
 }
 
 func (r FileRequest) group() *activity.Group {
@@ -309,12 +333,21 @@ func decodeKey(encoded string) (string, error) {
 	return string(raw), nil
 }
 
-// FileKeyInput carries a file's key as one path segment.
-type FileKeyInput struct {
+// FileInput addresses one file, whose key is one path segment.
+type FileInput struct {
+	FileRequest
 	Key string `path:"key" doc:"The file's key, base64url-encoded (RFC 4648 §5, unpadded)."`
 }
 
-func (in FileKeyInput) decode() (string, error) { return decodeKey(in.Key) }
+func (in FileInput) decode() (string, error) { return decodeKey(in.Key) }
+
+func (in *FileInput) reach(family fileFamily) (access.Condition, error) {
+	key, err := in.decode()
+	if err != nil {
+		return access.Condition{}, err
+	}
+	return in.within(family, key)
+}
 
 type fileListInput struct {
 	FileRequest
@@ -329,6 +362,10 @@ type fileListInput struct {
 	Order         string    `query:"order" enum:"asc,desc" doc:"Omission lists keys in ascending order, and the latest change or the largest file first."`
 	PageSize      int       `query:"pageSize" default:"50" minimum:"1" maximum:"1000"`
 	PageToken     string    `query:"pageToken" doc:"The nextPageToken of the previous page of the same list."`
+}
+
+func (in *fileListInput) reach(family fileFamily) (access.Condition, error) {
+	return in.within(family, in.Prefix)
 }
 
 func (in fileListInput) options() (objects.ListOptions, error) {
@@ -364,14 +401,8 @@ type filePage struct {
 	NextPageToken string           `json:"nextPageToken,omitempty"`
 }
 
-type fileKeyInput struct {
-	FileRequest
-	FileKeyInput
-}
-
 type fileContentInput struct {
-	FileRequest
-	FileKeyInput
+	FileInput
 	IfMatch string `header:"If-Match" doc:"Refuse any other version of the content."`
 	Offset  int64  `query:"offset" minimum:"0"`
 	Length  int64  `query:"length" default:"-1" minimum:"-1" doc:"-1 reads to the end."`
@@ -379,8 +410,7 @@ type fileContentInput struct {
 
 // FilePutInput writes a file.
 type FilePutInput struct {
-	FileRequest
-	FileKeyInput
+	FileInput
 	IfMatch     string `header:"If-Match"`
 	IfNoneMatch string `header:"If-None-Match"`
 	Kind        string `query:"kind" default:"file" enum:"file,symlink" doc:"The body of a symlink is its target."`
@@ -393,14 +423,12 @@ type layerFilePutInput struct {
 }
 
 type fileDeleteInput struct {
-	FileRequest
-	FileKeyInput
+	FileInput
 	IfMatch string `header:"If-Match"`
 }
 
 type fileLabelsInput struct {
-	FileRequest
-	FileKeyInput
+	FileInput
 	IfMatch string `header:"If-Match" doc:"Refuse a file whose content has changed. Changing labels keeps the ETag."`
 	Body    struct {
 		Labels map[string]string `json:"labels" doc:"Every label of the file, by name."`
@@ -408,8 +436,7 @@ type fileLabelsInput struct {
 }
 
 type fileLabelsPatchInput struct {
-	FileRequest
-	FileKeyInput
+	FileInput
 	IfMatch string `header:"If-Match" doc:"Refuse a file whose content has changed. Changing labels keeps the ETag."`
 	Body    struct {
 		Labels map[string]string `json:"labels,omitempty" doc:"Labels to set, by name. The others stay."`
@@ -418,8 +445,7 @@ type fileLabelsPatchInput struct {
 }
 
 type fileRenameInput struct {
-	FileRequest
-	FileKeyInput
+	FileInput
 	IfMatch string `header:"If-Match"`
 	Body    struct {
 		Key string `json:"key" minLength:"1" maxLength:"1024" doc:"The file's new key, as text. It must be free."`
@@ -540,9 +566,11 @@ func (s *Server) mountFileList(group huma.API, family fileFamily) {
 			for i := range page.Items {
 				page.Items[i] = page.Items[i].ForJob()
 			}
-		} else if !s.mayReadFile(ctx, family, session) {
-			for i := range page.Items {
-				page.Items[i].Target = ""
+		} else {
+			for i, file := range page.Items {
+				if !s.mayReadFile(ctx, family, session, in.FileRequest, file.Key) {
+					page.Items[i].Target = ""
+				}
 			}
 		}
 		return body(filePage{Items: page.Items, Prefixes: page.Prefixes, NextPageToken: encodeCursor(binding, page.Next)}), nil
@@ -552,7 +580,7 @@ func (s *Server) mountFileList(group huma.API, family fileFamily) {
 func (s *Server) mountFileReads(group huma.API, family fileFamily) {
 	registerFileRoute(group, family, family.get, huma.Operation{
 		OperationID: "head", Method: http.MethodHead, Path: "/{key}", Summary: "Read a file's size, kind and mode: " + family.noun,
-	}, func(ctx context.Context, in *fileKeyInput) (*fileHeaders, error) {
+	}, func(ctx context.Context, in *FileInput) (*fileHeaders, error) {
 		key, err := in.decode()
 		if err != nil {
 			return nil, err
@@ -710,7 +738,7 @@ func (s *Server) putFile(ctx context.Context, family fileFamily, in FilePutInput
 	if !retained {
 		return nil, activity.Unretained, nil
 	}
-	if !s.mayReadFile(ctx, family, session) {
+	if !s.mayReadFile(ctx, family, session, in.FileRequest, key) {
 		file.Labels = nil
 	}
 	return &file, activity.Retained, nil
@@ -772,18 +800,22 @@ func (s *Server) deleteFile(ctx context.Context, family fileFamily, in fileDelet
 }
 
 // A write grant alone does not disclose inherited labels or a link's target.
-func (s *Server) mayReadFile(ctx context.Context, family fileFamily, session FileSession) bool {
+func (s *Server) mayReadFile(ctx context.Context, family fileFamily, session FileSession, request FileRequest, key string) bool {
 	if family.job {
 		return session.Reads
 	}
+	reach, err := request.within(family, key)
+	if err != nil {
+		return false
+	}
 	caller, _ := CallerOf(ctx)
-	return s.opts.Guard.Check(caller, family.get) == nil
+	return caller.Allow(family.get, reach) == nil
 }
 
 func (s *Server) mountFileLabels(group huma.API, family fileFamily) {
 	registerFileRoute(group, family, family.get, huma.Operation{
 		OperationID: "read-labels-of", Method: http.MethodGet, Path: "/{key}/labels", Summary: "Read a file's description and labels: " + family.noun, Description: labelDescription,
-	}, func(ctx context.Context, in *fileKeyInput) (*fileOutput[objects.Object], error) {
+	}, func(ctx context.Context, in *FileInput) (*fileOutput[objects.Object], error) {
 		key, err := in.decode()
 		if err != nil {
 			return nil, err
@@ -804,7 +836,7 @@ func (s *Server) mountFileLabels(group huma.API, family fileFamily) {
 	replace := huma.Operation{OperationID: "replace-labels-of", Method: http.MethodPut, Path: "/{key}/labels", Summary: "Replace a file's labels: " + family.noun, Description: labelDescription, MaxBodyBytes: labelBodyBytes}
 	update := huma.Operation{OperationID: "update-labels-of", Method: http.MethodPatch, Path: "/{key}/labels", Summary: "Set and remove labels of a file: " + family.noun, Description: labelDescription, MaxBodyBytes: labelBodyBytes}
 	replacement := func(in *fileLabelsInput) (labelRequest, error) {
-		return labelRequest{in.FileRequest, in.FileKeyInput, in.IfMatch, objectstore.ReplaceLabels(in.Body.Labels), in.Body}, nil
+		return labelRequest{in.FileInput, in.IfMatch, objectstore.ReplaceLabels(in.Body.Labels), in.Body}, nil
 	}
 	merge := func(in *fileLabelsPatchInput) (labelRequest, error) {
 		changes := make(map[string]*string, len(in.Body.Labels)+len(in.Body.Remove))
@@ -820,31 +852,30 @@ func (s *Server) mountFileLabels(group huma.API, family fileFamily) {
 			}
 			changes[name] = nil
 		}
-		return labelRequest{in.FileRequest, in.FileKeyInput, in.IfMatch, objectstore.MergeLabels(changes), in.Body}, nil
+		return labelRequest{in.FileInput, in.IfMatch, objectstore.MergeLabels(changes), in.Body}, nil
 	}
 	registerLabelChange(s, group, family, replace, replacement)
 	registerLabelChange(s, group, family, update, merge)
 }
 
 type labelRequest struct {
-	request   FileRequest
-	key       FileKeyInput
+	file      FileInput
 	ifMatch   string
 	change    objectstore.LabelChange
 	submitted any
 }
 
-func registerLabelChange[I any](s *Server, group huma.API, family fileFamily, op huma.Operation, read func(*I) (labelRequest, error)) {
+func registerLabelChange[I any, P fileRequest[I]](s *Server, group huma.API, family fileFamily, op huma.Operation, read func(*I) (labelRequest, error)) {
 	apply := func(ctx context.Context, in *I) (*objects.Object, error) {
 		request, err := read(in)
 		if err != nil {
 			return nil, err
 		}
-		key, err := request.key.decode()
+		key, err := request.file.decode()
 		if err != nil {
 			return nil, err
 		}
-		session, err := s.openFiles(ctx, family, request.request, true)
+		session, err := s.openFiles(ctx, family, request.file.FileRequest, true)
 		if err != nil {
 			return nil, err
 		}
@@ -866,13 +897,13 @@ func registerLabelChange[I any](s *Server, group huma.API, family fileFamily, op
 		if err != nil {
 			return nil, s.fileError(ctx, err)
 		}
-		if !s.mayReadFile(ctx, family, session) {
+		if !s.mayReadFile(ctx, family, session, request.file.FileRequest, key) {
 			file.Target, file.Labels = "", nil
 		}
 		return &file, nil
 	}
 	if family.job {
-		registerFileRoute(group, family, "", op, func(ctx context.Context, in *I) (*fileOutput[fileChange], error) {
+		registerFileRoute[I, fileOutput[fileChange], P](group, family, "", op, func(ctx context.Context, in *I) (*fileOutput[fileChange], error) {
 			file, err := apply(ctx, in)
 			switch {
 			case err != nil:
@@ -886,7 +917,7 @@ func registerLabelChange[I any](s *Server, group huma.API, family fileFamily, op
 		})
 		return
 	}
-	registerFileRoute(group, family, family.update, op, func(ctx context.Context, in *I) (*fileOutput[objects.Object], error) {
+	registerFileRoute[I, fileOutput[objects.Object], P](group, family, family.update, op, func(ctx context.Context, in *I) (*fileOutput[objects.Object], error) {
 		file, err := apply(ctx, in)
 		if err != nil {
 			return nil, err
@@ -895,17 +926,33 @@ func registerLabelChange[I any](s *Server, group huma.API, family fileFamily, op
 	})
 }
 
+// allowRename requires deleting the former key and writing the new one. The
+// route already requires writing the former.
+func (s *Server) allowRename(ctx context.Context, family fileFamily, request FileRequest, from, to string) error {
+	former, err := request.within(family, from)
+	if err != nil {
+		return err
+	}
+	next, err := request.within(family, to)
+	if err != nil {
+		return err
+	}
+	if err := allow(ctx, family.delete, former); err != nil {
+		return err
+	}
+	return allow(ctx, family.update, next)
+}
+
 func (s *Server) mountFileRename(group huma.API, family fileFamily) {
 	registerFileRoute(group, family, family.update, huma.Operation{
 		OperationID: "rename", Method: http.MethodPost, Path: "/{key}:rename", Summary: "Rename a file: " + family.noun,
 		Description: "Move the file to a free key. Its content, its ETag and its labels stay. An occupied key is refused. Renaming also needs the permission to delete.",
 	}, func(ctx context.Context, in *fileRenameInput) (*fileOutput[objects.Object], error) {
-		caller, _ := CallerOf(ctx)
-		if err := s.opts.Guard.Check(caller, family.delete); err != nil {
-			return nil, translateError(ctx, s.opts.Log, "authorize the renaming", err)
-		}
 		key, err := in.decode()
 		if err != nil {
+			return nil, err
+		}
+		if err := s.allowRename(ctx, family, in.FileRequest, key, in.Body.Key); err != nil {
 			return nil, err
 		}
 		session, err := s.openFiles(ctx, family, in.FileRequest, true)
@@ -923,7 +970,7 @@ func (s *Server) mountFileRename(group huma.API, family fileFamily) {
 		if err != nil {
 			return nil, s.fileError(ctx, err)
 		}
-		if !s.mayReadFile(ctx, family, session) {
+		if !s.mayReadFile(ctx, family, session, in.FileRequest, key) {
 			file.Target, file.Labels = "", nil
 		}
 		return fileBody(file), nil

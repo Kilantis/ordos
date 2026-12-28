@@ -37,11 +37,24 @@ func authenticationAPI(t *testing.T) (*api.Server, *authstore.Store) {
 	return server, identities
 }
 
-func TestAuthenticationBrowserSessionCSRFAndRenewal(t *testing.T) {
-	server, identities := authenticationAPI(t)
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{access.RoleOperator}}, "correct horse battery", true); err != nil {
+// saveIdentity creates an enabled account with its roles.
+func saveIdentity(t *testing.T, identities *authstore.Store, identity access.Identity, password string) {
+	t.Helper()
+	identity.Enabled = true
+	if err := identities.CreateIdentity(t.Context(), identity, password); err != nil {
 		t.Fatal(err)
 	}
+	principal := access.AccountPrincipal(identity.Kind, identity.ID)
+	binding := access.Binding{Principal: principal, Roles: identity.Roles}
+	edit := access.BindingEdit{Add: []access.Binding{binding}, Condition: access.BindingCondition{AllowMissing: true}}
+	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: principal}, edit, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAuthenticationBrowserSessionCSRFAndRenewal(t *testing.T) {
+	server, identities := authenticationAPI(t)
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: access.Everywhere(access.RoleOperator)}, "correct horse battery")
 	body := `{"id":"alice","password":"correct horse battery"}`
 	if response := authRequest(t, server, http.MethodPost, "/auth/login", body, nil); response.Code != 403 {
 		t.Fatalf("missing origin login=%d %s", response.Code, response.Body)
@@ -84,8 +97,8 @@ func TestAuthenticationBrowserSessionCSRFAndRenewal(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(response.Body.String(), login.CSRF) {
 		t.Fatalf("recover csrf=%d %s", response.Code, response.Body)
 	}
-	var current access.Caller
-	if err := json.Unmarshal(response.Body.Bytes(), &current); err != nil || !slices.Equal(current.Permissions, access.Grants(current.Roles)) || len(current.Permissions) == 0 {
+	var current api.Principal
+	if err := json.Unmarshal(response.Body.Bytes(), &current); err != nil || !slices.Equal(current.Permissions, access.Permissions()) {
 		t.Fatalf("effective permissions: %+v %v", current, err)
 	}
 	response = authRequest(t, server, http.MethodPost, "/auth/renew", "", headers)
@@ -107,8 +120,8 @@ func TestAuthenticationServiceJWTAndKeyRevocation(t *testing.T) {
 	if response.Code != 204 {
 		t.Fatalf("create=%d %s", response.Code, response.Body)
 	}
-	items := []access.Binding{{Principal: "sa:builder", Roles: []access.Role{access.RoleUser}}}
-	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: "sa:builder"}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	items := []access.Binding{{Principal: "sa:builder", Roles: access.Everywhere(access.RoleUser)}}
+	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: "sa:builder"}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatal(err)
 	}
 	response = authRequest(t, server, http.MethodPost, "/iam/serviceAccounts/builder/keys", `{"mode":"generate"}`, headers)

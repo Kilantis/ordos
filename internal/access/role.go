@@ -158,18 +158,3 @@ func (r Role) Permissions() []Permission {
 	copy(out, permissions)
 	return out
 }
-
-// Grants returns the union of the roles' permissions in declaration order without
-// duplicates. It supports privilege-ceiling checks and permission displays.
-func Grants(assignedRoles []Role) []Permission {
-	var out []Permission
-	for _, permission := range permissions {
-		for _, role := range assignedRoles {
-			if role.Holds(permission) {
-				out = append(out, permission)
-				break
-			}
-		}
-	}
-	return out
-}

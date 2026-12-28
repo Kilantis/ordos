@@ -330,6 +330,14 @@ Only the latest report is kept. Starting a check requires `project.selftest`;
 reading the report requires `project.get`. The `selftestImage` setting selects
 its container image. See [operations](operations.md#check-the-installation).
 
+## Role assignments
+
+IAM → Role assignments lists what each account or federated identity holds. In
+the edit panel, each role shows the limits it supports. **Keys starting with**
+selects a prefix and **Element type** restricts access to contexts of that type.
+Leaving all fields empty gives the role everywhere. Add the same role again to
+set another limit. See [Limit a role](security.md#limit-a-role).
+
 ## Registries
 
 Project → Registries lists configured registries, usernames and modification

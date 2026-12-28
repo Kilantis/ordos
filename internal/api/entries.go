@@ -263,14 +263,28 @@ type corpusListInput struct {
 	IndexState string         `query:"indexState" enum:"pending,ready,failed"`
 }
 
-type corpusKeyInput struct {
+// within describes the keys under a prefix, in the element's layer if there is
+// one.
+func (o entryOwner) within(prefix string) access.Condition {
+	kind, _ := corpus.SplitElement(o.element)
+	return access.Condition{Prefix: prefix, ElementType: kind}
+}
+
+func (in *corpusListInput) reach() (access.Condition, error) { return in.within(in.Prefix), nil }
+
+// EntryInput addresses one entry.
+type EntryInput struct {
 	entryOwner
 	EntryKeyInput
 }
 
+func (in *EntryInput) reach() (access.Condition, error) {
+	key, err := in.decode()
+	return in.within(key), err
+}
+
 type corpusPutInput struct {
-	entryOwner
-	EntryKeyInput
+	EntryInput
 	IfMatch     string `header:"If-Match"`
 	IfNoneMatch string `header:"If-None-Match"`
 	Base        int64  `query:"base" default:"-1" minimum:"-1" doc:"For an element's entry, the revision of the global entry it now accounts for. Omission keeps the one it started from."`
@@ -278,8 +292,7 @@ type corpusPutInput struct {
 }
 
 type corpusChangeInput struct {
-	entryOwner
-	EntryKeyInput
+	EntryInput
 	IfMatch string `header:"If-Match"`
 }
 
@@ -289,15 +302,13 @@ func (in corpusChangeInput) condition() (store.Condition, error) {
 }
 
 type corpusRevisionsInput struct {
-	entryOwner
-	EntryKeyInput
+	EntryInput
 	PageSize  int    `query:"pageSize" default:"50" minimum:"1" maximum:"200"`
 	PageToken string `query:"pageToken" pattern:"^[0-9]*$"`
 }
 
 type corpusRevisionInput struct {
-	entryOwner
-	EntryKeyInput
+	EntryInput
 	Revision int64 `path:"revision" minimum:"1"`
 }
 
@@ -311,7 +322,7 @@ func (s *Server) mountEntries(group huma.API) {
 }
 
 func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
-	mount(group, family.list, family.operation(huma.Operation{
+	mountReaching(group, family.list, (*corpusListInput).reach, family.operation(huma.Operation{
 		OperationID: "list", Method: http.MethodGet, Errors: refusals, Summary: "List entries: " + family.noun,
 	}), func(ctx context.Context, in *corpusListInput) (*bodyOutput[pageOf[store.Item]], error) {
 		filter := in.EntryFilter.store()
@@ -322,9 +333,9 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 		}
 		return body(pageOf[store.Item]{Items: page.Items, NextPageToken: page.Next}), nil
 	})
-	mount(group, family.get, family.operation(huma.Operation{
+	mountReaching(group, family.get, (*EntryInput).reach, family.operation(huma.Operation{
 		OperationID: "read", Method: http.MethodGet, Path: "/{key}", Summary: "Read an entry: " + family.noun,
-	}), func(ctx context.Context, in *corpusKeyInput) (*corpusOutput[entryDetail], error) {
+	}), func(ctx context.Context, in *EntryInput) (*corpusOutput[entryDetail], error) {
 		key, err := in.decode()
 		if err != nil {
 			return nil, err
@@ -340,7 +351,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 		}
 		return corpusBody(content.Entry, http.StatusOK, entryDetail{content, files}), nil
 	})
-	mount(group, family.update, family.operation(huma.Operation{
+	mountReaching(group, family.update, (*corpusPutInput).reach, family.operation(huma.Operation{
 		OperationID: "write", Method: http.MethodPut, Path: "/{key}", Summary: "Create or replace an entry: " + family.noun,
 		Description: "If-None-Match: * creates the entry, If-Match with its ETag replaces it, and If-Match: * replaces whatever is there. Rewriting an excluded entry does not include it.",
 		Middlewares: huma.Middlewares{s.entryBodyLimit(family.collection)}, MaxBodyBytes: -1,
@@ -367,7 +378,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 	if family.layers {
 		deletion = "The element sees the global entry again, if there is one. " + deletion
 	}
-	mount(group, family.delete, family.operation(huma.Operation{
+	mountReaching(group, family.delete, (*corpusChangeInput).reach, family.operation(huma.Operation{
 		OperationID: "delete", Method: http.MethodDelete, Path: "/{key}", Summary: "Delete an entry: " + family.noun, Description: deletion,
 	}), func(ctx context.Context, in *corpusChangeInput) (*corpusOutput[corpus.Entry], error) {
 		return s.changeEntry(ctx, *in, func(ctx context.Context, key string, condition store.Condition) (corpus.Entry, error) {
@@ -381,7 +392,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 		{"exclude", "Take an entry out of every search and every job's reach: ", true},
 		{"include", "Put an excluded entry back: ", false},
 	} {
-		mount(group, family.update, family.operation(huma.Operation{
+		mountReaching(group, family.update, (*corpusChangeInput).reach, family.operation(huma.Operation{
 			OperationID: action.name, Method: http.MethodPost, Path: "/{key}:" + action.name, Summary: action.summary + family.noun,
 		}), func(ctx context.Context, in *corpusChangeInput) (*corpusOutput[corpus.Entry], error) {
 			return s.changeEntry(ctx, *in, func(ctx context.Context, key string, condition store.Condition) (corpus.Entry, error) {
@@ -389,7 +400,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 			})
 		})
 	}
-	mount(group, family.get, family.operation(huma.Operation{
+	mountReaching(group, family.get, (*corpusRevisionsInput).reach, family.operation(huma.Operation{
 		OperationID: "list-revisions", Method: http.MethodGet, Path: "/{key}/revisions", Summary: "List an entry's changes, latest first: " + family.noun,
 	}), func(ctx context.Context, in *corpusRevisionsInput) (*bodyOutput[pageOf[corpus.Revision]], error) {
 		key, err := in.decode()
@@ -408,7 +419,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 		}
 		return body(pageOf[corpus.Revision]{Items: page.Items, NextPageToken: page.Next}), nil
 	})
-	mount(group, family.get, family.operation(huma.Operation{
+	mountReaching(group, family.get, (*corpusRevisionInput).reach, family.operation(huma.Operation{
 		OperationID: "read-revision", Method: http.MethodGet, Path: "/{key}/revisions/{revision}", Summary: "Read an entry as one change left it: " + family.noun,
 		Description: "A replaced text stays readable while a run's activity cites it.",
 	}), func(ctx context.Context, in *corpusRevisionInput) (*bodyOutput[corpus.Content], error) {
@@ -424,7 +435,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 	})
 	mount(group, access.IndexRebuild, family.operation(huma.Operation{
 		OperationID: "reindex", Method: http.MethodPost, Path: "/{key}:reindex", Summary: "Compute an entry's embeddings again: " + family.noun, DefaultStatus: http.StatusAccepted,
-	}), func(ctx context.Context, in *corpusKeyInput) (*bodyOutput[reindexResponse], error) {
+	}), func(ctx context.Context, in *EntryInput) (*bodyOutput[reindexResponse], error) {
 		key, err := in.decode()
 		if err != nil {
 			return nil, err
@@ -438,7 +449,9 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 	if family.layers {
 		return
 	}
-	mount(group, family.get, huma.Operation{
+	mountReaching(group, family.get, func(in *struct{ Body EntrySearch }) (access.Condition, error) {
+		return access.Condition{Prefix: in.Body.Prefix}, nil
+	}, huma.Operation{
 		OperationID: "search-" + family.name, Method: http.MethodPost, Path: family.path + ":search", Errors: refusals,
 		Summary: "Search entries: " + family.noun, Description: searchDescription,
 	}, func(ctx context.Context, in *struct{ Body EntrySearch }) (*bodyOutput[store.SearchResult], error) {
@@ -532,7 +545,9 @@ type contextSearch struct {
 }
 
 func (s *Server) mountContexts(group huma.API) {
-	mount(group, access.ContextsList, huma.Operation{
+	mountReaching(group, access.ContextsList, func(in *layerListInput) (access.Condition, error) {
+		return access.Condition{ElementType: in.ElementType}, nil
+	}, huma.Operation{
 		OperationID: "list-contexts", Method: http.MethodGet, Path: "/contexts", Errors: refusals,
 		Summary: "List the elements that changed memory or files for themselves",
 	}, func(ctx context.Context, in *layerListInput) (*bodyOutput[pageOf[contextLayer]], error) {
@@ -554,7 +569,9 @@ func (s *Server) mountContexts(group huma.API) {
 		}
 		return body(result), nil
 	})
-	mount(group, access.ContextsGet, huma.Operation{
+	mountReaching(group, access.ContextsGet, func(in *struct{ Body contextSearch }) (access.Condition, error) {
+		return access.Condition{Prefix: in.Body.Prefix, ElementType: in.Body.ElementType}, nil
+	}, huma.Operation{
 		OperationID: "search-contexts", Method: http.MethodPost, Path: "/contexts:search", Errors: refusals,
 		Summary: "Search what the elements changed in memory", Description: searchDescription,
 	}, func(ctx context.Context, in *struct{ Body contextSearch }) (*bodyOutput[store.SearchResult], error) {

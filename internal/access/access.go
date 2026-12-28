@@ -2,9 +2,9 @@
 // It performs no I/O; callers translate its errors into API responses.
 //
 // Operator access is denied unless a role grants the requested permission.
-// Permissions identify individual actions, while roles group those actions.
-// Permissions apply to all resources: there is no per-workflow or per-run
-// hierarchy. Refusal reports the missing permission for the API to display.
+// Permissions identify individual actions, roles group those actions, and an
+// assignment gives a principal a role, everywhere or under a condition.
+// Refusal reports the missing permission for the API to display.
 //
 // Job tokens identify an execution and grant no operator permissions.
 // Job routes resolve resource access from the captured workflow definition.
@@ -20,23 +20,33 @@ import (
 // Refusal identifies a missing permission and the caller's roles. The API uses
 // these fields to render an actionable response.
 type Refusal struct {
-	// Want is the permission the route declared and the caller does not hold.
+	// Want is the permission the route declared and the caller does not hold on
+	// what its request reaches.
 	Want Permission
 	// Roles lists the caller's roles in their original order.
-	Roles []Role
+	Roles []Assignment
+	// Limits lists the conditions under which the caller holds the permission.
+	Limits []Condition
 }
 
-// Error describes the missing permission and the caller's roles.
+// Error describes the missing permission, and where the caller holds it or
+// which roles it has.
 func (r *Refusal) Error() string {
-	roleNames := "no role"
-	if len(r.Roles) > 0 {
-		names := make([]string, 0, len(r.Roles))
-		for _, role := range r.Roles {
-			names = append(names, string(role))
-		}
-		roleNames = strings.Join(names, ", ")
+	if len(r.Limits) > 0 {
+		return fmt.Sprintf("permission %s is limited to %s", r.Want, join(r.Limits, "; or to "))
 	}
-	return fmt.Sprintf("permission %s required; caller roles: %s", r.Want, roleNames)
+	if len(r.Roles) == 0 {
+		return fmt.Sprintf("permission %s required; caller roles: no role", r.Want)
+	}
+	return fmt.Sprintf("permission %s required; caller roles: %s", r.Want, join(r.Roles, ", "))
+}
+
+func join[T fmt.Stringer](values []T, separator string) string {
+	texts := make([]string, 0, len(values))
+	for _, value := range values {
+		texts = append(texts, value.String())
+	}
+	return strings.Join(texts, separator)
 }
 
 // Callers can use errors.Is to distinguish these authorization failures.

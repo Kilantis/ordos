@@ -15,22 +15,20 @@ func TestRoleBindingsPreserveOtherRoles(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
 	for _, id := range []string{"alice", "bob"} {
-		if err := s.SaveIdentity(ctx, access.Identity{ID: id, Kind: "service", Roles: []access.Role{access.RoleViewer}}, "", true); err != nil {
-			t.Fatal(err)
-		}
+		saveIdentity(t, s, access.Identity{ID: id, Kind: "service", Roles: access.Everywhere(access.RoleViewer)}, "")
 	}
-	caller := access.Caller{Roles: []access.Role{access.RoleOperator}}
+	caller := access.Caller{Roles: access.Everywhere(access.RoleOperator)}
 	scope := access.BindingScope{Role: access.RoleUser}
 	first, err := s.ReadBindingSet(ctx, scope, "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assignments := []access.Binding{{Principal: "sa:alice", Roles: []access.Role{access.RoleUser}}}
+	assignments := []access.Binding{{Principal: "sa:alice", Roles: access.Everywhere(access.RoleUser)}}
 	if err := s.EditBindingSet(ctx, scope, access.BindingEdit{Replace: &assignments, Condition: access.BindingCondition{ETag: first.ETag}}, caller); err != nil {
 		t.Fatal(err)
 	}
 	alice, err := s.ReadBindingSet(ctx, access.BindingScope{Principal: "sa:alice"}, "", 100)
-	if err != nil || len(alice.Items) != 1 || !slices.Contains(alice.Items[0].Roles, access.RoleViewer) || !slices.Contains(alice.Items[0].Roles, access.RoleUser) {
+	if err != nil || len(alice.Items) != 1 || !slices.Equal(alice.Items[0].Roles, access.Everywhere(access.RoleUser, access.RoleViewer)) {
 		t.Fatalf("alice: %+v %v", alice, err)
 	}
 	assignments[0].Principal = "sa:bob"
@@ -45,7 +43,7 @@ func TestRoleBindingsPreserveOtherRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	alice, err = s.ReadBindingSet(ctx, access.BindingScope{Principal: "sa:alice"}, "", 100)
-	if err != nil || len(alice.Items) != 1 || !slices.Equal(alice.Items[0].Roles, []access.Role{access.RoleViewer}) {
+	if err != nil || len(alice.Items) != 1 || !slices.Equal(alice.Items[0].Roles, access.Everywhere(access.RoleViewer)) {
 		t.Fatalf("other role lost: %+v %v", alice, err)
 	}
 }
@@ -53,10 +51,8 @@ func TestRoleBindingsPreserveOtherRoles(t *testing.T) {
 func TestBindingReplacementRollsBack(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "admin", Kind: "user", Roles: []access.Role{access.RoleOperator}}, "administrator password", true); err != nil {
-		t.Fatal(err)
-	}
-	caller := access.Caller{Roles: []access.Role{access.RoleOperator}}
+	saveIdentity(t, s, access.Identity{ID: "admin", Kind: "user", Roles: access.Everywhere(access.RoleOperator)}, "administrator password")
+	caller := access.Caller{Roles: access.Everywhere(access.RoleOperator)}
 	before, err := s.ReadBindingSet(ctx, access.BindingScope{}, "", 100)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +66,7 @@ func TestBindingReplacementRollsBack(t *testing.T) {
 	if err != nil || before.ETag != after.ETag {
 		t.Fatalf("failed replacement changed assignments: %+v %v", after, err)
 	}
-	missing := []access.Binding{{Principal: "nobody", Roles: []access.Role{access.RoleViewer}}}
+	missing := []access.Binding{{Principal: "nobody", Roles: access.Everywhere(access.RoleViewer)}}
 	err = s.EditBindingSet(ctx, access.BindingScope{Principal: "nobody"}, access.BindingEdit{Replace: &missing, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, caller)
 	if !errors.Is(err, access.ErrNoIdentity) {
 		t.Fatalf("binding created identity: %v", err)
@@ -80,9 +76,7 @@ func TestBindingReplacementRollsBack(t *testing.T) {
 func TestDisabledAdministratorDoesNotCount(t *testing.T) {
 	s, _ := authStore(t)
 	for _, id := range []string{"alice", "bob"} {
-		if err := s.SaveIdentity(t.Context(), access.Identity{ID: id, Kind: "user", Roles: []access.Role{access.RoleOperator}}, "administrator password", true); err != nil {
-			t.Fatal(err)
-		}
+		saveIdentity(t, s, access.Identity{ID: id, Kind: "user", Roles: access.Everywhere(access.RoleOperator)}, "administrator password")
 	}
 	disabled := false
 	if err := s.UpdateIdentity(t.Context(), "alice", "user", access.IdentityPatch{Enabled: &disabled}); err != nil {
@@ -107,11 +101,9 @@ func TestClearingBindingsKeepsAccount(t *testing.T) {
 			} else {
 				principal = "sa:" + kind
 			}
-			if err := s.SaveIdentity(t.Context(), access.Identity{ID: kind, Kind: kind, Roles: []access.Role{access.RoleViewer}}, password, true); err != nil {
-				t.Fatal(err)
-			}
+			saveIdentity(t, s, access.Identity{ID: kind, Kind: kind, Roles: access.Everywhere(access.RoleViewer)}, password)
 			empty := []access.Binding{}
-			if err := s.EditBindingSet(t.Context(), access.BindingScope{Principal: principal}, access.BindingEdit{Replace: &empty}, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+			if err := s.EditBindingSet(t.Context(), access.BindingScope{Principal: principal}, access.BindingEdit{Replace: &empty}, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 				t.Fatal(err)
 			}
 			account, err := s.GetIdentity(t.Context(), kind, kind)
@@ -127,9 +119,7 @@ func TestClearingBindingsKeepsAccount(t *testing.T) {
 
 func TestDisabledServiceRejectsCredentials(t *testing.T) {
 	s, _ := authStore(t)
-	if err := s.SaveIdentity(t.Context(), access.Identity{ID: "worker", Kind: "service", Roles: []access.Role{access.RoleViewer}}, "", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, s, access.Identity{ID: "worker", Kind: "service", Roles: access.Everywhere(access.RoleViewer)}, "")
 	credentials, public, err := access.GenerateServiceCredentials("worker", "key")
 	if err != nil {
 		t.Fatal(err)
@@ -166,15 +156,13 @@ func TestBindingNoOpPreservesSessionsRegardlessOfRoleOrder(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
 	now := time.Now()
-	roles := []access.Role{access.RoleViewer, access.RoleUser, access.RoleViewer}
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "alice", Kind: "user", Roles: roles}, "a long private password", true); err != nil {
-		t.Fatal(err)
-	}
+	roles := access.Everywhere(access.RoleViewer, access.RoleUser)
+	saveIdentity(t, s, access.Identity{ID: "alice", Kind: "user", Roles: roles}, "a long private password")
 	login, err := s.Login(ctx, "alice", "a long private password", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller := access.Caller{Roles: []access.Role{access.RoleOperator}}
+	caller := access.Caller{Roles: access.Everywhere(access.RoleOperator)}
 	scope := access.BindingScope{Role: access.RoleUser}
 	// An empty patch must not log out unchanged members merely because their
 	// stored role order differs from the binding view's canonical order.
@@ -184,11 +172,147 @@ func TestBindingNoOpPreservesSessionsRegardlessOfRoleOrder(t *testing.T) {
 	if _, err := s.Authenticate(ctx, login.Token, "", true, false, now); err != nil {
 		t.Fatalf("no-op binding edit revoked session: %v", err)
 	}
-	remove := []access.Binding{{Principal: "alice", Roles: []access.Role{access.RoleUser}}}
+	remove := []access.Binding{{Principal: "alice", Roles: access.Everywhere(access.RoleUser)}}
 	if err := s.EditBindingSet(ctx, scope, access.BindingEdit{Remove: remove}, caller); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Authenticate(ctx, login.Token, "", true, false, now); !errors.Is(err, access.ErrCredentials) {
 		t.Fatalf("changed binding retained session: %v", err)
+	}
+}
+
+func TestConditionsMakeAssignmentsDistinct(t *testing.T) {
+	s, _ := authStore(t)
+	ctx := t.Context()
+	docs := access.Assignment{Role: access.RoleUser, Condition: access.Condition{Prefix: "docs/"}}
+	billing := access.Assignment{Role: access.RoleUser, Condition: access.Condition{Prefix: "billing/"}}
+	saveIdentity(t, s, access.Identity{ID: "alice", Kind: "service", Roles: []access.Assignment{docs, billing, docs}}, "")
+	scope := access.BindingScope{Principal: "sa:alice"}
+	edit := func(change access.BindingEdit) error { return s.EditBindingSet(ctx, scope, change, operator) }
+	held := func() []access.Assignment {
+		t.Helper()
+		account, err := s.GetIdentity(ctx, "alice", "service")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account.Roles
+	}
+	if roles := held(); !slices.Equal(roles, []access.Assignment{billing, docs}) {
+		t.Fatalf("roles = %v", roles)
+	}
+	everywhere := []access.Binding{{Principal: "sa:alice", Roles: access.Everywhere(access.RoleUser)}}
+	if err := edit(access.BindingEdit{Remove: everywhere}); !errors.Is(err, access.ErrNoBinding) {
+		t.Errorf("removing a role without naming its condition = %v, want ErrNoBinding", err)
+	}
+	if err := edit(access.BindingEdit{Remove: []access.Binding{{Principal: "sa:alice", Roles: []access.Assignment{docs}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if roles := held(); !slices.Equal(roles, []access.Assignment{billing}) {
+		t.Errorf("roles after removing docs/ = %v", roles)
+	}
+	if err := s.PutRole(t.Context(), access.CustomRole{Name: "keeper", Permissions: []access.Permission{access.RunsStop, access.KnowledgeUpdate}}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []access.Assignment{
+		{Role: access.RoleUser, Condition: access.Condition{ElementType: "Not a type"}},
+		{Role: "keeper", Condition: access.Condition{ElementType: "intent"}},
+	} {
+		if err := edit(access.BindingEdit{Add: []access.Binding{{Principal: "sa:alice", Roles: []access.Assignment{invalid}}}}); !errors.Is(err, access.ErrInvalidCondition) {
+			t.Errorf("assigning %s = %v, want ErrInvalidCondition", invalid, err)
+		}
+	}
+}
+
+func TestBindingCeilingComparesConditions(t *testing.T) {
+	s, _ := authStore(t)
+	saveIdentity(t, s, access.Identity{ID: "alice", Kind: "service"}, "")
+	editors := access.CustomRole{Name: "editor", Permissions: []access.Permission{access.KnowledgeUpdate}}
+	if err := s.PutRole(t.Context(), editors, true); err != nil {
+		t.Fatal(err)
+	}
+	limited := access.Assignment{Role: "editor", Condition: access.Condition{Prefix: "docs/"}}
+	grants, err := s.ResolveGrants(t.Context(), []access.Assignment{limited})
+	if err != nil {
+		t.Fatal(err)
+	}
+	give := func(prefix string) error {
+		add := []access.Binding{{Principal: "sa:alice", Roles: []access.Assignment{{Role: "editor", Condition: access.Condition{Prefix: prefix}}}}}
+		return s.EditBindingSet(t.Context(), access.BindingScope{Role: "editor"}, access.BindingEdit{Add: add}, access.Caller{ID: "bob", Grants: grants})
+	}
+	if err := give("docs/billing/"); err != nil {
+		t.Errorf("a narrower prefix: %v", err)
+	}
+	for _, prefix := range []string{"", "billing/"} {
+		var refusal *access.Refusal
+		if err := give(prefix); !errors.As(err, &refusal) {
+			t.Errorf("prefix %q = %v, want a refusal", prefix, err)
+		}
+	}
+}
+
+func TestDeletedPrincipalsLeaveNoAssignment(t *testing.T) {
+	s, _ := authStore(t)
+	ctx := t.Context()
+	saveIdentity(t, s, access.Identity{ID: "alice", Kind: "service", Roles: access.Everywhere(access.RoleViewer)}, "")
+	for _, id := range []string{"external", "external-other"} {
+		federation := access.Federation{ID: id, Issuer: "https://" + id + ".example", Audiences: []string{"ordos"}, Subject: access.Subject{Value: "{{sub}}"}, Enabled: true}
+		if err := s.CreateFederation(ctx, federation); err != nil {
+			t.Fatal(err)
+		}
+		if err := assign(t, s, access.CallerPrincipal(id, "bob"), access.Assignment{Role: access.RoleViewer}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteIdentity(ctx, "alice", "service"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteFederation(ctx, "external"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ReadBindingSet(ctx, access.BindingScope{}, "", 100)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Principal != "fed:external-other:subject:bob" {
+		t.Errorf("remaining bindings = %+v, %v", page.Items, err)
+	}
+}
+
+func TestConditionalRoleChangeAndWithdrawal(t *testing.T) {
+	s, _ := authStore(t)
+	ctx := t.Context()
+	role := access.CustomRole{Name: "reader", Permissions: []access.Permission{access.KnowledgeGet}}
+	if err := s.PutRole(ctx, role, true); err != nil {
+		t.Fatal(err)
+	}
+	limited := access.Assignment{Role: "reader", Condition: access.Condition{Prefix: "docs/"}}
+	saveIdentity(t, s, access.Identity{ID: "alice", Kind: "user", Roles: []access.Assignment{limited}}, "a long private password")
+	now := time.Now()
+	login, err := s.Login(ctx, "alice", "a long private password", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() access.Caller {
+		t.Helper()
+		caller, err := s.Authenticate(ctx, login.Token, "", true, false, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return caller
+	}
+	before := read()
+	role.Permissions = []access.Permission{access.RunsGet}
+	if err := s.PutRole(ctx, role, false); err != nil {
+		t.Fatal(err)
+	}
+	if before.Allow(access.KnowledgeGet, limited.Condition) != nil || before.Allow(access.KnowledgeGet, access.Condition{}) == nil {
+		t.Error("authentication did not resolve the conditional role in its snapshot")
+	}
+	if got := read().Permissions(); len(got) != 0 {
+		t.Errorf("role now grants %v", got)
+	}
+	remove := []access.Binding{{Principal: "alice", Roles: []access.Assignment{limited}}}
+	if err := s.EditBindingSet(ctx, access.BindingScope{Role: "reader"}, access.BindingEdit{Remove: remove}, operator); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRole(ctx, "reader"); err != nil {
+		t.Fatal(err)
 	}
 }

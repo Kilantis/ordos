@@ -92,8 +92,8 @@ type testRoles struct {
 	granted []access.Permission
 }
 
-func (r testRoles) ResolvePermissions(context.Context, []access.Role) ([]access.Permission, error) {
-	return r.granted, nil
+func (r testRoles) ResolveGrants(context.Context, []access.Assignment) ([]access.Grant, error) {
+	return []access.Grant{{Permissions: r.granted}}, nil
 }
 
 type customRoleAuthenticator struct{}
@@ -102,7 +102,7 @@ func (customRoleAuthenticator) Identify(_ context.Context, token, origin string)
 	if token != "test-operator" {
 		return access.Caller{}, api.Refuse(api.Forbidden, "invalid fixture credential")
 	}
-	return access.Caller{ID: "editor", Roles: []access.Role{"config-editor"}, Proof: access.ByServiceToken, Origin: origin}, nil
+	return access.Caller{ID: "editor", Roles: access.Everywhere("config-editor"), Proof: access.ByServiceToken, Origin: origin}, nil
 }
 
 func TestVariables_PublicationUsesResolvedPermissions(t *testing.T) {

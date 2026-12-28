@@ -1,6 +1,9 @@
 package access
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Proof identifies the authentication method. Session mutations require an
 // origin check because browsers attach session credentials automatically;
@@ -30,16 +33,19 @@ func (p Proof) Valid() bool {
 	return p == ByServiceToken || p == ByCLIToken || p == BySession || p == ByWorkloadFederation
 }
 
-// Caller contains the authenticated roles, authentication method, and request
-// origin. A missing Origin does not exempt a session mutation from origin checks.
+// Caller is an authenticated principal with its roles, how it was authenticated
+// and the origin of its request. A missing Origin does not exempt a session
+// mutation from origin checks.
 type Caller struct {
-	Permissions []Permission `json:"permissions,omitempty"`
-	ID          string       `json:"id,omitempty"`
-	Session     string       `json:"session,omitempty"`
-	Roles       []Role       `json:"roles"`
-	Proof       Proof        `json:"proof"`
-	Origin      string       `json:"-"`
-	CSRF        string       `json:"csrf,omitempty"`
+	ID      string
+	Session string
+	Roles   []Assignment
+	// Grants resolves Roles, custom ones included. Nil resolves the built-in
+	// roles alone.
+	Grants []Grant
+	Proof  Proof
+	Origin string
+	CSRF   string
 }
 
 // Guard authorizes requests against the project's interface origin and the
@@ -82,7 +88,8 @@ func (g *Guard) CheckOrigin(origin string) error {
 // from the interface origin before roles are checked. Reads and bearer-token
 // requests do not require an origin match. Unknown methods are rejected.
 //
-// Access requires a role granting the requested permission. Missing permissions
+// Access requires a role granting the requested permission on some resource;
+// Caller.Allow decides for the resource the request reaches. Missing permissions
 // return Refusal; an unknown permission is a wiring error rather than something
 // an operator could grant, so it returns an ordinary error.
 func (g *Guard) Check(who Caller, want Permission) error {
@@ -106,41 +113,59 @@ func (g *Guard) Check(who Caller, want Permission) error {
 	return nil
 }
 
-// Holds reports whether the caller's resolved permissions include want, so
-// checks outside the route guard also honour custom roles.
+// grants resolves the caller's roles.
+func (c Caller) grants() []Grant {
+	if c.Grants != nil {
+		return c.Grants
+	}
+	return BuiltinGrants(c.Roles)
+}
+
+// Holds reports whether the caller has the permission on some resource.
 func (c Caller) Holds(want Permission) bool {
-	for _, permission := range c.effectivePermissions() {
-		if permission == want {
-			return true
+	return slices.ContainsFunc(c.grants(), func(g Grant) bool { return g.gives(want) })
+}
+
+// Permissions lists what the caller holds on some resource, in catalog order.
+func (c Caller) Permissions() []Permission {
+	held := []Permission{}
+	for _, permission := range permissions {
+		if c.Holds(permission) {
+			held = append(held, permission)
 		}
 	}
-	return false
+	return held
 }
 
-// effectivePermissions uses resolved permissions, with builtin roles as a fallback.
-func (c Caller) effectivePermissions() []Permission {
-	if c.Permissions != nil {
-		return c.Permissions
+// Allow refuses a caller whose roles do not grant the permission on everything
+// the request reaches. One role must cover all of it.
+func (c Caller) Allow(want Permission, reach Condition) error {
+	refusal := &Refusal{Want: want, Roles: c.Roles}
+	for _, grant := range c.grants() {
+		if !grant.gives(want) {
+			continue
+		}
+		if grant.Condition.Covers(reach) {
+			return nil
+		}
+		refusal.Limits = append(refusal.Limits, grant.Condition)
 	}
-	return Grants(c.Roles)
+	return refusal
 }
 
-// CheckCeiling refuses permissions the caller cannot grant.
-func CheckCeiling(author Caller, granted []Permission) error {
-	authorPermissions := author.effectivePermissions()
+// CheckCeiling refuses to let the author give away, under the condition, a
+// permission it does not hold itself. Permissions the condition does not grant
+// are left out.
+func CheckCeiling(author Caller, granted []Permission, under Condition) error {
 	for _, want := range granted {
 		if !want.Valid() {
 			return fmt.Errorf("%w: unknown permission %q", ErrInvalidRole, cutForRefusal(string(want)))
 		}
-		found := false
-		for _, permission := range authorPermissions {
-			if permission == want {
-				found = true
-				break
-			}
+		if !want.accepts(under) {
+			continue
 		}
-		if !found {
-			return &Refusal{Want: want, Roles: author.Roles}
+		if err := author.Allow(want, under); err != nil {
+			return err
 		}
 	}
 	return nil

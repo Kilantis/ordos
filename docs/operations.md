@@ -183,7 +183,8 @@ Key generation returns a private credential once; the CLI writes it with mode 06
 To keep private-key generation local, generate an Ed25519 key yourself and register its public key. Existing private files are not overwritten. Initial administrator
 setup is covered in [Getting started](getting-started.md). The interface can
 also generate a one-time credential download. See [Security](security.md) for sessions
-and revocation.
+and revocation. To give access to part of the memory, knowledge or files, see
+[Limit a role](security.md#limit-a-role).
 
 ## Runtime settings
 

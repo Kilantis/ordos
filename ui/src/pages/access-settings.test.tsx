@@ -110,7 +110,7 @@ function credentials(section: CredentialsSection): QueryClient {
 test("account navigation requests the next server page instead of truncating the list", async () => {
   const accounts = Array.from({ length: 51 }, (_, i) => ({
     id: `user-${String(i).padStart(3, "0")}`,
-    roles: ["viewer"],
+    roles: [{ role: "viewer" }],
   }));
   const fetch = vi.fn(async (path: string) => {
     const url = new URL(path, "http://localhost");
@@ -147,8 +147,8 @@ test("a name filter narrows the account list and resets the page", async () => {
     if (url.pathname !== "/api/v1/iam/users") return new Response("[]");
     const name = url.searchParams.get("name");
     const all = [
-      { id: "ana", roles: ["viewer"] },
-      { id: "builder", roles: ["user"] },
+      { id: "ana", roles: [{ role: "viewer" }] },
+      { id: "builder", roles: [{ role: "user" }] },
     ];
     const matched = name
       ? all.filter((one) => one.id.toLowerCase().includes(name.toLowerCase()))
@@ -175,8 +175,8 @@ test("a name filter narrows the account list and resets the page", async () => {
 
 test("people and service accounts are read from their own collections", async () => {
   const calls = server({
-    "GET /api/v1/iam/users": [{ id: "ana", roles: ["operator"] }],
-    "GET /api/v1/iam/serviceAccounts": [{ id: "builder", roles: ["user"] }],
+    "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "operator" }] }],
+    "GET /api/v1/iam/serviceAccounts": [{ id: "builder", roles: [{ role: "user" }] }],
   });
   const client = identity("services");
   await screen.findByText("builder");
@@ -192,7 +192,7 @@ test("an open service account shows its sessions and its keys", async () => {
       issuer: "https://project.example",
     },
     "GET /api/v1/iam/serviceAccounts": [
-      { id: "builder", publicId, roles: ["user"] },
+      { id: "builder", publicId, roles: [{ role: "user" }] },
     ],
     "GET /api/v1/iam/serviceAccounts/builder/sessions": [
       {
@@ -235,7 +235,7 @@ test("an open service account shows its sessions and its keys", async () => {
 });
 
 test("an open person has sessions but no service keys", async () => {
-  server({ "GET /api/v1/iam/users": [{ id: "ana", roles: ["operator"] }] });
+  server({ "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "operator" }] }] });
   const client = identity("users");
   fireEvent.keyDown(
     await screen.findByRole("button", { name: "Actions for ana" }),
@@ -836,7 +836,7 @@ test("a user row opens a preview and its name opens the full account page", asyn
     .spyOn(HTMLElement.prototype, "clientWidth", "get")
     .mockReturnValue(1000);
   try {
-    server({ "GET /api/v1/iam/users": [{ id: "ana", roles: ["viewer"] }] });
+    server({ "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "viewer" }] }] });
     const client = identity("users");
     const name = await screen.findByRole("button", {
       name: "ana",

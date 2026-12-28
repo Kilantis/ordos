@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,12 +38,16 @@ func TestCustomRoles_CRUDAndResolution(t *testing.T) {
 	if got.Builtin || len(got.Permissions) != 2 {
 		t.Fatalf("GetRole = %+v", got)
 	}
-	resolved, err := s.ResolvePermissions(ctx, []access.Role{"release-approver"})
-	if err != nil {
-		t.Fatal(err)
+	resolve := func() access.Caller {
+		t.Helper()
+		grants, err := s.ResolveGrants(ctx, access.Everywhere("release-approver"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return access.Caller{Grants: grants}
 	}
-	if !containsPermission(resolved, access.RunsPause) || containsPermission(resolved, access.ProjectStandby) {
-		t.Fatalf("resolved permissions = %v", resolved)
+	if caller := resolve(); !caller.Holds(access.RunsPause) || caller.Holds(access.ProjectStandby) {
+		t.Fatalf("resolved permissions = %v", caller.Permissions())
 	}
 	list, err := s.ListRoles(ctx)
 	if err != nil {
@@ -69,12 +74,8 @@ func TestCustomRoles_CRUDAndResolution(t *testing.T) {
 	if err := s.PutRole(ctx, access.CustomRole{Name: "release-approver", Permissions: []access.Permission{access.RunsGet}}, false); err != nil {
 		t.Fatal(err)
 	}
-	resolved, err = s.ResolvePermissions(ctx, []access.Role{"release-approver"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if containsPermission(resolved, access.RunsPause) {
-		t.Fatalf("resolved permissions still include a dropped grant: %v", resolved)
+	if caller := resolve(); caller.Holds(access.RunsPause) {
+		t.Fatalf("resolved permissions still include a dropped grant: %v", caller.Permissions())
 	}
 }
 
@@ -100,13 +101,11 @@ func TestCustomRoles_DeleteRefusesWhenReferenced(t *testing.T) {
 	if err := s.PutRole(ctx, access.CustomRole{Name: "auditor", Permissions: []access.Permission{access.RunsGet}}, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "reader@example.com", Kind: "user", Roles: []access.Role{"auditor"}}, "correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, s, access.Identity{ID: "reader@example.com", Kind: "user", Roles: access.Everywhere("auditor")}, "correct horse battery")
 	if err := s.DeleteRole(ctx, "auditor"); !errors.Is(err, access.ErrRoleInUse) {
 		t.Fatalf("delete referenced role = %v, want ErrRoleInUse", err)
 	}
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "reader@example.com", Kind: "user", Roles: []access.Role{}}, "", false); err != nil {
+	if err := assign(t, s, "reader@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteRole(ctx, "auditor"); err != nil {
@@ -120,36 +119,22 @@ func TestCustomRoleKeepsLastAdministrator(t *testing.T) {
 	if err := s.PutRole(ctx, access.CustomRole{Name: "admin-equivalent", Permissions: []access.Permission{access.IAMBindingsUpdate}}, true); err != nil {
 		t.Fatal(err)
 	}
-	admin := access.Identity{ID: "admin@example.com", Kind: "user", Roles: []access.Role{"admin-equivalent"}}
-	if err := s.SaveIdentity(ctx, admin, "correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	admin := access.Identity{ID: "admin@example.com", Kind: "user", Roles: access.Everywhere("admin-equivalent")}
+	saveIdentity(t, s, admin, "correct horse battery")
 	if err := s.DeleteIdentity(ctx, admin.ID, "user"); !errors.Is(err, access.ErrLastAdministrator) {
 		t.Fatalf("delete last admin (custom role) = %v, want ErrLastAdministrator", err)
 	}
-	admin.Roles = []access.Role{access.RoleViewer}
-	if err := s.SaveIdentity(ctx, admin, "", false); !errors.Is(err, access.ErrLastAdministrator) {
+	if err := assign(t, s, admin.ID, access.Assignment{Role: access.RoleViewer}); !errors.Is(err, access.ErrLastAdministrator) {
 		t.Fatalf("demote last admin (custom role) = %v, want ErrLastAdministrator", err)
 	}
 }
 
-func containsPermission(permissions []access.Permission, want access.Permission) bool {
-	for _, p := range permissions {
-		if p == want {
-			return true
-		}
-	}
-	return false
-}
-
 // --- Zero-role accounts and IAM bindings --------------------------------
 
-func TestSaveIdentity_AllowsZeroRoles(t *testing.T) {
+func TestCreateIdentity_HasNoRole(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "nobody@example.com", Kind: "user", Roles: []access.Role{}}, "correct horse battery", true); err != nil {
-		t.Fatalf("create zero-role account: %v", err)
-	}
+	saveIdentity(t, s, access.Identity{ID: "nobody@example.com", Kind: "user"}, "correct horse battery")
 	items, err := s.ListIdentities(ctx, "user", "", "", 50)
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +232,7 @@ func setupFederation(t *testing.T, s *authstore.Store, issuer *testIssuer, audie
 		Subject:    access.Subject{Value: "{{repo}}:{{team}}"},
 		Enabled:    true,
 	}
-	if err := s.PutFederation(t.Context(), federation, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	if err := s.PutFederation(t.Context(), federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatalf("PutFederation: %v", err)
 	}
 	return federation
@@ -260,11 +245,11 @@ func TestFederation_VerificationSuccessAndGrantUnion(t *testing.T) {
 	setupFederation(t, s, issuer, "https://ordos.example")
 
 	principal := access.EncodeFederationPrincipal("test-federation", "team", "core")
-	if err := createBinding(s, ctx, principal, []access.Role{access.RoleUser}, "root"); err != nil {
+	if err := createBinding(s, ctx, principal, access.Everywhere(access.RoleUser), "root"); err != nil {
 		t.Fatalf("CreateBinding team grant: %v", err)
 	}
 	second := access.EncodeFederationPrincipal("test-federation", "repo", "org/name")
-	if err := createBinding(s, ctx, second, []access.Role{access.RoleViewer}, "root"); err != nil {
+	if err := createBinding(s, ctx, second, access.Everywhere(access.RoleViewer), "root"); err != nil {
 		t.Fatalf("CreateBinding repo grant: %v", err)
 	}
 
@@ -277,12 +262,7 @@ func TestFederation_VerificationSuccessAndGrantUnion(t *testing.T) {
 		t.Fatalf("Proof = %s", caller.Proof)
 	}
 	// Union of both matched grants (team and repo).
-	hasOperatorlikeUser, hasViewer := false, false
-	for _, r := range caller.Roles {
-		hasOperatorlikeUser = hasOperatorlikeUser || r == access.RoleUser
-		hasViewer = hasViewer || r == access.RoleViewer
-	}
-	if !hasOperatorlikeUser || !hasViewer {
+	if !slices.Equal(caller.Roles, access.Everywhere(access.RoleUser, access.RoleViewer)) {
 		t.Fatalf("caller roles = %v, want union of both matched grants", caller.Roles)
 	}
 	// Caller.ID derives from the federation and the rendered subject, not
@@ -298,7 +278,7 @@ func TestFederation_DistinctSubjectsSameAttributesGetDistinctCallerIDs(t *testin
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
 	principal := access.EncodeFederationPrincipal("test-federation", "team", "core")
-	if err := createBinding(s, ctx, principal, []access.Role{access.RoleUser}, "root"); err != nil {
+	if err := createBinding(s, ctx, principal, access.Everywhere(access.RoleUser), "root"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -363,7 +343,7 @@ func TestFederation_RejectsDisabledFederation(t *testing.T) {
 	issuer := newTestIssuer(t)
 	federation := setupFederation(t, s, issuer, "https://ordos.example")
 	federation.Enabled = false
-	if err := s.PutFederation(ctx, federation, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	if err := s.PutFederation(ctx, federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatal(err)
 	}
 	token := issuer.sign(t, baseClaims(issuer.url, "https://ordos.example", time.Now()))
@@ -389,7 +369,7 @@ func TestFederation_RejectsATokenMissingAMappedClaim(t *testing.T) {
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
-	if err := createBinding(s, ctx, access.EncodeFederationPrincipal("test-federation", "team", "core"), []access.Role{access.RoleUser}, "root"); err != nil {
+	if err := createBinding(s, ctx, access.EncodeFederationPrincipal("test-federation", "team", "core"), access.Everywhere(access.RoleUser), "root"); err != nil {
 		t.Fatal(err)
 	}
 	claims := baseClaims(issuer.url, "https://ordos.example", time.Now())
@@ -405,7 +385,7 @@ func TestFederation_RefusesAnUnscopedBinding(t *testing.T) {
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
 	for _, principal := range []string{"fed:test-federation", "fed:test-federation:team", "fed:test-federation:team:"} {
-		if err := createBinding(s, ctx, principal, []access.Role{access.RoleUser}, "root"); !errors.Is(err, access.ErrInvalidPrincipal) {
+		if err := createBinding(s, ctx, principal, access.Everywhere(access.RoleUser), "root"); !errors.Is(err, access.ErrInvalidPrincipal) {
 			t.Errorf("CreateBinding(%q) = %v, want ErrInvalidPrincipal", principal, err)
 		}
 	}
@@ -419,7 +399,7 @@ func TestFederation_SubjectBindingGrantsOneExactIdentity(t *testing.T) {
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
 	identity := access.EncodeFederationPrincipal("test-federation", access.SubjectAttribute, "org/name:core")
-	if err := createBinding(s, ctx, identity, []access.Role{access.RoleUser}, "root"); err != nil {
+	if err := createBinding(s, ctx, identity, access.Everywhere(access.RoleUser), "root"); err != nil {
 		t.Fatalf("CreateBinding subject grant: %v", err)
 	}
 	binding, err := s.ReadBindingSet(ctx, access.BindingScope{Principal: identity}, "", 1)
@@ -431,7 +411,7 @@ func TestFederation_SubjectBindingGrantsOneExactIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Identify: %v", err)
 	}
-	if caller.ID != identity || len(caller.Roles) != 1 || caller.Roles[0] != access.RoleUser {
+	if caller.ID != identity || !slices.Equal(caller.Roles, access.Everywhere(access.RoleUser)) {
 		t.Fatalf("caller = %+v, want the bound identity holding user", caller)
 	}
 
@@ -450,11 +430,11 @@ func TestFederation_SubjectBindingDoesNotOrphanOnMappingEdits(t *testing.T) {
 	issuer := newTestIssuer(t)
 	federation := setupFederation(t, s, issuer, "https://ordos.example")
 	identity := access.EncodeFederationPrincipal("test-federation", access.SubjectAttribute, "org/name:core")
-	if err := createBinding(s, ctx, identity, []access.Role{access.RoleUser}, "root"); err != nil {
+	if err := createBinding(s, ctx, identity, access.Everywhere(access.RoleUser), "root"); err != nil {
 		t.Fatal(err)
 	}
 	federation.Attributes = nil
-	if err := s.PutFederation(ctx, federation, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	if err := s.PutFederation(ctx, federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatalf("dropping every attribute with only an identity grant: %v", err)
 	}
 }
@@ -507,11 +487,11 @@ func TestFederation_AttributeMappingEditRefusesOrphaningAGrant(t *testing.T) {
 	issuer := newTestIssuer(t)
 	federation := setupFederation(t, s, issuer, "https://ordos.example")
 	principal := access.EncodeFederationPrincipal("test-federation", "team", "core")
-	if err := createBinding(s, ctx, principal, []access.Role{access.RoleUser}, "root"); err != nil {
+	if err := createBinding(s, ctx, principal, access.Everywhere(access.RoleUser), "root"); err != nil {
 		t.Fatal(err)
 	}
 	federation.Attributes = federation.Attributes[1:] // drop "team", still required by the grant above
-	if err := s.PutFederation(ctx, federation, access.Caller{Roles: []access.Role{access.RoleOperator}}); !errors.Is(err, access.ErrAttributeOrphaned) {
+	if err := s.PutFederation(ctx, federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); !errors.Is(err, access.ErrAttributeOrphaned) {
 		t.Fatalf("dropping a referenced attribute = %v, want ErrAttributeOrphaned", err)
 	}
 }
@@ -522,7 +502,7 @@ func TestFederation_UnknownAttributeRejectedAtGrantCreation(t *testing.T) {
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
 	principal := access.EncodeFederationPrincipal("test-federation", "undeclared", "x")
-	if err := createBinding(s, ctx, principal, []access.Role{access.RoleUser}, "root"); !errors.Is(err, access.ErrUnknownAttribute) {
+	if err := createBinding(s, ctx, principal, access.Everywhere(access.RoleUser), "root"); !errors.Is(err, access.ErrUnknownAttribute) {
 		t.Fatalf("undeclared attribute = %v, want ErrUnknownAttribute", err)
 	}
 }
@@ -627,31 +607,23 @@ func TestWorkloadKeys_RetiredKeyStillVerifiesWithinLifetime(t *testing.T) {
 	}
 }
 
-func TestFederationMatchesGrantsBeyondFirstPage(t *testing.T) {
+func TestFederationMatchesOneOfManyBindings(t *testing.T) {
 	s, _ := authStore(t)
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
 	for i := 0; i < 201; i++ {
 		principal := access.EncodeFederationPrincipal("test-federation", "team", fmt.Sprint(i))
-		if err := createBinding(s, t.Context(), principal, []access.Role{access.RoleViewer}, "root"); err != nil {
+		if err := createBinding(s, t.Context(), principal, access.Everywhere(access.RoleViewer), "root"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	first, err := s.ListGrants(t.Context(), "test-federation", "", 200)
-	if err != nil || len(first) != 200 {
-		t.Fatalf("first page: %d, %v", len(first), err)
-	}
-	last, err := s.ListGrants(t.Context(), "test-federation", first[199].ID, 200)
-	if err != nil || len(last) != 1 {
-		t.Fatalf("last page: %d, %v", len(last), err)
-	}
 	claims := baseClaims(issuer.url, "https://ordos.example", time.Now())
-	claims["team"] = last[0].Value
+	claims["team"] = "200"
 	caller, err := s.Identify(t.Context(), issuer.sign(t, claims), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(caller.Roles) != 1 || caller.Roles[0] != access.RoleViewer {
+	if !slices.Equal(caller.Roles, access.Everywhere(access.RoleViewer)) {
 		t.Fatalf("roles: %v", caller.Roles)
 	}
 }
@@ -660,7 +632,7 @@ func TestFederationPreservesNumericSubjects(t *testing.T) {
 	s, _ := authStore(t)
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
-	if err := createBinding(s, t.Context(), access.EncodeFederationPrincipal("test-federation", "team", "core"), []access.Role{access.RoleViewer}, "root"); err != nil {
+	if err := createBinding(s, t.Context(), access.EncodeFederationPrincipal("test-federation", "team", "core"), access.Everywhere(access.RoleViewer), "root"); err != nil {
 		t.Fatal(err)
 	}
 	var previous string
@@ -693,7 +665,7 @@ func TestFederationKeysAreIsolatedBetweenStores(t *testing.T) {
 	setupFederation(t, secondStore, secondIssuer, "https://ordos.example")
 	principal := access.EncodeFederationPrincipal("test-federation", "team", "core")
 	for _, store := range []*authstore.Store{firstStore, secondStore} {
-		if err := createBinding(store, t.Context(), principal, []access.Role{access.RoleViewer}, "root"); err != nil {
+		if err := createBinding(store, t.Context(), principal, access.Everywhere(access.RoleViewer), "root"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -716,9 +688,7 @@ func TestRoleEditKeepsLastAdministrator(t *testing.T) {
 	if err := s.PutRole(t.Context(), role, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveIdentity(t.Context(), access.Identity{ID: "admin", Kind: "user", Roles: []access.Role{"account-admin"}}, "administrator password", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, s, access.Identity{ID: "admin", Kind: "user", Roles: access.Everywhere("account-admin")}, "administrator password")
 	role.Permissions = []access.Permission{access.IAMUsersList}
 	if err := s.PutRole(t.Context(), role, false); !errors.Is(err, access.ErrLastAdministrator) {
 		t.Fatalf("removed last administrator through role edit: %v", err)
@@ -736,20 +706,53 @@ func TestSessionManagerCannotReplaceAdministrator(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, identity := range []access.Identity{
-		{ID: "admin", Kind: "user", Roles: []access.Role{access.RoleOperator}},
-		{ID: "support", Kind: "user", Roles: []access.Role{"session-manager"}},
+		{ID: "admin", Kind: "user", Roles: access.Everywhere(access.RoleOperator)},
+		{ID: "support", Kind: "user", Roles: access.Everywhere("session-manager")},
 	} {
-		if err := s.SaveIdentity(t.Context(), identity, "administrator password", true); err != nil {
-			t.Fatal(err)
-		}
+		saveIdentity(t, s, identity, "administrator password")
 	}
 	if err := s.DeleteIdentity(t.Context(), "admin", "user"); !errors.Is(err, access.ErrLastAdministrator) {
 		t.Fatalf("deleted the only user able to restore permissions: %v", err)
 	}
 }
 
-func createBinding(s *authstore.Store, ctx context.Context, principal string, roles []access.Role, actor string) error {
+func createBinding(s *authstore.Store, ctx context.Context, principal string, roles []access.Assignment, actor string) error {
 	items := []access.Binding{{Principal: principal, Roles: roles}}
-	err := s.EditBindingSet(ctx, access.BindingScope{Principal: principal}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{ID: actor, Roles: []access.Role{access.RoleOperator}})
+	err := s.EditBindingSet(ctx, access.BindingScope{Principal: principal}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{ID: actor, Roles: access.Everywhere(access.RoleOperator)})
 	return err
+}
+
+func TestFederationCombinesConditionsWithoutWideningThem(t *testing.T) {
+	s, _ := authStore(t)
+	ctx := t.Context()
+	issuer := newTestIssuer(t)
+	setupFederation(t, s, issuer, "https://ordos.example")
+	role := access.CustomRole{Name: "reader", Permissions: []access.Permission{access.KnowledgeGet, access.RunsGet}}
+	if err := s.PutRole(ctx, role, true); err != nil {
+		t.Fatal(err)
+	}
+	docs := access.Assignment{Role: "reader", Condition: access.Condition{Prefix: "docs/"}}
+	plans := access.Assignment{Role: "reader", Condition: access.Condition{Prefix: "plans/"}}
+	if err := assign(t, s, "fed:test-federation:team:core", docs); err != nil {
+		t.Fatal(err)
+	}
+	if err := assign(t, s, "fed:test-federation:repo:org/name", docs, plans); err != nil {
+		t.Fatal(err)
+	}
+	token := issuer.sign(t, baseClaims(issuer.url, "https://ordos.example", time.Now()))
+	caller, err := s.Identify(ctx, token, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(caller.Roles, []access.Assignment{docs, plans}) || caller.Holds(access.RunsGet) {
+		t.Fatalf("unexpected grants %v", caller.Grants)
+	}
+	for _, assignment := range caller.Roles {
+		if err := caller.Allow(access.KnowledgeGet, assignment.Condition); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if caller.Allow(access.KnowledgeGet, access.Condition{}) == nil {
+		t.Fatal("unrestricted read granted")
+	}
 }

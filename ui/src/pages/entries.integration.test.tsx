@@ -173,7 +173,7 @@ test("a viewer reads memory without the actions that change it", async () => {
     true,
   );
   expect(account.ok).toBe(true);
-  expect((await createBinding(viewer.id, ["viewer"])).ok).toBe(true);
+  expect((await createBinding(viewer.id, [{ role: "viewer" }])).ok).toBe(true);
   // Every file shares the operator's session: signing out would revoke it.
   expect((await signIn(viewer)).ok).toBe(true);
   try {

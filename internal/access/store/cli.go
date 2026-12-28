@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -93,15 +92,14 @@ func (s *Store) RefreshCLI(ctx context.Context, token string, now time.Time) (ac
 func (s *Store) AuthenticateCLI(ctx context.Context, account, session string, now time.Time) (access.Caller, error) {
 	caller := access.Caller{Proof: access.ByCLIToken}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		var roles string
-		err := tx.QueryRowContext(ctx, "SELECT i.id,i.roles,s.id FROM "+s.sessions+" s JOIN "+s.identities+" i ON i.id=s.account_id WHERE s.id=? AND i.id=? AND i.kind='user' AND i.enabled=1 AND s.key_id='cli' AND s.csrf_hash IS NULL AND s.expires>?", session, account, now.Unix()).Scan(&caller.ID, &roles, &caller.Session)
+		err := tx.QueryRowContext(ctx, "SELECT i.id,s.id FROM "+s.sessions+" s JOIN "+s.identities+" i ON i.id=s.account_id WHERE s.id=? AND i.id=? AND i.kind='user' AND i.enabled=1 AND s.key_id='cli' AND s.csrf_hash IS NULL AND s.expires>?", session, account, now.Unix()).Scan(&caller.ID, &caller.Session)
 		if errors.Is(err, sql.ErrNoRows) {
 			return access.ErrCredentials
 		}
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal([]byte(roles), &caller.Roles)
+		return s.accountGrantsTx(ctx, tx, &caller, access.AccountPrincipal("user", caller.ID))
 	})
 	return caller, err
 }

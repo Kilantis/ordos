@@ -89,6 +89,9 @@ Permissions are not inferred from the HTTP method.
 Permissions are granted through roles only, never one by one: the built-in
 `viewer`, `user` and `operator` roles group them, and a custom role groups
 any set of them (see [roles and permissions](security.md#roles-and-permissions)).
+An assignment can limit a role by key prefix or element type. The routes that
+read or change memory, knowledge and files compare what the request reaches with
+that limit; every other route requires the permission without a limit.
 A test checks that every route's permission is in the catalog and that every
 permission in the catalog is required by some operation.
 
@@ -610,14 +613,14 @@ characters; details, notes and comments at most 500. An element holds at most
 
 | Route | Purpose | Permission |
 |---|---|---|
-| `GET /auth/me` | Read the caller's identity and resolved permissions. | *(authenticated)* |
+| `GET /auth/me` | Read the caller's identity, roles with their limits, and the permissions they hold on at least some resources. | *(authenticated)* |
 | `PUT /auth/password` | Change the caller's own password. | *(authenticated)* |
 | `POST /auth/renew` | Renew a browser session. | *(authenticated)* |
 | `POST /auth/logout` | Log out. | *(authenticated)* |
 | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` | List/revoke the caller's own sessions. | *(authenticated)* |
-| `GET /iam/roles` | Return `name` and `builtin` for each role. | `iam.roles.list` |
+| `GET /iam/roles` | Return `name`, `builtin` and `conditions` for each role: the fields that can limit it. | `iam.roles.list` |
 | `GET /iam/roles/{name}` | Read one role with its permissions. | `iam.roles.get` |
-| `GET /iam/permissions` | Read the full permission catalog with descriptions. | *(authenticated)* |
+| `GET /iam/permissions` | Read the full permission catalog, with descriptions and the fields that can limit each permission. | *(authenticated)* |
 | `PUT /iam/roles/{name}` | Create (`?allowMissing=true` required) or replace a custom role, within the caller's own ceiling. | `iam.roles.update` |
 | `DELETE /iam/roles/{name}` | Delete a custom role not currently assigned. | `iam.roles.delete` |
 | `GET /iam/users`, `GET /iam/serviceAccounts` | List identities of that kind. | `iam.users.list` / `iam.serviceAccounts.list` |
@@ -632,8 +635,8 @@ characters; details, notes and comments at most 500. An element holds at most
 | `DELETE .../keys/{key}` | Revoke the key and its sessions. | `iam.serviceAccounts.keys.delete` |
 | `GET /iam/bindings` | List assignments, with principal/role filters. | `iam.bindings.list` |
 | `PUT /iam/bindings` | Replace all assignments with `If-Match`. | `iam.bindings.update` |
-| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/principals/{principal}` | Read, replace, grant/revoke or clear a principal's roles. | `iam.bindings.get`/`update`/`delete` |
-| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/roles/{role}` | Read, replace, grant/revoke or clear a role's principals. | `iam.bindings.get`/`update`/`delete` |
+| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/principals/{principal}` | Read, replace, grant/revoke or clear a principal's roles. | `iam.bindings.get`/`update` |
+| `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/roles/{role}` | Read, replace, grant/revoke or clear a role's principals. | `iam.bindings.get`/`update` |
 | `GET /federations`, `/federations/{id}` | List/read configured incoming federations. | `federations.list` / `.get` |
 | `POST`/`PUT`/`DELETE /federations...` | Create/update/delete a federation. | `federations.create`/`update`/`delete` |
 | `POST /auth/cli/device`, `/exchange`, `/refresh` | CLI device authorization flow. | public |
@@ -648,10 +651,30 @@ The response contains `id`, `publicKey`, and, only for generation, `credentials`
 (`account`, `keyID`, `privateKey`). `Location` identifies the public-key resource.
 
 Binding PUTs require the ETag returned by GET in `If-Match`. For a principal's
-first assignment, use `allowMissing=true` and `If-None-Match: *`. PATCH takes
-`add` and `remove` arrays of roles or principals, depending on the view.
-Global PUT takes `bindings: [{principal, roles}]`. Removing the last active
-human administrator is refused.
+first assignment, use `allowMissing=true` and `If-None-Match: *` with at least
+one role. Replacing an existing principal's roles with an empty list clears
+its assignments. Removing the last active human administrator is refused.
+
+| View | Body |
+|---|---|
+| `/iam/bindings/principals/{principal}` | `roles: [{role, condition}]` |
+| `/iam/bindings/roles/{role}` | `principals: [{principal, condition}]` |
+| `/iam/bindings` | `bindings: [{principal, roles}]` |
+
+The principal and role views accept PATCH with `add` and `remove` arrays of
+the same items. The following example adds a role with an optional `condition` to
+a principal.
+
+```json
+{"add": [{"role": "user", "condition": {"prefix": "docs/billing/"}}]}
+```
+
+`condition` accepts `prefix` and `elementType`. Removing an assignment needs the
+condition it was given with; one the principal does not hold answers 404. See
+[Limit a role](security.md#limit-a-role).
+
+When a role gives the permission only within a limit the request exceeds, the
+403 carries a `permission_limits` detail listing those limits.
 
 ### Vault: secrets, registries, signing keys, workload keys
 

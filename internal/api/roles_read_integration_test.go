@@ -5,6 +5,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -39,6 +40,9 @@ func TestRoleListNamesRolesWithoutPermissions(t *testing.T) {
 	for _, role := range listed {
 		if _, has := role["permissions"]; has {
 			t.Fatalf("listed role carries its permissions: %v", role)
+		}
+		if want := []any{"prefix", "elementType"}; role["name"] == "operator" && !reflect.DeepEqual(role["conditions"], want) {
+			t.Errorf("operator can be limited to %v, want %v", role["conditions"], want)
 		}
 	}
 	response = authRequest(t, rolesServer(t, identities, access.IAMRolesList), http.MethodGet, "/iam/roles/viewer", "", operatorHeaders())

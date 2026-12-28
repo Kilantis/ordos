@@ -44,6 +44,12 @@ export interface ApproveDeviceInputBody {
   userCode: string;
 }
 
+export interface Assignment {
+  /** What the role is limited to. Omission sets no limit. */
+  condition?: Condition;
+  role: string;
+}
+
 export interface Attempt {
   /** When it ended. */
   endedAt?: string;
@@ -102,7 +108,7 @@ export interface Batch {
 
 export interface BindingItem {
   principal: string;
-  roles: string[];
+  roles: Assignment[];
 }
 
 export interface BindingListOutputBody {
@@ -114,7 +120,7 @@ export interface BindingView {
   etag: string;
   kind: string;
   principal: string;
-  roles: string[];
+  roles: Assignment[];
 }
 
 export interface Call {
@@ -138,15 +144,6 @@ export interface Call {
   /** Inline JSON sent with an output, an action or an unretained label change. */
   submitted?: string;
   version?: ActivityVersion;
-}
-
-export interface Caller {
-  csrf?: string;
-  id?: string;
-  permissions?: string[];
-  proof: string;
-  roles: string[];
-  session?: string;
 }
 
 export interface ChangePasswordInputBody {
@@ -230,6 +227,13 @@ export interface ComputeResources {
 export interface ComputeResourcesPatch {
   limits?: ComputeAmountsPatch;
   requests?: ComputeAmountsPatch;
+}
+
+export interface Condition {
+  /** Type of the elements the role applies to. */
+  elementType?: string;
+  /** Beginning of the keys or paths the role applies to. */
+  prefix?: string;
 }
 
 export interface ConfigurationChange {
@@ -614,9 +618,11 @@ export interface DefinitionsVersionSummary {
 export interface Detail {
   /** Conflicts to settle for a merge_conflicts detail. */
   conflicts?: MergeConflict[];
+  /** What the caller's roles limit the permission to, for a permission_limits detail. */
+  limits?: Condition[];
   /** Retry delay in seconds for a retry_info detail. */
   retryAfterSeconds?: number;
-  /** Detail category: field_violations, retry_info or merge_conflicts. */
+  /** Detail category: field_violations, retry_info, merge_conflicts or permission_limits. */
   type: string;
   /** Invalid request fields for a field_violations detail. */
   violations?: FieldViolation[];
@@ -1201,7 +1207,7 @@ export interface Identity {
   kind: string;
   name: string;
   publicId?: string;
-  roles: string[];
+  roles: Assignment[];
 }
 
 export interface IdentityInputBody {
@@ -1543,16 +1549,22 @@ export interface Patch {
 }
 
 export interface PatchPrincipalBindingInputBody {
-  add?: string[];
-  remove?: string[];
+  add?: Assignment[];
+  /** Assignments to withdraw, each with its condition. */
+  remove?: Assignment[];
 }
 
 export interface PatchRoleBindingInputBody {
-  add?: string[];
-  remove?: string[];
+  add?: RoleHolder[];
+  remove?: RoleHolder[];
 }
 
 export interface PermissionDescriptor {
+  /**
+   * What a role assignment can limit the permission to. An assignment limited to anything else
+   * does not grant it.
+   */
+  conditions: string[];
   description: string;
   name: string;
   resource: string;
@@ -1562,6 +1574,16 @@ export interface PermissionDescriptor {
 export interface PricesOutputBody {
   items: ModelPrice[];
   next?: string;
+}
+
+export interface Principal {
+  csrf?: string;
+  id?: string;
+  /** What the roles grant, everywhere or under their condition. */
+  permissions: string[];
+  proof: string;
+  roles: Assignment[];
+  session?: string;
 }
 
 export interface Prompt {
@@ -1581,7 +1603,7 @@ export interface ProofDeclaration {
 }
 
 export interface PutPrincipalBindingInputBody {
-  roles: string[];
+  roles: Assignment[];
 }
 
 export interface PutRegistryInputBody {
@@ -1591,7 +1613,7 @@ export interface PutRegistryInputBody {
 }
 
 export interface PutRoleBindingInputBody {
-  principals: string[];
+  principals: RoleHolder[];
 }
 
 export interface PutRoleInputBody {
@@ -1705,7 +1727,7 @@ export interface RetryPolicy {
 
 export interface RoleBindingOutputBody {
   next?: string;
-  principals: string[];
+  principals: RoleHolder[];
 }
 
 export interface RoleDescriptor {
@@ -1714,8 +1736,16 @@ export interface RoleDescriptor {
   permissions: string[];
 }
 
+export interface RoleHolder {
+  /** What the role is limited to. Omission sets no limit. */
+  condition?: Condition;
+  principal: string;
+}
+
 export interface RoleSummary {
   builtin: boolean;
+  /** What an assignment of the role can be limited to. */
+  conditions: string[];
   name: string;
 }
 
