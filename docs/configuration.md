@@ -342,6 +342,9 @@ attempt. Lowering it never removes accepted reports.
 | `artifactMaxMiB` | `64` | Maximum size of one file or cached archive; strictly positive integer. |
 | `fileLabelsKiB` | `8` | Total labels one file may carry, names and values together; 1–1024. See [labels](files.md#labels). |
 | `logMaxRunMiB` | `64` | Retained log volume per run, including all jobs and retries; strictly positive integer. |
+| `logs.stdout` | `false` | Also writes the logs of jobs to the server's [standard output](logs.md#logs-on-the-standard-output). |
+| `audit.classes` | `["writes","refusals"]` | Requests the [audit](security.md#audit) records: `reads`, `writes`, `refusals`. An empty list records nothing. |
+| `audit.stdout` | `false` | Also writes the audit records to the server's standard output. |
 | `usageMaxAttemptMiB` | `16` | Retained usage reports and their captured tariffs per attempt; strictly positive integer. At the limit, new reports are refused and accepted history remains. |
 | `cacheMaxMiB` | `10240` | Total job cache size maintenance keeps; strictly positive integer. Oldest archives are evicted first once exceeded. |
 | `cacheMaxAge` | `336h` | Maximum time a cache archive is kept since its last write (14 days), regardless of total size. |

@@ -20,6 +20,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
@@ -206,7 +207,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema} {
+	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema, audit.Schema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -230,6 +231,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	s.runtimeSettings = &runtimeSettings{server: s}
 	s.runtimeSettings.current.Store(&defaults)
 	attachVault(t, s)
+	s.audit = audit.New(database, func() audit.Settings { return s.operational().Audit }, io.Discard)
 	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +296,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Authentication: s.identities, Roles: s.identities, IAMBindings: s.identities, Engine: &enginePort{server: s}, Trials: &trialsPort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Files: &filesPort{server: s}, Layers: s.layers, Activity: s.activity, FileLabelsLimit: s.fileLabelsLimit, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Parameters: s.vault, Workers: &workers{}, Log: s.log,
+	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Authentication: s.identities, Roles: s.identities, IAMBindings: s.identities, Engine: &enginePort{server: s}, Trials: &trialsPort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Files: &filesPort{server: s}, Layers: s.layers, Activity: s.activity, Audit: s.audit, FileLabelsLimit: s.fileLabelsLimit, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Parameters: s.vault, Workers: &workers{}, Log: s.log,
 		Reporting: reporter, Elements: &elementsPort{server: s, reports: reporter}}
 	for _, change := range configure {
 		change(&options)

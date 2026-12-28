@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
@@ -130,6 +132,8 @@ func run(args []string) error {
 	if err := prepareFiles(config); err != nil {
 		return err
 	}
+	// A disconnected log collector must produce a write error, not stop the server.
+	signal.Ignore(syscall.SIGPIPE)
 	server, err := open(ctx, dir, config, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		return err
@@ -161,7 +165,11 @@ type server struct {
 
 	database *db.Database
 	activity *activity.Store
-	corpus   *corpusstore.Store
+	audit    *audit.Store
+	// stdout receives the log records and the audit records the settings send
+	// there. It must accept concurrent writes.
+	stdout io.Writer
+	corpus *corpusstore.Store
 	// searchEngine embeds the entries. It is nil in a build without a model.
 	searchEngine     *corpus.Engine
 	objects          *objectstore.Store
@@ -222,7 +230,7 @@ func selftestSchema() (string, fs.FS, error)       { return selfteststore.Schema
 // closes opened connections on failure; callers close a successful result.
 func open(ctx context.Context, dir string, config settings.Settings, log *slog.Logger) (*server, error) {
 	lifetime, stopLifetime := context.WithCancel(ctx)
-	s := &server{dir: dir, settings: config, log: log, rounds: make(chan struct{}, 1), stopLifetime: stopLifetime}
+	s := &server{dir: dir, settings: config, log: log, stdout: os.Stdout, rounds: make(chan struct{}, 1), stopLifetime: stopLifetime}
 	// Public startup passes the process working directory.
 	config.Database.Path = under(dir, config.Database.Path)
 	database, err := db.Open(ctx, config.Database)
@@ -253,6 +261,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	}
 	s.runtimeSettings = &runtimeSettings{store: settingsStore, server: s}
 	s.runtimeSettings.current.Store(&operational)
+	s.audit = audit.New(database, func() audit.Settings { return s.runtimeSettings.current.Load().Audit }, s.stdout)
 	s.vault, err = authstore.NewVault(database, "ordos_", config.MasterKey)
 	if err != nil {
 		s.close()
@@ -427,6 +436,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Files:               &filesPort{server: s},
 		Layers:              s.layers,
 		Activity:            s.activity,
+		Audit:               s.audit,
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,
 		Parameters:          s.vault,

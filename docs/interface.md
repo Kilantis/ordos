@@ -388,6 +388,14 @@ Project → Parameters shows names, value previews and update times. Use
 prefix must supply it or a longer one. The YAML view reads all parameters
 and requires unrestricted list and read permissions.
 
+## Audit
+
+Project → Audit lists who called ordos, with the request and its result, newest
+first. Filter it by path, result, caller, operation, run or period, or select a
+caller in the list. The address keeps the filters. A job's request links to its
+run. Configuration → Audit settings chooses what is recorded. See
+[the audit](security.md#audit).
+
 ## Registries
 
 Project → Registries lists configured registries, usernames and modification
@@ -396,7 +404,7 @@ credentials. Passwords are never returned. Reading requires `registries.list`; c
 See [registry credentials](security.md#registry-credentials).
 
 Project → Parameters, Secrets and Registries, and Configuration → Execution
-settings, Search index and Model prices offer **Form** | **YAML** on the right
+settings, Search index, Audit settings and Model prices offer **Form** | **YAML** on the right
 of their action bar. **YAML** shows the page as the file `ordos config sync`
 reads, with **Copy** and **Download**. With the page's update permission, the
 YAML of parameters, model prices and settings can be edited: **Review the

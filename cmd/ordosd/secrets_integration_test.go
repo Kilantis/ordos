@@ -46,7 +46,7 @@ func putTestSecrets(t *testing.T, s *server, values map[string]string) {
 		attachVault(t, s)
 	}
 	for name, value := range values {
-		if err := s.vault.PutSecret(t.Context(), name, value, "test-operator", true); err != nil {
+		if err := s.vault.PutSecret(t.Context(), name, value, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,7 +69,7 @@ func captureTestAttemptSecrets(t *testing.T, l *launcher, database *db.Database,
 func TestSecrets_DeletePreservesUnfinishedRunSnapshot(t *testing.T) {
 	s := definitionServer(t)
 	attachVault(t, s)
-	if err := s.vault.PutSecret(t.Context(), "build-key", "private-value", "operator", true); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "build-key", "private-value", true); err != nil {
 		t.Fatal(err)
 	}
 	draft := createDraft(t, s)
@@ -80,7 +80,7 @@ func TestSecrets_DeletePreservesUnfinishedRunSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.vault.DeleteSecret(t.Context(), "build-key", "operator"); !errors.Is(err, access.ErrSecretInUse) {
+	if err := s.vault.DeleteSecret(t.Context(), "build-key"); !errors.Is(err, access.ErrSecretInUse) {
 		t.Fatalf("published secret deleted: %v", err)
 	}
 	run, err := s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "build", Element: workflow.Element{Type: "repo", ID: "one"}})
@@ -93,13 +93,13 @@ func TestSecrets_DeletePreservesUnfinishedRunSnapshot(t *testing.T) {
 	draft.Definitions.Workflows["build"].Jobs["prepare"] = job
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
-	if err := s.vault.DeleteSecret(t.Context(), "build-key", "operator"); !errors.Is(err, access.ErrSecretInUse) || !strings.Contains(err.Error(), run.ID) {
+	if err := s.vault.DeleteSecret(t.Context(), "build-key"); !errors.Is(err, access.ErrSecretInUse) || !strings.Contains(err.Error(), run.ID) {
 		t.Fatalf("run snapshot not protected: %v", err)
 	}
 	if err := s.engine.CancelRun(t.Context(), run.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.vault.DeleteSecret(t.Context(), "build-key", "operator"); err != nil {
+	if err := s.vault.DeleteSecret(t.Context(), "build-key"); err != nil {
 		t.Fatalf("completed run retained dependency: %v", err)
 	}
 	// A request that read the old definition before publication/deletion must
@@ -122,7 +122,7 @@ func TestSecrets_DeletePreservesUnfinishedRunSnapshot(t *testing.T) {
 func TestSecrets_WebhookUsesRotatedValueWithoutRestart(t *testing.T) {
 	s := definitionServer(t)
 	attachVault(t, s)
-	if err := s.vault.PutSecret(t.Context(), "hook-key", "old-value", "operator", true); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "hook-key", "old-value", true); err != nil {
 		t.Fatal(err)
 	}
 	draft := createDraft(t, s)
@@ -141,12 +141,12 @@ func TestSecrets_WebhookUsesRotatedValueWithoutRestart(t *testing.T) {
 		}
 	}
 	deliver("old-value", http.StatusAccepted)
-	if err := s.vault.PutSecret(t.Context(), "hook-key", "new-value", "operator", false); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "hook-key", "new-value", false); err != nil {
 		t.Fatal(err)
 	}
 	deliver("old-value", http.StatusForbidden)
 	deliver("new-value", http.StatusAccepted)
-	if err := s.vault.DeleteSecret(t.Context(), "hook-key", "operator"); !errors.Is(err, access.ErrSecretInUse) {
+	if err := s.vault.DeleteSecret(t.Context(), "hook-key"); !errors.Is(err, access.ErrSecretInUse) {
 		t.Fatalf("published hook key deleted: %v", err)
 	}
 }
@@ -164,14 +164,14 @@ func TestSecrets_UnusedJobRetainsSecretDependency(t *testing.T) {
 	}
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
-	if err := s.vault.DeleteSecret(t.Context(), "unused-key", "operator"); !errors.Is(err, access.ErrSecretInUse) {
+	if err := s.vault.DeleteSecret(t.Context(), "unused-key"); !errors.Is(err, access.ErrSecretInUse) {
 		t.Fatalf("unused job secret was deletable: %v", err)
 	}
 	draft = createDraft(t, s)
 	delete(draft.Definitions.Workflows["build"].Jobs, "unused")
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
-	if err := s.vault.DeleteSecret(t.Context(), "unused-key", "operator"); err != nil {
+	if err := s.vault.DeleteSecret(t.Context(), "unused-key"); err != nil {
 		t.Fatalf("removed job retained dependency: %v", err)
 	}
 }

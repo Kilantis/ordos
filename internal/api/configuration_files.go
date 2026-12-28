@@ -13,6 +13,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/archive"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/configfiles"
 	"code.kilantis.com/ordos/internal/definitions/folder"
 	"github.com/danielgtaylor/huma/v2"
@@ -52,7 +53,7 @@ type ConfigurationSyncResult struct {
 }
 
 type configurationFilesInput struct {
-	Subject []string `query:"subject" doc:"Subjects to write: parameters, secrets, registries, prices, execution or indexing; all when absent."`
+	Subject []string `query:"subject" doc:"Subjects to write: parameters, secrets, registries, prices, execution, indexing or audit; all when absent."`
 }
 
 type configurationFilesOutput struct {
@@ -113,6 +114,7 @@ var configurationPermissions = map[string]configurationAccess{
 	configfiles.PricesKind:     {Read: []access.Permission{access.ModelsList}, Update: []access.Permission{access.ModelsUpdate}, Delete: []access.Permission{access.ModelsDelete}},
 	configfiles.ExecutionKind:  {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
 	configfiles.IndexingKind:   {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
+	configfiles.AuditKind:      {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
 }
 
 // authorizeConfiguration checks the permissions of the subjects read and the
@@ -161,7 +163,7 @@ func (s *Server) configurationDocuments(ctx context.Context, subjects []string) 
 	defer s.configurationMu.Unlock()
 	for _, subject := range subjects {
 		if _, known := configurationPermissions[subject]; !known {
-			return nil, Refusef(InvalidArgument, "subject %q: want parameters, secrets, registries, prices, execution or indexing", cutForMessage(subject))
+			return nil, Refusef(InvalidArgument, "subject %q: want parameters, secrets, registries, prices, execution, indexing or audit", cutForMessage(subject))
 		}
 	}
 	selected := subjects
@@ -227,6 +229,9 @@ func (s *Server) exportConfiguration(ctx context.Context, _ *struct{}) (*huma.St
 
 func (s *Server) syncConfiguration(ctx context.Context, in *configurationSyncInput) (*configurationSyncOutput, error) {
 	request := in.Body
+	if request.DryRun {
+		audit.OnlyRead(ctx)
+	}
 	files := map[string][]byte{}
 	for name, content := range request.Files {
 		files[name] = []byte(content)
@@ -306,6 +311,9 @@ func (s *Server) syncConfiguration(ctx context.Context, in *configurationSyncInp
 	}
 	for _, missing := range plan.Missing {
 		out.Body.Missing = append(out.Body.Missing, ConfigurationMissing(missing))
+	}
+	if len(plan.Missing) > 0 {
+		audit.OnlyRead(ctx)
 	}
 	if request.DryRun || len(plan.Missing) > 0 {
 		return out, nil

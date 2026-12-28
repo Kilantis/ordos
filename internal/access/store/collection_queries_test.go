@@ -15,10 +15,10 @@ func TestCredentialQueriesFilterAndDescendingPages(t *testing.T) {
 	vault, _ := testVault(t)
 	ctx := t.Context()
 	for _, name := range []string{"alpha", "bravo", "charlie", "delta", "echo"} {
-		if err := vault.PutSecret(ctx, name, "value", "operator", true); err != nil {
+		if err := vault.PutSecret(ctx, name, "value", true); err != nil {
 			t.Fatal(err)
 		}
-		if err := vault.PutRegistry(ctx, name+".example", "account", "password", "operator", true); err != nil {
+		if err := vault.PutRegistry(ctx, name+".example", "account", "password", true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,63 +101,6 @@ func TestParameterQueryDescendingPages(t *testing.T) {
 	}
 	if want := []string{"echo", "delta", "charlie", "bravo", "alpha"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("parameter pages=%v, want %v", names, want)
-	}
-}
-
-func TestAuditQueryCombinesFiltersAndPagesBothDirections(t *testing.T) {
-	vault, _ := testVault(t)
-	ctx := t.Context()
-	for _, entry := range []struct{ key, actor string }{{"deploy", "alice"}, {"deploy", "bob"}, {"other", "alice"}, {"deploy", "alice"}, {"deploy", "alice"}} {
-		if err := vault.PutSecret(ctx, entry.key, "value", entry.actor, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := vault.DeleteSecret(ctx, "deploy", "alice"); err != nil {
-		t.Fatal(err)
-	}
-	var ascending []int64
-	for _, descending := range []bool{false, true} {
-		query := access.AuditQuery{Limit: 2, Resource: "PLOY", Actor: "ALI", Operation: "secret.put", Descending: descending}
-		var ids []int64
-		for page := 0; page < 5; page++ {
-			items, err := vault.ListAudit(ctx, query)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(items) == 0 {
-				break
-			}
-			for _, item := range items {
-				if item.Key != "deploy" || item.Actor != "alice" || item.Operation != "secret.put" {
-					t.Fatalf("unmatched audit entry: %+v", item)
-				}
-				ids = append(ids, item.ID)
-			}
-			query.After = items[len(items)-1].ID
-		}
-		if len(ids) != 3 {
-			t.Fatalf("descending=%v ids=%v, want 3 matching events", descending, ids)
-		}
-		if !descending {
-			ascending = ids
-			continue
-		}
-		want := []int64{ascending[2], ascending[1], ascending[0]}
-		if !reflect.DeepEqual(ids, want) {
-			t.Fatalf("descending=%v, want %v", ids, want)
-		}
-	}
-	for _, field := range []string{"resource", "actor"} {
-		query := access.AuditQuery{Limit: 20}
-		if field == "resource" {
-			query.Resource = "%"
-		} else {
-			query.Actor = "_"
-		}
-		items, err := vault.ListAudit(ctx, query)
-		if err != nil || len(items) != 0 {
-			t.Fatalf("literal %s filter: %+v, %v", field, items, err)
-		}
 	}
 }
 

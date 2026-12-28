@@ -140,8 +140,8 @@ one another: a limit only applies to memory, knowledge and files.
 | Role | Authority |
 |---|---|
 | `viewer` | Read runs, statistics, model prices, logs, files, trigger calls, definitions, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
-| `user` | Viewer access, run creation, definition editing/publication, file, memory and knowledge writing, element and entry editing, entry approval, secret metadata/audit and secret references. |
-| `operator` | All supported permissions, including stop, pause, standby and resume. |
+| `user` | Viewer access, run creation, definition editing/publication, file, memory and knowledge writing, element and entry editing, entry approval, secret metadata and secret references. |
+| `operator` | All supported permissions, including stop, pause, standby, resume and the audit. |
 
 The `user` role can change executable workflow definitions and assets.
 It is therefore more powerful than permission to submit an existing workflow.
@@ -192,7 +192,7 @@ wildcard.
 | `iam.bindings.update` | Grant, revoke or replace role assignments. |
 | `parameters.list`, `parameters.get` | Non-secret value listing/previews and full value reads; reading also permits references in workflows. |
 | `parameters.update`, `parameters.delete` | Create/replace and delete parameters. |
-| `secrets.list`, `audits.secrets.get` | Secret metadata and the secret mutation audit log. |
+| `secrets.list` | Secret metadata. |
 | `secrets.update`, `secrets.delete`, `secrets.use` | Secret value replacement/deletion, and references in executable definitions. |
 | `signingKeys.list`, `workloadKeys.list` | Signing-key and workload-identity-key metadata, in their separate namespaces. |
 | `signingKeys.rotate/delete`, `workloadKeys.rotate/delete` | Hot rotation and retirement of signing keys and workload identity keys. |
@@ -202,6 +202,7 @@ wildcard.
 | `federations.list/get` | Incoming federation configuration listing and detail. |
 | `federations.create/update/delete` | Incoming federation configuration administration. |
 | `settings.get/update` | Effective runtime settings and validated updates. |
+| `audit.list` | The [audit](#audit): who called the API and with what result. |
 | `models.list` | Current model tariff listing. |
 | `models.get` | One model's current tariff. |
 | `models.update`, `models.delete` | Replace or delete a model tariff; operator only. Historical consumption retains its accepted price. |
@@ -522,7 +523,7 @@ All access JWTs require expiration.
 `ordos signing-keys list` returns metadata only. Delete a retired key with
 `ordos signing-keys delete ID` after 15 minutes, the longest access-token lifetime.
 Earlier deletion requires `--force` and immediately invalidates tokens signed by
-that key. The active key cannot be deleted. Rotation and deletion are audited.
+that key. The active key cannot be deleted.
 
 ## Parameters
 
@@ -565,9 +566,8 @@ Values are not added to log masking. Their size is limited to 64 KiB.
 
 `ordos secrets put KEY --file FILE` creates or replaces a UTF-8 value. `--file -`
 reads stdin; bytes, including trailing newlines, are preserved. Values are limited
-to 64 KiB. They never appear in management responses or audit entries.
-`ordos secrets list` returns keys and modification dates; `ordos secrets audit` returns
-actors, operations, keys and timestamps. Both commands support `--after` and
+to 64 KiB. They never appear in management responses or in the audit.
+`ordos secrets list` returns keys and modification dates, with `--after` and
 `--limit` pagination. `ordos secrets delete KEY` refuses a secret still referenced
 by published definitions or an active run.
 
@@ -599,8 +599,7 @@ that registry's images are pulled anonymously afterwards.
 
 Credentials are resolved when a container is launched, not captured with the
 attempt: a replaced credential applies to the next launch, including a retry of
-an existing attempt. Passwords are encrypted like named secrets, and changes
-are recorded in the same audit trail.
+an existing attempt. Passwords are encrypted like named secrets.
 
 Both runtimes reuse an image already present on the host or node instead of
 pulling it again, so a credential change does not re-fetch an image a machine
@@ -628,6 +627,48 @@ it. Give ordos its own namespace when its registry credentials should not
 be readable by the rest of the cluster. On Docker, the equivalent boundary is
 the daemon: the credential is sent with the pull request and is not exposed to
 containers. Restrict access to the daemon to trusted users.
+
+## Audit
+
+The audit records who called the API and with what result. Each record belongs
+to a class:
+
+| Class | Requests | Recorded by default |
+|---|---|---|
+| `writes` | Those that change something, even when they fail, and sign-ins. | Yes |
+| `refusals` | Those the caller has no permission for, and what a job writes to its context without the right to keep it. | Yes |
+| `reads` | Every other request. | No |
+
+A record has the caller written as in a role assignment, how it was
+authenticated, the operation, the path, the HTTP status and the time. The record
+of a job also has its run and job run. When a request changes objects its path
+does not name, such as the run it starts or each secret of a configuration, the
+record lists their paths. The audit omits bodies and read queries. For writes
+it keeps declared query parameters such as `force` and `allowMissing`.
+
+```sh
+ordos audit list --class refusals
+ordos audit list --run RUN --text /memory/
+ordos audit list --principal alice@example.com --from 2026-12-01T00:00:00Z
+```
+
+Project → Audit shows the same records. Both require `audit.list`. Of the
+built-in roles, only `operator` has it.
+
+Choose the classes under Configuration → Audit settings, or in
+[`audit.yaml`](operations.md#configuration-as-code). With `stdout: true`, the
+server also writes each record to its standard output, as `ORDOS-AUDIT ` followed
+by one line of JSON, for a log collector.
+
+The server uses the audit settings in effect when the request starts and saves
+the record after responding. Disabling the audit therefore leaves a record if
+writes were enabled. If the record cannot be kept, the server logs an error with
+the same facts, and the request stands. These requests are not recorded:
+
+- requests without a valid identity, and refused sign-ins;
+- session and token renewal, and the presence of people in a draft;
+- the protocol a worker uses to run its job. The run's activity shows what each
+  job read and changed.
 
 ## Webhook senders
 

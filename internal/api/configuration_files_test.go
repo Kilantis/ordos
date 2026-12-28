@@ -55,7 +55,7 @@ func (c *configurationStore) PutParameter(_ context.Context, name, value, _ stri
 	c.parameters[name] = value
 	return nil
 }
-func (c *configurationStore) DeleteParameter(_ context.Context, name, _ string) error {
+func (c *configurationStore) DeleteParameter(_ context.Context, name string) error {
 	delete(c.parameters, name)
 	return nil
 }
@@ -66,16 +66,13 @@ func (c *configurationStore) ListSecrets(_ context.Context, query access.Credent
 	}
 	return items, nil
 }
-func (c *configurationStore) PutSecret(_ context.Context, key, value, _ string, _ bool) error {
+func (c *configurationStore) PutSecret(_ context.Context, key, value string, _ bool) error {
 	c.secrets[key] = value
 	return nil
 }
-func (c *configurationStore) DeleteSecret(_ context.Context, key, _ string) error {
+func (c *configurationStore) DeleteSecret(_ context.Context, key string) error {
 	delete(c.secrets, key)
 	return nil
-}
-func (c *configurationStore) ListAudit(context.Context, access.AuditQuery) ([]access.SecretAudit, error) {
-	return nil, nil
 }
 func (c *configurationStore) ListRegistries(_ context.Context, query access.CredentialQuery) ([]access.RegistryMetadata, error) {
 	var items []access.RegistryMetadata
@@ -84,21 +81,21 @@ func (c *configurationStore) ListRegistries(_ context.Context, query access.Cred
 	}
 	return items, nil
 }
-func (c *configurationStore) PutRegistry(_ context.Context, host, username, _, _ string, _ bool) error {
+func (c *configurationStore) PutRegistry(_ context.Context, host, username, _ string, _ bool) error {
 	c.registries[host] = username
 	return nil
 }
-func (c *configurationStore) DeleteRegistry(_ context.Context, host, _ string) error {
+func (c *configurationStore) DeleteRegistry(_ context.Context, host string) error {
 	delete(c.registries, host)
 	return nil
 }
 func (c *configurationStore) ListSigningKeys(context.Context, string, int) ([]access.SigningKeyMetadata, error) {
 	return nil, nil
 }
-func (c *configurationStore) RotateSigningKey(context.Context, string) (access.SigningKeyMetadata, error) {
+func (c *configurationStore) RotateSigningKey(context.Context) (access.SigningKeyMetadata, error) {
 	return access.SigningKeyMetadata{}, nil
 }
-func (c *configurationStore) DeleteSigningKey(context.Context, string, string, bool) error {
+func (c *configurationStore) DeleteSigningKey(context.Context, string, bool) error {
 	return nil
 }
 func (c *configurationStore) ListModelPrices(_ context.Context, after string, limit int) ([]execution.ModelPrice, error) {
@@ -254,7 +251,7 @@ func TestConfigurationFiles_ReadAndExport(t *testing.T) {
 	for _, entry := range archive.File {
 		names = append(names, entry.Name)
 	}
-	if want := []string{"execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}; !slices.Equal(names, want) {
+	if want := []string{"audit.yaml", "execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}; !slices.Equal(names, want) {
 		t.Fatalf("archive = %v", names)
 	}
 }

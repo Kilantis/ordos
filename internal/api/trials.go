@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/workflow"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -102,6 +103,7 @@ func (s *Server) mountTrials(group huma.API) {
 		if err != nil {
 			return nil, translateError(ctx, s.opts.Log, "start the trial", err)
 		}
+		audit.Changed(ctx, "/runs/"+run.ID)
 		return &runOutput{Body: showRun(run)}, nil
 	})
 	mount(group, access.TrialsList, huma.Operation{

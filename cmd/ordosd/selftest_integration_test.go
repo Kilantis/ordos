@@ -61,7 +61,7 @@ func (r *checkRuntime) Start(ctx context.Context, jobRunID string, spec workflow
 		{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"probe"}},
 		{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "checking " + spec.StepName},
 	}}
-	if err := log.Add(ctx, batch); err != nil {
+	if _, err := log.Add(ctx, batch); err != nil {
 		return err
 	}
 	state, result := workflow.JobRunSucceeded, workflow.Result{}
@@ -531,7 +531,7 @@ func TestSelftest_RefusedCleanupPreservesData(t *testing.T) {
 			if err != nil || progress.FirstContactAt.IsZero() {
 				t.Fatalf("missing execution state before cleanup: %v", err)
 			}
-			if err := s.vault.PutSecret(t.Context(), "key", "private-value", "operator", true); err != nil {
+			if err := s.vault.PutSecret(t.Context(), "key", "private-value", true); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.vault.PutParameter(t.Context(), "region", "eu-west", "operator", true); err != nil {

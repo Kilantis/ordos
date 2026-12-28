@@ -73,7 +73,7 @@ func TestAdd_DuplicateBatch(t *testing.T) {
 	log := newTestLog(t, "attempt-one")
 	batch := logBatch(1, 1, "building")
 	for range 2 {
-		if err := log.Add(t.Context(), batch); err != nil {
+		if _, err := log.Add(t.Context(), batch); err != nil {
 			t.Fatalf("add log batch: %v", err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestAdd_DuplicateBatch(t *testing.T) {
 func TestRecords_BatchOrder(t *testing.T) {
 	log := newTestLog(t, "attempt-one")
 	for _, batch := range []protocol.Batch{logBatch(1, 2, "second"), logBatch(1, 1, "first"), logBatch(1, 3, "third")} {
-		if err := log.Add(t.Context(), batch); err != nil {
+		if _, err := log.Add(t.Context(), batch); err != nil {
 			t.Fatalf("add log batch %d: %v", batch.Number, err)
 		}
 	}
@@ -106,10 +106,10 @@ func TestRecords_BatchOrder(t *testing.T) {
 func TestRecords_IsolatesAttempts(t *testing.T) {
 	database := openTestDatabase(t, filepath.Join(t.TempDir(), "ordos.db"))
 	firstLog, secondLog := openLog(t, database, "attempt-one"), openLog(t, database, "attempt-two")
-	if err := firstLog.Add(t.Context(), logBatch(1, 1, "mine")); err != nil {
+	if _, err := firstLog.Add(t.Context(), logBatch(1, 1, "mine")); err != nil {
 		t.Fatalf("add first attempt batch: %v", err)
 	}
-	if err := secondLog.Add(t.Context(), logBatch(2, 1, "another")); err != nil {
+	if _, err := secondLog.Add(t.Context(), logBatch(2, 1, "another")); err != nil {
 		t.Fatalf("add second attempt batch: %v", err)
 	}
 	records, err := firstLog.Records(t.Context())
@@ -123,7 +123,7 @@ func TestRecords_IsolatesAttempts(t *testing.T) {
 
 func TestRecords_SharedDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ordos.db")
-	if err := openLog(t, openTestDatabase(t, path), "attempt-one").Add(t.Context(), logBatch(1, 1, "building")); err != nil {
+	if _, err := openLog(t, openTestDatabase(t, path), "attempt-one").Add(t.Context(), logBatch(1, 1, "building")); err != nil {
 		t.Fatalf("add log batch: %v", err)
 	}
 	records, err := openLog(t, openTestDatabase(t, path), "attempt-one").Records(t.Context())
@@ -210,7 +210,7 @@ func TestRecordArtifactError_LatestError(t *testing.T) {
 
 func TestDeleteRecords_Idempotent(t *testing.T) {
 	log := newTestLog(t, "attempt-one")
-	if err := log.Add(t.Context(), logBatch(1, 1, "building")); err != nil {
+	if _, err := log.Add(t.Context(), logBatch(1, 1, "building")); err != nil {
 		t.Fatalf("add log batch: %v", err)
 	}
 	for range 2 {
@@ -230,7 +230,7 @@ func TestDeleteRecords_Idempotent(t *testing.T) {
 // Readers need the archived marker after live records are deleted.
 func TestMarkArchived_SurvivesRecordDeletion(t *testing.T) {
 	log := newTestLog(t, "attempt-one")
-	if err := log.Add(t.Context(), logBatch(1, 1, "building")); err != nil {
+	if _, err := log.Add(t.Context(), logBatch(1, 1, "building")); err != nil {
 		t.Fatalf("add log batch: %v", err)
 	}
 	if err := log.MarkArchived(t.Context()); err != nil {

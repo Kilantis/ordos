@@ -59,43 +59,43 @@ func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes
 	})
 }
 
-func (l *Log) addBound(ctx context.Context, tx *sql.Tx, batch protocol.Batch, encoded string) (bool, error) {
+func (l *Log) addBound(ctx context.Context, tx *sql.Tx, batch protocol.Batch, encoded string) (bound, added bool, err error) {
 	var runID sql.NullString
 	var last int
 	var closed bool
-	err := tx.QueryRowContext(ctx, "SELECT run_id, last_batch, log_closed OR log_archived FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&runID, &last, &closed)
+	err = tx.QueryRowContext(ctx, "SELECT run_id, last_batch, log_closed OR log_archived FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&runID, &last, &closed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !runID.Valid {
-		return false, nil
+		return false, false, nil
 	}
 	if batch.Number > 0 && batch.Number <= last {
-		return true, nil
+		return true, false, nil
 	}
 	if closed {
-		return true, execution.ErrLogClosed
+		return true, false, execution.ErrLogClosed
 	}
 	if batch.Number != last+1 {
-		return true, fmt.Errorf("batch %d, expected %d: %w", batch.Number, last+1, ErrBatchOrder)
+		return true, false, fmt.Errorf("batch %d, expected %d: %w", batch.Number, last+1, ErrBatchOrder)
 	}
 	if len(batch.Records) == 0 {
-		return true, errors.New("log batch must contain records")
+		return true, false, errors.New("log batch must contain records")
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO "+l.logBatches+" (job_run, number, records, bytes) VALUES (?, ?, ?, ?)", l.jobRun, batch.Number, encoded, encodedBatchBytes(encoded, len(batch.Records))); err != nil {
-		return true, err
+		return true, false, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE "+l.progress+" SET last_batch = ?, next_record = next_record + ? WHERE job_run = ?", batch.Number, len(batch.Records), l.jobRun); err != nil {
-		return true, err
+		return true, false, err
 	}
 	var maximum int64
 	if err := tx.QueryRowContext(ctx, "SELECT max_bytes FROM "+l.runPolicy+" WHERE run_id = ?", runID.String).Scan(&maximum); err != nil {
-		return true, err
+		return true, false, err
 	}
-	return true, l.trimRun(ctx, tx, runID.String, maximum)
+	return true, true, l.trimRun(ctx, tx, runID.String, maximum)
 }
 
 // Compact nonempty JSON arrays occupy one byte more than their JSONL records.

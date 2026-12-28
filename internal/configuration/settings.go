@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -21,6 +22,9 @@ type Settings struct {
 	MemoryEntryKiB    int              `json:"memoryEntryKiB" minimum:"1" maximum:"65536" doc:"Maximum size of a memory's content, in KiB."`
 	KnowledgeEntryKiB int              `json:"knowledgeEntryKiB" minimum:"1" maximum:"65536" doc:"Maximum size of a knowledge entry's content, in KiB."`
 	IndexConcurrency  int              `json:"indexConcurrency" minimum:"1" maximum:"256" doc:"Entries the search index embeds at once."`
+
+	Audit audit.Settings `json:"audit"`
+	Logs  Logs           `json:"logs"`
 
 	TechnicalRetry     workflow.RetryPolicy `json:"technicalRetry"`
 	MaxConcurrentJobs  int                  `json:"maxConcurrentJobs" minimum:"1"`
@@ -40,6 +44,11 @@ type Settings struct {
 	SelftestImage      string               `json:"selftestImage" doc:"Container image the installation check runs. Empty uses the built-in default. Like any image ordos runs, it needs a shell and curl or wget."`
 }
 
+// Logs choose where the output of jobs goes besides the runs.
+type Logs struct {
+	Stdout bool `json:"stdout" doc:"Also write the log records of jobs to the server's standard output, each as one line of JSON after ORDOS-LOG."`
+}
+
 func Defaults() Settings {
 	return Settings{
 		TechnicalRetry: workflow.RetryPolicy{
@@ -51,6 +60,7 @@ func Defaults() Settings {
 		MemoryEntryKiB:    64,
 		KnowledgeEntryKiB: 1024,
 		IndexConcurrency:  1,
+		Audit:             audit.Settings{Classes: []audit.Class{audit.Writes, audit.Refusals}},
 		LogFlushInterval:  workflow.Duration(3 * time.Second),
 		MaxConcurrentJobs: 4,
 		CleanupTimeout:    workflow.Duration(30 * time.Second),
@@ -85,6 +95,11 @@ func (s Settings) Check() error {
 		}
 	}
 
+	for at, class := range s.Audit.Classes {
+		if !class.Valid() || slices.Contains(s.Audit.Classes[:at], class) {
+			return fmt.Errorf("%w: audit.classes lists reads, writes or refusals, each once", ErrInvalid)
+		}
+	}
 	if s.StopGracePeriod > workflow.Duration(math.MaxInt64)-s.CleanupTimeout {
 		return fmt.Errorf("%w: stopGracePeriod plus cleanupTimeout exceeds supported duration", ErrInvalid)
 	}
@@ -168,6 +183,9 @@ type Patch struct {
 	KnowledgeEntryKiB *int            `json:"knowledgeEntryKiB,omitempty" minimum:"1" maximum:"65536"`
 	IndexConcurrency  *int            `json:"indexConcurrency,omitempty" minimum:"1" maximum:"256"`
 
+	Audit *AuditPatch `json:"audit,omitempty"`
+	Logs  *LogsPatch  `json:"logs,omitempty"`
+
 	TechnicalRetry     *RetryPatch        `json:"technicalRetry,omitempty"`
 	MaxConcurrentJobs  *int               `json:"maxConcurrentJobs,omitempty" minimum:"1"`
 	PriorityInterval   *workflow.Duration `json:"priorityInterval,omitempty"`
@@ -184,6 +202,15 @@ type Patch struct {
 	CacheMaxMiB        *int64             `json:"cacheMaxMiB,omitempty" minimum:"1"`
 	CacheMaxAge        *workflow.Duration `json:"cacheMaxAge,omitempty"`
 	SelftestImage      *string            `json:"selftestImage,omitempty"`
+}
+
+type AuditPatch struct {
+	Classes *[]audit.Class `json:"classes,omitempty" enum:"reads,writes,refusals"`
+	Stdout  *bool          `json:"stdout,omitempty"`
+}
+
+type LogsPatch struct {
+	Stdout *bool `json:"stdout,omitempty"`
 }
 
 type LanguagesPatch struct {
@@ -292,6 +319,17 @@ func (p Patch) Apply(s Settings) (Settings, error) {
 	if p.IndexConcurrency != nil {
 		s.IndexConcurrency = *p.IndexConcurrency
 	}
+	if p.Audit != nil {
+		if p.Audit.Classes != nil {
+			s.Audit.Classes = append([]audit.Class{}, *p.Audit.Classes...)
+		}
+		if p.Audit.Stdout != nil {
+			s.Audit.Stdout = *p.Audit.Stdout
+		}
+	}
+	if p.Logs != nil && p.Logs.Stdout != nil {
+		s.Logs.Stdout = *p.Logs.Stdout
+	}
 
 	if p.MaxConcurrentJobs != nil {
 		s.MaxConcurrentJobs = *p.MaxConcurrentJobs
@@ -358,6 +396,7 @@ func (p Patch) Apply(s Settings) (Settings, error) {
 // Clone copies all reference fields so callers cannot change a published snapshot.
 func (s Settings) Clone() Settings {
 	s.Languages = s.Languages.Clone()
+	s.Audit.Classes = slices.Clone(s.Audit.Classes)
 	if s.TechnicalRetry.MaximumDelay != nil {
 		s.TechnicalRetry.MaximumDelay = new(*s.TechnicalRetry.MaximumDelay)
 	}

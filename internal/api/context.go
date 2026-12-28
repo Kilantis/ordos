@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"code.kilantis.com/ordos/internal/activity"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/corpus/store"
 	"github.com/danielgtaylor/huma/v2"
@@ -226,7 +227,7 @@ func (s *Server) mountContext(group huma.API) {
 		})
 	}
 	huma.Register(group, huma.Operation{
-		OperationID: "job-search", Method: http.MethodPost, Path: "/{jobRun}/search", Errors: refusals,
+		OperationID: "job-search", Method: http.MethodPost, Path: "/{jobRun}/search", Metadata: auditedAs(audit.Reads), Errors: refusals,
 		Summary: "Search the memory and the knowledge the job sees", Description: searchDescription,
 	}, s.searchContext)
 }

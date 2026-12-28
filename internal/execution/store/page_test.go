@@ -18,7 +18,7 @@ func TestReadPage_RecordOffsetsAcrossBatches(t *testing.T) {
 		for index := range 12 {
 			batch.Records = append(batch.Records, protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, Text: fmt.Sprint((number-1)*12 + index)})
 		}
-		if err := log.Add(t.Context(), batch); err != nil {
+		if _, err := log.Add(t.Context(), batch); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -46,10 +46,10 @@ func TestReadPage_RecordOffsetsAcrossBatches(t *testing.T) {
 func TestReadPage_ArchiveSelectionAndAttemptIsolation(t *testing.T) {
 	database := openTestDatabase(t, t.TempDir()+"/logs.db")
 	first, second := openLog(t, database, "first"), openLog(t, database, "second")
-	if err := first.Add(t.Context(), logBatch(1, 1, "first")); err != nil {
+	if _, err := first.Add(t.Context(), logBatch(1, 1, "first")); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.Add(t.Context(), logBatch(1, 1, "second")); err != nil {
+	if _, err := second.Add(t.Context(), logBatch(1, 1, "second")); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.MarkArchived(t.Context()); err != nil {

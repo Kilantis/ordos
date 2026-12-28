@@ -132,7 +132,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.RunsActivityDelete:     "Delete a run's recorded activity.",
 		access.WorkflowsPause:         "Pause a workflow.",
 		access.WorkflowsResume:        "Resume a paused workflow.",
-		access.AuditsSecretsGet:       "Read the secret access and change journal.",
+		access.AuditList:              "List the requests recorded in the audit, whoever made them.",
 		access.ProjectGet:             "Read the project status and the latest installation check.",
 		access.ProjectStandby:         "Stop accepting new work.",
 		access.ProjectResume:          "Resume accepting work.",

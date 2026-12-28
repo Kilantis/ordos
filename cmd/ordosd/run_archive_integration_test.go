@@ -22,7 +22,7 @@ func TestRunArchive_WaitsForRunCompletionAndAllLogClosures(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := protocol.Batch{Attempt: 1, Number: 1, Records: []protocol.Record{{Type: protocol.OutputRecord, Text: "retained output"}}}
-	if err := l.executions.Log("attempt").Add(t.Context(), batch); err != nil {
+	if _, err := l.executions.Log("attempt").Add(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	// Model the interval after attempt completion but before run completion.
@@ -107,7 +107,7 @@ func TestRunArchive_RetriesCleanupAfterPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := protocol.Batch{Attempt: 1, Number: 1, Records: []protocol.Record{{Type: protocol.OutputRecord, Text: "preserved"}}}
-	if err := l.executions.Log("attempt").Add(t.Context(), batch); err != nil {
+	if _, err := l.executions.Log("attempt").Add(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	if !l.settle("attempt", workflow.JobRunSucceeded, workflow.Failure{}, "") {

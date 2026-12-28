@@ -13,6 +13,7 @@ import { accounts, deleteAccount, writeAccount, createBinding } from "../api/api
 import { queryClient } from "../shell/queries";
 import { withRouter } from "../testing/router";
 import { Credentials, IAM, SigningKeys } from "./access-settings";
+import { Audit } from "./audit";
 
 // jsdom does not implement the modal dialog the credential drawers open.
 if (HTMLDialogElement.prototype.showModal === undefined) {
@@ -214,13 +215,13 @@ test("a secret is written from the drawer, recorded in the audit, replaced and r
 
   cleanup();
   queryClient.clear();
-  draw(<Credentials section="audit" />);
+  draw(<Audit selection={{ text: "a-test-secret" }} />);
   const audit = await screen.findByRole("table", {
-    name: "Credential operations",
+    name: "Recorded requests",
   });
   await waitFor(() =>
     expect(audit.textContent, "what the audit recorded").toContain(
-      "a-test-secret",
+      "PUT /secrets/a-test-secret",
     ),
   );
 

@@ -66,14 +66,9 @@ func (v *Vault) open(kind, key string, sealed []byte) ([]byte, error) {
 	return plain, nil
 }
 
-func (v *Vault) audit(ctx context.Context, tx *sql.Tx, actor, operation, key string) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO "+v.prefix+"auth_secret_audit(actor,operation,key,at) VALUES(?,?,?,?)", actor, operation, key, time.Now().UnixNano())
-	return err
-}
-
 // PutSecret creates or replaces a secret. Fails with access.ErrNoSecret
 // unless the key already exists, or allowMissing is set to create it.
-func (v *Vault) PutSecret(ctx context.Context, key, value, actor string, allowMissing bool) error {
+func (v *Vault) PutSecret(ctx context.Context, key, value string, allowMissing bool) error {
 	if err := access.CheckSecret(key, value); err != nil {
 		return err
 	}
@@ -97,11 +92,11 @@ func (v *Vault) PutSecret(ctx context.Context, key, value, actor string, allowMi
 				return access.ErrNoSecret
 			}
 		}
-		return v.audit(ctx, tx, actor, "secret.put", key)
+		return nil
 	})
 }
 
-func (v *Vault) DeleteSecret(ctx context.Context, key, actor string) error {
+func (v *Vault) DeleteSecret(ctx context.Context, key string) error {
 	return v.database.Write(ctx, func(tx *sql.Tx) error {
 		if v.deleteCheck != nil {
 			if err := v.deleteCheck(ctx, tx, key); err != nil {
@@ -119,7 +114,7 @@ func (v *Vault) DeleteSecret(ctx context.Context, key, actor string) error {
 		if count == 0 {
 			return access.ErrNoSecret
 		}
-		return v.audit(ctx, tx, actor, "secret.delete", key)
+		return nil
 	})
 }
 
@@ -197,33 +192,4 @@ func (v *Vault) ResolveSecretsTx(ctx context.Context, tx *sql.Tx) (map[string]st
 		out[key] = string(plain)
 	}
 	return out, rows.Err()
-}
-
-func (v *Vault) ListAudit(ctx context.Context, query access.AuditQuery) ([]access.SecretAudit, error) {
-	if query.Limit < 1 || query.Limit > 200 {
-		return nil, access.ErrInvalidSecret
-	}
-	direction, comparison := "ASC", ">"
-	if query.Descending {
-		direction, comparison = "DESC", "<"
-	}
-	out := []access.SecretAudit{}
-	err := v.database.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT id,actor,operation,key,at FROM "+v.prefix+"auth_secret_audit WHERE (?=0 OR id"+comparison+"?) AND instr(lower(key),lower(?))>0 AND instr(lower(actor),lower(?))>0 AND (?='' OR operation=?) ORDER BY id "+direction+" LIMIT ?", query.After, query.After, query.Resource, query.Actor, query.Operation, query.Operation, query.Limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var a access.SecretAudit
-			var at int64
-			if err := rows.Scan(&a.ID, &a.Actor, &a.Operation, &a.Key, &at); err != nil {
-				return err
-			}
-			a.At = time.Unix(0, at).UTC()
-			out = append(out, a)
-		}
-		return rows.Err()
-	})
-	return out, err
 }

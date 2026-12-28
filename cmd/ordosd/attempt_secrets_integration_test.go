@@ -39,7 +39,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	}()
 	const original, replacement = "original-private-deploy-value", "replacement-private-deploy-value"
 	const firstRegion, secondRegion = "eu-west", "eu-central"
-	if err := s.vault.PutSecret(t.Context(), "deploy", original, "operator", true); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "deploy", original, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.vault.PutParameter(t.Context(), "region", firstRegion, "operator", true); err != nil {
@@ -51,7 +51,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if err != nil || first.Environment["DEPLOY_TOKEN"] != original || first.Environment["REGION"] != firstRegion {
 		t.Fatalf("first environment=%v error=%v", first.Environment, err)
 	}
-	if err := s.vault.PutSecret(t.Context(), "deploy", replacement, "operator", false); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "deploy", replacement, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.vault.PutParameter(t.Context(), "region", secondRegion, "operator", false); err != nil {
@@ -104,7 +104,7 @@ func TestFileSecretsCapturedWithoutContainerEnvironment(t *testing.T) {
 			t.Fatal("file secret leaked into environment")
 		}
 	}
-	if err := s.vault.PutSecret(t.Context(), "auth", "rotated-auth", "operator", false); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "auth", "rotated-auth", false); err != nil {
 		t.Fatal(err)
 	}
 	values, err := l.attemptValues("file-attempt", job)

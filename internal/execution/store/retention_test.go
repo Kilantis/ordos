@@ -46,7 +46,7 @@ func TestRetention_RunBudgetConcurrentAttempts(t *testing.T) {
 		go func() {
 			<-start
 			for number := 1; number <= 20; number++ {
-				if err := logs.Log(id).Add(t.Context(), logBatch(1, number, "abc")); err != nil {
+				if _, err := logs.Log(id).Add(t.Context(), logBatch(1, number, "abc")); err != nil {
 					done <- err
 					return
 				}
@@ -90,7 +90,7 @@ func TestRetention_PartialBatchReplayRestartAndClosure(t *testing.T) {
 	if err := logs.BindRun(t.Context(), "first", "run", limit); err != nil {
 		t.Fatal(err)
 	}
-	if err := logs.Log("first").Add(t.Context(), batch); err != nil {
+	if _, err := logs.Log("first").Add(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	page, err := logs.Log("first").ReadPage(t.Context(), 0, 10)
@@ -110,7 +110,7 @@ func TestRetention_PartialBatchReplayRestartAndClosure(t *testing.T) {
 	if err := logs.BindRun(t.Context(), "second", "run", limit); err != nil {
 		t.Fatal(err)
 	}
-	if err := logs.Log("second").Add(t.Context(), logBatch(1, 1, "new")); err != nil {
+	if _, err := logs.Log("second").Add(t.Context(), logBatch(1, 1, "new")); err != nil {
 		t.Fatal(err)
 	}
 	// The closed attempt is evicted by another job; restarting and replaying
@@ -122,17 +122,17 @@ func TestRetention_PartialBatchReplayRestartAndClosure(t *testing.T) {
 	if err := reopened.BindRun(t.Context(), "first", "run", limit); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.Log("first").Add(t.Context(), batch); err != nil {
+	if _, err := reopened.Log("first").Add(t.Context(), batch); err != nil {
 		t.Fatalf("replay after close: %v", err)
 	}
 	page, err = reopened.Log("first").ReadPage(t.Context(), 0, 10)
 	if err != nil || page.First != 3 || page.Next != 3 || len(page.Records) != 0 || !page.Closed {
 		t.Fatalf("evicted page=%+v %v", page, err)
 	}
-	if err := reopened.Log("first").Add(t.Context(), logBatch(1, 2, "bad")); !errors.Is(err, execution.ErrLogClosed) {
+	if _, err := reopened.Log("first").Add(t.Context(), logBatch(1, 2, "bad")); !errors.Is(err, execution.ErrLogClosed) {
 		t.Fatalf("closed new batch=%v", err)
 	}
-	if err := reopened.Log("second").Add(t.Context(), logBatch(1, 3, "gap")); !errors.Is(err, store.ErrBatchOrder) {
+	if _, err := reopened.Log("second").Add(t.Context(), logBatch(1, 3, "gap")); !errors.Is(err, store.ErrBatchOrder) {
 		t.Fatalf("batch gap=%v", err)
 	}
 	if closed, err := reopened.Log("first").IsClosed(t.Context()); err != nil || !closed {
@@ -154,18 +154,18 @@ func TestRetention_EncodedUTF8BudgetAndLegacyBinding(t *testing.T) {
 	}
 	batch := logBatch(1, 1, "été <>&")
 	limit := recordBytes(t, batch)
-	if err := logs.Log("first").Add(t.Context(), batch); err != nil {
+	if _, err := logs.Log("first").Add(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	if err := logs.BindRun(t.Context(), "first", "run", limit); err != nil {
 		t.Fatal(err)
 	}
-	if err := logs.Log("first").Add(t.Context(), batch); err != nil {
+	if _, err := logs.Log("first").Add(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	for number := 2; number <= 4; number++ {
 		batch.Number = number
-		if err := logs.Log("first").Add(t.Context(), batch); err != nil {
+		if _, err := logs.Log("first").Add(t.Context(), batch); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -195,7 +195,7 @@ func TestRetention_ArchivePreservesFirstOffset(t *testing.T) {
 		t.Fatal(err)
 	}
 	for number := 1; number <= 3; number++ {
-		if err := logs.Log("first").Add(t.Context(), logBatch(1, number, fmt.Sprint(number))); err != nil {
+		if _, err := logs.Log("first").Add(t.Context(), logBatch(1, number, fmt.Sprint(number))); err != nil {
 			t.Fatal(err)
 		}
 	}

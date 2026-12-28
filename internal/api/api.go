@@ -73,6 +73,9 @@ type Options struct {
 	Corpus Corpus
 	// Layers lists the elements that changed memory or files.
 	Layers *layers.Store
+	// Audit keeps the requests of authenticated callers. Optional: nil records
+	// nothing and disables the /audit route.
+	Audit Audit
 	// Activity is the journal of the calls the runs' jobs make.
 	Activity *activity.Store
 	Settings Settings
@@ -346,6 +349,7 @@ func schemaName(t reflect.Type, hint string) string {
 	identity := t.PkgPath() + " " + t.String()
 	for _, family := range []struct{ path, prefix string }{
 		{"internal/compute", "Compute"},
+		{"internal/audit", "Audit"},
 	} {
 		if strings.Contains(identity, family.path) && !strings.HasPrefix(name, family.prefix) {
 			return family.prefix + name

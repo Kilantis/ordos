@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"code.kilantis.com/ordos/internal/activity"
+	"code.kilantis.com/ordos/internal/audit"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/outputs"
@@ -12,7 +13,7 @@ import (
 
 // migrateInstallation applies every schema's migrations.
 func migrateInstallation(ctx context.Context, database *db.Database) error {
-	for _, folder := range []schema{workflowSchema, elementsSchema, executionSchema, repositoryhooks.Schema, definitionsSchema, authenticationSchema, configurationSchema, selftestSchema, activity.Schema, corpusstore.Schema, objectsSchema, outputs.Schema} {
+	for _, folder := range []schema{workflowSchema, elementsSchema, executionSchema, repositoryhooks.Schema, definitionsSchema, authenticationSchema, configurationSchema, selftestSchema, activity.Schema, audit.Schema, corpusstore.Schema, objectsSchema, outputs.Schema} {
 		name, files, err := folder()
 		if err != nil {
 			return err

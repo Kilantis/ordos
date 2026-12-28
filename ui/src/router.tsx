@@ -7,6 +7,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../design-system/src/i18n";
+import { Audit, readAuditSelection } from "./pages/audit";
 import { Parameters } from "./pages/parameters";
 import { Files, readFilesSearch } from "./pages/files";
 import { Entries } from "./pages/entries";
@@ -784,6 +785,7 @@ const administration = createRoute({
     section:
       search.section === "execution" ||
       search.section === "access" ||
+      search.section === "audit" ||
       search.section === "search-index"
         ? search.section
         : "overview",
@@ -797,7 +799,7 @@ const administration = createRoute({
               "read-search-index",
             ],
           }
-        : search.section === "execution"
+        : search.section === "execution" || search.section === "audit"
           ? "read-settings"
           : search.section === "access"
             ? undefined
@@ -897,20 +899,23 @@ const credentials = createRoute({
   component: () => <Credentials section={credentials.useSearch().section} />,
   validateSearch: (
     search: Record<string, unknown>,
-  ): { section: "secrets" | "audit" | "registries" } => ({
-    section:
-      search.section === "audit" || search.section === "registries"
-        ? search.section
-        : "secrets",
+  ): { section: "secrets" | "registries" } => ({
+    section: search.section === "registries" ? search.section : "secrets",
   }),
   staticData: {
     access: (search) =>
-      search.section === "audit"
-        ? "list-secret-audit"
-        : search.section === "registries"
-          ? "list-registries"
-          : "list-secrets",
+      search.section === "registries" ? "list-registries" : "list-secrets",
     heading: () => messages[currentLanguage()].credentials,
+  } satisfies RouteHeading & RouteAccess,
+});
+const audit = createRoute({
+  getParentRoute: () => framed,
+  path: "/audit",
+  component: () => <Audit selection={audit.useSearch()} />,
+  validateSearch: readAuditSelection,
+  staticData: {
+    access: "list-audit",
+    heading: () => messages[currentLanguage()].audit,
   } satisfies RouteHeading & RouteAccess,
 });
 const signingKeys = createRoute({
@@ -969,6 +974,7 @@ const tree = root.addChildren([
     iamRoles,
     projectParameters,
     credentials,
+    audit,
     signingKeys,
     elements,
     oneElement,
@@ -1042,6 +1048,7 @@ const messages = defineMessages({
     iam: "IAM",
     roles: "roles",
     parameters: "parameters",
+    audit: "audit",
     credentials: "credentials",
     signingKeys: "signing keys",
     noPage: (path: string) => (
@@ -1088,6 +1095,7 @@ const messages = defineMessages({
     iam: "IAM",
     roles: "rôles",
     parameters: "paramètres",
+    audit: "audit",
     credentials: "identifiants",
     signingKeys: "clés de signature",
     noPage: (path) => (

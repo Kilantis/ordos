@@ -21,6 +21,7 @@ import {
 } from "../api/api";
 import { errorMessage } from "../api/errors";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
+import { Checkbox } from "../parts/field";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
 import { useAllowed } from "../shell/permissions";
@@ -42,12 +43,13 @@ const fields: {
     | keyof Settings
     | `limits.${keyof Settings["limits"]}`
     | `technicalRetry.${keyof Settings["technicalRetry"]}`
-    | ComputeSetting;
+    | ComputeSetting
+    | "logs.stdout";
   group: FieldText;
   label: FieldText;
   hint: FieldText;
   // A quantity, like text, may be cleared.
-  kind: "count" | "duration" | "text" | "quantity";
+  kind: "count" | "duration" | "text" | "quantity" | "flag";
 }[] = [
   {
     group: "scheduling",
@@ -175,6 +177,13 @@ const fields: {
     hint: "logDeliveryIntervalHint",
     kind: "duration",
   },
+  {
+    group: "storageAndLogs",
+    name: "logs.stdout",
+    label: "logsToOutput",
+    hint: "logsToOutputHint",
+    kind: "flag",
+  },
   // Each row pairs a default request with its limit; the maxima follow.
   ...(["cpu", "memory", "disk"] as const).flatMap((amount) =>
     (["requests", "limits"] as const).map((kind) => ({
@@ -219,6 +228,7 @@ function settingValue(
       ] ?? "5m",
     );
   }
+  if (name === "logs.stdout") return String(settings.logs.stdout);
   if (name.startsWith("compute.")) {
     let value: unknown = settings;
     for (const key of name.split("."))
@@ -234,6 +244,7 @@ function settingPatch(
   kind: string,
 ): Patch {
   const one = kind === "count" ? Number(value) : value;
+  if (name === "logs.stdout") return { logs: { stdout: value === "true" } };
   if (name.startsWith("limits.")) {
     return { limits: { [name.slice("limits.".length)]: one } } as Patch;
   }
@@ -368,7 +379,7 @@ function Policy({
 
   return (
     <form
-      className="card admin-card admin-wide execution-settings"
+      className="card admin-card admin-wide settings-form"
       onSubmit={(event) => void submit(event)}
     >
       <div className="admin-card__heading">
@@ -395,41 +406,57 @@ function Policy({
           <div className="admin-fields">
             {fields
               .filter((field) => field.group === group)
-              .map((field) => (
-                <div className="fld" key={field.name}>
-                  <label className="fld__k" htmlFor={`setting-${field.name}`}>
-                    {fieldText[field.label]}
-                  </label>
-                  {editable ? (
-                    <input
-                      id={`setting-${field.name}`}
-                      disabled={sending}
-                      type={field.kind === "count" ? "number" : "text"}
-                      min={field.kind === "count" ? "0" : undefined}
-                      step={field.kind === "count" ? "1" : undefined}
-                      // An empty check image selects the built-in default and an
-                      // empty compute amount is unset, so these may be cleared.
-                      required={
-                        field.kind !== "text" && field.kind !== "quantity"
-                      }
-                      value={
-                        draft[field.name] ?? settingValue(settings, field.name)
-                      }
-                      aria-describedby={`setting-${field.name}-hint`}
-                      onChange={(event) =>
-                        setDraft({ ...draft, [field.name]: event.target.value })
-                      }
-                    />
-                  ) : (
-                    <output id={`setting-${field.name}`}>
-                      {settingValue(settings, field.name) || "—"}
-                    </output>
-                  )}
-                  <span id={`setting-${field.name}-hint`} className="fld__n">
-                    {fieldText[field.hint]}
-                  </span>
-                </div>
-              ))}
+              .map((field) =>
+                field.kind === "flag" ? (
+                  <Checkbox
+                    key={field.name}
+                    label={fieldText[field.label]}
+                    hint={fieldText[field.hint]}
+                    disabled={!editable || sending}
+                    value={
+                      (draft[field.name] ??
+                        settingValue(settings, field.name)) === "true"
+                    }
+                    set={(on) =>
+                      setDraft({ ...draft, [field.name]: String(on) })
+                    }
+                  />
+                ) : (
+                  <div className="fld" key={field.name}>
+                    <label className="fld__k" htmlFor={`setting-${field.name}`}>
+                      {fieldText[field.label]}
+                    </label>
+                    {editable ? (
+                      <input
+                        id={`setting-${field.name}`}
+                        disabled={sending}
+                        type={field.kind === "count" ? "number" : "text"}
+                        min={field.kind === "count" ? "0" : undefined}
+                        step={field.kind === "count" ? "1" : undefined}
+                        // An empty check image selects the built-in default and an
+                        // empty compute amount is unset, so these may be cleared.
+                        required={
+                          field.kind !== "text" && field.kind !== "quantity"
+                        }
+                        value={
+                          draft[field.name] ?? settingValue(settings, field.name)
+                        }
+                        aria-describedby={`setting-${field.name}-hint`}
+                        onChange={(event) =>
+                          setDraft({ ...draft, [field.name]: event.target.value })
+                        }
+                      />
+                    ) : (
+                      <output id={`setting-${field.name}`}>
+                        {settingValue(settings, field.name) || "—"}
+                      </output>
+                    )}
+                    <span id={`setting-${field.name}-hint`} className="fld__n">
+                      {fieldText[field.hint]}
+                    </span>
+                  </div>
+                ),
+              )}
           </div>
         </fieldset>
       ))}
@@ -730,6 +757,9 @@ const fieldTexts = defineMessages({
     usageKeptPerAttemptHint: "Maximum usage report storage per attempt.",
     logDeliveryInterval: "Log delivery interval",
     logDeliveryIntervalHint: "How often a running command's output is sent.",
+    logsToOutput: "Write the jobs' logs to the server's output",
+    logsToOutputHint:
+      "One line per log record, after ORDOS-LOG, for a log collector. The logs are also kept in ordos.",
     checkImage: "Check image",
     checkImageHint:
       "Image the installation check runs. Empty uses the built-in default. It needs a shell and curl or wget.",
@@ -806,6 +836,9 @@ const fieldTexts = defineMessages({
     logDeliveryInterval: "Intervalle d'envoi des logs",
     logDeliveryIntervalHint:
       "Fréquence d'envoi de la sortie d'une commande en cours.",
+    logsToOutput: "Écrire les logs des jobs sur la sortie du serveur",
+    logsToOutputHint:
+      "Une ligne par enregistrement de log, après ORDOS-LOG, pour un collecteur de logs. Les logs sont aussi conservés dans ordos.",
     checkImage: "Image de vérification",
     checkImageHint:
       "Image exécutée par la vérification de l'installation. Si ce champ est vide, l'image intégrée par défaut est utilisée. Elle nécessite un shell et curl ou wget.",

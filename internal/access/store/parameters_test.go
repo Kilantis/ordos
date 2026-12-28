@@ -74,20 +74,15 @@ func TestParametersStorePlainTextAndRefuseInvalidValues(t *testing.T) {
 		t.Fatalf("wildcard filter=%v %v", items, err)
 	}
 	vault.SetParameterDeleteCheck(func(context.Context, *sql.Tx, string) error { return access.ErrParameterInUse })
-	if err := vault.DeleteParameter(ctx, "region", "alice"); !errors.Is(err, access.ErrParameterInUse) {
+	if err := vault.DeleteParameter(ctx, "region"); !errors.Is(err, access.ErrParameterInUse) {
 		t.Fatalf("referenced delete=%v", err)
 	}
 	vault.SetParameterDeleteCheck(nil)
-	if err := vault.DeleteParameter(ctx, "region", "alice"); err != nil {
+	if err := vault.DeleteParameter(ctx, "region"); err != nil {
 		t.Fatal(err)
 	}
-	if err := vault.DeleteParameter(ctx, "region", "alice"); !errors.Is(err, access.ErrNoParameter) {
+	if err := vault.DeleteParameter(ctx, "region"); !errors.Is(err, access.ErrNoParameter) {
 		t.Fatalf("second delete=%v", err)
-	}
-	// Parameter changes stay out of the secret audit trail.
-	audit, err := vault.ListAudit(ctx, access.AuditQuery{Limit: 10})
-	if err != nil || len(audit) != 0 {
-		t.Fatalf("audit=%v %v", audit, err)
 	}
 }
 
@@ -108,7 +103,7 @@ func TestParameters_AllowMissing(t *testing.T) {
 func TestAttemptCaptureIsAtomicAcrossSecretsAndParameters(t *testing.T) {
 	vault, database := testVault(t)
 	ctx := t.Context()
-	if err := vault.PutSecret(ctx, "deploy", "original-secret", "alice", true); err != nil {
+	if err := vault.PutSecret(ctx, "deploy", "original-secret", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := vault.PutParameter(ctx, "region", "original-region", "alice", true); err != nil {

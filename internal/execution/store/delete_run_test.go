@@ -24,7 +24,7 @@ func TestDeleteRun_RemovesBoundAttemptsMissingFromCaller(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := store.Log(attempt.id).Add(t.Context(), logBatch(1, 1, "output")); err != nil {
+		if _, err := store.Log(attempt.id).Add(t.Context(), logBatch(1, 1, "output")); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.IssueRefresh(t.Context(), attempt.id, began); err != nil {

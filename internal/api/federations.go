@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -66,6 +67,7 @@ func (s *Server) mountFederations() {
 		if err := s.opts.Federations.CreateFederation(ctx, federation); err != nil {
 			return nil, s.federationsError(ctx, err)
 		}
+		audit.Changed(ctx, "/federations/"+federation.ID)
 		stored, err := s.opts.Federations.GetFederation(ctx, federation.ID)
 		return &federationOutput{Body: stored}, s.federationsError(ctx, err)
 	})

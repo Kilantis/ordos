@@ -14,7 +14,13 @@ export type {
 
 // The subjects of the configuration files, each with its own page.
 export type ConfigurationSubject =
-  "parameters" | "secrets" | "registries" | "prices" | "execution" | "indexing";
+  | "parameters"
+  | "secrets"
+  | "registries"
+  | "prices"
+  | "execution"
+  | "indexing"
+  | "audit";
 
 // The configuration files of the given subjects, by file name.
 export function configurationFiles(subjects: ConfigurationSubject[]) {

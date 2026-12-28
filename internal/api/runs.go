@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -96,6 +97,7 @@ func (s *Server) startRun(ctx context.Context, in *startRunInput) (*runOutput, e
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "start the run", err)
 	}
+	audit.Changed(ctx, "/runs/"+run.ID)
 	return &runOutput{Body: showRun(run)}, nil
 }
 

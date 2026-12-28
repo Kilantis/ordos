@@ -18,7 +18,7 @@ vi.mock("./configuration-editor", () => ({
   useConfigurationEditor: () => ({ yaml: false, showYaml: vi.fn(), editStateChanged: vi.fn(), guard: null }),
 }));
 vi.mock("../shell/queries", () => ({
-  useApiQuery: () => ({ ok: true, value: { limits: {}, technicalRetry: {}, selftestImage: "runner:test" } }),
+  useApiQuery: () => ({ ok: true, value: { limits: {}, technicalRetry: {}, logs: { stdout: false }, selftestImage: "runner:test" } }),
 }));
 afterEach(cleanup);
 

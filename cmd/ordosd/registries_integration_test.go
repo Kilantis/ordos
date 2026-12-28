@@ -34,7 +34,7 @@ func TestRegistryCredentialsResolveAtLaunchRatherThanCapture(t *testing.T) {
 	}
 
 	const original, rotated = "original-registry-password", "rotated-registry-password"
-	if err := s.vault.PutRegistry(t.Context(), "registry.example", "team", original, "operator", true); err != nil {
+	if err := s.vault.PutRegistry(t.Context(), "registry.example", "team", original, true); err != nil {
 		t.Fatalf("store the credential: %v", err)
 	}
 	first, err := s.launcher.registries(t.Context())
@@ -45,7 +45,7 @@ func TestRegistryCredentialsResolveAtLaunchRatherThanCapture(t *testing.T) {
 		t.Fatalf("resolved credentials = %d entries for %+v", len(first), hosts(first))
 	}
 
-	if err := s.vault.PutRegistry(t.Context(), "registry.example", "team", rotated, "operator", false); err != nil {
+	if err := s.vault.PutRegistry(t.Context(), "registry.example", "team", rotated, false); err != nil {
 		t.Fatalf("rotate the credential: %v", err)
 	}
 	next, err := s.launcher.registries(t.Context())
@@ -56,7 +56,7 @@ func TestRegistryCredentialsResolveAtLaunchRatherThanCapture(t *testing.T) {
 		t.Fatal("a launch after rotation still used the previous credential")
 	}
 
-	if err := s.vault.DeleteRegistry(t.Context(), "registry.example", "operator"); err != nil {
+	if err := s.vault.DeleteRegistry(t.Context(), "registry.example"); err != nil {
 		t.Fatalf("delete the credential: %v", err)
 	}
 	removed, err := s.launcher.registries(t.Context())
@@ -84,7 +84,7 @@ func TestRegistryPasswordsAreMaskedInRuntimeDiagnostics(t *testing.T) {
 	}
 	defer s.close()
 	const password = "private-registry-password"
-	if err := s.vault.PutRegistry(t.Context(), "registry.example", "team", password, "operator", true); err != nil {
+	if err := s.vault.PutRegistry(t.Context(), "registry.example", "team", password, true); err != nil {
 		t.Fatalf("store the credential: %v", err)
 	}
 	// Masking reads the attempt's captured secrets first; an attempt that
@@ -170,7 +170,7 @@ func TestRegistryRotationDoesNotExposeLaunchPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	const password = "original-private-registry-password"
-	if err := l.vault.PutRegistry(t.Context(), "registry.example", "team", password, "operator", true); err != nil {
+	if err := l.vault.PutRegistry(t.Context(), "registry.example", "team", password, true); err != nil {
 		t.Fatal(err)
 	}
 	l.registerWatch("attempt")
@@ -178,7 +178,7 @@ func TestRegistryRotationDoesNotExposeLaunchPassword(t *testing.T) {
 		if len(job.Registries) != 1 || job.Registries[0].Password != password {
 			t.Fatal("launch did not receive the original credential")
 		}
-		if err := l.vault.PutRegistry(ctx, "registry.example", "team", "rotated-password", "operator", false); err != nil {
+		if err := l.vault.PutRegistry(ctx, "registry.example", "team", "rotated-password", false); err != nil {
 			t.Fatal(err)
 		}
 		return "", fmt.Errorf("authentication failed with %s", password)

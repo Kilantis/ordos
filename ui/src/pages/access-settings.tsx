@@ -30,7 +30,6 @@ import {
   role as fetchRole,
   roles as fetchRoles,
   rotateSigningKey,
-  secretAudit,
   secrets,
   serviceAccountJwksUrl,
   sessions,
@@ -69,7 +68,7 @@ import { Assignments } from "./iam-assignments";
 
 // The shell wires one route per section; each export draws that section only.
 export type IamSection = "users" | "services" | "assignments" | "roles";
-export type CredentialsSection = "secrets" | "audit" | "registries";
+export type CredentialsSection = "secrets" | "registries";
 
 type AccountKind = "users" | "serviceAccounts";
 
@@ -128,7 +127,6 @@ export function Credentials({
   return (
     <div className="admin-layout admin-layout--one">
       {section === "secrets" && <Secrets />}
-      {section === "audit" && <SecretAudit />}
       {section === "registries" && <Registries />}
     </div>
   );
@@ -1671,7 +1669,6 @@ function Secrets(): ReactElement {
 
   async function refresh(): Promise<void> {
     await cache.invalidateQueries({ queryKey: ["secrets"] });
-    await cache.invalidateQueries({ queryKey: ["secret-audit"] });
   }
 
   async function remove(name: string): Promise<void> {
@@ -1840,98 +1837,6 @@ function Secrets(): ReactElement {
       <p className="admin-feedback" role="status">
         {message}
       </p>
-    </section>
-  );
-}
-
-function SecretAudit(): ReactElement {
-  const [tags, setTags] = useState<FilterTag[]>([]);
-  const [order, setOrder] = useState<"asc" | "desc">("desc");
-  const text = useMessages(messages);
-  const auditActions: Record<string, string> = useMessages(auditActionNames);
-  const filters = {
-    resource: tags.find((t) => t.field === "resource")?.value,
-    actor: tags.find((t) => t.field === "actor")?.value,
-    operation: tags.find((t) => t.field === "operation")?.value,
-    order,
-  };
-  const position = usePageCursor(JSON.stringify(filters), 20);
-  const audit = useApiQuery(
-    ["secret-audit", position.limit, position.cursor, filters],
-    () => secretAudit(position.cursor, position.limit + 1, filters),
-    () => false,
-  );
-  const entries = audit?.ok ? audit.value.slice(0, position.limit) : [];
-  const next =
-    audit?.ok && audit.value.length > position.limit
-      ? String(entries.at(-1)!.id)
-      : undefined;
-  return (
-    <section
-      className="admin-card admin-wide credential-list credential-audit"
-      aria-label={text.credentialAudit}
-    >
-      <FilterTags
-        fields={[
-          { key: "resource", label: text.resource, default: true },
-          { key: "actor", label: text.account },
-          {
-            key: "operation",
-            label: text.action,
-            options: Object.entries(auditActions).map(([value, label]) => ({
-              value,
-              label,
-            })),
-          },
-        ]}
-        tags={tags}
-        onChange={setTags}
-      />
-      {audit === undefined && <Note>{text.readingAudit}</Note>}
-      {audit !== undefined && !audit.ok && (
-        <Note error>{errorMessage(audit.error)}</Note>
-      )}
-      <Table
-        caption={text.credentialOperations}
-        rows={entries}
-        rowKey={(entry) => String(entry.id)}
-        sort={{ field: "when", direction: order }}
-        onSortChange={(sort) => setOrder(sort.direction)}
-        columns={[
-          {
-            key: "resource",
-            header: text.resource,
-            cell: (entry) => (
-              <span className="iam-audit__resource">{entry.key}</span>
-            ),
-          },
-          {
-            key: "action",
-            header: text.action,
-            cell: (entry) => auditActions[entry.operation] ?? entry.operation,
-          },
-          {
-            key: "account",
-            header: text.account,
-            cell: (entry) => entry.actor,
-          },
-          {
-            key: "when",
-            sortable: true,
-            header: text.when,
-            cell: (entry) => (
-              <time dateTime={entry.at}>{formatDateTime(entry.at)}</time>
-            ),
-          },
-        ]}
-        empty={audit?.ok ? text.noOperations : undefined}
-      />
-      <Pagination
-        position={position}
-        next={next}
-        label={text.auditPages}
-        rowCount={entries.length}
-      />
     </section>
   );
 }
@@ -2114,7 +2019,6 @@ function Registries(): ReactElement {
 
   async function refresh(): Promise<void> {
     await cache.invalidateQueries({ queryKey: ["registries"] });
-    await cache.invalidateQueries({ queryKey: ["secret-audit"] });
   }
 
   async function remove(name: string): Promise<void> {
@@ -2592,14 +2496,6 @@ const messages = defineMessages({
     secretPages: "Secret pages",
     updated: "Updated",
     writeOnly: "Write-only",
-    credentialAudit: "Credential audit",
-    resource: "Resource",
-    action: "Action",
-    readingAudit: "Reading the audit.",
-    credentialOperations: "Credential operations",
-    when: "When",
-    noOperations: "No credential operations on this page.",
-    auditPages: "Credential audit pages",
     registrySaved: (name: string) => `Registry ${name} saved.`,
     registryReplaced: (name: string) => `Registry ${name} replaced.`,
     addRegistryTitle: "Add registry credentials",
@@ -2796,14 +2692,6 @@ const messages = defineMessages({
     secretPages: "Pages des secrets",
     updated: "Mis à jour",
     writeOnly: "Écriture seule",
-    credentialAudit: "Audit des identifiants",
-    resource: "Ressource",
-    action: "Action",
-    readingAudit: "Lecture de l'audit.",
-    credentialOperations: "Opérations sur les identifiants",
-    when: "Date",
-    noOperations: "Aucune opération sur les identifiants sur cette page.",
-    auditPages: "Pages de l'audit des identifiants",
     registrySaved: (name) => `Registre ${name} enregistré.`,
     registryReplaced: (name) => `Registre ${name} remplacé.`,
     addRegistryTitle: "Ajouter des identifiants de registre",
@@ -2855,30 +2743,5 @@ const messages = defineMessages({
     readingDiscovery: "Lecture des métadonnées de découverte d'identité.",
     issuer: "Émetteur",
     discoveryDocument: "Document de découverte",
-  },
-});
-
-const auditActionNames = defineMessages({
-  en: {
-    "secret.put": "Secret saved",
-    "secret.delete": "Secret deleted",
-    "registry.put": "Registry credentials saved",
-    "registry.delete": "Registry credentials removed",
-    "signing-key.rotate": "Signing key rotated",
-    "signing-key.delete": "Signing key deleted",
-    "workload-key.rotate": "Workload key rotated",
-    "workload-key.delete": "Workload key deleted",
-    "workload-key.force-delete": "Workload key force-deleted",
-  },
-  fr: {
-    "secret.put": "Secret enregistré",
-    "secret.delete": "Secret supprimé",
-    "registry.put": "Identifiants de registre enregistrés",
-    "registry.delete": "Identifiants de registre supprimés",
-    "signing-key.rotate": "Clé de signature renouvelée",
-    "signing-key.delete": "Clé de signature supprimée",
-    "workload-key.rotate": "Clé de workload renouvelée",
-    "workload-key.delete": "Clé de workload supprimée",
-    "workload-key.force-delete": "Clé de workload supprimée de force",
   },
 });

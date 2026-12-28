@@ -96,6 +96,50 @@ export interface Attribute {
   value: string;
 }
 
+export interface AuditPageOfRecord {
+  items: AuditRecord[];
+  nextPageToken?: string;
+}
+
+export interface AuditPatch {
+  classes?: ("reads" | "writes" | "refusals")[];
+  stdout?: boolean;
+}
+
+export interface AuditRecord {
+  /** When the request ended. */
+  at: string;
+  class: "reads" | "writes" | "refusals";
+  id: number;
+  /** The calling job. */
+  jobRunId?: string;
+  method: string;
+  /** The paths of what the request created or changed, when its own path does not name them. */
+  objects?: string[];
+  /** The operation's identifier in the OpenAPI document. */
+  operation: string;
+  /**
+   * The path below /api/v1, with file and entry keys decoded, and the query of a request other
+   * than GET.
+   */
+  path: string;
+  /** The caller, written as in a role assignment. */
+  principal: string;
+  /** How the caller was authenticated, such as session or job-token. */
+  proof: string;
+  /** The run of a calling job. */
+  runId?: string;
+  /** The HTTP status of the answer. */
+  status: number;
+}
+
+export interface AuditSettings {
+  /** The requests recorded: those that read, those that change something and those refused. */
+  classes: ("reads" | "writes" | "refusals")[];
+  /** Also write each record to the server's standard output, as one line of JSON after ORDOS-AUDIT. */
+  stdout: boolean;
+}
+
 export interface Author {
   /** For a person: the identity. */
   id?: string;
@@ -267,7 +311,7 @@ export interface ConfigurationChange {
   change: "created" | "updated" | "unchanged" | "removed" | "sent" | "kept";
   /** Entry name, or the dotted path of a setting. */
   name: string;
-  /** parameters, secrets, registries, prices, execution or indexing. */
+  /** parameters, secrets, registries, prices, execution, indexing or audit. */
   subject: string;
 }
 
@@ -1504,6 +1548,18 @@ export interface LoginInputBody {
   password: string;
 }
 
+export interface Logs {
+  /**
+   * Also write the log records of jobs to the server's standard output, each as one line of JSON
+   * after ORDOS-LOG.
+   */
+  stdout: boolean;
+}
+
+export interface LogsPatch {
+  stdout?: boolean;
+}
+
 export interface MergeConflict {
   /** Value in the version the draft started from; for an asset, its etag and mode. */
   base?: unknown;
@@ -1653,6 +1709,7 @@ export interface ParameterMetadata {
 
 export interface Patch {
   artifactMaxMiB?: number;
+  audit?: AuditPatch;
   cacheMaxAge?: string;
   cacheMaxMiB?: number;
   cleanupTimeout?: string;
@@ -1664,6 +1721,7 @@ export interface Patch {
   limits?: LimitsPatch;
   logFlushInterval?: string;
   logMaxRunMiB?: number;
+  logs?: LogsPatch;
   maxConcurrentJobs?: number;
   maxRetryDelay?: string;
   memoryEntryKiB?: number;
@@ -2051,14 +2109,6 @@ export interface RunWorkflowStep {
   stepEntry: number;
 }
 
-export interface SecretAudit {
-  actor: string;
-  at: string;
-  id: number;
-  key: string;
-  operation: string;
-}
-
 export interface SecretFileValue {
   path: string;
   value: string;
@@ -2139,6 +2189,7 @@ export interface SetPasswordInputBody {
 
 export interface Settings {
   artifactMaxMiB: number;
+  audit: AuditSettings;
   /** Maximum time a cache archive is kept since its last write, regardless of total size. */
   cacheMaxAge: string;
   /**
@@ -2163,6 +2214,7 @@ export interface Settings {
   /** Interval between buffered log deliveries during a command; strictly positive. */
   logFlushInterval: string;
   logMaxRunMiB: number;
+  logs: Logs;
   maxConcurrentJobs: number;
   maxRetryDelay: string;
   /** Maximum size of a memory's content, in KiB. */
@@ -3148,6 +3200,7 @@ export const operationPermissions = {
   "job-write-memory": null,
   "job-write-output-files": null,
   "job-write-scratch": null,
+  "list-audit": "audit.list",
   "list-context-files": "contexts.list",
   "list-context-memories": "contexts.list",
   "list-contexts": "contexts.list",
@@ -3180,7 +3233,6 @@ export const operationPermissions = {
   "list-run-job-usage": "runs.get",
   "list-run-jobs": "runs.get",
   "list-runs": "runs.list",
-  "list-secret-audit": "audits.secrets.get",
   "list-secrets": "secrets.list",
   "list-service-accounts": "iam.serviceAccounts.list",
   "list-service-keys": "iam.serviceAccounts.get",

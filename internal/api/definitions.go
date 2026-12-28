@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/definitions"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -202,7 +204,7 @@ func (s *Server) mountDefinitions(group huma.API) {
 	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "save-definitions-draft", Summary: "Replace draft contents", Description: "Incomplete definitions and unresolved dependencies are allowed until check or publication. Published definitions remain unchanged.", Method: http.MethodPut, Path: "/definitions/drafts/{id}", MaxBodyBytes: 16 << 20, SkipValidateBody: true, Errors: refusals}, s.saveDraft)
 	s.mountDraftPatch(group)
 	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "rebase-definitions-draft", Summary: "Bring a draft up to the current version", Description: "Merge into the draft the changes from the version it started from to the current version: objects field by field, a workflow's steps by name, jobs, prompts, variables and trigger definitions by key, assets file by file. Without conflicts, or with every conflict settled by resolutions, the result is saved as a new revision that starts from the current version. Otherwise nothing is saved and the 409 answer lists the conflicts in a merge_conflicts detail.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:rebase", MaxBodyBytes: 16 << 20, Errors: refusals}, s.rebaseDraft)
-	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "validate-definitions-draft", Summary: "Validate a draft without publishing it", Description: "Run the publication checks against current dependencies and list the affected paths and role changes. Publication checks again.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:validate", Errors: refusals}, s.checkDraft)
+	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "validate-definitions-draft", Summary: "Validate a draft without publishing it", Description: "Run the publication checks against current dependencies and list the affected paths and role changes. Publication checks again.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:validate", Metadata: auditedAs(audit.Reads), Errors: refusals}, s.checkDraft)
 	mountHolding(group, access.DefinitionsDraftsPublish, huma.Operation{OperationID: "publish-definitions-draft", Summary: "Atomically publish workflows and triggers", Description: "Reject invalid definitions, dependencies, name or metadata. A draft that started from another version than the current one is refused with 409 and the args baseVersion and currentVersion, unless asIs publishes it as it is. Existing runs retain their snapshots. Workflows and jobs receive the roles they declare, and lose the others, with the rights of the caller; the publication is refused when the caller may not make one of these changes. Successful publication consumes the draft, leaves the other drafts, and records the published definitions as a new version, with the caller as author and the supplied name and metadata. The response describes that version.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:publish", MaxBodyBytes: 64 << 10, Errors: refusals}, s.publishDraft)
 	mountHolding(group, access.DefinitionsDraftsDelete, huma.Operation{OperationID: "delete-definitions-draft", Summary: "Discard a draft", Method: http.MethodDelete, Path: "/definitions/drafts/{id}", DefaultStatus: http.StatusNoContent, Errors: refusals}, s.deleteDraft)
 	s.mountDefinitionsImport(group)
@@ -219,6 +221,7 @@ func (s *Server) createDraft(ctx context.Context, in *createDraftInput) (*draftO
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "create definitions draft", err)
 	}
+	audit.Changed(ctx, "/definitions/drafts/"+draft.ID)
 	return &draftOutput{Body: draft}, nil
 }
 func (s *Server) listDrafts(ctx context.Context, _ *struct{}) (*draftListOutput, error) {
@@ -275,6 +278,7 @@ func (s *Server) publishDraft(ctx context.Context, in *publishDraftInput) (*publ
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "publish definitions draft", err)
 	}
+	audit.Changed(ctx, "/definitions/versions/"+strconv.FormatInt(version.Version, 10))
 	return &publishedVersionOutput{Body: version}, nil
 }
 func (s *Server) deleteDraft(ctx context.Context, in *draftInput) (*struct{}, error) {

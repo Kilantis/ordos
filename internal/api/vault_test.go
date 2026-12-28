@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -37,8 +38,17 @@ func TestVaultAPISecretsNeverReturnedAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &testProject{authenticated: true, roles: []access.Role{access.RoleOperator}}
-	server, signer := newTestServer(t, f, func(o *api.Options) { o.Secrets = v; o.SigningKeys = v; o.Registries = v })
+	log := &auditLog{}
+	server, signer := newTestServer(t, f, func(o *api.Options) { o.Audit = log; o.Secrets = v; o.SigningKeys = v; o.Registries = v })
 	headers := operatorHeaders()
+	rotation := authRequest(t, server, http.MethodPost, "/signingKeys:rotate", "", headers)
+	var key access.SigningKeyMetadata
+	if err := json.Unmarshal(rotation.Body.Bytes(), &key); err != nil || key.ID == "" {
+		t.Fatalf("rotation: %s, %v", rotation.Body, err)
+	}
+	if record := log.take(t); len(record.Objects) != 1 || record.Objects[0] != "/signingKeys/"+key.ID {
+		t.Fatalf("rotation record: %+v", record)
+	}
 	const secret = "very-private-deploy-credential"
 	if response := authRequest(t, server, http.MethodPut, "/secrets/deploy", `{"value":"`+secret+`"}`, headers); response.Code != 404 {
 		t.Fatalf("put without allowMissing=%d %s", response.Code, response.Body)
@@ -47,7 +57,7 @@ func TestVaultAPISecretsNeverReturnedAndPermissions(t *testing.T) {
 	if response.Code != 204 {
 		t.Fatalf("put=%d %s", response.Code, response.Body)
 	}
-	for _, path := range []string{"/secrets", "/audits/secrets", "/signingKeys"} {
+	for _, path := range []string{"/secrets", "/signingKeys"} {
 		response = authRequest(t, server, http.MethodGet, path, "", headers)
 		if response.Code != 200 || strings.Contains(response.Body.String(), secret) || strings.Contains(response.Body.String(), "ciphertext") {
 			t.Fatalf("read %s=%d %s", path, response.Code, response.Body)

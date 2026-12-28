@@ -73,7 +73,7 @@ func TestParameters_ReadableThroughTheAPIAndProtectedWhileReferenced(t *testing.
 	draft.Definitions.Workflows["build"].Jobs["build"] = job
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
-	if err := s.vault.DeleteParameter(t.Context(), "region", "operator"); !errors.Is(err, access.ErrParameterInUse) || !strings.Contains(err.Error(), run.ID) {
+	if err := s.vault.DeleteParameter(t.Context(), "region"); !errors.Is(err, access.ErrParameterInUse) || !strings.Contains(err.Error(), run.ID) {
 		t.Fatalf("run snapshot not protected: %v", err)
 	}
 	if err := s.engine.CancelRun(t.Context(), run.ID); err != nil {

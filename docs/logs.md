@@ -63,3 +63,16 @@ already in its pipes. Output subsequently written by surviving descendants is
 not recorded. Graceful shutdown can flush pending delivery; forced kills can
 lose buffered output. Stored logs are masked subject to the
 [redaction limits](security.md#log-redaction); runtime stdout and stderr are not.
+
+## Logs on the standard output
+
+With the setting `logs.stdout`, the server also writes each record it accepts to
+its standard output, for a log collector:
+
+```text
+ORDOS-LOG {"receivedAt":"2026-12-01T10:00:00Z","runId":"…","workflow":"review","element":"ticket/42","step":"check","job":"lint","jobRunId":"…","record":{…}}
+```
+
+`record` has the form of the log API. A batch the worker sends again is written
+once. The run's byte limit does not apply to this output, and ordos keeps its
+own copy as usual. The [audit](security.md#audit) has the same option.

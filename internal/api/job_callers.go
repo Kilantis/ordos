@@ -58,7 +58,7 @@ func readablePath(ctx huma.Context) string {
 			continue
 		}
 		switch fields[i-1] {
-		case "files", "objects", "memories", "knowledge":
+		case "files", "objects", "memories", "memory", "knowledge", "scratch", "resources":
 		default:
 			continue
 		}

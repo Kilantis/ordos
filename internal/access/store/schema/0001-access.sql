@@ -61,14 +61,6 @@ CREATE TABLE {{prefix}}auth_registries (
     updated_at INTEGER NOT NULL
 );
 
-CREATE TABLE {{prefix}}auth_secret_audit (
-    id INTEGER PRIMARY KEY,
-    actor TEXT NOT NULL,
-    operation TEXT NOT NULL,
-    key TEXT NOT NULL,
-    at INTEGER NOT NULL
-);
-
 CREATE TABLE {{prefix}}auth_secrets (
     key TEXT PRIMARY KEY,
     ciphertext BLOB NOT NULL,

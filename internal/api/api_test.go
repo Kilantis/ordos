@@ -1609,7 +1609,7 @@ func (f *testProject) PutParameter(_ context.Context, name, value, actor string,
 	return nil
 }
 
-func (f *testProject) DeleteParameter(_ context.Context, name, _ string) error {
+func (f *testProject) DeleteParameter(_ context.Context, name string) error {
 	for i, stored := range f.parameters {
 		if stored.Name == name {
 			f.parameters = append(f.parameters[:i], f.parameters[i+1:]...)

@@ -24,6 +24,7 @@ const (
 	PricesKind     = "prices"
 	ExecutionKind  = "execution"
 	IndexingKind   = "indexing"
+	AuditKind      = "audit"
 )
 
 // Subjects lists the subjects in the order a sync applies them, with the
@@ -35,10 +36,12 @@ var Subjects = []struct{ Kind, File string }{
 	{PricesKind, "prices.yaml"},
 	{ExecutionKind, "execution.yaml"},
 	{IndexingKind, "indexing.yaml"},
+	{AuditKind, "audit.yaml"},
 }
 
-// IndexingSettings are the runtime settings an indexing file holds; an
-// execution file holds all the others.
+// IndexingSettings are the runtime settings an indexing file holds. An audit
+// file holds the fields of the audit setting, and an execution file all the
+// other settings.
 var IndexingSettings = []string{"languages", "memoryEntryKiB", "knowledgeEntryKiB", "indexConcurrency"}
 
 // entriesField names the field holding the entries of a file that is not a
@@ -75,8 +78,19 @@ func SettingsSubject(field string) string {
 	if slices.Contains(IndexingSettings, field) {
 		return IndexingKind
 	}
+	if holdsOneSetting(field) {
+		return field
+	}
 	return ExecutionKind
 }
+
+// settingsKinds are the types that hold runtime settings, in the order of
+// Subjects.
+var settingsKinds = []string{ExecutionKind, IndexingKind, AuditKind}
+
+// holdsOneSetting reports whether files of the type hold the fields of the
+// setting named like it.
+func holdsOneSetting(kind string) bool { return kind == AuditKind }
 
 // file is one configuration file: its type and the fields beside it.
 type file struct {

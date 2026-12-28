@@ -18,7 +18,7 @@ events and execution results are persisted for continued processing.
 | Files | Global files with each element's changes on top, scratch files of a run, files of knowledge entries and definitions, conditional writes, labels a listing filters on, on disk or S3-compatible storage, and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
 | Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, rotating job access JWTs with renewal, and webhook proofs. |
 | Interface | Embedded operator interface: dashboard, runs and attempts, elements, statistics and costs, workflow and trigger editing, assets, settings and access management. |
-| Administration | Runtime settings persisted and editable without restart; encrypted named secrets, per-attempt secret snapshots, encrypted registry credentials for image pulls, audit and live JWT signing-key rotation. Installation writes the first administrator directly to the database. |
+| Administration | Runtime settings persisted and editable without restart; encrypted named secrets, per-attempt secret snapshots, encrypted registry credentials for image pulls, an audit of the requests to the API and live JWT signing-key rotation. Audit records and job logs can also go to the server's standard output. Installation writes the first administrator directly to the database. |
 | Diagnosis | Component health probes and an installation check for container execution, resource transfers and logs, available through the API, CLI and interface. |
 
 [Getting started](getting-started.md) runs a first workflow.

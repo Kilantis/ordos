@@ -15,7 +15,7 @@ import (
 // resolved when a job launches, not captured with the run. Fails with
 // access.ErrNoRegistry unless the host already has a credential, or
 // allowMissing is set to create it.
-func (v *Vault) PutRegistry(ctx context.Context, host, username, password, actor string, allowMissing bool) error {
+func (v *Vault) PutRegistry(ctx context.Context, host, username, password string, allowMissing bool) error {
 	host = strings.ToLower(strings.TrimSpace(host))
 	if err := access.CheckRegistry(host, username, password); err != nil {
 		return err
@@ -43,13 +43,13 @@ func (v *Vault) PutRegistry(ctx context.Context, host, username, password, actor
 				return access.ErrNoRegistry
 			}
 		}
-		return v.audit(ctx, tx, actor, "registry.put", host)
+		return nil
 	})
 }
 
 // DeleteRegistry removes a credential, returning ErrNoRegistry if the host has
 // none. Images from that host are pulled anonymously afterwards.
-func (v *Vault) DeleteRegistry(ctx context.Context, host, actor string) error {
+func (v *Vault) DeleteRegistry(ctx context.Context, host string) error {
 	host = strings.ToLower(strings.TrimSpace(host))
 	return v.database.Write(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, "DELETE FROM "+v.prefix+"auth_registries WHERE host=?", host)
@@ -63,7 +63,7 @@ func (v *Vault) DeleteRegistry(ctx context.Context, host, actor string) error {
 		if count == 0 {
 			return access.ErrNoRegistry
 		}
-		return v.audit(ctx, tx, actor, "registry.delete", host)
+		return nil
 	})
 }
 

@@ -26,14 +26,6 @@ type SigningKeyMetadata struct {
 	RetiredAt *time.Time `json:"retiredAt,omitempty"`
 }
 
-type SecretAudit struct {
-	ID        int64     `json:"id"`
-	Actor     string    `json:"actor"`
-	Operation string    `json:"operation"`
-	Key       string    `json:"key"`
-	At        time.Time `json:"at"`
-}
-
 var (
 	ErrNoRegistry      = errors.New("registry credential not found")
 	ErrInvalidRegistry = errors.New("invalid registry credential")
@@ -64,11 +56,4 @@ type CredentialQuery struct {
 	// Prefix keeps the names that start with it. Only parameters support it.
 	Prefix     string
 	Descending bool
-}
-
-type AuditQuery struct {
-	After                      int64
-	Limit                      int
-	Resource, Actor, Operation string
-	Descending                 bool
 }

@@ -76,6 +76,11 @@ No version has been released yet.
   roles.
 - A job reads a definitions variable with `ordosw variable get` only when it
   references it or lists it in `access.read.variables`.
+- The audit records requests to the API instead of the changes of secrets and
+  keys: `GET /audit`, `ordos audit list` and Project → Audit replace
+  `/audits/secrets`, `ordos secrets audit` and the audit of credentials. The
+  permission `audit.list`, which of the built-in roles only `operator` has,
+  replaces `audits.secrets.get`. Update custom roles.
 - `database` can select squo, in a server built with its driver.
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
   library uses ONNX Runtime 1.31.0.
@@ -125,6 +130,11 @@ No version has been released yet.
 - A role assignment can be limited to the keys starting with a prefix or to one
   type of element, for memory, knowledge and files, and to the names of
   parameters starting with a prefix.
+- The audit records who made each request that changes something or is refused,
+  and optionally every read. The setting `audit` and the configuration file
+  `audit.yaml` choose what it records.
+- The settings `audit.stdout` and `logs.stdout` also write the audit and the logs
+  of jobs to the server's standard output.
 - A knowledge entry can have files.
 - A run's page shows its inputs and outputs.
 - Trials run a workflow, a step or a job of a draft, with test events or the inputs

@@ -582,7 +582,7 @@ func TestWorkloadKeys_RetiredKeyStillVerifiesWithinLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.RotateWorkloadKey(ctx, "root"); err != nil {
+	if _, err := v.RotateWorkloadKey(ctx); err != nil {
 		t.Fatal(err)
 	}
 	set, err := v.WorkloadJWKS(ctx)

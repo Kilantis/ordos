@@ -59,19 +59,32 @@ func (s *Store) Record(ctx context.Context, tx *sql.Tx, caller Caller, calls ...
 			return fmt.Errorf("recording a job's call: %w", err)
 		}
 	}
-	if recorded, tracked := ctx.Value(trackKey{}).(*atomic.Bool); tracked && len(calls) > 0 {
-		recorded.Store(true)
+	if tracked, found := ctx.Value(trackKey{}).(*Tracked); found {
+		for _, call := range calls {
+			tracked.recorded.Store(true)
+			if call.Outcome == Unretained {
+				tracked.unretained.Store(true)
+			}
+		}
 	}
 	return nil
 }
 
 type trackKey struct{}
 
-// Track returns a context that knows whether a job's call was recorded with it,
-// and the function that tells.
-func Track(ctx context.Context) (context.Context, func() bool) {
-	recorded := new(atomic.Bool)
-	return context.WithValue(ctx, trackKey{}, recorded), recorded.Load
+// Tracked tells what a request recorded.
+type Tracked struct{ recorded, unretained atomic.Bool }
+
+// Recorded reports whether a call was recorded.
+func (t *Tracked) Recorded() bool { return t.recorded.Load() }
+
+// Unretained reports whether a recorded call was not retained.
+func (t *Tracked) Unretained() bool { return t.unretained.Load() }
+
+// Track returns a context that knows the calls recorded with it.
+func Track(ctx context.Context) (context.Context, *Tracked) {
+	tracked := new(Tracked)
+	return context.WithValue(ctx, trackKey{}, tracked), tracked
 }
 
 // Add records calls that changed nothing in the database.

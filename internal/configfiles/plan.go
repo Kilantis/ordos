@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/execution"
 	"gopkg.in/yaml.v3"
@@ -32,19 +33,19 @@ type Parameters interface {
 	ListParameters(context.Context, access.CredentialQuery) ([]access.ParameterMetadata, error)
 	GetParameter(context.Context, string) (access.Parameter, error)
 	PutParameter(ctx context.Context, name, value, actor string, allowMissing bool) error
-	DeleteParameter(ctx context.Context, name, actor string) error
+	DeleteParameter(ctx context.Context, name string) error
 }
 
 type Secrets interface {
 	ListSecrets(context.Context, access.CredentialQuery) ([]access.SecretMetadata, error)
-	PutSecret(ctx context.Context, key, value, actor string, allowMissing bool) error
-	DeleteSecret(ctx context.Context, key, actor string) error
+	PutSecret(ctx context.Context, key, value string, allowMissing bool) error
+	DeleteSecret(ctx context.Context, key string) error
 }
 
 type Registries interface {
 	ListRegistries(context.Context, access.CredentialQuery) ([]access.RegistryMetadata, error)
-	PutRegistry(ctx context.Context, host, username, password, actor string, allowMissing bool) error
-	DeleteRegistry(ctx context.Context, host, actor string) error
+	PutRegistry(ctx context.Context, host, username, password string, allowMissing bool) error
+	DeleteRegistry(ctx context.Context, host string) error
 }
 
 type Prices interface {
@@ -92,11 +93,22 @@ const (
 // Change is one entry or setting of a sync. A setting's name is its dotted
 // path, and Before and After give its values.
 type Change struct {
-	Subject string `json:"subject" doc:"parameters, secrets, registries, prices, execution or indexing."`
+	Subject string `json:"subject" doc:"parameters, secrets, registries, prices, execution, indexing or audit."`
 	Name    string `json:"name" doc:"Entry name, or the dotted path of a setting."`
 	Change  string `json:"change" enum:"created,updated,unchanged,removed,sent,kept"`
 	Before  string `json:"before,omitempty" doc:"A setting's current value; unset when it has none."`
 	After   string `json:"after,omitempty" doc:"A setting's declared value; unset when it has none."`
+}
+
+// path is the path of what changed in the API.
+func (c Change) path() string {
+	switch c.Subject {
+	case ParametersKind, SecretsKind, RegistriesKind:
+		return "/" + c.Subject + "/" + c.Name
+	case PricesKind:
+		return "/models/" + c.Name
+	}
+	return "/settings"
 }
 
 // Missing is a declared entry whose value was found neither in the values
@@ -149,10 +161,11 @@ func (p *Plan) Apply(ctx context.Context) error {
 		if step == nil {
 			continue
 		}
+		change := p.Changes[at]
 		if err := step(ctx); err != nil {
-			change := p.Changes[at]
 			return fmt.Errorf("%s %s: %w", change.Subject, change.Name, err)
 		}
+		audit.Changed(ctx, change.path())
 	}
 	return nil
 }
@@ -197,7 +210,7 @@ func NewPlan(ctx context.Context, store Store, request Request) (*Plan, error) {
 		switch one.Kind {
 		case PricesKind:
 			err = planPrices(ctx, store.Prices, read, request, plan)
-		case ExecutionKind, IndexingKind:
+		case ExecutionKind, IndexingKind, AuditKind:
 			continue
 		default:
 			err = planEntries(ctx, store, read, request, plan)
@@ -323,11 +336,11 @@ func planEntries(ctx context.Context, store Store, read *file, request Request, 
 			plan.add(Change{Subject: kind, Name: name, Change: Removed}, func(ctx context.Context) error {
 				switch kind {
 				case ParametersKind:
-					return store.Parameters.DeleteParameter(ctx, name, request.Actor)
+					return store.Parameters.DeleteParameter(ctx, name)
 				case SecretsKind:
-					return store.Secrets.DeleteSecret(ctx, name, request.Actor)
+					return store.Secrets.DeleteSecret(ctx, name)
 				default:
-					return store.Registries.DeleteRegistry(ctx, name, request.Actor)
+					return store.Registries.DeleteRegistry(ctx, name)
 				}
 			})
 		}
@@ -369,7 +382,7 @@ func planEntry(ctx context.Context, store Store, kind string, one entry, value s
 			return fmt.Sprintf("secret %q: %v", name, err), nil
 		}
 		plan.add(Change{Subject: kind, Name: name, Change: created(Sent)}, func(ctx context.Context) error {
-			return store.Secrets.PutSecret(ctx, name, value, actor, true)
+			return store.Secrets.PutSecret(ctx, name, value, true)
 		})
 	default:
 		// A password file usually ends with a newline, which the registry
@@ -379,7 +392,7 @@ func planEntry(ctx context.Context, store Store, kind string, one entry, value s
 			return fmt.Sprintf("registry %q: %v", name, err), nil
 		}
 		plan.add(Change{Subject: kind, Name: name, Change: created(Sent)}, func(ctx context.Context) error {
-			return store.Registries.PutRegistry(ctx, name, one.username, password, actor, true)
+			return store.Registries.PutRegistry(ctx, name, one.username, password, true)
 		})
 	}
 	return "", nil
@@ -492,7 +505,7 @@ func planPrices(ctx context.Context, store Prices, read *file, request Request, 
 	return nil
 }
 
-// planSettings plans the execution and indexing files as one settings patch,
+// planSettings plans the runtime settings files as one settings patch,
 // applied to the current settings to report each changed field.
 func planSettings(ctx context.Context, store Settings, files map[string]*file, request Request, plan *Plan) error {
 	defaults, err := jsonObject(configuration.Defaults())
@@ -501,15 +514,22 @@ func planSettings(ctx context.Context, store Settings, files map[string]*file, r
 	}
 	patch := map[string]any{}
 	selected := map[string]bool{}
-	for _, kind := range []string{ExecutionKind, IndexingKind} {
+	for _, kind := range settingsKinds {
 		read := files[kind]
 		if read == nil || request.Ignore.Whole(kind) {
 			continue
 		}
 		selected[kind] = true
 		declared := map[string]any{}
+		fields, _ := defaults[kind].(map[string]any)
 		for _, key := range read.order {
-			if _, found := defaults[key]; !found || SettingsSubject(key) != kind {
+			_, found := defaults[key]
+			if holdsOneSetting(kind) {
+				_, found = fields[key]
+			} else if SettingsSubject(key) != kind {
+				found = false
+			}
+			if !found {
 				return &Error{Problems: []string{fmt.Sprintf("%s: unknown field %q in an %s file", read.name, key, kind)}}
 			}
 			var value any
@@ -517,6 +537,9 @@ func planSettings(ctx context.Context, store Settings, files map[string]*file, r
 				return &Error{Problems: []string{fmt.Sprintf("%s: %s: %v", read.name, key, err)}}
 			}
 			declared[key] = value
+		}
+		if holdsOneSetting(kind) {
+			declared = map[string]any{kind: declared}
 		}
 		part := declared
 		if request.Replace {
@@ -533,13 +556,17 @@ func planSettings(ctx context.Context, store Settings, files map[string]*file, r
 		}
 		for _, name := range request.Ignore[kind] {
 			if name != "" {
-				removeSetting(part, strings.Split(name, "."))
+				path := strings.Split(name, ".")
+				if holdsOneSetting(kind) {
+					path = append([]string{kind}, path...)
+				}
+				removeSetting(part, path)
 			}
 		}
 		maps.Copy(patch, part)
 	}
 	unchanged := func(changed map[string]bool) {
-		for _, kind := range []string{ExecutionKind, IndexingKind} {
+		for _, kind := range settingsKinds {
 			if selected[kind] && !changed[kind] {
 				plan.add(Change{Subject: kind, Name: "-", Change: Unchanged}, nil)
 			}
@@ -579,12 +606,12 @@ func planSettings(ctx context.Context, store Settings, files map[string]*file, r
 		return err
 	}
 	paths := slices.Sorted(maps.Keys(settingPaths(after, before)))
-	// Execution fields first, then indexing ones, as the files are listed.
-	slices.SortStableFunc(paths, func(a, b string) int {
-		first, _, _ := strings.Cut(a, ".")
-		second, _, _ := strings.Cut(b, ".")
-		return strings.Compare(SettingsSubject(first), SettingsSubject(second))
-	})
+	// As the files are listed.
+	position := func(path string) int {
+		top, _, _ := strings.Cut(path, ".")
+		return slices.Index(settingsKinds, SettingsSubject(top))
+	}
+	slices.SortStableFunc(paths, func(a, b string) int { return position(a) - position(b) })
 	changed := map[string]bool{}
 	first := true
 	for _, path := range paths {
@@ -607,7 +634,11 @@ func planSettings(ctx context.Context, store Settings, files map[string]*file, r
 			}
 			first = false
 		}
-		plan.add(Change{Subject: kind, Name: path, Change: Updated, Before: settingText(previous), After: settingText(next)}, step)
+		name := path
+		if holdsOneSetting(kind) {
+			name = strings.TrimPrefix(path, kind+".")
+		}
+		plan.add(Change{Subject: kind, Name: name, Change: Updated, Before: settingText(previous), After: settingText(next)}, step)
 	}
 	unchanged(changed)
 	return nil

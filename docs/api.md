@@ -104,8 +104,8 @@ Worker routes instead enforce the authenticated execution and captured job acces
 Cookie-authenticated requests using methods other than GET, HEAD and OPTIONS
 require a valid `X-CSRF-Token` and the configured interface origin. This includes
 read-only POST searches. The access guard also checks the origin when a
-permission represents a mutation. It treats `list`, `audit`, `read`, `get`,
-`lookup` and `search` as reads; unknown operation names count as mutations.
+permission represents a mutation. It treats the permission verbs `list`, `get`,
+`lookup` and `search` as reads. Other verbs count as mutations.
 Bearer credentials do not use cookie CSRF checks.
 
 ## Routes
@@ -726,7 +726,6 @@ When a role gives the permission only within a limit the request exceeds, the
 | `GET /secrets` | List secret metadata (never values). | `secrets.list` |
 | `PUT /secrets/{key}` | Create (`?allowMissing=true` required) or replace a secret value. | `secrets.update` |
 | `DELETE /secrets/{key}` | Delete a secret (refused while referenced). | `secrets.delete` |
-| `GET /audits/secrets` | Page the secret/signing-key mutation audit log. | `audits.secrets.get` |
 | `GET /registries` | List configured registry hosts and usernames (no passwords). | `registries.list` |
 | `PUT /registries/{host}` | Create (`?allowMissing=true` required) or replace a pull credential. | `registries.update` |
 | `DELETE /registries/{host}` | Remove a credential. | `registries.delete` |
@@ -748,6 +747,16 @@ dedicated route (checked where definitions are validated/published).
 | `DELETE /parameters/{name}` | Delete a parameter (refused while referenced). | `parameters.delete` |
 
 Optional dependency: the whole family is absent when `Options.Parameters` is nil.
+
+### Audit
+
+| Route | Purpose | Permission |
+|---|---|---|
+| `GET /audit` | Page the [recorded requests](security.md#audit), newest first. | `audit.list` |
+
+`class`, `principal`, `operation`, `run` and `jobRun` select exact values, `text`
+a part of a path without regard to the case of ASCII letters, `from` and `to` a
+period. `operation` is an operation's identifier in the OpenAPI document.
 
 ### Settings, model prices, reporting
 

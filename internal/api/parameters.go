@@ -16,7 +16,7 @@ type Parameters interface {
 	ListParameters(ctx context.Context, query access.CredentialQuery) ([]access.ParameterMetadata, error)
 	GetParameter(ctx context.Context, name string) (access.Parameter, error)
 	PutParameter(ctx context.Context, name, value, actor string, allowMissing bool) error
-	DeleteParameter(ctx context.Context, name, actor string) error
+	DeleteParameter(ctx context.Context, name string) error
 }
 
 type parameterListInput struct {
@@ -72,8 +72,7 @@ func (s *Server) mountParameters(group huma.API) {
 	mountReaching(group, access.ParametersDelete, (*parameterNameInput).reach, huma.Operation{OperationID: "delete-parameter", Summary: "Delete a parameter", Description: "Remove a parameter. Deletion is refused while a published definition or an unfinished run still references it.", Method: http.MethodDelete, Path: "/parameters/{name}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *parameterNameInput) (*struct{}, error) {
 		s.configurationMu.Lock()
 		defer s.configurationMu.Unlock()
-		caller, _ := CallerOf(ctx)
-		return nil, s.parameterError(ctx, s.opts.Parameters.DeleteParameter(ctx, in.Name, caller.ID))
+		return nil, s.parameterError(ctx, s.opts.Parameters.DeleteParameter(ctx, in.Name))
 	})
 }
 

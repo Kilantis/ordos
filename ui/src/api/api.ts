@@ -42,7 +42,6 @@ import type {
   Run,
   NewTrial,
   RunList,
-  SecretAudit,
   SecretMetadata,
   SelftestReport,
   ServiceKey,
@@ -101,7 +100,6 @@ export type {
   EventEntry,
   Identity as Account,
   PermissionDescriptor,
-  SecretAudit,
   SecretMetadata,
   SelftestReport,
   SelftestStage,
@@ -944,21 +942,6 @@ export async function putRegistry(
 export async function deleteRegistry(host: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/registries/${encodeURIComponent(host)}`, {
     responseFormat: "none",
-  });
-}
-
-export async function secretAudit(
-  after?: string,
-  limit = 50,
-  filters: {
-    resource?: string;
-    actor?: string;
-    operation?: string;
-    order?: "asc" | "desc";
-  } = {},
-): Promise<ApiResult<SecretAudit[]>> {
-  return get<SecretAudit[]>("/audits/secrets", {
-    query: { limit, after, ...filters },
   });
 }
 

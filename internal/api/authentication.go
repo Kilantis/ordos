@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-jose/go-jose/v4"
 )
@@ -154,8 +155,8 @@ type sessionsOutput struct{ Body []access.Session }
 
 func (s *Server) mountAuthentication() {
 	public := huma.NewGroup(s.api, userRoutes)
-	mountOpen(public, huma.Operation{OperationID: "login", Method: http.MethodPost, Path: "/auth/login", MaxBodyBytes: 4096, Errors: refusals}, s.login)
-	mountOpen(public, huma.Operation{OperationID: "exchange-service-assertion", Method: http.MethodPost, Path: "/auth/token", MaxBodyBytes: 16384, Errors: refusals}, s.exchangeService)
+	mountOpen(public, huma.Operation{OperationID: "login", Middlewares: huma.Middlewares{s.auditSignIn}, Method: http.MethodPost, Path: "/auth/login", MaxBodyBytes: 4096, Errors: refusals}, s.login)
+	mountOpen(public, huma.Operation{OperationID: "exchange-service-assertion", Middlewares: huma.Middlewares{s.auditSignIn}, Method: http.MethodPost, Path: "/auth/token", MaxBodyBytes: 16384, Errors: refusals}, s.exchangeService)
 	mountOpen(public, huma.Operation{
 		OperationID: "read-service-account-jwks",
 		Summary:     "Read a service account's public keys as a JWKS document",
@@ -181,7 +182,7 @@ func (s *Server) mountAuthentication() {
 		}
 		return nil, s.authError(ctx, s.opts.Authentication.ChangeOwnPassword(ctx, caller.ID, in.Body.Current, in.Body.Next, s.opts.Now()))
 	})
-	mountAuthenticated(group, huma.Operation{OperationID: "renew-session", Method: http.MethodPost, Path: "/auth/renew", Errors: refusals}, s.renewSession)
+	mountAuthenticated(group, huma.Operation{OperationID: "renew-session", Method: http.MethodPost, Path: "/auth/renew", Metadata: auditedAs(unaudited), Errors: refusals}, s.renewSession)
 	mountAuthenticated(group, huma.Operation{OperationID: "logout", Method: http.MethodPost, Path: "/auth/logout", DefaultStatus: http.StatusNoContent, Errors: refusals}, s.logout)
 	mountAuthenticated(group, huma.Operation{OperationID: "list-own-sessions", Method: http.MethodGet, Path: "/auth/sessions", Errors: refusals}, func(ctx context.Context, in *identitiesInput) (*sessionsOutput, error) {
 		caller, _ := CallerOf(ctx)
@@ -299,6 +300,7 @@ func (s *Server) mountAuthentication() {
 		if err := s.opts.Authentication.PutKey(ctx, in.ID, keyID, out.Body.PublicKey); err != nil {
 			return nil, s.authError(ctx, err)
 		}
+		audit.Changed(ctx, "/iam/serviceAccounts/"+in.ID+"/keys/"+keyID)
 		return out, nil
 	})
 	mount(group, access.IAMServiceAccountsKeysDelete, huma.Operation{OperationID: "delete-service-key", Method: http.MethodDelete, Path: "/iam/serviceAccounts/{id}/keys/{key}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *serviceKeyIDInput) (*struct{}, error) {
@@ -325,6 +327,7 @@ func (s *Server) login(ctx context.Context, in *loginInput) (*sessionOutput, err
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
+	signedIn(ctx, login.Session.Account, access.BySession)
 	return sessionResponse(login), nil
 }
 func sessionResponse(login access.Login) *sessionOutput {
@@ -361,6 +364,7 @@ func (s *Server) exchangeService(ctx context.Context, in *exchangeInput) (*excha
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
+	signedIn(ctx, login.Session.Account, access.ByServiceToken)
 	out := &exchangeOutput{CacheControl: "no-store"}
 	out.Body.AccessToken = token
 	out.Body.TokenType = "Bearer"

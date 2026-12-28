@@ -166,6 +166,7 @@ const messages = defineMessages({
         prices: "Model price",
         execution: "Execution",
         indexing: "Indexing",
+        audit: "Audit",
       })[subject] ?? subject,
     change: (change: string) =>
       ({
@@ -197,6 +198,7 @@ const messages = defineMessages({
         prices: "Prix de modèle",
         execution: "Exécution",
         indexing: "Indexation",
+        audit: "Audit",
       })[subject] ?? subject,
     change: (change) =>
       ({

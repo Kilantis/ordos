@@ -30,12 +30,12 @@ func (v *Vault) EnsureWorkloadKey(ctx context.Context) error {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		_, err = v.rotateWorkloadKey(ctx, tx, "installation")
+		_, err = v.rotateWorkloadKey(ctx, tx)
 		return err
 	})
 }
 
-func (v *Vault) rotateWorkloadKey(ctx context.Context, tx *sql.Tx, actor string) (access.SigningKeyMetadata, error) {
+func (v *Vault) rotateWorkloadKey(ctx context.Context, tx *sql.Tx) (access.SigningKeyMetadata, error) {
 	private, err := rsa.GenerateKey(rand.Reader, workloadKeyBits)
 	if err != nil {
 		return access.SigningKeyMetadata{}, err
@@ -60,15 +60,15 @@ func (v *Vault) rotateWorkloadKey(ctx context.Context, tx *sql.Tx, actor string)
 		return access.SigningKeyMetadata{}, err
 	}
 	item := access.SigningKeyMetadata{ID: id, Active: true, CreatedAt: now}
-	return item, v.audit(ctx, tx, actor, "workload-key.rotate", id)
+	return item, nil
 }
 
 // RotateWorkloadKey retains the previous public key for unexpired tokens.
-func (v *Vault) RotateWorkloadKey(ctx context.Context, actor string) (access.SigningKeyMetadata, error) {
+func (v *Vault) RotateWorkloadKey(ctx context.Context) (access.SigningKeyMetadata, error) {
 	var item access.SigningKeyMetadata
 	err := v.database.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		item, err = v.rotateWorkloadKey(ctx, tx, actor)
+		item, err = v.rotateWorkloadKey(ctx, tx)
 		return err
 	})
 	return item, err
@@ -105,7 +105,7 @@ func (v *Vault) ListWorkloadKeys(ctx context.Context, after string, limit int) (
 	return out, err
 }
 
-func (v *Vault) DeleteWorkloadKey(ctx context.Context, id, actor string, force bool) error {
+func (v *Vault) DeleteWorkloadKey(ctx context.Context, id string, force bool) error {
 	return v.database.Write(ctx, func(tx *sql.Tx) error {
 		var retired sql.NullInt64
 		err := tx.QueryRowContext(ctx, "SELECT retired_at FROM "+v.prefix+"auth_workload_keys WHERE id=?", id).Scan(&retired)
@@ -121,11 +121,7 @@ func (v *Vault) DeleteWorkloadKey(ctx context.Context, id, actor string, force b
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+v.prefix+"auth_workload_keys WHERE id=?", id); err != nil {
 			return err
 		}
-		operation := "workload-key.delete"
-		if force {
-			operation = "workload-key.force-delete"
-		}
-		return v.audit(ctx, tx, actor, operation, id)
+		return nil
 	})
 }
 

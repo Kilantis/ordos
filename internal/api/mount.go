@@ -20,6 +20,7 @@ func (s *Server) mountUserAPI() {
 	s.mountRunInputs(group)
 	s.mountRunsActivity(group)
 	s.mountSettings(group)
+	s.mountAudit(group)
 	s.mountWorkflowDefinitions(group)
 	s.mountDefinitionsTriggers(group)
 	s.mountDefinitions(group)
@@ -259,6 +260,7 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Return commands, artifact declarations, secret files and values to redact. Runtime-local project paths are chosen by the worker rather than the manifest.",
 		Method:      http.MethodGet,
 		Path:        "/{jobRun}/manifest",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 	}, s.readManifest)
 	huma.Register(group, huma.Operation{
@@ -267,6 +269,7 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Return one archive of the resources the files of the job name, by key, from the run's definitions version.",
 		Method:      http.MethodGet,
 		Path:        "/{jobRun}/manifest/resources",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 		Responses: map[string]*huma.Response{"200": {
 			Description: "A gzip-compressed tar archive.",
@@ -280,6 +283,7 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Accept a numbered batch of log records. Retries retain the original batch number so duplicate submissions identify the same stored batch.",
 		Method:      http.MethodPost,
 		Path:        "/{jobRun}/records",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 	}, s.receiveRecords)
 
@@ -299,6 +303,7 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Submit either command exit status or an execution fault, never both. Container exit status alone does not report the commands' result.",
 		Method:      http.MethodPost,
 		Path:        "/{jobRun}/outcome",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 	}, s.receiveOutcome)
 }

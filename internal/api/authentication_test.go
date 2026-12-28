@@ -5,6 +5,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/db"
 	_ "code.kilantis.com/ordos/internal/db/driver"
 )
@@ -203,5 +205,21 @@ func TestAuthenticationServiceJWTAndKeyRevocation(t *testing.T) {
 	response = authRequest(t, server, http.MethodGet, "/runs", "", serviceHeaders)
 	if response.Code != 403 {
 		t.Fatalf("revoked key access=%d %s", response.Code, response.Body)
+	}
+}
+
+func TestAuditRecordsSignIns(t *testing.T) {
+	log := &auditLog{}
+	_, identities := authenticationAPI(t)
+	server, _ := newTestServer(t, &testProject{authentication: identities}, func(options *api.Options) { options.Audit = log })
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user"}, "a password for alice")
+	headers := map[string]string{"Origin": testOrigin}
+	if response := authRequest(t, server, http.MethodPost, "/auth/login", `{"id":"alice","password":"another password"}`, headers); response.Code != http.StatusForbidden || len(log.records) != 0 {
+		t.Fatalf("refused sign-in: %d, records = %+v", response.Code, log.records)
+	}
+	response := authRequest(t, server, http.MethodPost, "/auth/login", `{"id":"alice","password":"a password for alice"}`, headers)
+	want := audit.Record{Class: audit.Writes, Principal: "alice", Proof: "session", Operation: "login", Method: "POST", Path: "/auth/login", Status: 200}
+	if got := log.take(t); response.Code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Fatalf("sign-in: %d, record = %+v, want %+v", response.Code, got, want)
 	}
 }

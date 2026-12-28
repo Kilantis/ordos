@@ -152,7 +152,13 @@ func (p *jobsPort) AcceptRecords(ctx context.Context, executionID string, batch 
 	if err := p.server.executions.BindRun(ctx, executionID, attempt.Spec.RunID, p.server.logLimit()); err != nil {
 		return err
 	}
-	err = p.server.executions.Log(executionID).Add(ctx, batch)
+	added, err := p.server.executions.Log(executionID).Add(ctx, batch)
+	if added && p.server.operational().Logs.Stdout {
+		// The records are stored; a worker must not send them again.
+		if err := p.server.printRecords(attempt, batch.Records); err != nil {
+			p.server.log.Error("writing log records to the standard output failed", "attempt", executionID, "reason", err)
+		}
+	}
 	if errors.Is(err, executionstore.ErrBatchOrder) {
 		return api.Refuse(api.InvalidArgument, "log batches must arrive in sequence; retry the missing batch first")
 	}

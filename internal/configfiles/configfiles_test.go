@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -59,7 +60,7 @@ func (m *memory) PutParameter(_ context.Context, name, value, _ string, _ bool) 
 	m.parameters[name] = value
 	return nil
 }
-func (m *memory) DeleteParameter(_ context.Context, name, _ string) error {
+func (m *memory) DeleteParameter(_ context.Context, name string) error {
 	m.writes = append(m.writes, "delete parameter "+name)
 	delete(m.parameters, name)
 	return nil
@@ -71,12 +72,12 @@ func (m *memory) ListSecrets(_ context.Context, query access.CredentialQuery) ([
 	}
 	return listed, nil
 }
-func (m *memory) PutSecret(_ context.Context, key, value, _ string, _ bool) error {
+func (m *memory) PutSecret(_ context.Context, key, value string, _ bool) error {
 	m.writes = append(m.writes, "secret "+key)
 	m.secrets[key] = value
 	return nil
 }
-func (m *memory) DeleteSecret(_ context.Context, key, _ string) error {
+func (m *memory) DeleteSecret(_ context.Context, key string) error {
 	m.writes = append(m.writes, "delete secret "+key)
 	delete(m.secrets, key)
 	return nil
@@ -88,12 +89,12 @@ func (m *memory) ListRegistries(_ context.Context, query access.CredentialQuery)
 	}
 	return listed, nil
 }
-func (m *memory) PutRegistry(_ context.Context, host, username, password, _ string, _ bool) error {
+func (m *memory) PutRegistry(_ context.Context, host, username, password string, _ bool) error {
 	m.writes = append(m.writes, "registry "+host)
 	m.registries[host] = [2]string{username, password}
 	return nil
 }
-func (m *memory) DeleteRegistry(_ context.Context, host, _ string) error {
+func (m *memory) DeleteRegistry(_ context.Context, host string) error {
 	m.writes = append(m.writes, "delete registry "+host)
 	delete(m.registries, host)
 	return nil
@@ -304,11 +305,14 @@ func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(documents)); !slices.Equal(got, []string{"execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}) {
+	if got := slices.Sorted(maps.Keys(documents)); !slices.Equal(got, []string{"audit.yaml", "execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}) {
 		t.Fatalf("files = %v", got)
 	}
 	if got := string(documents["secrets.yaml"]); got != "type: secrets\nsecrets:\n  gitlab-token: {env: GITLAB_TOKEN}\n" {
 		t.Fatalf("secrets.yaml = %q", got)
+	}
+	if got := string(documents["audit.yaml"]); got != "type: audit\nclasses:\n  - writes\n  - refusals\nstdout: false\n" {
+		t.Fatalf("audit.yaml = %q", got)
 	}
 	if got := string(documents["prices.yaml"]); !strings.Contains(got, "cached input: 0.000001") {
 		t.Fatalf("prices.yaml = %s", got)
@@ -320,10 +324,42 @@ func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 	if len(m.writes) != 0 {
 		t.Fatalf("an export changed ordos: %v %q", m.writes, changes(plan))
 	}
-	contains(t, plan, "execution - unchanged", "indexing - unchanged", "parameters motd unchanged", "secrets gitlab-token kept", "prices azure/gpt-6-luna unchanged")
+	contains(t, plan, "execution - unchanged", "indexing - unchanged", "audit - unchanged", "parameters motd unchanged", "secrets gitlab-token kept", "prices azure/gpt-6-luna unchanged")
 	only, err := Documents(context.Background(), m.store(), []string{SecretsKind})
 	if err != nil || len(only) != 1 || only["secrets.yaml"] == nil {
 		t.Fatalf("one subject: %v, %v", only, err)
+	}
+}
+
+func TestSync_AuditFileHoldsTheFieldsOfOneSetting(t *testing.T) {
+	m := newMemory()
+	m.settings.Audit.Stdout = true
+	plan, err := sync(t, m, Request{Files: files("audit.yaml", "type: audit\nclasses: [reads]\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.settings.Audit.Classes, []audit.Class{audit.Reads}) || !m.settings.Audit.Stdout {
+		t.Fatalf("audit = %+v", m.settings.Audit)
+	}
+	contains(t, plan, `audit classes updated ["writes","refusals"] → ["reads"]`)
+
+	ignored, err := ParseIgnore([]string{"audit/classes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err = sync(t, m, Request{Files: files("audit.yaml", "type: audit\n"), Replace: true, Ignore: ignored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.settings.Audit.Classes, []audit.Class{audit.Reads}) || m.settings.Audit.Stdout {
+		t.Fatalf("audit = %+v", m.settings.Audit)
+	}
+	contains(t, plan, "audit stdout updated true → false")
+
+	for _, content := range []string{"type: audit\naudit: {stdout: true}\n", "type: audit\nlogs: {stdout: true}\n", "type: execution\naudit: {stdout: true}\n", "type: audit\nclasses: [writes, writes]\n", "type: audit\nclasses: [everything]\n"} {
+		if _, err := sync(t, m, Request{Files: files("a.yaml", content)}); err == nil {
+			t.Errorf("%q was accepted", content)
+		}
 	}
 }
 

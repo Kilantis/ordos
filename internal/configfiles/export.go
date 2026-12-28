@@ -145,8 +145,12 @@ func settingsDocument(settings json.RawMessage, kind string) ([]byte, error) {
 	fields := root.Content[0]
 	written := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar(kind)}}
 	for at := 0; at+1 < len(fields.Content); at += 2 {
-		if SettingsSubject(fields.Content[at].Value) == kind {
-			written.Content = append(written.Content, fields.Content[at], fields.Content[at+1])
+		switch name, value := fields.Content[at], fields.Content[at+1]; {
+		case SettingsSubject(name.Value) != kind:
+		case holdsOneSetting(kind):
+			written.Content = append(written.Content, value.Content...)
+		default:
+			written.Content = append(written.Content, name, value)
 		}
 	}
 	plainStyle(written)

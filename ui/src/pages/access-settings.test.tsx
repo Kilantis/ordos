@@ -493,19 +493,10 @@ test("a secret is removed only when the confirmation is answered", async () => {
   client.clear();
 });
 
-test("secrets, their audit and registries are separate pages", async () => {
+test("secrets and registries are separate pages", async () => {
   server({
     "GET /api/v1/secrets": [
       { key: "token", updatedAt: "2026-01-01T10:00:00Z" },
-    ],
-    "GET /api/v1/audits/secrets": [
-      {
-        id: 1,
-        key: "token",
-        operation: "write",
-        actor: "ana",
-        at: "2026-01-01T10:00:00Z",
-      },
     ],
     "GET /api/v1/registries": [
       {
@@ -519,19 +510,8 @@ test("secrets, their audit and registries are separate pages", async () => {
   let client = credentials("secrets");
   await screen.findByRole("region", { name: "Secrets" });
   expect(
-    screen.queryByRole("table", { name: "Credential operations" }),
-  ).toBeNull();
-  expect(
     screen.queryByRole("table", { name: "Configured registries" }),
   ).toBeNull();
-  client.clear();
-  cleanup();
-
-  client = credentials("audit");
-  const audit = await screen.findByRole("table", {
-    name: "Credential operations",
-  });
-  expect(await within(audit).findByText("write")).toBeDefined();
   client.clear();
   cleanup();
 
@@ -789,46 +769,6 @@ test("escape closes the drawer and returns focus, but not while a save is in fli
   );
   expect(document.activeElement, "where focus returns").toBe(opener);
   client.clear();
-});
-
-test("credential audit follows bounded server pages without hiding the next cursor", async () => {
-  const entries = Array.from({ length: 21 }, (_, index) => ({
-    id: index + 1,
-    key: `token-${index + 1}`,
-    operation: index === 0 ? "signing-key.rotate" : "secret.put",
-    actor: "operator",
-    at: "2026-01-01T10:00:00Z",
-  }));
-  const requests: URL[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string) => {
-      const url = new URL(path, "http://localhost");
-      requests.push(url);
-      const after = Number(url.searchParams.get("after") ?? "0");
-      const limit = Number(url.searchParams.get("limit"));
-      return new Response(
-        JSON.stringify(
-          entries.filter((entry) => entry.id > after).slice(0, limit),
-        ),
-      );
-    }),
-  );
-  credentials("audit");
-  await screen.findByText("token-20");
-  expect(screen.queryByText("token-21")).toBeNull();
-  expect(screen.getByText("Signing key rotated")).toBeDefined();
-  const pages = within(
-    screen.getByRole("navigation", { name: "Credential audit pages" }),
-  );
-  fireEvent.click(pages.getByRole("button", { name: "Next page" }));
-  await screen.findByText("token-21");
-  expect(screen.queryByText("token-20")).toBeNull();
-  expect(requests.at(-1)?.searchParams.get("after")).toBe("20");
-  expect(requests.at(-1)?.searchParams.get("limit")).toBe("21");
-  expect(
-    pages.getByRole("button", { name: "Next page" }).hasAttribute("disabled"),
-  ).toBe(true);
 });
 
 test("a user row opens a preview and its name opens the full account page", async () => {

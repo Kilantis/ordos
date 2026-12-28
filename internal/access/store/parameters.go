@@ -41,7 +41,7 @@ func (v *Vault) PutParameter(ctx context.Context, name, value, actor string, all
 	})
 }
 
-func (v *Vault) DeleteParameter(ctx context.Context, name, actor string) error {
+func (v *Vault) DeleteParameter(ctx context.Context, name string) error {
 	return v.database.Write(ctx, func(tx *sql.Tx) error {
 		if v.parameterDeleteCheck != nil {
 			if err := v.parameterDeleteCheck(ctx, tx, name); err != nil {

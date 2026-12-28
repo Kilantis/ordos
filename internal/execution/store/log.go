@@ -27,17 +27,20 @@ func (s *Store) Log(jobRun string) *Log {
 	return &Log{database: s.database, jobRun: jobRun, logBatches: s.logBatches, progress: s.progress, runPolicy: s.runPolicy, refresh: s.refresh}
 }
 
-// Add inserts a record batch. Duplicate attempt and batch numbers are ignored,
-// preserving the first batch when a worker retries delivery.
-// Closed logs refuse new batches. Bound logs retain their last accepted number
-// after trimming or archival; unbound logs identify duplicates from live rows.
-func (l *Log) Add(ctx context.Context, batch protocol.Batch) error {
+// Add inserts a record batch and reports whether it is new. Duplicate attempt
+// and batch numbers are ignored, preserving the first batch when a worker
+// retries delivery. Closed logs refuse new batches. Bound logs retain their last
+// accepted number after trimming or archival; unbound logs identify duplicates
+// from live rows.
+func (l *Log) Add(ctx context.Context, batch protocol.Batch) (added bool, err error) {
 	records, err := writeJSON(batch.Records)
 	if err != nil {
-		return fmt.Errorf("encode attempt %s log batch %d: %w", l.jobRun, batch.Number, err)
+		return false, fmt.Errorf("encode attempt %s log batch %d: %w", l.jobRun, batch.Number, err)
 	}
-	return l.database.Write(ctx, func(tx *sql.Tx) error {
-		bound, err := l.addBound(ctx, tx, batch, records)
+	err = l.database.Write(ctx, func(tx *sql.Tx) error {
+		var bound bool
+		var err error
+		bound, added, err = l.addBound(ctx, tx, batch, records)
 		if bound || err != nil {
 			return err
 		}
@@ -53,7 +56,8 @@ func (l *Log) Add(ctx context.Context, batch protocol.Batch) error {
 		if err != nil {
 			return fmt.Errorf("check attempt %s log batch %d: %w", l.jobRun, batch.Number, err)
 		}
-		if changed == 0 {
+		added = changed > 0
+		if !added {
 			var duplicate bool
 			if err := tx.QueryRowContext(ctx,
 				"SELECT EXISTS (SELECT 1 FROM "+l.logBatches+" WHERE job_run = ? AND number = ?)",
@@ -66,6 +70,7 @@ func (l *Log) Add(ctx context.Context, batch protocol.Batch) error {
 		}
 		return nil
 	})
+	return added && err == nil, err
 }
 
 // Records returns all records in batch-number order.

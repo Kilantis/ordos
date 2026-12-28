@@ -92,11 +92,3 @@ func deleteWorkloadKey(ctx context.Context, c *client, _ io.Writer, p *parser) e
 	}
 	return c.call(ctx, http.MethodDelete, []string{"workloadKeys", named[0]}, query, nil, nil)
 }
-func listSecretAudit(ctx context.Context, c *client, out io.Writer, p *parser) error {
-	after := p.flags.Int64("after", 0, "last audit entry ID from the previous page")
-	limit := p.flags.Int("limit", 50, "maximum results per page")
-	if _, err := p.read(0); err != nil {
-		return err
-	}
-	return callDefinition(ctx, c, out, http.MethodGet, []string{"audits", "secrets"}, url.Values{"after": {strconv.FormatInt(*after, 10)}, "limit": {strconv.Itoa(*limit)}}, nil)
-}

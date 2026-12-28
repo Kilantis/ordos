@@ -46,9 +46,8 @@ const (
 	IndexGet     Permission = "index.get"
 	IndexRebuild Permission = "index.rebuild"
 
-	// AuditsSecretsGet gates reading the secret access and change journal,
-	// separate from reading current secret metadata.
-	AuditsSecretsGet Permission = "audits.secrets.get"
+	// AuditList gates reading who called the API and with what result.
+	AuditList Permission = "audit.list"
 
 	// ModelsList gates listing current model tariffs, distinct from
 	// ModelsGet's single tariff by model name.
@@ -289,7 +288,7 @@ var permissions = []Permission{
 	FilesList, FilesGet, FilesUpdate, FilesDelete,
 	ContextsList, ContextsGet, ContextsUpdate, ContextsDelete,
 	IndexGet, IndexRebuild,
-	AuditsSecretsGet,
+	AuditList,
 	SettingsGet, SettingsUpdate, ModelsList, ModelsGet, ModelsUpdate, ModelsDelete,
 	ProjectGet,
 	ProjectStandby,

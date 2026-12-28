@@ -121,8 +121,6 @@ func (v *Vault) AttemptSecrets(ctx context.Context, id string) (map[string]strin
 
 // DeleteAttemptValues removes the captured values of the named attempts.
 // Attempts that captured nothing are ignored, so a retried cleanup succeeds.
-// The audit trail records operator secret operations, not this removal of a
-// job's captured copy.
 func (v *Vault) DeleteAttemptValues(ctx context.Context, executionIDs []string) error {
 	return v.database.Write(ctx, func(tx *sql.Tx) error {
 		for _, id := range executionIDs {
