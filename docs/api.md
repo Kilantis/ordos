@@ -127,11 +127,10 @@ dependency is not wired in `Options`.
 | `POST /runs/{run}:stop` | Cancel an unfinished run. | `runs.stop` |
 | `POST /runs/{run}:pause` | Pause progression; active jobs finish. | `runs.pause` |
 | `POST /runs/{run}:resume` | Resume a paused run. | `runs.resume` |
-| `DELETE /runs/{run}/activity` | Forget a run's recorded object, knowledge and memory attribution only (catalog, blobs, knowledge entries, memories and the run itself are untouched). Mounted only when Objects is configured. | `runs.activity.delete` |
+| `DELETE /runs/{run}/activity` | Forget the calls recorded for a run. Objects, memory, knowledge and the run itself are untouched. Mounted only when Objects is configured. | `runs.activity.delete` |
 | `POST /runs/{run}/steps/{step}:stop` | Stop a step's jobs and suppress retries. | `runs.stop` |
-| `GET /runs/{run}/activity` | List operations across objects, knowledge and memories. Filter by resource, scope, jobRunId, stepEntry, direction, key or q. Object filters also include namespace, prefix, operation and groupId; entryId selects one knowledge entry or memory. Each item includes operation data and retained version references. | `runs.activity.get` |
-| `GET /runs/{run}/activity/knowledge/{id}/revisions/{revision}` | Read retained knowledge entry content and metadata as JSON. | `runs.activity.get` |
-| `GET /runs/{run}/activity/memories/{id}/revisions/{revision}` | Read retained memory content and metadata as JSON. | `runs.activity.get` |
+| `GET /runs/{run}/activity` | List the calls the run's jobs made to objects, memory and knowledge. See [Run activity](objects.md#run-activity-runsactivity) for the filters. | `runs.activity.get` |
+| `GET /runs/{run}/activity/entries/{id}/revisions/{revision}` | Read a memory or a knowledge entry at a revision the run recorded. | `runs.activity.get` |
 | `GET /runs/{run}/activity/objects/{id}/revisions/{revision}` | Download retained bytes. Supports offset, length and If-Match. | `runs.activity.get` |
 | `GET /runs/{run}/activity/objects/{id}/revisions/{revision}/metadata` | Read the retained object's metadata as JSON. | `runs.activity.get` |
 | `GET /runs/{run}/jobs` | Page every job execution of the run, flat, in true execution order: loops and re-entries repeat the same step and job name, and each entry carries its own execution ID, step entry, attempt number and usage summary. | `runs.get` |
@@ -460,99 +459,74 @@ A run records the version current when it was created. Run reads report it as
 `definitionsVersion`; runs created before versions existed and the server's own
 runs omit it. The run still executes the workflow definition it captured.
 
-### Knowledge and memories
+### Memory and knowledge
 
-Knowledge and memories are two separate resources, each with its own store,
-its own embedding index and its own permissions. A knowledge entry is a copy of
-external material, identified by a source (`source.name` and `source.id`,
-both required and immutable). A memory is written by an agent for itself and
-has no source at all: memory requests and responses carry no `source` field,
-memory listing has no source filter, and memory search takes no `sources`.
+A memory or a knowledge entry has a key, a one-line summary, a text, and
+optional references. Knowledge also names the source it copies. Three families
+have the same routes; read `{family}` as one of these paths:
 
-Both are addressed by scope+key, nested under their real parent per scope
-exactly like objects: `/project/knowledge` for the top-level scope,
-`/elements/{type}/{id}/knowledge` for element scope, `/runs/{run}/knowledge`
-for run scope, `/workflows/{workflow}/knowledge` for workflow scope — and the
-identical four for `/memories`. The route itself names the resource; no query
-parameter selects between them. `{key}` is base64url (RFC 4648 §5, unpadded),
-the same convention objects use. The two have the same route shape per scope,
-so only one row per verb is listed below — read `{scope}` as whichever of the
-four bases applies, and `{family}` as `knowledge` or `memories`.
-
-| Route | Purpose | Permission (per scope, per family) |
+| Family | Path | Holds |
 |---|---|---|
-| `GET /{scope}/{family}` | List metadata with optional key, state, language and indexing-state filters; knowledge also supports a source filter. Key matching is exact. | `project.knowledge.list` / `elements.knowledge.list` / `runs.knowledge.list` / `workflows.knowledge.list` (and the `memories` equivalents) |
-| `GET /{scope}/{family}/{key}` | Metadata plus a page of content in one response; `?revision=&offset=&limit=` page through content past the first page (`offset>0` requires the revision an earlier page reported, so a page sequence cannot straddle a concurrent replace). `HEAD` on the same path returns the metadata alone as headers (`ETag`, and `X-Knowledge-Revision`/`X-Knowledge-State` or `X-Memory-Revision`/`X-Memory-State`), no body. | `*.get` |
-| `PUT /{scope}/{family}/{key}` | Create (`?allowMissing=true` required) or replace at its current revision (`If-Match` required). This is the only way to create — there is no `POST` create route. | `*.update` |
-| `PATCH /{scope}/{family}/{key}` | Update the metadata at its current revision (`If-Match` required). The body is the metadata envelope — the same fields `PUT` carries beside `content`, with no `content` of its own — so the stored text is left untouched. | `*.update` |
-| `DELETE /{scope}/{family}/{key}` | Delete (`If-Match` required). | `*.delete` |
-| `POST /{scope}/{family}/{key}:exclude` | Hide from search, keep stored. | `*.exclude` |
-| `POST /{scope}/{family}/{key}:include` | Reverse exclude. | `*.include` |
-| `GET /{scope}/{family}/{key}/index` | Read one item's indexing state. | `*.index.get` |
-| `GET /{scope}/{family}/{key}/passages/{passage}` | Read one exact passage at a revision. | `*.passages.get` |
-| `GET /{scope}/{family}/{key}/revisions/{revision}` | Read a retained revision (title and text), distinct from the current body. | `*.revisions.get` |
+| Global memory | `/memories` | What every element sees. |
+| An element's memory | `/contexts/{type}/{id}/memories` | What one element changed for itself. |
+| Knowledge | `/knowledge` | Copies of external material. |
 
-Deletion never blocks republishing the same identity — there is no `blocked`
-state and no `:reopen` action. Republishing a deleted identity requires `PUT`
-with its current `If-Match` ETag, moving it back to active. `allowMissing=true`
-permits creation of an absent identity; it does not bypass that precondition.
-Republishing an excluded identity preserves its exclusion. A job deleting a
-knowledge entry withdraws its copy: the text goes, the source identity stays
-reserved, so the next publication of the same material fits back into the
-same identity.
-
-Who may write differs with the resource. A knowledge entry is published by the job
-that holds its source; an operator reads, excludes and deletes knowledge entries but
-never publishes one. A memory has no external author, so an operator writes
-memories directly through the same `PUT` and `PATCH` routes a job uses.
-
-The three cross-scope actions stay bare (unscoped), since they genuinely
-span scopes or resolve an opaque reference rather than addressing one item:
+`{key}` is base64url (RFC 4648 §5, unpadded), as for objects.
 
 | Route | Purpose | Permission |
 |---|---|---|
-| `POST /knowledge:lookup` (`/memories:lookup`) | Resolve a knowledge entry or memory ID to its scope and key. | `knowledge.lookup` / `memories.lookup` |
-| `POST /knowledge:search` (`/memories:search`) | Text, vector or hybrid search across scopes. | `knowledge.search` / `memories.search` |
-| `POST /knowledge:reindex` (`/memories:reindex`) | Request reindexing; a bulk maintenance action, not scoped. | `knowledge.reindex` / `memories.reindex` |
-| `GET /indexes/knowledge` (`/indexes/memories`) | Whole-system indexing status for that resource's own index: engine state, disk usage and per-state counts of `entries` and `passages`. | `indexes.knowledge.get` / `indexes.memories.get` |
-| `GET /audits/knowledge` (`/audits/memories`) | Page the mutation journal, narrowed to one item by `?entry=` and `?memory=` respectively. | `audits.knowledge.get` / `audits.memories.get` |
+| `GET /{family}` | List entries without their text. Filters: `prefix`, `updatedAfter`, `updatedBefore`, `language`, `source`, `state`, `indexState`. `orderBy=updated` lists the latest change first. Deleted entries appear only with `state=deleted`. | `.list` |
+| `GET /{family}/{key}` | Read an entry with its text and its state in the search index. The `ETag` header names its version. | `.get` |
+| `PUT /{family}/{key}` | Create or replace an entry; see [Conditional writes](#memory-and-knowledge-conditional-writes). For an element, `base` names the global revision the entry now accounts for. | `.update` |
+| `DELETE /{family}/{key}` | Delete an entry. An element whose entry is deleted sees the global one again. | `.delete` |
+| `POST /{family}/{key}:exclude`, `:include` | Take an entry out of every search and every job's reach, or put it back. Rewriting an excluded entry does not include it. | `.update` |
+| `GET /{family}/{key}/revisions` | List an entry's changes, latest first. | `.get` |
+| `GET /{family}/{key}/revisions/{revision}` | Read an entry as one change left it. A replaced text stays readable while a run's activity cites it. | `.get` |
+| `POST /{family}/{key}:reindex` | Compute an entry's embeddings again. | `index.rebuild` |
 
-Workers address knowledge entries and memories by scope and base64url-encoded key under
-`/{jobRun}/{family}/...`, flattened (no project/elements/runs path
-nesting): a job's own run and element identity come from its token, so scope
-is a `?scope=project|element|run|workflow` query parameter instead, matching how
-the job object routes bind `ObjectTarget` — the job can pick the scope *kind* but
-never a specific run, element or workflow ID, which the server always substitutes from the
-token. `/{jobRun}/{family}:lookup` and `:search` provide lookup and search.
-Reindexing is an operator action.
+The permissions of a family begin with `memories`, `contexts` or `knowledge`,
+such as `contexts.update`.
 
-### Global reads and historical revisions
+| Route | Purpose | Permission |
+|---|---|---|
+| `POST /memories:search`, `POST /knowledge:search` | Search active entries with `query`, `mode`, `limit` (1–50, default 10) and optional `prefix`, `updatedAfter`, `updatedBefore`, `languages` and `sources`. The result gives the `mode` used and, in `indexingPending`, the count of selected active entries awaiting embeddings. | `memories.get`, `knowledge.get` |
+| `GET /contexts` | List the elements that changed memory, with counts of entries written, hidden and stale. Filters: `elementType`, `elementState`, `updatedAfter`, `updatedBefore`. | `contexts.list` |
+| `POST /contexts:search` | Search what every element changed; also filters by `elementType` and `elementState`. | `contexts.get` |
+| `GET /searchIndex` | Read the state of the index of memory and knowledge. `request` follows one reindex request. | `index.get` |
+| `POST /searchIndex:rebuild` | Compute every embedding again. | `index.rebuild` |
 
-Global read permissions are independent of scope permissions. Search returns
-current resources; historical reads return the requested retained revision or
-404, never the current content as a substitute. Revisions referenced by run
-activity remain protected. Older revisions with no remaining references are
-eligible for background cleanup, including revisions produced only by operators.
-If a concurrent replacement and cleanup remove a revision before a job records
-its read or search reference, the request returns a conflict. Retry the request
-to read current content.
+Jobs use these routes with their job token, under `/api/v1/jobRuns`:
+
+| Route | Purpose | Authorization |
+|---|---|---|
+| `GET /{jobRun}/memory`, `GET /{jobRun}/memory/{key}` | List and read the memory the job sees: the global entries with its element's changes on top. | `access.read.memory` |
+| `PUT /{jobRun}/memory/{key}`, `DELETE /{jobRun}/memory/{key}` | Change a memory for the run's element. | `access.write.memory` |
+| `GET /{jobRun}/knowledge`, `GET /{jobRun}/knowledge/{key}` | List and read the knowledge keys the job may read. | `access.read.knowledge` |
+| `PUT /{jobRun}/knowledge/{key}`, `DELETE /{jobRun}/knowledge/{key}` | Change knowledge. | `access.write.knowledge` |
+| `POST /{jobRun}/search` | Search both, or the collections named in `in`. | Read access to what it searches |
+
+A read without the grant answers 403. A change without it answers 200 with the
+outcome `unretained` and changes nothing. The run's activity records both.
+A job with write access alone receives only the outcome of a deletion.
+
+### Reads by object ID
+
+These reads address an object by its ID, whatever its scope. Their permissions
+are independent of the scope permissions. A read of a revision returns that
+revision or 404, never the current content as a substitute. Revisions a run's
+activity cites are kept; other replaced revisions are removed in the background.
 
 | Route | Permission | Response |
 | --- | --- | --- |
-| `GET /knowledge/{id}` | `knowledge.get` | Current knowledge entry metadata and a content page |
-| `GET /knowledge/{id}/revisions/{revision}` | `knowledge.revisions.get` | Retained metadata and a content page |
-| `GET /memories/{id}` | `memories.get` | Current memory metadata and a content page |
-| `GET /memories/{id}/revisions/{revision}` | `memories.revisions.get` | Retained metadata and a content page |
 | `POST /objects:search` | `objects.search` | Current objects across scopes, paginated on the server |
 | `GET /objects/{id}` | `objects.get` | Current file bytes |
 | `GET /objects/{id}/metadata` | `objects.get` | Current object metadata |
 | `GET /objects/{id}/revisions/{revision}` | `objects.get` | Retained file bytes |
 | `GET /objects/{id}/revisions/{revision}/metadata` | `objects.get` | Retained object metadata |
 
-Each permission alone authorizes its route. Search does not grant content access;
-revision access does not require the current-read permission. Global historical
-reads are not restricted to one run. Run activity reads additionally verify
-that the run observed the requested revision.
+Search does not grant content access. These reads are not restricted to one run;
+run activity reads additionally verify that the run observed the requested
+revision.
 
 Object search accepts a key substring or prefix and scope/owner filters. It does
 not search file contents or metadata labels. Object IDs survive a rename, and
@@ -585,8 +559,7 @@ arbitrary UTF-8 (see [objects.md](objects.md#object-keys-and-listing)).
 | `PATCH /{scope}/objects/{key}/metadata` | Merge labels: `{"metadata":{…},"remove":[…]}` sets what it names, drops what it lists and leaves the rest alone. Naming one label in both is refused. | `{scope}.objects.update` |
 
 Objects return bytes at their resource address and JSON attributes at
-`/metadata`. Knowledge entries and memories already return JSON metadata and content
-together, so their metadata updates use PATCH on the resource itself.
+`/metadata`. Memory and knowledge return their metadata and text together in JSON.
 
 Object labels belong to the key. They survive content replacement, move with a
 rename and disappear on deletion. Label changes leave the content ETag unchanged:
@@ -793,7 +766,7 @@ than here. Listed for completeness:
 | Route | Purpose |
 |---|---|
 | `POST /{jobRun}/token` | Renew job credentials with the dedicated refresh secret. |
-| `GET /{jobRun}/context` | Read captured run identity, languages and knowledge grants. |
+| `GET /{jobRun}/context` | Read captured run identity, languages and access. |
 | `GET /{jobRun}/manifest` | Read commands, artifact declarations and redaction list. |
 | `POST /{jobRun}/records` | Submit a numbered batch of log records. |
 | `POST /{jobRun}/output/action` | Submit the step action, output body and optional successor element type or ID; the resulting element must be a slug. |
@@ -847,17 +820,21 @@ requires either `If-Match` or `force`; omitting both returns 428
 [objects.md](objects.md#publication-and-concurrency) for how the CLI tracks
 ETags locally to build these headers.
 
-### Knowledge and memories: `If-Match` for existing items
+### Memory and knowledge: conditional writes
 
-Every knowledge/memory mutation against an existing item (`PUT` replace,
-`DELETE`, `PATCH` metadata, `:exclude`, `:include`) requires `If-Match` and
-returns `PRECONDITION_REQUIRED` if `If-Match` is absent — there is no `force` escape hatch the way objects have
-one. The ETag encodes the entry ID and revision
-(`base64url(id:revision)`, quoted), so a mismatched entry ID inside an
-otherwise well-formed ETag is rejected as `REVISION_CONFLICT` before the store
-is even consulted. `PUT .../{key}?allowMissing=true` against an identity that
-does not yet exist takes no precondition, since there is no prior revision to
-condition on; without `allowMissing=true` it 404s instead of creating.
+A `PUT` names what it expects to find, so that two writers never overwrite each
+other unknowingly:
+
+- `If-None-Match: *` creates the entry, and answers `ALREADY_EXISTS` when the key
+  has one.
+- `If-Match` with the entry's ETag replaces that version, and answers
+  `REVISION_CONFLICT` (412) when the entry changed since.
+- `If-Match: *` replaces whatever is there.
+
+Without one of them, the server answers `PRECONDITION_REQUIRED`. `DELETE`,
+`:exclude` and `:include` take `If-Match` the same way. A knowledge entry whose
+source another entry already copies is refused with `ALREADY_EXISTS`. A deleted
+key can be created again.
 
 ### Idempotency
 
@@ -865,7 +842,7 @@ Retry safety follows each route's contract. ordos has no general
 `Idempotency-Key` header or request-response cache:
 
 - `GET`/list/read routes are naturally safe to retry.
-- Conditional writes reject a stale observed version. Knowledge and memory
+- Conditional writes reject a stale observed version. Memory and knowledge
   ETags identify a revision; file object ETags identify content, so replacing a
   file with identical bytes can leave its ETag unchanged. These conditions
   prevent unintended replacement but are not request deduplication: after an
@@ -905,11 +882,11 @@ for localized messages. `details` contains per-field diagnostics
 | Code | HTTP status |
 |---|---|
 | `INVALID_ARGUMENT` | 400 (some framework-level input errors surface other 4xx statuses directly, see below) |
-| `NOT_FOUND`, `KNOWLEDGE_ENTRY_NOT_FOUND`, `MEMORY_NOT_FOUND` | 404 |
+| `NOT_FOUND` | 404 |
 | `METHOD_NOT_ALLOWED` | 405 |
 | `FORBIDDEN` | 403 — credential, domain or origin rejection; discloses no permission because authorization never reached that check |
 | `INSUFFICIENT_PERMISSION` | 403 — an authenticated caller lacking a specific permission; `args.permission` names it |
-| `CONFLICT`, `REVISION_CONFLICT`, `KNOWLEDGE_ENTRY_EXISTS`, `KNOWLEDGE_ENTRY_DELETED`, `MEMORY_EXISTS`, `MEMORY_DELETED` | 409, except an object, knowledge or memory version conflict on a write, which uses 412 (Precondition Failed) while keeping the `CONFLICT`/`REVISION_CONFLICT` code |
+| `CONFLICT`, `ALREADY_EXISTS`, `REVISION_CONFLICT` | 409, except a version conflict on a write to an object, a memory or knowledge, which uses 412 (Precondition Failed) while keeping the `CONFLICT`/`REVISION_CONFLICT` code |
 | `PRECONDITION_REQUIRED` | 428 |
 | `INDEX_UNAVAILABLE` | 503 |
 | `RATE_LIMITED` | 429; a `retry_info` detail supplies the delay, also echoed in `Retry-After` |
@@ -924,10 +901,9 @@ for statuses Huma itself produces (validation failures, 405, framework-level
 
 Clients should branch on `errorCode`, not on the English `message`. `Refusal`
 errors from the permission and IAM-ceiling checks are translated by
-`translateAccessError`; domain-specific errors (workflow, project, knowledge,
-memories, objects, access) are each translated by a dedicated `translate*Error`
-function in `internal/api/answer.go`, `corpus_errors.go` and the per-domain
-files; anything unrecognized becomes a logged, sanitized `INTERNAL` failure
+`translateAccessError`; each domain's errors (workflow, project, memory and
+knowledge, objects, access) are translated in `internal/api/answer.go` and the
+per-domain files; anything unrecognized becomes a logged, sanitized `INTERNAL` failure
 rather than leaking a backend error string.
 
 ## Pagination
@@ -936,13 +912,14 @@ Collections use one of these continuation forms:
 
 | Form | Request | Response | Examples |
 | --- | --- | --- | --- |
-| Query-bound cursor | `limit`, `cursor` | `runs`, `entries`, `jobs` or `items`, according to the endpoint; optional `next` | Runs, events, jobs, knowledge, memories, activity, definitions versions |
+| Query-bound cursor | `limit`, `cursor` | `runs`, `entries`, `jobs` or `items`, according to the endpoint; optional `next` | Runs, events, jobs, activity, definitions versions |
+| Page token | `pageSize`, `pageToken` | `items`, optional `nextPageToken` | Memory, contexts, knowledge, revisions of an entry |
 | Ordered position | `limit`, `after` | Endpoint-specific arrays or envelopes; consult the generated contract | Accounts, bindings, secrets, variables, model prices |
 | Object listing | `limit`, `cursor` | `items`, `prefixes`, optional `next` | Scope object collections |
 | Record offset | `limit`, numeric `after` | Endpoint-specific records/items and `next` | Job logs and usage |
 
 Use the continuation returned by the endpoint; do not construct one or reuse it
-on another collection. Query-bound cursors reject changed filters or ordering.
+on another collection. Query-bound cursors and page tokens reject changed filters or ordering.
 Object cursors are validated by the object store. Plain `after` positions do not
 carry a query fingerprint: restart pagination when changing filters.
 

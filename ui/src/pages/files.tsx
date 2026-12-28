@@ -132,7 +132,6 @@ function LocationForm({ location }: { location: FileLocation }) {
   return (
     <>
       <ResourceLocation
-        resource="objects"
         value={location}
         allowAll={!!location.q}
         // The ordering is a reading preference, not part of the address, so

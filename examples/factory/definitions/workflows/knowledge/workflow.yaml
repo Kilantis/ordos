@@ -24,9 +24,8 @@ workflow:
   access:
     read:
       objects: [project, run, input, workflow]
-      knowledge: [project]
     write:
-      knowledge: [project]
+      knowledge: ["*"]
 steps:
   - name: publish
     jobs: [publish]

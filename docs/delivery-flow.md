@@ -47,7 +47,7 @@ those decisions and report in the intent's comments and on the element page.
 | Wait for a person | The run ends. The person's next action, a state change, a comment or an approval, starts a new run. No container waits. |
 | Ask for an approval inside ordos | An element entry with `who: person`. A person approves or refuses it, and an [entries trigger](workflows.md#entries-triggers) starts the workflow that continues. |
 | Show progress | Element counters, sections and entries declared per element type. See [Element declarations](formats.md#element-declarations). |
-| Keep learning | Memories written by jobs and knowledge published from the repository. See [Knowledge and memory](knowledge-and-memory.md). |
+| Keep learning | Memory written by jobs, shared by people, and knowledge published from the repository. See [Knowledge and memory](knowledge-and-memory.md). |
 
 A run that ends waiting for a person keeps nothing in progress. Write what
 the next run needs to the element: objects, entries, memories, or the tracker
@@ -62,7 +62,7 @@ workflows and into the tracker and forge configuration. The table says which.
 |---|---|---|
 | People decide | Workflows start only from the states and events you wire. The decisive moves, such as entering develop or deliver, are made by people in the tracker. Merge rights belong to whoever the forge allows. | Your process and tool configuration. Entry approvals are an engine feature. |
 | Act on explicit requests | Trigger `when` expressions filter events, for example on the comment author or a mention. | Expressions are an engine feature; the rule is workflow logic. |
-| Least access | Each job declares its object, knowledge and memory scopes, element grants, secrets and variables. Its token is bound to one attempt and expires after 15 minutes unless renewed. A refinement job can read the tracker while only a later job holds the write credential. | Engine. See [Job tokens](security.md#job-tokens). |
+| Least access | Each job declares its object scopes, memory and knowledge access, element grants, secrets and variables. Its token is bound to one attempt and expires after 15 minutes unless renewed. A refinement job can read the tracker while only a later job holds the write credential. | Engine. See [Job tokens](security.md#job-tokens). |
 | Bounded loops | `loopLimit` caps repetitions of a transition; another return fails the run. What happens next, such as a comment asking a person to take over, is up to the workflow. | Engine, with workflow logic. |
 | One item, one queue | Concurrency group and element exclusion serialize runs on the same item. | Engine. |
 | Checked results | `ordosw validate` checks a job's result against a JSON Schema. Asking the agent to correct an invalid result and validating again is a loop the job writes. Definitions are validated before publication. | Engine command; the retry is workflow logic. See [Validate a job result](formats.md#validate-a-job-result). |

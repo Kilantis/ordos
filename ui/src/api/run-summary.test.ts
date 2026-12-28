@@ -122,7 +122,7 @@ test("run summaries resolve each step's inherited image and permissions", () => 
     image: "base",
     env: { BASE: "yes", LEVEL: "workflow" },
     files: { token: { secret: "base-token" } },
-    access: { read: { memory: ["project"], objects: ["run"] } },
+    access: { read: { memory: true, objects: ["run"] } },
     steps: [
       {
         name: "first",
@@ -136,7 +136,7 @@ test("run summaries resolve each step's inherited image and permissions", () => 
       inspect: {
         env: { LEVEL: "job" },
         files: { token: { secret: "job-token" } },
-        access: { read: { memory: [] } },
+        access: { read: { memory: false } },
       },
     },
   };
@@ -147,13 +147,13 @@ test("run summaries resolve each step's inherited image and permissions", () => 
   ]);
   expect(result[0].jobs[0].declared.env).toEqual({ BASE: "yes", LEVEL: "job" });
   expect(result[0].jobs[0].declared.access?.read).toEqual({
-    memory: [],
+    memory: false,
     objects: ["run"],
   });
   expect(result[0].jobs[0].declared.files).toEqual({
     token: { secret: "job-token" },
   });
-  expect(source.access?.read?.memory).toEqual(["project"]);
+  expect(source.access?.read?.memory).toBe(true);
 });
 
 test("a closer variable declaration replaces an inherited public or secret source", () => {

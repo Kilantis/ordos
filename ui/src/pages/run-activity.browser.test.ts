@@ -64,31 +64,28 @@ test("run activity filters and retained versions work at desktop and mobile widt
           body: before ? "old text" : "new text",
         });
       }
-      if (path.startsWith("/memories/"))
+      if (path.startsWith("/entries/"))
         return route.fulfill({
           json: {
-            memory: {
-              title: "Project note",
-              revision: path.endsWith("/1") ? 1 : 2,
-            },
+            summary: "Project note",
+            revision: path.endsWith("/1") ? 1 : 2,
             content: path.endsWith("/1") ? "old note" : "new note",
           },
         });
-      const memory = url.searchParams.get("resource") === "memories";
+      const memory = url.searchParams.get("resource") === "memory";
       const item = {
-        resource: memory ? "memories" : "objects",
+        resource: memory ? "memory" : "objects",
         id: 1,
         jobRunId: job.id,
         key: memory ? "project-note" : object.key,
         operation: "write",
+        outcome: "retained",
         at: object.updatedAt,
         ...(memory
           ? {
               entry: {
-                entry: "note-1",
-                scope: { kind: "project" },
-                revision: 2,
-                beforeRevision: 1,
+                version: { item: "note-1", revision: 2 },
+                before: { item: "note-1", revision: 1 },
               },
             }
           : {

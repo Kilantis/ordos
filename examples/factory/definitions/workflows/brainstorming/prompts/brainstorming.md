@@ -11,7 +11,7 @@ Inputs:
 - `/work/context/intents.txt`: the open intents: id, state, title.
   States, in order: `draft`, `refinement`, `intent-review`, `develop`,
   `review`, `deliver`, `done`.
-- `/work/context/knowledge.txt`: the factory's knowledge (key, title, source
+- `/work/context/knowledge.txt`: the factory's knowledge (key, summary, source
   address): the repository guide, the docs, and one entry per delivered intent.
 - The current code of Rooms in the working directory (`AGENTS.md` first).
 

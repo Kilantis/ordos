@@ -18,11 +18,11 @@ func inheritedWorkflow() api.WorkflowSpec {
 		WorkflowDefaults: api.WorkflowDefaults{
 			Image: "base", Env: map[string]api.WorkflowValue{"BASE": {Literal: "yes"}, "LEVEL": {Literal: "workflow"}, "TOKEN": {Secret: new("base-token")}},
 			Files:  map[string]api.WorkflowFile{"~/token": {WorkflowValue: api.WorkflowValue{Secret: new("base-token")}}, "~/.gitconfig": {WorkflowValue: api.WorkflowValue{Literal: "[user]\n  name = Demo\n"}}},
-			Access: objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{objects.Project}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}}},
+			Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{"guides"}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}}},
 		},
 		Prompts: map[string]string{"review": "Read the change carefully."},
 		Steps: []api.WorkflowStep{
-			{Name: "first", Before: "shared", Jobs: []string{"shared"}, After: "shared", WorkflowDefaults: api.WorkflowDefaults{Image: "first", Env: map[string]api.WorkflowValue{"LEVEL": {Literal: "step"}}, Access: objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{}}}}},
+			{Name: "first", Before: "shared", Jobs: []string{"shared"}, After: "shared", WorkflowDefaults: api.WorkflowDefaults{Image: "first", Env: map[string]api.WorkflowValue{"LEVEL": {Literal: "step"}}, Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{}}}}},
 			{Name: "second", Jobs: []string{"shared"}, WorkflowDefaults: api.WorkflowDefaults{Image: "second"}},
 		},
 		Jobs: map[string]api.WorkflowJob{"shared": {
@@ -40,7 +40,7 @@ func TestWorkflowDefaults_ResolveEachUseAndPreserveDeclaration(t *testing.T) {
 		if job.Image != "first" || job.Env["LEVEL"] != "job" || job.Env["BASE"] != "yes" || job.Secrets["TOKEN"] != "base-token" || job.SecretFiles[0].Secret != "job-token" {
 			t.Fatalf("incorrect inheritance: %+v", job)
 		}
-		if job.Access.Read.Memory == nil || len(job.Access.Read.Memory) != 0 {
+		if job.Access.Read.Knowledge == nil || len(job.Access.Read.Knowledge) != 0 {
 			t.Fatalf("empty list did not deny: %+v", job.Access)
 		}
 		if body, _ := job.Commands[0].Prompt.Body(); body != source.Prompts["review"] {
@@ -48,7 +48,7 @@ func TestWorkflowDefaults_ResolveEachUseAndPreserveDeclaration(t *testing.T) {
 		}
 	}
 	second := resolved.Steps[1].Jobs[0].Spec
-	if second.Image != "second" || !reflect.DeepEqual(second.Access.Read.Memory, []objects.Scope{objects.Project}) {
+	if second.Image != "second" || !reflect.DeepEqual(second.Access.Read.Knowledge, []string{"guides"}) {
 		t.Fatalf("step leaked into another: %+v", second)
 	}
 	representation, err := workflowRepresentation(workflow.Workflow[definitions.Job]{Spec: resolved})
@@ -63,7 +63,7 @@ func TestWorkflowDefaults_ResolveEachUseAndPreserveDeclaration(t *testing.T) {
 	if err := json.Unmarshal(encoded, &copy); err != nil {
 		t.Fatal(err)
 	}
-	if copy.Steps[0].Jobs[0].Spec.Access.Read.Memory == nil || copy.Jobs["shared"].Spec.Commands[0].Prompt.Names()[0] != "review" || restored.WorkflowDefaults.Image != "base" || restored.Steps[0].WorkflowDefaults.Image != "first" || restored.Jobs["shared"].Image != "" || restored.Prompts["review"] != source.Prompts["review"] {
+	if copy.Steps[0].Jobs[0].Spec.Access.Read.Knowledge == nil || copy.Jobs["shared"].Spec.Commands[0].Prompt.Names()[0] != "review" || restored.WorkflowDefaults.Image != "base" || restored.Steps[0].WorkflowDefaults.Image != "first" || restored.Jobs["shared"].Image != "" || restored.Prompts["review"] != source.Prompts["review"] {
 		t.Fatalf("declarations or denial lost: %s", after)
 	}
 	resolved.Steps[0].Jobs[0].Spec.Env["BASE"] = "changed"

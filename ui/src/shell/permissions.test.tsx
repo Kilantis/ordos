@@ -93,15 +93,15 @@ test("operations are allowed from the permissions the contract declares for them
 });
 
 test("a page access is one operation, one of several, or chosen by its search", async () => {
-  signedIn(["elements.memories.list"]);
+  signedIn(["contexts.list"]);
   const { result } = renderHook(() => useAllowed(), { wrapper });
   const memories = {
-    anyOf: ["list-project-memories", "list-elements-memories"] as const,
+    anyOf: ["list-memories", "list-context-memories"] as const,
   };
-  const byScope = (search: Record<string, unknown>) =>
-    search.scope === "element"
-      ? ("list-elements-memories" as const)
-      : ("list-project-memories" as const);
+  const byElement = (search: Record<string, unknown>) =>
+    search.element
+      ? ("list-context-memories" as const)
+      : ("list-memories" as const);
   expect(pageAllowed(result.current, { anyOf: [...memories.anyOf] }, {})).toBe(
     undefined,
   );
@@ -110,9 +110,9 @@ test("a page access is one operation, one of several, or chosen by its search", 
       pageAllowed(result.current, { anyOf: [...memories.anyOf] }, {}),
     ).toBe(true),
   );
-  expect(pageAllowed(result.current, "list-project-memories", {})).toBe(false);
-  expect(pageAllowed(result.current, byScope, { scope: "element" })).toBe(true);
-  expect(pageAllowed(result.current, byScope, {})).toBe(false);
+  expect(pageAllowed(result.current, "list-memories", {})).toBe(false);
+  expect(pageAllowed(result.current, byElement, { element: "ticket/1" })).toBe(true);
+  expect(pageAllowed(result.current, byElement, {})).toBe(false);
   expect(pageAllowed(result.current, undefined, {})).toBe(true);
 });
 

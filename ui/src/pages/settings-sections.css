@@ -25,6 +25,15 @@
 .admin-layout.search-index-settings {
   grid-template-columns: minmax(0, 960px);
 }
+.search-index-settings .admin-card__heading h2 {
+  margin-right: auto;
+}
+.search-index-settings form > fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
 .search-index-settings table {
   width: 100%;
   text-align: left;

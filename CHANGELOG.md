@@ -10,13 +10,32 @@ No version has been released yet.
 
 ### Changed
 
-- Knowledge and memory search keeps its embeddings in the database instead of a
-  separate index directory. The `knowledge` and `memory` sections of
-  `config.yaml` no longer exist. A database created before this change refuses
-  to start; delete it and start again.
+- Memory has a global part and, for each element, what its runs changed. A job
+  reads the global memories with its element's changes on top, and what it writes
+  stays with the element. `project`, `element`, `run` and `workflow` no longer
+  scope memories or knowledge.
+- `access.read.memory` and `access.write.memory` are booleans.
+  `access.read.knowledge` and `access.write.knowledge` list the beginnings of the
+  keys a job may use. A write without the grant is recorded in the run's activity
+  and changes nothing, instead of failing the job.
+- `ordosw memory` and `ordosw knowledge` take the key as an argument: `list`,
+  `read`, `search`, `write` and `delete`. `ordosw search` covers both. `ordos`
+  has the same commands, and `ordos contexts` for what elements changed. `ordos
+  memories` no longer exists.
+- Entries have a one-line summary instead of a title, and keys are paths such as
+  `docs/setup`. A search is hybrid by default.
+- The API has `/memories`, `/knowledge`, `/contexts` and `/searchIndex`, with the
+  permissions `memories.*`, `contexts.*`, `knowledge.*` and `index.*`. They
+  replace the routes and permissions by scope. Update custom roles.
+- People can create and edit knowledge in the interface and with `ordos`.
+- `memoryEntryKiB`, `knowledgeEntryKiB` and `indexConcurrency` replace the
+  settings `memoryLimits`, `knowledgeLimits`, `memoryIndexConcurrency` and
+  `knowledgeIndexConcurrency`.
+- Memory and knowledge share one search index, in the database instead of
+  separate directories. The `knowledge` and `memory` sections of `config.yaml`
+  no longer exist. A database created before this change refuses to start;
+  delete it and start again.
 - `database` can select squo, in a server built with its driver.
-- Memory and knowledge refuse an element scope whose type or ID starts or
-  ends with a hyphen or contains two in a row, as runs already do.
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
   library uses ONNX Runtime 1.31.0.
 - Definitions migrations 0002 to 0004 changed so that they keep working with

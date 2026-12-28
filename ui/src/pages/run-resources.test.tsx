@@ -6,10 +6,14 @@ vi.mock("../shell/permissions", () => ({ useAllowed: () => () => true }));
 vi.mock("../shell/queries", () => ({ useApiQuery: () => undefined }));
 afterEach(cleanup);
 
-test.each(["Objects", "Knowledge", "Memories"])("%s activity offers workflow scope", (kind) => {
+test.each([
+  ["Objects", "Scope", "workflow"],
+  ["Memories", "Outcome", "not retained"],
+  ["Knowledge", "Outcome", "refused"],
+])("%s activity is filtered by %s", (kind, filter, value) => {
   render(<RunResources run="run" active={false} />);
   fireEvent.click(screen.getByRole("tab", { name: kind }));
   fireEvent.click(screen.getByRole("button", { name: "Choose filter" }));
-  fireEvent.click(screen.getByRole("option", { name: "Scope" }));
-  expect(screen.getByRole("option", { name: "workflow" })).toBeDefined();
+  fireEvent.click(screen.getByRole("option", { name: filter }));
+  expect(screen.getByRole("option", { name: value })).toBeDefined();
 });

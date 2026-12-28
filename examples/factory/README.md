@@ -120,7 +120,7 @@ starts the matching workflow.
 | Develop | `develop` | **develop** codes the intent with Claude Code, writes proof scenarios, runs the tests and the proof (one fix round), pushes `intent/rooms-n`, opens the pull request and files the proof. | ordos, to Review |
 | Review | `review` | A person reads the pull request and the proof. A comment on the intent goes to **intent-comments**, which may change the code; a comment on the pull request goes to **review-comments**. | A person, to Deliver |
 | Deliver | `deliver` | **deliver** merges the pull request (updating it with main first), waits until Rooms runs the merged commit, then publishes the repository guide and the intent to the knowledge. | ordos, to Done |
-| Done | `done` | **dreaming** rereads the intent, its conversation and the pull request review, and consolidates the agents' memory. | — |
+| Done | `done` | **dreaming** rereads the intent, its conversation and the pull request review, and consolidates the notes written for it. You choose which ones every intent should know. | — |
 
 A comment can ask ordos to move an intent back: from Intent review to Draft or
 Refinement, and from Review to Draft, Refinement, Intent review or Develop.
@@ -150,8 +150,11 @@ Try it:
 6. **Deliver.** Move the intent to Deliver. The factory merges the pull
    request; the `rooms` service builds and deploys the new `main`; once
    <http://rooms.localhost:8080/api/health> reports the merged commit, the
-   intent moves to Done. Dreaming then comments what the factory keeps in its
-   memory.
+   intent moves to Done. Dreaming then comments what the factory keeps from
+   this intent.
+7. **Share.** In ordos, open **Memories**, then **By element** and the intent.
+   Copy what holds for every intent into a global memory: the agents of the
+   next intents read it.
 
 ## Where to look
 

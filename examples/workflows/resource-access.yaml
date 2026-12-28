@@ -13,7 +13,7 @@ jobs:
       read:
         objects: [input, run]
         knowledge: []
-        memory: []
+        memory: false
       write:
         objects: [run, output]
     commands:

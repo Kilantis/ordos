@@ -10,23 +10,12 @@ import {
 import { Variables } from "./pages/variables";
 import { Files } from "./pages/files";
 import type { FileLocation } from "./pages/files";
-import { Knowledge } from "./pages/knowledge";
-import { Memories } from "./pages/memories";
-import type { KnowledgeCitation } from "./pages/knowledge-entry";
-import { KnowledgeEntryPage } from "./pages/knowledge-entry";
-import type { MemoryCitation } from "./pages/memory";
-import { MemoryPage, NewMemory } from "./pages/memory";
-import {
-  knowledgeIndexOperation,
-  type KnowledgeFilters,
-  type KnowledgeLocation,
-} from "./api/knowledge";
-import {
-  memoryIndexOperation,
-  type MemoryFilters,
-  type MemoryLocation,
-} from "./api/memories";
+import { Entries } from "./pages/entries";
+import { EntryPage } from "./pages/entry";
+import { NewEntry } from "./pages/entry-editor";
+import { elementOf, readEntryListSearch } from "./pages/entry-list";
 import { decodeBase64Url } from "./api/base64url";
+import { entryOperation, type EntryLocation } from "./api/entries";
 import { MySessions } from "./pages/sessions";
 import { CliLogin } from "./pages/cli-login";
 import { Workflows } from "./pages/workflows";
@@ -685,119 +674,110 @@ const files = createRoute({
 const knowledge = createRoute({
   getParentRoute: () => framed,
   path: "/knowledge",
-  component: () => <Knowledge filters={knowledge.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): KnowledgeFilters => ({
-    ...listSearch(search),
-    source: searchValue(search.source) || undefined,
-  }),
+  component: () => (
+    <Entries collection="knowledge" search={knowledge.useSearch()} />
+  ),
+  validateSearch: (search: Record<string, unknown>) =>
+    readEntryListSearch("knowledge", search),
   staticData: {
+    access: "list-knowledge",
     heading: () => messages[currentLanguage()].knowledge,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const memories = createRoute({
   getParentRoute: () => framed,
   path: "/memories",
-  component: () => <Memories filters={memories.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): MemoryFilters =>
-    listSearch(search),
+  component: () => (
+    <Entries collection="memory" search={memories.useSearch()} />
+  ),
+  validateSearch: (search: Record<string, unknown>) =>
+    readEntryListSearch("memory", search),
   staticData: {
+    access: { anyOf: ["list-memories", "list-contexts"] },
     heading: () => messages[currentLanguage()].memories,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
-
-// Knowledge and memories share these list filters.
-// The knowledge route adds its source filter separately.
-function listSearch(search: Record<string, unknown>): MemoryFilters {
-  return {
-    sort:
-      search.sort === "updated" || search.sort === "title"
-        ? search.sort
-        : undefined,
-    order:
-      search.order === "asc" || search.order === "desc"
-        ? search.order
-        : undefined,
-    ...locationSearch(search),
-    state: searchValue(search.state) || "active",
-    language: searchValue(search.language) || undefined,
-    indexState: searchValue(search.indexState) || undefined,
-    q: searchValue(search.q) || undefined,
-    mode:
-      search.mode === "text" || search.mode === "vector"
-        ? search.mode
-        : "hybrid",
-  };
-}
-
-function locationSearch(search: Record<string, unknown>): KnowledgeLocation {
-  return {
-    scope:
-      search.scope === "project" ||
-      search.scope === "element" ||
-      search.scope === "run" ||
-      search.scope === "workflow"
-        ? search.scope
-        : undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
-    runId: searchValue(search.runId) || undefined,
-    workflowId: searchValue(search.workflowId) || undefined,
-  };
+// The memory a URL addresses: global, or one element's changes.
+function memoryLocation(search: Record<string, unknown>): EntryLocation {
+  return { collection: "memory", element: elementOf(search.element) };
 }
 const newMemory = createRoute({
   getParentRoute: () => framed,
   path: "/memories/new",
-  component: () => <NewMemory location={newMemory.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): MemoryLocation =>
-    locationSearch(search),
+  component: () => (
+    <NewEntry location={memoryLocation(newMemory.useSearch())} />
+  ),
+  validateSearch: (search: Record<string, unknown>): { element?: string } => ({
+    element: elementOf(search.element),
+  }),
   staticData: {
+    access: (search) => entryOperation("write", memoryLocation(search)),
     heading: () => messages[currentLanguage()].newMemory,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
-// Knowledge entry keys use base64url path segments; the scope travels in query parameters.
+const newKnowledge = createRoute({
+  getParentRoute: () => framed,
+  path: "/knowledge/new",
+  component: () => <NewEntry location={{ collection: "knowledge" }} />,
+  staticData: {
+    access: "write-knowledge",
+    heading: () => messages[currentLanguage()].newKnowledge,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+// The URL of an entry carries its key in base64url, and the revision to show
+// instead of the current one.
+function entrySearch(search: Record<string, unknown>): {
+  element?: string;
+  revision?: number;
+} {
+  const revision = Number(search.revision);
+  return {
+    element: elementOf(search.element),
+    revision:
+      Number.isSafeInteger(revision) && revision > 0 ? revision : undefined,
+  };
+}
 const oneKnowledgeEntry = createRoute({
   getParentRoute: () => framed,
   path: "/knowledge/$key",
-  component: () => (
-    <KnowledgeEntryPage
-      location={oneKnowledgeEntry.useSearch()}
-      entryKey={decodeBase64Url(oneKnowledgeEntry.useParams().key)}
-      citation={oneKnowledgeEntry.useSearch()}
-    />
-  ),
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): KnowledgeLocation & KnowledgeCitation => ({
-    ...locationSearch(search),
-    id: searchValue(search.id) || undefined,
-    revision: searchValue(search.revision) || undefined,
-    passage: searchValue(search.passage) || undefined,
-  }),
+  component: () => {
+    const { key } = oneKnowledgeEntry.useParams();
+    return (
+      <EntryPage
+        key={key}
+        location={{ collection: "knowledge" }}
+        entryKey={decodeBase64Url(key)}
+        revision={oneKnowledgeEntry.useSearch().revision}
+      />
+    );
+  },
+  validateSearch: entrySearch,
   staticData: {
+    access: "read-knowledge",
     heading: () => messages[currentLanguage()].knowledgeEntry,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const oneMemory = createRoute({
   getParentRoute: () => framed,
   path: "/memories/$key",
-  component: () => (
-    <MemoryPage
-      location={oneMemory.useSearch()}
-      memoryKey={decodeBase64Url(oneMemory.useParams().key)}
-      citation={oneMemory.useSearch()}
-    />
-  ),
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): MemoryLocation & MemoryCitation => ({
-    ...locationSearch(search),
-    id: searchValue(search.id) || undefined,
-    revision: searchValue(search.revision) || undefined,
-    passage: searchValue(search.passage) || undefined,
-  }),
+  component: () => {
+    const { key } = oneMemory.useParams();
+    const { element, revision } = oneMemory.useSearch();
+    return (
+      <EntryPage
+        key={`${element}:${key}`}
+        location={memoryLocation({ element })}
+        entryKey={decodeBase64Url(key)}
+        revision={revision}
+      />
+    );
+  },
+  validateSearch: entrySearch,
   staticData: {
+    access: (search) => entryOperation("read", memoryLocation(search)),
     heading: () => messages[currentLanguage()].memory,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const modelPrices = createRoute({
@@ -832,8 +812,7 @@ const administration = createRoute({
         ? {
             anyOf: [
               "read-settings",
-              knowledgeIndexOperation,
-              memoryIndexOperation,
+              "read-search-index",
             ],
           }
         : search.section === "execution"
@@ -1015,6 +994,7 @@ const tree = root.addChildren([
     oneKnowledgeEntry,
     memories,
     newMemory,
+    newKnowledge,
     oneMemory,
   ]),
 ]);
@@ -1067,6 +1047,7 @@ const messages = defineMessages({
     knowledge: "knowledge",
     memories: "memories",
     newMemory: "new memory",
+    newKnowledge: "new knowledge entry",
     knowledgeEntry: "knowledge entry",
     memory: "memory",
     modelPrices: "model prices",
@@ -1111,6 +1092,7 @@ const messages = defineMessages({
     knowledge: "connaissances",
     memories: "mémoires",
     newMemory: "nouvelle mémoire",
+    newKnowledge: "nouvelle connaissance",
     knowledgeEntry: "entrée de connaissance",
     memory: "mémoire",
     modelPrices: "prix des modèles",

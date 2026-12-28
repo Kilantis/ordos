@@ -23,8 +23,9 @@ command.
 
 ## Runs and steps
 
-- **Elements**: what a run is about, as `<type>/<id>` slugs. They scope memory,
-  files and concurrency. workflows.md, Starting runs and collecting events.
+- **Elements**: what a run is about, as `<type>/<id>` slugs. Each has its own
+  memory and files, and can limit how many runs work on it at once.
+  workflows.md, Starting runs and collecting events.
 - **Steps**: an optional `before` job, parallel jobs, an optional `after` job
   that produces the result. workflows.md, Runs, steps and attempts.
 - **Transitions**: an action selects a step of the run, a loop bounded by
@@ -49,7 +50,7 @@ command.
 - **Environment and files**: literal text, `{variable: name}`,
   `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
   Environment and files.
-- **Access**: read and write scopes per resource; writes are never granted by
+- **Access**: object scopes, memory grants and knowledge prefixes; writes are never granted by
   default. formats.md, Resource access and job context.
 - **Context**: `ordosw context` prints the job's identity, its permissions and the
   run's languages (the language used with people and those of the documents).
@@ -81,8 +82,9 @@ command.
   `workflow/assets/`; shared assets, read live, at `assets/`. objects.md, Assets.
 - **Cache**: `ordosw cache pull` and `push` keep build and tool caches between
   jobs. objects.md, Build/tool cache.
-- **Memory**: text written by agents, by scope, searchable; people read and
-  edit it in the interface. operations.md, Knowledge and memory.
+- **Memory**: global notes with the changes for the run's element on top. Jobs
+  write to their element; people edit both in the interface. operations.md,
+  Knowledge and memory.
 - **Knowledge**: copies of external material with their source, searchable.
   operations.md, Knowledge and memory.
 - **Variables and secrets**: project variables, captured per attempt; definitions

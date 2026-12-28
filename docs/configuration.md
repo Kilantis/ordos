@@ -119,7 +119,7 @@ and Kubernetes. The startup script writes it to `ORDOS_CA_FILE`, defaulting to
 `$HOME/.ordos/ca.pem`, and exports that path for job commands. Set `ORDOS_CA_FILE`
 in the container environment to choose another path. The image user must
 be able to create its parent directory and write the file. The file remains
-for the job’s lifetime. Downloads use it to verify the worker certificate.
+for the job's lifetime. Downloads use it to verify the worker certificate.
 
 `ordosw` reads the PEM directly from the environment and adds it to system trust;
 it does not read `ORDOS_CA_FILE`. Invalid PEM stops the worker before API calls.
@@ -340,22 +340,21 @@ attempt. Lowering it never removes accepted reports.
 | `compute.defaults.limits.cpu`, `.memory`, `.disk` | `""` | Limit for jobs that leave that amount unset. |
 | `compute.maximum.cpu`, `.memory`, `.disk` | `""` | Largest request or limit a job may have. Publication refuses larger amounts; attempts of already published workflows are lowered to it. Defaults must fit it. Empty is unbounded. |
 | `artifactMaxMiB` | `64` | Maximum resource size per transfer; strictly positive integer. |
-| `objectMetadataKiB` | `8` | Total labels one object may carry, names and values together; 1–1024. Object labels are bounded here, knowledge entry titles and sources by `knowledgeLimits`. |
+| `objectMetadataKiB` | `8` | Total labels one object may carry, names and values together; 1–1024. See [object labels](objects.md#labels). |
 | `logMaxRunMiB` | `64` | Retained log volume per run, including all jobs and retries; strictly positive integer. |
 | `usageMaxAttemptMiB` | `16` | Retained usage reports and their captured tariffs per attempt; strictly positive integer. At the limit, new reports are refused and accepted history remains. |
 | `cacheMaxMiB` | `10240` | Total job cache size maintenance keeps; strictly positive integer. Oldest archives are evicted first once exceeded. |
 | `cacheMaxAge` | `336h` | Maximum time a cache archive is kept since its last write (14 days), regardless of total size. |
 | `selftestImage` | `""` | Image the installation check runs. Empty uses `busybox:latest`. Set it to an image from your own registry or mirror; like any image ordos runs, it needs a shell and `curl` or `wget`. See [Check the installation](operations.md#check-the-installation). |
 
-Language, knowledge and memory settings use the same settings API and partial updates:
+Language, memory and knowledge settings use the same settings API and partial updates:
 
 ```json
 {
   "languages": {"exchange": "fr", "documentation": "en", "additional": []},
-  "knowledgeLimits": {"contentKiB": 1024, "requestKiB": 8192},
-  "knowledgeIndexConcurrency": 1,
-  "memoryLimits": {"contentKiB": 1024},
-  "memoryIndexConcurrency": 1
+  "memoryEntryKiB": 64,
+  "knowledgeEntryKiB": 1024,
+  "indexConcurrency": 1
 }
 ```
 
@@ -366,30 +365,15 @@ documentation language, and may contain
 at most 64 entries. Each run captures languages at creation; later edits affect
 new runs. ordos does not translate text.
 
-`knowledgeLimits` and `memoryLimits` apply separately and have the same fields.
-Memories have no source, so `sourceNameChars` applies only to knowledge.
-`sourceValueChars` also limits reference values in both resources.
-Limits are positive and can be changed independently:
-
-| Field | Default | Unit |
+| Field | Default | Meaning |
 |---|---:|---|
-| `contentKiB` | 1024 | UTF-8 entry content, KiB |
-| `requestKiB` | 8192 | JSON request body, KiB |
-| `titleChars` | 512 | Unicode code points |
-| `references` | 64 | References per entry |
-| `sourceNameChars` | 120 | Unicode code points |
-| `sourceValueChars` | 2048 | Unicode code points per source ID, URL or version |
-| `queryChars` | 1024 | Unicode code points per search query |
-| `searchResults` | 50 | Entries per search |
-| `searchResponseKiB` | 128 | Encoded search response, KiB |
-| `snippetBytes` | 1024 | UTF-8 bytes per excerpt |
-| `contentPageKiB` | 64 | Content page, KiB |
-| `listItems` | 200 | Entries per list page |
+| `memoryEntryKiB` | 64 | Maximum text of a memory, in KiB of UTF-8; 1–65536. |
+| `knowledgeEntryKiB` | 1024 | Maximum text of a knowledge entry, in KiB of UTF-8; 1–65536. |
+| `indexConcurrency` | 1 | Entries the search index embeds at once; 1–256. |
 
-Omitted limits retain their values. Reducing a limit does not delete existing
-content. `knowledgeIndexConcurrency` and `memoryIndexConcurrency` control
-simultaneous indexing tasks for each index (default 1, maximum 256),
-independently from native thread settings.
+Reducing a size does not delete existing entries. The other bounds are fixed: a
+key has at most 200 bytes, a summary 300 characters, a search query 1,024
+characters, and an entry 64 references.
 
 Runtime retries admit at most five attempts within a fixed 30-second budget.
 That budget does not interrupt an in-flight call; its caller context controls
@@ -419,25 +403,18 @@ embedding:
   threads: 1
 ```
 
-Knowledge and memories are indexed in the database, beside their entries: a
+Memory and knowledge are indexed in the database, beside their entries: a
 full-text index, and the embeddings of each entry's passages. Vector search
 compares the query with every selected passage, so its results are exact, and
 its duration grows with the number of passages. An embedding takes 1.5 KiB.
 
-`embedding.threads` sets the threads one inference uses, from 1 to 256.
-`knowledgeIndexConcurrency` and `memoryIndexConcurrency` independently control
-how many entries are embedded at once, without reloading the model. Each one
-holds its entry's body in memory.
+`embedding.threads` sets the threads one inference uses, from 1 to 256. The
+`indexConcurrency` [setting](#dynamic-settings) sets how many entries are embedded at
+once, without reloading the model. Each one holds its entry's text in memory.
 
-The bundled multilingual model loads on the first indexing or vector-search need,
-then stays loaded; knowledge and memories share it. A vector or hybrid query
-loads the model even on an empty project.
-
-Searches return up to three excerpts per entry. Tune `snippetBytes`,
-`searchResults` and `searchResponseKiB` together; a response that reaches the byte
-budget returns fewer results and sets `partial`. If even the first result does
-not fit, the API returns an error naming `searchResponseKiB` instead of an empty
-result set. Increase that limit to retrieve the result.
+The bundled multilingual model loads on the first indexing or search by meaning,
+then stays loaded. A vector or hybrid query loads the model even on an empty
+project.
 
 ### Local embedding files
 
@@ -455,4 +432,4 @@ Cache directories of other model packages can be removed while ordosd is stopped
 Preparing the model and running inference require no network download. ONNX Runtime
 telemetry is disabled before its initialization. A model failure leaves text
 search, knowledge and memory writes and workflow execution available; check
-`ordos knowledge status` and `ordos memories status`.
+`ordos index status`.

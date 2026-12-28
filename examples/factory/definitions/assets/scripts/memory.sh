@@ -1,80 +1,92 @@
 #!/bin/sh
 # The factory's own knowledge and the agents' memory, in ordos.
 #
-#   memory.sh recall QUERY          search the agents' project memories
-#   memory.sh read KEY              print one project memory
-#   memory.sh list                  list the project memories (keys and titles)
-#   memory.sh write KEY TITLE FILE  create or replace the project memory KEY
-#   memory.sh forget KEY            delete the project memory KEY
-#   memory.sh dump DIR              write every project memory to DIR/KEY.md
-#   memory.sh search QUERY          search the project knowledge: the repository guide,
-#                                   the docs, one entry per delivered intent; each
-#                                   result gives its source (name, id, url) and
-#                                   passages
-#   memory.sh entries               list the knowledge: key, title, source url
-#   memory.sh entry KEY             print one knowledge entry: title, source, content
-#   memory.sh know KEY TITLE SOURCE SOURCE_ID SOURCE_URL FILE
-#                                   create or replace the knowledge entry KEY
+#   memory.sh recall QUERY            search the agents' memory
+#   memory.sh read KEY                print one memory
+#   memory.sh list                    list the memories (keys and summaries)
+#   memory.sh write KEY SUMMARY FILE  create the memory KEY, or replace the version
+#                                     you read
+#   memory.sh forget KEY              delete the version of KEY you read
+#   memory.sh dump DIR                write every memory to DIR/KEY.md
+#   memory.sh search QUERY            search the knowledge: the repository guide,
+#                                     the docs, one entry per delivered intent;
+#                                     each result gives its source (name, id, url)
+#                                     and excerpts
+#   memory.sh entries                 list the knowledge: key, summary, source url
+#   memory.sh entry KEY               print one knowledge entry: summary, source,
+#                                     content
+#   memory.sh know KEY SUMMARY SOURCE SOURCE_ID SOURCE_URL FILE
+#                                     create or replace the knowledge entry KEY
 #
-# Keys are short slugs: lowercase letters, digits and hyphens.
+# Keys are lowercase words, grouped with slashes: conventions, docs/setup.
 set -eu
+list_entries() {
+    token=
+    while :; do
+        page=$(ordosw "$1" list --page-size 200 --page-token "$token") || return 1
+        printf '%s\n' "$page" | jq -r "$2" || return 1
+        token=$(printf '%s\n' "$page" | jq -r '.nextPageToken // empty') || return 1
+        [ -n "$token" ] || break
+    done
+}
+
+# A successful command can still leave the entry unchanged.
+report_change() {
+    outcome=$(printf '%s\n' "$1" | jq -er '.outcome')
+    if [ "$outcome" = retained ]; then
+        echo "$2 $3"
+    else
+        echo "$2 was not changed ($outcome)" >&2
+    fi
+}
+
 command="${1:-}"
 shift || true
 case "$command" in
 recall)
-    ordosw memory search --scope project --mode hybrid --limit 8 "$*" 2>/dev/null \
-        || ordosw memory search --scope project --mode text --limit 8 "$*"
+    ordosw memory search "$*" --limit 8
     ;;
 read)
-    ordosw memory get --scope project --key "$1" --ignore-missing | jq -r '.content.content // empty'
+    ordosw memory read "$1" --content --ignore-missing
     ;;
 list)
-    ordosw memory list --scope project 2>/dev/null | jq -r '.items[]? | "\(.key): \(.title // "")"' || true
+    list_entries memory '.items[] | "\(.key): \(.summary)"'
     ;;
 write)
-    key="$1" title="$2" file="$3"
-    etag=$(ordosw memory get --scope project --key "$key" --ignore-missing 2>/dev/null | jq -r '.etag // empty')
-    if [ -n "$etag" ]; then
-        ordosw memory put --scope project --key "$key" --title "$title" --language en --file "$file" --etag "$etag" >/dev/null
-    else
-        ordosw memory put --scope project --key "$key" --title "$title" --language en --file "$file" --create >/dev/null
-    fi
-    echo "memory $key saved"
+    # ordosw replaces the version this job read, and refuses a newer one.
+    result=$(ordosw memory write "$1" --summary "$2" --language en --file "$3")
+    report_change "$result" "memory $1" saved
     ;;
 forget)
-    etag=$(ordosw memory get --scope project --key "$1" --ignore-missing 2>/dev/null | jq -r '.etag // empty')
-    [ -z "$etag" ] || ordosw memory delete --scope project --key "$1" --etag "$etag" >/dev/null
-    echo "memory $1 forgotten"
+    result=$(ordosw memory delete "$1")
+    report_change "$result" "memory $1" forgotten
     ;;
 dump)
     mkdir -p "$1"
-    for key in $(ordosw memory list --scope project 2>/dev/null | jq -r '.items[]?.key'); do
-        ordosw memory get --scope project --key "$key" | jq -r '"# \(.title // .key)\n\n\(.content.content // "")"' >"$1/$key.md"
+    keys=$(list_entries memory '.items[].key')
+    for key in $keys; do
+        mkdir -p "$(dirname "$1/$key")"
+        entry=$(ordosw memory read "$key")
+        printf '%s\n' "$entry" | jq -r '"# \(.summary)\n\n\(.content)"' >"$1/$key.md"
     done
     ;;
 search)
-    ordosw knowledge search --scope project --mode hybrid --limit 8 "$*" 2>/dev/null \
-        || ordosw knowledge search --scope project --mode text --limit 8 "$*"
+    ordosw knowledge search "$*" --limit 8
     ;;
 entries)
-    ordosw knowledge list --scope project | jq -r '.items[]? | "\(.key)\t\(.title // "")\t\(.source.url // "")"'
+    list_entries knowledge '.items[] | "\(.key)\t\(.summary)\t\(.source.url // "")"'
     ;;
 entry)
-    ordosw knowledge get --scope project --key "$1" \
-        | jq -r '"# \(.title // .key)\nSource: \(.source.name // "?") \(.source.id // "") \(.source.url // "")\n\n\(.content.content // "")"'
+    entry=$(ordosw knowledge read "$1")
+    printf '%s\n' "$entry" | jq -r '"# \(.summary)\nSource: \(.source.name) \(.source.id) \(.source.url // "")\n\n\(.content)"'
     ;;
 know)
-    key="$1" title="$2" source="$3" id="$4" url="$5" file="$6"
-    etag=$(ordosw knowledge get --scope project --key "$key" --ignore-missing 2>/dev/null | jq -r '.etag // empty')
-    if [ -n "$etag" ]; then
-        ordosw knowledge put --scope project --key "$key" --title "$title" --language en --source "$source" --source-id "$id" --source-url "$url" --file "$file" --etag "$etag" >/dev/null
-    else
-        ordosw knowledge put --scope project --key "$key" --title "$title" --language en --source "$source" --source-id "$id" --source-url "$url" --file "$file" --create >/dev/null
-    fi
-    echo "knowledge $key saved"
+    # The source is the reference: the copy replaces whatever is there.
+    result=$(ordosw knowledge write "$1" --summary "$2" --language en --source-name "$3" --source-id "$4" --source-url "$5" --file "$6" --force)
+    report_change "$result" "knowledge $1" saved
     ;;
 *)
-    sed -n '2,19p' "$0"
+    sed -n '2,21p' "$0"
     exit 2
     ;;
 esac

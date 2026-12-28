@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/objects"
 )
@@ -62,9 +61,8 @@ func (b *objectActivityLog) OpenActivityVersion(context.Context, string, string,
 	return nil, objects.Object{}, objects.ErrNotFound
 }
 
-// runActivityAPI serves a run that touched all three resources: two recorded
-// object operations, one knowledge entry the worker published and one memory it
-// wrote.
+// runActivityAPI serves a run with two recorded object operations, one
+// knowledge entry its job wrote and one memory.
 func runActivityAPI(t *testing.T) (*api.Server, map[string]string) {
 	t.Helper()
 	log := &objectActivityLog{items: []objects.Operation{
@@ -72,21 +70,11 @@ func runActivityAPI(t *testing.T) (*api.Server, map[string]string) {
 		{ID: 2, RunID: "own-run", JobRunID: "attempt", Operation: "write", Namespace: "run/own-run/storage", Key: "notes/design.md", ETag: "v2", BeforeETag: "v1", At: testTime},
 		{ID: 1, RunID: "own-run", JobRunID: "attempt", Operation: "read", Namespace: "run/own-run/storage", Key: "input/brief.txt", ETag: "v1", At: testTime},
 	}}
-	server, signer, _ := knowledgeAPI(t, func(o *api.Options) { o.Objects = log })
-	token, err := signer.Issue(access.Job{Execution: "attempt"}, testTime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	worker := map[string]string{"Authorization": "Bearer " + token}
-	entry := "/api/v1/jobRuns/attempt/knowledge/" + key64("summary") + "?scope=project&allowMissing=true"
-	if status, body := requestJSON(t, server, "PUT", entry, `{"source":{"name":"ordos-board","id":"topic-1"},"mediaType":"text/plain","content":"Summary"}`, worker); status != 200 && status != 201 {
-		t.Fatalf("publish knowledge entry: %d %+v", status, body)
-	}
-	memory := "/api/v1/jobRuns/attempt/memories/" + key64("plan") + "?scope=run&allowMissing=true"
-	if status, body := requestJSON(t, server, "PUT", memory, `{"mediaType":"text/plain","content":"Plan"}`, worker); status != 200 && status != 201 {
-		t.Fatalf("write memory: %d %+v", status, body)
-	}
-	return server, map[string]string{"Authorization": "Bearer the-key"}
+	f := newCorpusAPI(t, func(o *api.Options) { o.Objects = log })
+	f.granted.Write = objects.WriteAccess{Memory: true, Knowledge: []string{objects.Everything}}
+	f.want(http.StatusCreated, "PUT", "job/knowledge/"+key64("summary"), copyBody("page", "the summary"), createOnly)
+	f.want(http.StatusCreated, "PUT", "job/memory/"+key64("plan"), documentBody("the plan"), createOnly)
+	return f.server, map[string]string{"Authorization": "Bearer the-key"}
 }
 
 // activityPage reads one page and returns its items and continuation.
@@ -136,51 +124,39 @@ func resourcesOf(items []map[string]any) []string {
 	return found
 }
 
-// TestRunActivitySpansAllThreeResources checks that one route enumerates
-// everything a run touched. The three stores number their own rows, so the
-// route pages them in turn rather than merging them; a caller that follows
-// `next` to the end still sees every operation exactly once, including across
-// the boundary between two stores.
-func TestRunActivitySpansAllThreeResources(t *testing.T) {
+// Objects and entries number their rows apart, so the route pages them in turn.
+// A caller that follows next to the end sees every call once.
+func TestRunActivitySpansEveryResource(t *testing.T) {
 	server, operator := runActivityAPI(t)
-
-	items, pages := allActivity(t, server, operator, "?limit=1")
-	if got := resourcesOf(items); len(got) != 4 || got[0] != "objects" || got[1] != "objects" || got[2] != "knowledge" || got[3] != "memories" {
-		t.Fatalf("one item per page: %v over %d pages", got, pages)
-	}
-	if pages != 4 {
-		t.Fatalf("one item per page took %d pages for %d items", pages, len(items))
-	}
-	// The same rows, whatever the page size.
-	whole, pages := allActivity(t, server, operator, "?limit=50")
-	if len(whole) != 4 || pages != 3 {
-		t.Fatalf("whole history: %v over %d pages", resourcesOf(whole), pages)
+	want := []string{"objects", "objects", "memory", "knowledge"}
+	for limit, wantPages := range map[string]int{"1": 4, "50": 2} {
+		items, pages := allActivity(t, server, operator, "?limit="+limit)
+		if got := resourcesOf(items); !slices.Equal(got, want) || pages != wantPages {
+			t.Fatalf("pages of %s: %v over %d pages, want %v over %d", limit, got, pages, want, wantPages)
+		}
 	}
 
-	// Each half of an item is the part only its own store records, and
-	// `resource` says which is present.
-	object, item := whole[0], whole[2]
+	items, _ := allActivity(t, server, operator, "?limit=50")
+	object, call := items[0], items[2]
 	if object["objects"].(map[string]any)["namespace"] != "run/own-run/storage" || object["key"] != "notes/design.md" || object["entry"] != nil {
-		t.Fatalf("object item: %+v", object)
+		t.Fatalf("object call: %+v", object)
 	}
-	entry, ok := item["entry"].(map[string]any)
-	entryID, _ := entry["entry"].(string)
-	if !ok || entryID == "" || entry["revision"] != float64(1) || item["objects"] != nil || item["key"] != "summary" {
-		t.Fatalf("knowledge entry item: %+v", item)
+	entry, _ := call["entry"].(map[string]any)
+	version, _ := entry["version"].(map[string]any)
+	if version["item"] == "" || version["revision"] != float64(1) || entry["element"] != "ticket/one" || call["objects"] != nil || call["key"] != "plan" {
+		t.Fatalf("memory call: %+v", call)
 	}
-	if item["jobRunId"] != "attempt" || item["operation"] == "" {
-		t.Fatalf("knowledge entry attribution: %+v", item)
+	if call["jobRunId"] != "attempt" || call["operation"] != "write" || call["outcome"] != "retained" {
+		t.Fatalf("memory call: %+v", call)
 	}
 }
 
-// TestRunActivityFiltersSelectResources checks that the filters every store
-// understands reach all three, that the objects-only filters narrow the answer
-// to objects instead of silently dropping the other two, and that a cursor is
-// refused under a different filter set.
+// A filter only one kind of resource has selects that kind, and a cursor
+// continues only the list that produced it.
 func TestRunActivityFiltersSelectResources(t *testing.T) {
 	server, operator := runActivityAPI(t)
 
-	for resource, want := range map[string]int{"objects": 2, "knowledge": 1, "memories": 1} {
+	for resource, want := range map[string]int{"objects": 2, "knowledge": 1, "memory": 1} {
 		items, _ := allActivity(t, server, operator, "?limit=50&resource="+resource)
 		if len(items) != want {
 			t.Fatalf("resource=%s: %v, want %d items", resource, resourcesOf(items), want)
@@ -192,7 +168,6 @@ func TestRunActivityFiltersSelectResources(t *testing.T) {
 		}
 	}
 
-	// direction, jobRunId and q apply to all three stores.
 	if items, _ := allActivity(t, server, operator, "?limit=50&direction=write"); len(items) != 3 {
 		t.Fatalf("direction=write: %v", resourcesOf(items))
 	}
@@ -209,17 +184,14 @@ func TestRunActivityFiltersSelectResources(t *testing.T) {
 		t.Fatalf("q: %v", resourcesOf(items))
 	}
 
-	// An objects-only filter narrows the answer to objects: the answer ends
-	// there rather than continuing into knowledge entries and memories.
-	items, next := activityPage(t, server, operator, "?limit=50&operation=write")
-	if len(items) != 1 || items[0]["resource"] != "objects" || next != "" {
-		t.Fatalf("operation=write: %v next=%q", resourcesOf(items), next)
+	if items, _ := allActivity(t, server, operator, "?limit=50&operation=write"); len(items) != 3 {
+		t.Fatalf("operation=write: %v", resourcesOf(items))
 	}
-	if items, next = activityPage(t, server, operator, "?limit=50&prefix=notes/"); len(items) != 1 || next != "" {
+	if items, next := activityPage(t, server, operator, "?limit=50&prefix=notes/"); len(items) != 1 || next != "" {
 		t.Fatalf("prefix: %v next=%q", resourcesOf(items), next)
 	}
 	// Asking for them alongside another resource is a contradiction.
-	for _, query := range []string{"?operation=write&resource=knowledge", "?namespace=x&resource=memories", "?prefix=n&resource=knowledge"} {
+	for _, query := range []string{"?operation=search&resource=objects", "?namespace=x&resource=memory", "?prefix=n&outcome=refused"} {
 		if status, body := requestJSON(t, server, "GET", "/api/v1/runs/own-run/activity"+query, "", operator); status != 400 {
 			t.Fatalf("GET activity%s: %d %+v", query, status, body)
 		}
@@ -237,34 +209,12 @@ func TestRunActivityFiltersSelectResources(t *testing.T) {
 	}
 }
 
-// TestRunActivityDeleteForgetsAllThreeAttributions checks the claim the DELETE
-// description makes: it forgets the knowledge entry and memory attribution as well as
-// the object attribution.
-func TestRunActivityDeleteForgetsAllThreeAttributions(t *testing.T) {
+func TestForgettingRunActivity(t *testing.T) {
 	server, operator := runActivityAPI(t)
 	if status, body := requestJSON(t, server, "DELETE", "/api/v1/runs/own-run/activity", "", operator); status != http.StatusNoContent {
 		t.Fatalf("forget: %d %+v", status, body)
 	}
-	for _, resource := range []string{"objects", "knowledge", "memories"} {
-		if items, _ := allActivity(t, server, operator, "?limit=50&resource="+resource); len(items) != 0 {
-			t.Fatalf("%s still attributed: %+v", resource, items)
-		}
-	}
-
-}
-
-func TestRunActivityScopeFilter(t *testing.T) {
-	server, headers := runActivityAPI(t)
-	for _, tc := range []struct {
-		resource, scope string
-		want            int
-	}{
-		{"knowledge", "project", 1}, {"knowledge", "run", 0},
-		{"memories", "run", 1}, {"memories", "project", 0},
-	} {
-		rows, _ := activityPage(t, server, headers, "?resource="+tc.resource+"&scope="+tc.scope)
-		if len(rows) != tc.want {
-			t.Fatalf("%s/%s: %+v", tc.resource, tc.scope, rows)
-		}
+	if items, _ := allActivity(t, server, operator, "?limit=50"); len(items) != 0 {
+		t.Fatalf("still recorded: %+v", items)
 	}
 }

@@ -15,107 +15,28 @@ type Permission string
 // are public for monitoring; the worker download is public because containers
 // fetch that release asset before the worker starts.
 const (
-	// Permissions distinguish resource, scope and operation.
-	ProjectKnowledgeList         Permission = "project.knowledge.list"
-	ProjectKnowledgeGet          Permission = "project.knowledge.get"
-	ProjectKnowledgeUpdate       Permission = "project.knowledge.update"
-	ProjectKnowledgeDelete       Permission = "project.knowledge.delete"
-	ProjectKnowledgeExclude      Permission = "project.knowledge.exclude"
-	ProjectKnowledgeInclude      Permission = "project.knowledge.include"
-	ProjectKnowledgeIndexGet     Permission = "project.knowledge.index.get"
-	ProjectKnowledgePassagesGet  Permission = "project.knowledge.passages.get"
-	ProjectKnowledgeRevisionsGet Permission = "project.knowledge.revisions.get"
+	// Memories are the global entries; element layers are contexts. Get covers
+	// reading, searching and revisions, Update writing and excluding.
+	MemoriesList   Permission = "memories.list"
+	MemoriesGet    Permission = "memories.get"
+	MemoriesUpdate Permission = "memories.update"
+	MemoriesDelete Permission = "memories.delete"
 
-	ElementsKnowledgeList          Permission = "elements.knowledge.list"
-	ElementsKnowledgeGet           Permission = "elements.knowledge.get"
-	ElementsKnowledgeUpdate        Permission = "elements.knowledge.update"
-	ElementsKnowledgeDelete        Permission = "elements.knowledge.delete"
-	ElementsKnowledgeExclude       Permission = "elements.knowledge.exclude"
-	ElementsKnowledgeInclude       Permission = "elements.knowledge.include"
-	ElementsKnowledgeIndexGet      Permission = "elements.knowledge.index.get"
-	ElementsKnowledgePassagesGet   Permission = "elements.knowledge.passages.get"
-	ElementsKnowledgeRevisionsGet  Permission = "elements.knowledge.revisions.get"
-	WorkflowsKnowledgeList         Permission = "workflows.knowledge.list"
-	WorkflowsKnowledgeGet          Permission = "workflows.knowledge.get"
-	WorkflowsKnowledgeUpdate       Permission = "workflows.knowledge.update"
-	WorkflowsKnowledgeDelete       Permission = "workflows.knowledge.delete"
-	WorkflowsKnowledgeExclude      Permission = "workflows.knowledge.exclude"
-	WorkflowsKnowledgeInclude      Permission = "workflows.knowledge.include"
-	WorkflowsKnowledgeIndexGet     Permission = "workflows.knowledge.index.get"
-	WorkflowsKnowledgePassagesGet  Permission = "workflows.knowledge.passages.get"
-	WorkflowsKnowledgeRevisionsGet Permission = "workflows.knowledge.revisions.get"
+	KnowledgeList   Permission = "knowledge.list"
+	KnowledgeGet    Permission = "knowledge.get"
+	KnowledgeUpdate Permission = "knowledge.update"
+	KnowledgeDelete Permission = "knowledge.delete"
 
-	RunsKnowledgeList         Permission = "runs.knowledge.list"
-	RunsKnowledgeGet          Permission = "runs.knowledge.get"
-	RunsKnowledgeUpdate       Permission = "runs.knowledge.update"
-	RunsKnowledgeDelete       Permission = "runs.knowledge.delete"
-	RunsKnowledgeExclude      Permission = "runs.knowledge.exclude"
-	RunsKnowledgeInclude      Permission = "runs.knowledge.include"
-	RunsKnowledgeIndexGet     Permission = "runs.knowledge.index.get"
-	RunsKnowledgePassagesGet  Permission = "runs.knowledge.passages.get"
-	RunsKnowledgeRevisionsGet Permission = "runs.knowledge.revisions.get"
+	// Contexts are the changes elements made to the global memory.
+	ContextsList   Permission = "contexts.list"
+	ContextsGet    Permission = "contexts.get"
+	ContextsUpdate Permission = "contexts.update"
+	ContextsDelete Permission = "contexts.delete"
 
-	KnowledgeGet          Permission = "knowledge.get"
-	KnowledgeRevisionsGet Permission = "knowledge.revisions.get"
-	KnowledgeLookup       Permission = "knowledge.lookup"
-	KnowledgeSearch       Permission = "knowledge.search"
-	KnowledgeReindex      Permission = "knowledge.reindex"
-
-	ProjectMemoriesList         Permission = "project.memories.list"
-	ProjectMemoriesGet          Permission = "project.memories.get"
-	ProjectMemoriesUpdate       Permission = "project.memories.update"
-	ProjectMemoriesDelete       Permission = "project.memories.delete"
-	ProjectMemoriesExclude      Permission = "project.memories.exclude"
-	ProjectMemoriesInclude      Permission = "project.memories.include"
-	ProjectMemoriesIndexGet     Permission = "project.memories.index.get"
-	ProjectMemoriesPassagesGet  Permission = "project.memories.passages.get"
-	ProjectMemoriesRevisionsGet Permission = "project.memories.revisions.get"
-
-	ElementsMemoriesList          Permission = "elements.memories.list"
-	ElementsMemoriesGet           Permission = "elements.memories.get"
-	ElementsMemoriesUpdate        Permission = "elements.memories.update"
-	ElementsMemoriesDelete        Permission = "elements.memories.delete"
-	ElementsMemoriesExclude       Permission = "elements.memories.exclude"
-	ElementsMemoriesInclude       Permission = "elements.memories.include"
-	ElementsMemoriesIndexGet      Permission = "elements.memories.index.get"
-	ElementsMemoriesPassagesGet   Permission = "elements.memories.passages.get"
-	ElementsMemoriesRevisionsGet  Permission = "elements.memories.revisions.get"
-	WorkflowsMemoriesList         Permission = "workflows.memories.list"
-	WorkflowsMemoriesGet          Permission = "workflows.memories.get"
-	WorkflowsMemoriesUpdate       Permission = "workflows.memories.update"
-	WorkflowsMemoriesDelete       Permission = "workflows.memories.delete"
-	WorkflowsMemoriesExclude      Permission = "workflows.memories.exclude"
-	WorkflowsMemoriesInclude      Permission = "workflows.memories.include"
-	WorkflowsMemoriesIndexGet     Permission = "workflows.memories.index.get"
-	WorkflowsMemoriesPassagesGet  Permission = "workflows.memories.passages.get"
-	WorkflowsMemoriesRevisionsGet Permission = "workflows.memories.revisions.get"
-
-	RunsMemoriesList         Permission = "runs.memories.list"
-	RunsMemoriesGet          Permission = "runs.memories.get"
-	RunsMemoriesUpdate       Permission = "runs.memories.update"
-	RunsMemoriesDelete       Permission = "runs.memories.delete"
-	RunsMemoriesExclude      Permission = "runs.memories.exclude"
-	RunsMemoriesInclude      Permission = "runs.memories.include"
-	RunsMemoriesIndexGet     Permission = "runs.memories.index.get"
-	RunsMemoriesPassagesGet  Permission = "runs.memories.passages.get"
-	RunsMemoriesRevisionsGet Permission = "runs.memories.revisions.get"
-
-	MemoriesGet          Permission = "memories.get"
-	MemoriesRevisionsGet Permission = "memories.revisions.get"
-	MemoriesLookup       Permission = "memories.lookup"
-	MemoriesSearch       Permission = "memories.search"
-	MemoriesReindex      Permission = "memories.reindex"
-
-	// IndexesKnowledgeGet and IndexesMemoriesGet gate the whole-system
-	// indexing overview of each resource: knowledge entries and memories are indexed
-	// separately, so each answers about its own index.
-	IndexesKnowledgeGet Permission = "indexes.knowledge.get"
-	IndexesMemoriesGet  Permission = "indexes.memories.get"
-
-	// AuditsKnowledgeGet and AuditsMemoriesGet gate each resource's own
-	// mutation journal.
-	AuditsKnowledgeGet Permission = "audits.knowledge.get"
-	AuditsMemoriesGet  Permission = "audits.memories.get"
+	// IndexGet gates reading the state of the search index, which covers
+	// memories, contexts and knowledge; IndexRebuild computing it again.
+	IndexGet     Permission = "index.get"
+	IndexRebuild Permission = "index.rebuild"
 
 	// AuditsSecretsGet gates reading the secret access and change journal,
 	// separate from reading current secret metadata.
@@ -252,7 +173,7 @@ const (
 	RunsActivityDelete Permission = "runs.activity.delete"
 
 	// ElementsGet gates reading one element's record, statuses and figures,
-	// the parent resource for its objects/knowledge/memories sub-resources.
+	// the parent resource for its objects sub-resources.
 	// Distinct from ElementsList, which finds elements across runs.
 	ElementsGet Permission = "elements.get"
 
@@ -381,34 +302,11 @@ const (
 
 // permissions lists supported permissions in route order.
 var permissions = []Permission{
-	ProjectKnowledgeList, ProjectKnowledgeGet, ProjectKnowledgeUpdate,
-	ProjectKnowledgeDelete, ProjectKnowledgeExclude, ProjectKnowledgeInclude,
-	ProjectKnowledgeIndexGet, ProjectKnowledgePassagesGet, ProjectKnowledgeRevisionsGet,
-	ElementsKnowledgeList, ElementsKnowledgeGet, ElementsKnowledgeUpdate,
-	ElementsKnowledgeDelete, ElementsKnowledgeExclude, ElementsKnowledgeInclude,
-	ElementsKnowledgeIndexGet, ElementsKnowledgePassagesGet, ElementsKnowledgeRevisionsGet,
-	WorkflowsKnowledgeList, WorkflowsKnowledgeGet, WorkflowsKnowledgeUpdate,
-	WorkflowsKnowledgeDelete, WorkflowsKnowledgeExclude, WorkflowsKnowledgeInclude,
-	WorkflowsKnowledgeIndexGet, WorkflowsKnowledgePassagesGet, WorkflowsKnowledgeRevisionsGet,
-	RunsKnowledgeList, RunsKnowledgeGet, RunsKnowledgeUpdate,
-	RunsKnowledgeDelete, RunsKnowledgeExclude, RunsKnowledgeInclude,
-	RunsKnowledgeIndexGet, RunsKnowledgePassagesGet, RunsKnowledgeRevisionsGet,
-	KnowledgeGet, KnowledgeRevisionsGet, KnowledgeLookup, KnowledgeSearch, KnowledgeReindex,
-	ProjectMemoriesList, ProjectMemoriesGet, ProjectMemoriesUpdate,
-	ProjectMemoriesDelete, ProjectMemoriesExclude, ProjectMemoriesInclude,
-	ProjectMemoriesIndexGet, ProjectMemoriesPassagesGet, ProjectMemoriesRevisionsGet,
-	ElementsMemoriesList, ElementsMemoriesGet, ElementsMemoriesUpdate,
-	ElementsMemoriesDelete, ElementsMemoriesExclude, ElementsMemoriesInclude,
-	ElementsMemoriesIndexGet, ElementsMemoriesPassagesGet, ElementsMemoriesRevisionsGet,
-	WorkflowsMemoriesList, WorkflowsMemoriesGet, WorkflowsMemoriesUpdate,
-	WorkflowsMemoriesDelete, WorkflowsMemoriesExclude, WorkflowsMemoriesInclude,
-	WorkflowsMemoriesIndexGet, WorkflowsMemoriesPassagesGet, WorkflowsMemoriesRevisionsGet,
-	RunsMemoriesList, RunsMemoriesGet, RunsMemoriesUpdate,
-	RunsMemoriesDelete, RunsMemoriesExclude, RunsMemoriesInclude,
-	RunsMemoriesIndexGet, RunsMemoriesPassagesGet, RunsMemoriesRevisionsGet,
-	MemoriesGet, MemoriesRevisionsGet, MemoriesLookup, MemoriesSearch, MemoriesReindex,
-	IndexesKnowledgeGet, IndexesMemoriesGet,
-	AuditsKnowledgeGet, AuditsMemoriesGet, AuditsSecretsGet,
+	MemoriesList, MemoriesGet, MemoriesUpdate, MemoriesDelete,
+	KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete,
+	ContextsList, ContextsGet, ContextsUpdate, ContextsDelete,
+	IndexGet, IndexRebuild,
+	AuditsSecretsGet,
 	SettingsGet, SettingsUpdate, ModelsList, ModelsGet, ModelsUpdate, ModelsDelete,
 	ProjectGet,
 	ProjectStandby,

@@ -20,7 +20,6 @@ import {
 import { stateName } from "./pill";
 import "./resource-location.css";
 
-type Resource = "objects" | "knowledge" | "memories";
 export function locationReady(value: ObjectLocation) {
   return value.scope === "element"
     ? !!(value.elementType && value.elementId)
@@ -47,19 +46,16 @@ export function locationLabel(value: ObjectLocation) {
   return text[value.scope];
 }
 export function ResourceLocation({
-  resource,
   value,
   onChange,
-  allowAll = resource !== "objects",
+  allowAll = false,
 }: {
-  resource: Resource;
   allowAll?: boolean;
   value: ObjectLocation;
   onChange: (value: ObjectLocation) => void;
 }) {
   const text = useMessages(messages);
-  const isObjects = resource === "objects";
-  const scope = value.scope ?? (isObjects && !allowAll ? "project" : "all");
+  const scope = value.scope ?? (allowAll ? "all" : "project");
   const owner = ["element", "run", "workflow"].includes(scope);
   const [choosing, setChoosing] = useState(false);
   return (
@@ -73,7 +69,7 @@ export function ResourceLocation({
             options={[
               ...(allowAll ? [{ value: "all", label: text.allScopes }] : []),
               { value: "project", label: text.project },
-              ...(isObjects ? [{ value: "assets", label: text.assets }] : []),
+              { value: "assets", label: text.assets },
               { value: "element", label: text.element },
               { value: "run", label: text.run },
               { value: "workflow", label: text.workflow },
@@ -96,10 +92,7 @@ export function ResourceLocation({
           >
             {locationLabel({
               ...value,
-              scope:
-                isObjects && !allowAll
-                  ? (value.scope ?? "project")
-                  : value.scope,
+              scope: value.scope ?? (allowAll ? undefined : "project"),
             })}
           </p>
         )}
@@ -360,9 +353,6 @@ const messages = defineMessages({
     project: "Project",
     assets: "Assets",
     location: "Resource location",
-    objects: "Objects",
-    knowledge: "Knowledge",
-    memories: "Memories",
     scope: "Scope",
     currentLocation: "Current location",
     changeOwner: "Change owner",
@@ -401,9 +391,6 @@ const messages = defineMessages({
     project: "Projet",
     assets: "Assets",
     location: "Emplacement de la ressource",
-    objects: "Objets",
-    knowledge: "Connaissances",
-    memories: "Mémoires",
     scope: "Portée",
     currentLocation: "Emplacement actuel",
     changeOwner: "Changer de propriétaire",

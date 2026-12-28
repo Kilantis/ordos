@@ -36,7 +36,7 @@ first on a new project.
 | `AGENTS.md` | Read from the repository the job clones. A workflow can also write an agent's instructions file with `files`, built from named prompts, for instructions that are not about one repository. See [Prompts and context](formats.md#prompts-and-context). |
 | Prompt | Named prompts at project or workflow level. `context` on the project, a workflow, a step or a job adds up and precedes every agent command's own `prompt`. Use project context for shared vocabulary, and the command prompt for the step's mission. |
 | Skills | Assets of the definitions under `assets/skills/`. A job declaring the `workflow` object scope copies them with `ordosw objects get workflow/assets/skills/ .agents/skills -r`. A run reads the skills of its own definitions version, whatever is published later. Shared assets under `assets/` change for running jobs at their next read; use them only when that is wanted. See [Skills](../skills/README.md). |
-| Memory | Memories in `run`, `element`, `workflow` and `project` scopes. Jobs read `project`, `element` and `run` by default and write only the scopes they declare. Give agents the [memory skill](../skills/memory/SKILL.md). See [Knowledge and memory](knowledge-and-memory.md). |
+| Memory | Global memories, with what each element changed on top. Jobs read them by default and write them for their element with `access.write.memory`. Give agents the [memory skill](../skills/memory/SKILL.md). See [Knowledge and memory](knowledge-and-memory.md). |
 
 Prompts, skills and access are part of the published definitions. Keep the
 definitions folder in version control, review changes like code, and deploy
@@ -58,8 +58,8 @@ Examples for a room-booking application:
 | Do not merge the pull request. | Prompt, and access | An authority limit. The job's credentials must not allow it either. |
 | A good intent states the goal, scope, acceptance criteria and edge cases. | Skill | How to carry out an action, reusable by every role. |
 | To demonstrate a behavior, record the scenario test and file the proof. | Skill | A procedure any step that proves work can reuse. |
-| On this intent, the team ruled out caching room availability: it must stay current. | Memory, element scope | A decision on one item, with its reason, for later runs. |
-| The integration tests fail silently if the database is not started first. | Memory, project scope | A discovery. Once people confirm it holds for everyone, move it to `AGENTS.md`. |
+| On this intent, the team ruled out caching room availability: it must stay current. | Memory for this element | A decision on one item, with its reason, for later runs. |
+| The integration tests fail silently if the database is not started first. | Global memory | A discovery. Once people confirm it holds for everyone, move it to `AGENTS.md`. |
 
 ## When sources conflict
 

@@ -1,12 +1,12 @@
 import { get } from "./http";
 import type { ApiResult } from "./http";
 import type {
-  ActivityKnowledgeOutputBody,
-  ActivityMemoryOutputBody,
+  ActivityVersion,
   RunActivityItem,
   RunActivityPage,
+  TextEntryContent,
 } from "./contract";
-export type ResourceKind = "objects" | "knowledge" | "memories";
+export type ResourceKind = RunActivityItem["resource"];
 
 export interface ActivityFilters {
   jobRunId?: string;
@@ -15,9 +15,9 @@ export interface ActivityFilters {
   grouped?: boolean;
   key?: string;
   namespace?: string;
-  entryId?: string;
   objectId?: string;
   direction?: string;
+  outcome?: string;
   scope?: string;
   q?: string;
 }
@@ -34,27 +34,32 @@ export function resourceActivity(
   });
 }
 
-export function activityLocation(item: RunActivityItem): string {
-  if (item.objects) return item.objects.namespace;
-  if (!item.entry) return "";
-  const scope = item.entry.scope;
-  return [scope.kind, scope.type, scope.id].filter(Boolean).join("/");
+// The versions a call replaced and left, whatever the resource it addressed.
+export interface RecordedVersions {
+  before?: ActivityVersion;
+  version?: ActivityVersion;
 }
 
-export type EntryRevision =
-  | (ActivityKnowledgeOutputBody & { memory?: never })
-  | (ActivityMemoryOutputBody & { entry?: never });
+export function recordedVersions({
+  objects,
+  entry,
+}: RunActivityItem): RecordedVersions {
+  if (!objects) return { before: entry?.before, version: entry?.version };
+  const at = (revision: number | undefined) =>
+    revision ? { item: objects.id, revision } : undefined;
+  return {
+    before: at(objects.beforeRevision),
+    version: at(objects.revision),
+  };
+}
 
-export function readEntryRevision(
+export const readRecordedEntry = (
   run: string,
-  resource: "knowledge" | "memories",
-  id: string,
-  revision: number,
-) {
-  return get<EntryRevision>(
-    `/runs/${encodeURIComponent(run)}/activity/${resource}/${encodeURIComponent(id)}/revisions/${revision}`,
+  { item, revision }: ActivityVersion,
+) =>
+  get<TextEntryContent>(
+    `/runs/${encodeURIComponent(run)}/activity/entries/${encodeURIComponent(item)}/revisions/${revision}`,
   );
-}
 
 export function activityObjectPath(run: string, id: string, revision: number) {
   return `/runs/${encodeURIComponent(run)}/activity/objects/${encodeURIComponent(id)}/revisions/${revision}`;

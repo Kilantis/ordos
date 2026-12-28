@@ -33,11 +33,9 @@ workflow:
   access:
     read:
       objects: [project, element, run, input, workflow]
-      memory: [project]
-      knowledge: [project]
     write:
       objects: [run]
-      memory: [project]
+      memory: true
       element: true
       entries: true
 prompts:

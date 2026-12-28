@@ -234,10 +234,10 @@ and leaves a trace for later steps, later runs and people.
 Before working, the agent reads:
 
 - the task's input events and the results needed from earlier steps and runs;
-- relevant journal entries and workflow/project lessons, found with
-  `ordosw memory search "topic" --mode hybrid` and read when applicable.
+- the memories and knowledge that concern the task, found with
+  `ordosw memory list` and `ordosw search "topic"`.
 
-Do not require every agent to read the entire journal or all prior artifacts.
+Do not require every agent to read every memory or all prior artifacts.
 Name the required inputs and let it retrieve further details as needed.
 
 While working, the agent records decisions with their reasons, verified results
@@ -248,10 +248,10 @@ write memory: they decide what is useful to retain and how to consolidate it.
 Jobs without an agent leave their results in logs, objects and the external
 systems they update; do not add scripts or commands that write these facts into
 memory. An agent can later consult this evidence and record what matters.
-New reusable lessons go to workflow memory, or project memory when they apply
-across workflows. Keep ticket details in the element journal. Integrate a new
-fact or correction into an existing lesson rather than appending a run history;
-preserve useful content and replace outdated claims. No new information means
+What an agent writes belongs to its element: later runs on it see it, whatever
+their workflow. People share with every element the lessons that hold for all, in
+global memory. Integrate a new fact or correction into an existing entry rather
+than appending a run history; preserve useful content and replace outdated claims. No new information means
 no memory write. ordos-job skill explains retrieval and safe updates;
 do not duplicate its procedure in every prompt.
 
@@ -263,8 +263,9 @@ conventions; "use the memory when useful" is not enough. Do not go further and
 list every command or every entry: a prompt that scripts each move makes the
 agent less effective at its task. Leave it to judge what is relevant and what
 is important. The agent skill `ordos-job`, published
-in `assets/skills/`, explains the commands. Grant the scopes in `access`: writes
-and the `workflow` scope are never granted by default.
+in `assets/skills/`, explains the commands. Grant writes in `access.write`, such as
+`memory: true`: they are never granted by default, nor is the `workflow` object
+scope.
 
 Keep prompt texts in `prompts/` files. Put what several workflows share in
 project prompts or context rather than copying it into each job.

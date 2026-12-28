@@ -138,8 +138,8 @@ elements, and multiple roles grant the union of their permissions.
 
 | Role | Authority |
 |---|---|
-| `viewer` | Read runs, statistics, model prices, logs, stored resources, trigger calls, definitions, assets, knowledge and memory metadata/content (including excluded ones), element entries, runtime settings and roles. |
-| `user` | Viewer access, run creation, definition editing/publication, asset publication, memory publication, element and entry editing, entry approval, secret metadata/audit and secret references. |
+| `viewer` | Read runs, statistics, model prices, logs, stored resources, trigger calls, definitions, assets, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
+| `user` | Viewer access, run creation, definition editing/publication, asset publication, memory and knowledge writing, element and entry editing, entry approval, secret metadata/audit and secret references. |
 | `operator` | All supported permissions, including stop, pause, standby and resume. |
 
 The `user` role can change executable workflow definitions and assets.
@@ -172,23 +172,18 @@ wildcard.
 | `assets.objects.delete` | Delete a shared asset object. |
 | `runs.jobs.logs.get` | Job execution output. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
-| `project.knowledge.list/get/index.get/passages.get/revisions.get`, and the identical set for `elements.knowledge.*`, `runs.knowledge.*`, `workflows.knowledge.*`, and `memories` in place of `knowledge` | Knowledge/memory metadata, per-item indexing state, content/passage/revision reads, per scope and family; granted to all built-in roles. |
-| `knowledge.lookup`, `knowledge.search` (and `memories.` equivalents) | Resolve an opaque knowledge entry or memory ID to its address, and cross-scope search; granted to all built-in roles. |
-| `indexes.knowledge.get`, `indexes.memories.get` | Whole-system indexing status for each index. |
-| `project.memories.update` (and `elements.memories.update`, `runs.memories.update`, `workflows.memories.update`) | Create or replace a memory and update its metadata; granted to user and operator. Knowledge publication belongs to jobs. |
-| `project.knowledge.delete/exclude/include` (and `elements.*`, `runs.*`, `workflows.*`, `memories` equivalents) | Delete or exclude/include knowledge entries and memories; operator only. |
-| `knowledge.reindex`, `memories.reindex` | Rebuild the search index; operator only. |
-| `audits.knowledge.get`, `audits.memories.get` | Read the mutation journal; operator only. |
+| `memories.list/get`, `contexts.list/get`, `knowledge.list/get` | List global memories, the memory elements changed, or knowledge; read and search them with their revisions. Granted to all built-in roles. |
+| `memories.update`, `contexts.update`, `knowledge.update` | Create, replace, exclude and include entries; granted to user and operator. |
+| `memories.delete`, `contexts.delete`, `knowledge.delete` | Delete entries; operator only. |
+| `index.get`, `index.rebuild` | Read the state of the search index, granted to all built-in roles; compute embeddings again, operator only. |
 | `project.objects.list/get/update/delete` | List project-scope stored objects; read one with its labels; create or replace one or its labels; delete one. Moving an object to a free key requires `update` and `delete`. |
 | `elements.objects.list/get/update/delete` | The same, for element-scope stored objects. |
 | `runs.objects.list/get/update/delete` | The same, for run-scope stored objects. |
 | `workflows.objects.list/get/update/delete` | The same, for a workflow's own stored objects, shared by its runs. Keys under `assets/` are refused there. |
-| `knowledge.search`, `memories.search`, `objects.search` | Search current resources across scopes, without requiring each scope's read permission. |
-| `knowledge.get`, `memories.get` | Read current content by resource ID across scopes. |
+| `objects.search` | Search current objects across scopes, without requiring each scope's read permission. |
 | `objects.get` | Read an object by ID across scopes, with its metadata and its retained revisions. |
-| `knowledge.revisions.get`, `memories.revisions.get` | Read a retained revision by resource ID. Each permission is independent of current-read permissions. |
-| `runs.activity.get` | List the object, knowledge and memory changes a run performed, and read the object bytes and metadata or knowledge and memory content they observed. |
-| `runs.activity.delete` | Forget a run's recorded object, knowledge and memory attribution; operator only. |
+| `runs.activity.get` | List the calls a run's jobs made to objects, memory and knowledge, and read the contents they observed. |
+| `runs.activity.delete` | Forget the calls recorded for a run; operator only. |
 | `project.get` | Admission state, current execution counts, and the latest installation check report. |
 | `project.standby`, `project.resume`, `project.selftest` | Stop admitting work, resume admitting it, start an installation check. |
 | `iam.users.get`, `iam.serviceAccounts.get` | Read one account; for a service account, with its public keys. |
@@ -341,8 +336,9 @@ private object addresses.
 
 Project resources are shared by this project's jobs, subject to their scope
 permissions. Object, knowledge and memory permissions are independent. Reads
-are enabled by default on the allowed scopes; writes require explicit scopes,
-including output for the selected producer. Explicit empty lists revoke defaults.
+are enabled by default; writes must be declared, including output for the
+selected producer. Explicit empty lists revoke defaults. A job's memory writes
+stay with its element: only people change what every element reads.
 Each project requires its own database and object storage.
 
 The build/tool cache under `/cache/{key}` uses a separate, flatter check:
@@ -378,7 +374,7 @@ the attempt in the catalog transaction. Unpublished bytes do not grant access
 to a resource.
 
 Manifest reads, final records and outcomes follow separate delivery rules.
-Only the result producer in the run’s captured definition can submit an action. Its successive accepted actions replace each other until
+Only the result producer in the run's captured definition can submit an action. Its successive accepted actions replace each other until
 completion; an outcome or final result settlement closes further changes.
 Logs accept final batches until the stream closes after container exit.
 Previously accepted batch numbers can still be acknowledged after their records
@@ -543,7 +539,7 @@ worker diagnostics, with the following limits:
 - Short values and common multiline text can mask unrelated output, including
   matches inside words.
 - Driver startup errors are masked before truncation. The server also masks
-  completion diagnostics using the attempt’s captured secrets and locally known
+  completion diagnostics using the attempt's captured secrets and locally known
   tokens. A backend that already returns a truncated or transformed secret can
   still prevent an exact match.
 - Encoded or deliberately transformed secrets are not detected automatically.
@@ -583,7 +579,7 @@ stay bound to their recorded server origin; the CLI does not follow redirects.
 
 ## Knowledge and memory content in the interface
 
-Knowledge and memory bodies, titles and references are untrusted. The interface renders
+Knowledge and memory texts, summaries and references are untrusted. The interface renders
 Markdown through React without raw HTML, scripts or automatic image requests.
 Provenance and reference links accept only absolute HTTP(S) URLs and open without
 an opener or referrer. Relative and other-scheme links remain text. The server

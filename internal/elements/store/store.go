@@ -64,6 +64,13 @@ func New(database *db.Database, prefix string) (*Store, error) {
 	}}, nil
 }
 
+// StatusCondition is the SQL condition that the element an expression names, as
+// type/id, has the status bound to it. An element without a record is open.
+func (s *Store) StatusCondition(element string) string {
+	return "coalesce((SELECT status FROM " + s.tables.elements + " WHERE type=substr(" + element + ",1,instr(" + element + ",'/')-1)" +
+		" AND id=substr(" + element + ",instr(" + element + ",'/')+1)),'open')=?"
+}
+
 // SetTriggers supplies the entries triggers each entry change evaluates.
 // Configure it before serving requests; it reads through the transaction of
 // the change, which records the calls their definitions receive.

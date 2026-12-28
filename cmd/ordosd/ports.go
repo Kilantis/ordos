@@ -271,11 +271,8 @@ func (p *healthPort) Components(ctx context.Context) []api.Component {
 		{Name: "storage", Up: p.up(ctx, "storage", p.server.store.CheckHealth)},
 		{Name: p.server.settings.Driver.Name, Up: p.up(ctx, p.server.settings.Driver.Name, p.server.runner.CheckHealth)},
 	}
-	if p.server.memoryEngine != nil {
-		components = append(components, api.Component{Name: "memories", Up: p.server.memoryEngine.Status().Ready})
-	}
-	if p.server.knowledgeEngine != nil {
-		components = append(components, api.Component{Name: "knowledge", Up: p.server.knowledgeEngine.Status().Ready})
+	if p.server.searchEngine != nil {
+		components = append(components, api.Component{Name: "search", Up: p.server.searchEngine.Status().Ready})
 	}
 	return components
 }

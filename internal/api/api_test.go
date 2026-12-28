@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/corpus"
+	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/selftest"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -250,17 +252,19 @@ func (f *testProject) Identify(_ context.Context, presented, origin string) (acc
 	return access.Caller{ID: f.callerID, Roles: f.roles, Permissions: f.permissions, Proof: f.proof, Origin: origin}, nil
 }
 
-func (f *testProject) OpenKnowledge(context.Context, access.Caller, *access.Job) (api.KnowledgeSession, error) {
-	return api.KnowledgeSession{}, errors.New("knowledge entry backend is not configured in this fixture")
+func (f *testProject) Entries(access.Caller) *corpusstore.Store { return nil }
+
+func (f *testProject) JobEntries(context.Context, access.Job) (*corpusstore.Store, corpus.JobContext, error) {
+	return nil, corpus.JobContext{}, errors.New("this fixture has no memory and no knowledge")
 }
 
-func (f *testProject) OpenMemories(context.Context, access.Caller, *access.Job) (api.MemorySession, error) {
-	return api.MemorySession{}, errors.New("memory backend is not configured in this fixture")
+func (f *testProject) MaxEntryBytes(corpus.Collection) int { return 1 << 10 }
+
+func (f *testProject) Activity(context.Context, activity.Filter) (activity.Page, error) {
+	return activity.Page{}, nil
 }
 
-func (f *testProject) CheckKnowledgeRun(context.Context, string) error { return nil }
-
-func (f *testProject) ForgetRunActivity(context.Context, string) error { return nil }
+func (f *testProject) ForgetActivity(context.Context, string) error { return nil }
 
 // newTestServer creates a server and signer using the fixture ports and fixed clock.
 func newTestServer(t *testing.T, f *testProject, configure ...func(*api.Options)) (*api.Server, *access.Signer) {

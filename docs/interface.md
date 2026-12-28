@@ -302,17 +302,17 @@ The Elements list shows open elements by default. Filter by status, type or
 identity/title, then open an element to see its tracking, active runs and
 figures. Returning to the list restores its filters and page.
 
-An element's page provides Overview, Runs, Statistics, Files, Memory and
-Knowledge tabs. Close or reopen the element without stopping its runs. Its
-title and link come from its jobs (`ordosw elements set`) or the API. Entries are
-read-only on the page: open an entry's history, or approve and refuse an entry
-awaiting a person. Jobs write entries with `ordosw entries`; people and tools
-write them through the API or `ordos entries`.
+An element's page provides Overview, Runs, Statistics, Files and Memory tabs.
+Close or reopen the element without stopping its runs. Its title and link come
+from its jobs (`ordosw elements set`) or the API. Entries are read-only on the
+page: open an entry's history, or approve and refuse an entry awaiting a
+person. Jobs write entries with `ordosw entries`; people and tools write them
+through the API or `ordos entries`.
 
 The Runs tab paginates all runs; its journey shows the runs on the current page.
 Statistics include counters in both modes and attempt durations by job name and
-state. Job names shared by several workflows are grouped together. Files,
-Memory and Knowledge are scoped to the element.
+state. Job names shared by several workflows are grouped together. Files are
+scoped to the element. Memory shows what its runs changed for it.
 
 Edit element declarations in the definitions' global YAML view, under
 `project.elements`. Entry triggers use the endpoint's YAML editor. See
@@ -388,9 +388,7 @@ replacement, rename or deletion reaches running jobs at their next read.
 Content → Objects browses project, asset, element, run and workflow objects
 by scope and prefix. The Workflow scope is a workflow's own storage, shared by
 all its runs and versions, chosen among the published workflows or by
-identifier; it needs the `workflows.objects.*` permissions, and
-`workflows.memories.*` and `workflows.knowledge.*` for its memories and
-knowledge. A key and keys beneath that prefix can coexist. Scope and identity
+identifier; it needs the `workflows.objects.*` permissions. A key and keys beneath that prefix can coexist. Scope and identity
 select the collection; permissions control listing, content and label access.
 The description label appears in the list and can be filtered and edited.
 Each object's **…** menu downloads, replaces, describes, renames or deletes it,
@@ -400,52 +398,50 @@ Input, output and asset versions accessed by jobs are available in run activity.
 Operator inspection does not grant workers additional access.
 See [object inspection](objects.md#operator-inspection).
 
-Workflow jobs expose Resource access with separate Objects, Knowledge and Memory
-controls. Default displays the effective scopes. Custom scopes replace the
-defaults, including an empty selection that denies access. The `workflow` scope
-is offered for reading and writing each resource but never granted by default:
-a job adds it with custom scopes. Its objects under `workflow/assets/` stay
-read only. The same permissions
-are visible on a job's execution page.
+Workflow jobs expose Resource access with separate Objects, Memory and Knowledge
+controls. For objects, Default displays the effective scopes. Custom scopes
+replace the defaults, including an empty selection that denies access. The
+`workflow` scope is never granted by default: a job adds it with custom scopes.
+Its objects under `workflow/assets/` stay read only. Memory is allowed or denied,
+for reading and for writing. Knowledge is granted by key prefixes, with `*` for
+every entry. The same permissions are visible on a job's execution page.
 
 ## Knowledge and memories
 
-Content → Knowledge (`/knowledge`) and Content → Memories are separate screens.
-Both filter by scope (project, element, run or workflow), language, state or indexing state; knowledge also filters
-by source. Search is submitted explicitly; text, vector
-and hybrid modes return excerpts linking to an exact revision and passage. The
-interface defaults to hybrid search; the CLI and API default to vector search.
-A text excerpt identifies an occurrence of its bytes, which can appear more than
-once in an entry.
-Search covers active entries; excluded and deleted entries have separate
-list filters. Use the `text:` search mode when vector search is unavailable.
+Content → Knowledge (`/knowledge`) and Content → Memories (`/memories`) list each
+entry's key and summary, by key or with the latest change first. One field
+searches and filters both lists: typed words search by meaning and by words, and
+filters narrow the list by key prefix, state, language, index state, time of the
+last change and, for knowledge, source. When searching by meaning is
+unavailable, the page searches the words alone and says so. A search reads
+active entries; excluded and deleted ones have a state filter.
 
-The detail page (`/knowledge/$key` for knowledge) shows current metadata,
-references, content and index status; a knowledge entry also shows the source it
-was copied from. Knowledge entries have no editor or
-synchronization action: workflows publish them from their sources. Authorized
-operators can exclude/include, delete and reindex. Deletion never blocks republishing the same identity — there is no
-separate reopen step; a later publication at the same identity just replaces
-it. The mutation journal records changes; retained versions referenced by runs
-remain available through run activity.
+Memories has two tabs:
 
-Memories support creation and editing: nothing outside ordos authored
-them, so an operator can write one directly. The editor loads one complete revision in
-bounded pages, up to 8 MiB. A conflict retains the draft. **Compare current
-revision** reads the other version; **Use revision … as edit base** changes only
-the base for the next explicit save. Larger memories remain readable by pages
-and can be edited through the CLI. Navigating away or cancelling abandons the
-local draft.
+- **Global** lists the memories every element sees.
+- **By element** lists the elements whose runs changed memory, with the number
+  of entries they changed, deleted for themselves, and left behind global
+  memory. Open one to read its version of each entry.
 
-Complete Markdown pages are rendered without active HTML or automatic image
-loads. Content split across pages and cited passages are shown as text. An old
-citation never substitutes current content: choose **Read current revision** to
-switch explicitly.
+An entry's page shows its text, summary, source, references, index state and
+history. Open a past revision to read it or compare it with the current one. An
+element's entry that is behind shows a comparison with the global one. A deleted
+entry keeps its history.
+
+People with the matching permission create and edit entries, exclude and include
+them, delete them, and index them again. When someone else saves an entry during
+an edit, the editor keeps your text, shows what it changes in theirs, and
+replaces their revision only when you save again. Leaving with unsaved changes
+asks for confirmation.
+
+Markdown is rendered without active HTML or automatic image loads.
 
 The Resources tab shows the workflow diagram above a shared activity view.
 Select the run, a step passage or a job to filter operations on the server.
-Object, knowledge and memory tabs share name and read/write filters. Recursive
-transfers are grouped; opening a group shows its paginated operations.
+All three tabs filter by name and read/write access. Objects also filter by
+scope, memory and knowledge by outcome.
+Recursive transfers are grouped; opening a group shows its paginated operations.
+Writes the job's access did not retain and calls it was refused are marked.
 
 Opening an operation displays its retained content and metadata. **Version history
 in this run** lists the versions observed or produced across the run's jobs;
@@ -457,10 +453,7 @@ Reads indicate server access, not proof that the worker consumed the entire
 response. Operator inspection adds no worker activity. Listing the activity and
 reading the content and metadata it observed require `runs.activity.get`.
 
-An element links to its own knowledge entries and to the resource activity of each run
-in its paged history.
-
 **Configuration → Search index** (`/administration?section=search-index`) shows
-index state, counts, model, disk estimates and reindex progress for each index.
-It also edits languages and, separately for knowledge and memories, indexing
-concurrency and limits. Available actions follow the permissions returned by the server.
+state of the index of memory and knowledge: counts, model, size and rebuild
+progress. It also edits languages, the size limits of memories and knowledge
+entries, and indexing concurrency. Available actions follow the permissions returned by the server.

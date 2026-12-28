@@ -14,7 +14,7 @@ clone() {
 load_intent() {
     board.py intent "$INTENT" >/work/context/intent.json || return 1
     board.py comments "$INTENT" >/work/context/comments.json || return 1
-    memory.sh list >/work/context/memories.txt || true
+    memory.sh list >/work/context/memories.txt
 }
 
 # say FILE: comment FILE on the intent, as the current workflow.
@@ -145,14 +145,14 @@ know_guide() {
 }
 
 # know_docs: publish the repository's docs/*.md (in /work/src), if any, as
-# knowledge entries doc-NAME.
+# knowledge entries docs/NAME.
 know_docs() {
     sha=$(git -C /work/src rev-parse HEAD)
     for file in /work/src/docs/*.md; do
         [ -e "$file" ] || continue
         name=$(basename "$file" .md)
         title=$(sed -n 's/^# //p' "$file" | head -n 1)
-        memory.sh know "doc-$name" "${title:-$name}" gitea "$REPOSITORY/docs/$name.md" \
+        memory.sh know "docs/$name" "${title:-$name}" gitea "$REPOSITORY/docs/$name.md" \
             "$FORGE_URL/$FORGE_OWNER/$REPOSITORY/src/commit/$sha/docs/$name.md" "$file" || return 1
     done
 }
@@ -167,7 +167,7 @@ know_intent() {
         "# \(.id): \(.title)\n\n\(.want // "")\n\n" +
         ([.document[]? | "## \(.title)\n\n" + (.body // "") + ((.items // []) | map("\n- " + .) | join(""))] | join("\n\n")) +
         "\n\nDelivered by \($pr). Intent: \($url)\n"' /work/context/known.json >/work/result/knowledge.md
-    memory.sh know "intent-$(printf %s "$id" | tr A-Z a-z)" "$id: $(jq -r .title /work/context/known.json)" ordos-board "$id" \
+    memory.sh know "intents/$(printf %s "$id" | tr A-Z a-z)" "$id: $(jq -r .title /work/context/known.json)" ordos-board "$id" \
         "$(board.py url "$id")" /work/result/knowledge.md
 }
 

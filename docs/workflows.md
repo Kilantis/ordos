@@ -69,8 +69,7 @@ bytes and IDs to 40. Manual requests and `ordosw output action --element/--id`
 must supply slugs. Element identifiers extracted from trigger requests are
 normalized to slugs; a trigger whose normalized type or ID is empty or too long
 starts no run. A stored run whose element does not follow this rule remains
-readable, its successors keep that element unless an action selects another,
-and knowledge, memory and object scopes still accept it.
+readable and its successors keep that element unless an action selects another.
 
 Events retain their name, arrival time, data and provenance. Jobs calling
 `ordosw input manifest` receive the event list and attached-file references.
@@ -418,7 +417,7 @@ the stop keeps its own recorded outcome. A run ending already recorded before
 the stop takes precedence. Stopping an inactive step has no effect.
 
 The stop request and its grace survive a server restart; failed shutdown is
-retried before releasing the run’s capacity.
+retried before releasing the run's capacity.
 
 The runtime enforces grace in whole seconds, with a minimum of one second.
 Forced termination can lose buffered reports; failed cleanup can leave a

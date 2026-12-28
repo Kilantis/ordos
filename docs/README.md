@@ -47,7 +47,7 @@ or YAML files.
 | [Workflow behavior](workflows.md) | Elements, steps, transitions, queues, retries, and pauses |
 | [Operations](operations.md) | CLI, editing definitions, and troubleshooting |
 | [Writing agent instructions](agent-instructions.md) | What goes in AGENTS.md, prompts, skills and memory, and tuning them |
-| [Knowledge and memory](knowledge-and-memory.md) | Scopes, memory practice, publishing knowledge |
+| [Knowledge and memory](knowledge-and-memory.md) | Global memory, what an element changes, publishing knowledge |
 | [Proof of work](proof.md) | Recording what a change actually did, with ordos-board's proof format |
 | [API](api.md) | Permission rule, route catalog, write semantics, errors, and pagination |
 | [Usage and statistics](reporting.md) | Model prices, historical costs, run statistics and element queries |

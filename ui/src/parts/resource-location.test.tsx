@@ -44,10 +44,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   access.denied = [];
 });
-function page(
-  value: ObjectLocation,
-  resource: "objects" | "memories" = "objects",
-) {
+function page(value: ObjectLocation, allowAll = false) {
   const onChange = vi.fn();
   render(
     <QueryClientProvider
@@ -55,7 +52,7 @@ function page(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ResourceLocation resource={resource} value={value} onChange={onChange} />
+      <ResourceLocation allowAll={allowAll} value={value} onChange={onChange} />
     </QueryClientProvider>,
   );
   return onChange;
@@ -109,7 +106,7 @@ test("owner picker follows element cursors and preserves direct identities absen
 test("cross-scope browsing clears the selected identity", () => {
   const change = page(
     { scope: "element", elementType: "issue", elementId: "123" },
-    "memories",
+    true,
   );
   fireEvent.click(screen.getByRole("combobox", { name: "Scope" }));
   fireEvent.click(screen.getByRole("option", { name: "All scopes" }));

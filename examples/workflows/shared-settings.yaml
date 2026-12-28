@@ -8,7 +8,7 @@ workflow:
   access:
     read:
       knowledge: []
-      memory: []
+      memory: false
 
 steps:
 - name: first

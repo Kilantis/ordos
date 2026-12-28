@@ -4,15 +4,16 @@ package corpus_test
 
 import (
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/corpus/embedding"
+	"code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
-	"code.kilantis.com/ordos/internal/memories"
-	"code.kilantis.com/ordos/internal/memories/store"
 )
 
 // The bundled model must rank by meaning: the query shares no word with the
@@ -25,17 +26,17 @@ func TestBundledModelSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	name, schema, err := store.Schema("test_")
-	if err != nil {
-		t.Fatal(err)
+	for _, schema := range []func() (string, fs.FS, error){activity.Schema, store.Schema} {
+		name, files, err := schema()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.Migrate(ctx, name, files); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := database.Migrate(ctx, name, schema); err != nil {
-		t.Fatal(err)
-	}
-	records, err := store.New(database, "test_", corpus.DefaultLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
+	limits := store.Limits{EntryBytes: map[corpus.Collection]int{corpus.Memory: 1 << 16}, Language: "fr"}
+	records := store.New(store.Options{Database: database, Activity: activity.New(database), Limits: func() store.Limits { return limits }})
 	manifest, err := embedding.BundledManifest()
 	if err != nil {
 		t.Fatal(err)
@@ -57,22 +58,23 @@ func TestBundledModelSearch(t *testing.T) {
 	}
 	t.Cleanup(func() { engine.Close() })
 
+	memory := store.View{Collection: corpus.Memory}
 	texts := map[string]string{
 		"firewall": "# Réseau\nLe pare-feu contrôle les connexions entrantes et sortantes. é 中文",
 		"cooking":  "# Cuisine\nLaisser reposer la pâte une heure avant de l'étaler.",
 	}
 	for key, text := range texts {
-		publication := memories.Publication{Metadata: memories.Metadata{MediaType: "text/markdown", Language: "fr"}, Text: text}
-		if _, err := records.Create(ctx, memories.Identity{Scope: corpus.Scope{Kind: corpus.ProjectScope}, Key: key}, publication, "test"); err != nil {
+		document := corpus.Document{Metadata: corpus.Metadata{Summary: "Notes"}, Text: text}
+		if _, err := records.Put(ctx, memory, key, document, store.PutOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	service := memories.NewService(records, memories.Access{Operator: &memories.OperatorRights{Read: true, List: true}}, engine)
+	records.UseEngine(engine)
 	deadline := time.Now().Add(30 * time.Second)
-	var response memories.SearchResponse
+	var response store.SearchResult
 	for {
-		response, err = service.Search(ctx, memories.SearchQuery{Text: "network security", Mode: memories.VectorSearch, Limit: 5})
-		if err == nil && len(response.Results) == len(texts) || time.Now().After(deadline) {
+		response, err = records.Search(ctx, store.SearchQuery{Views: []store.View{memory}, Text: "network security", Mode: store.Vector, Limit: 5})
+		if err == nil && len(response.Matches) == len(texts) || time.Now().After(deadline) {
 			break
 		}
 		if err != nil && !errors.Is(err, corpus.ErrIndexUnavailable) {
@@ -80,10 +82,10 @@ func TestBundledModelSearch(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if err != nil || len(response.Results) != 2 || response.Results[0].Key != "firewall" || response.Results[0].Score <= response.Results[1].Score {
+	if err != nil || len(response.Matches) != 2 || response.Matches[0].Key != "firewall" || response.Matches[0].Score <= response.Matches[1].Score {
 		t.Fatalf("results: %+v %v", response, err)
 	}
-	for _, match := range response.Results {
+	for _, match := range response.Matches {
 		for _, excerpt := range match.Excerpts {
 			if texts[match.Key][excerpt.Start:excerpt.End] != excerpt.Text {
 				t.Fatalf("excerpt offsets differ from the original content: %+v", excerpt)

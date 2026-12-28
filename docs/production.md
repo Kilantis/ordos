@@ -85,7 +85,7 @@ and [local embedding files](configuration.md#local-embedding-files).
 
 - `GET /api/v1/health` is public. It answers HTTP 200 with `up` and one entry
   per component; check `up`, not the status code. `up` is also false while
-  knowledge or memory search is loading or rebuilding.
+  the search index is loading or rebuilding.
 - `ordos project selftest` checks container execution, resource transfers and
   logs. Run it after installation and upgrades. See
   [check the installation](operations.md#check-the-installation).

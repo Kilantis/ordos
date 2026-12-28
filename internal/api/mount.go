@@ -15,11 +15,8 @@ func (s *Server) mountUserAPI() {
 	group := huma.NewGroup(s.api, userRoutes)
 	group.UseMiddleware(operatorGuard(s.opts))
 	group.UseSimpleModifier(s.operatorSecurity)
-	s.mountKnowledge(group, false)
-	s.mountMemories(group, false)
+	s.mountEntries(group)
 	s.mountObjects(group, false)
-	// runs.activity.* spans objects, knowledge entries and memories, so it is mounted
-	// beside both rather than inside either.
 	s.mountRunsActivity(group)
 	s.mountSettings(group)
 	s.mountWorkflowDefinitions(group)
@@ -232,8 +229,7 @@ func (s *Server) mountWorkerAPI() {
 		op.Security = []map[string][]string{{"jobToken": {}}}
 	})
 
-	s.mountKnowledge(group, true)
-	s.mountMemories(group, true)
+	s.mountContext(group)
 	s.mountObjects(group, true)
 	s.mountCache(group)
 	s.mountWorkerSecrets(group)
@@ -245,7 +241,7 @@ func (s *Server) mountWorkerAPI() {
 	}
 	huma.Register(group, huma.Operation{
 		OperationID: "read-job-context", Summary: "Read the captured job context",
-		Description: "Return the run identity, languages captured at run creation and knowledge entry grants. This response grants no knowledge entry access.",
+		Description: "Return the run, its element and workflow, the languages captured when it was created and what the job may use.",
 		Method:      http.MethodGet, Path: "/{jobRun}/context", Errors: refusals,
 	}, s.readJobContext)
 

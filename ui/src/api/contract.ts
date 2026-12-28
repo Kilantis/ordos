@@ -35,14 +35,9 @@ export interface ActiveRun {
   workflow: string;
 }
 
-export interface ActivityKnowledgeOutputBody {
-  content: string;
-  entry: KnowledgeEntry;
-}
-
-export interface ActivityMemoryOutputBody {
-  content: string;
-  memory: Memory;
+export interface ActivityVersion {
+  item: string;
+  revision: number;
 }
 
 export interface ApproveDeviceInputBody {
@@ -282,6 +277,55 @@ export interface ConfigurationSyncResult {
    * preview.
    */
   revision: string;
+}
+
+export interface Context {
+  elementId: string;
+  elementType: string;
+  /** Global memories the element deleted for itself. */
+  hidden: number;
+  /** Memories the element created or changed. */
+  memories: number;
+  /** Entries whose global memory has changed since the element's. */
+  stale: number;
+  updatedAt: string;
+}
+
+export interface ContextEntryChange {
+  entry?: TextEntry;
+  /**
+   * unretained means the job's access does not grant this write: it is only recorded in the run's
+   * activity.
+   */
+  outcome: "retained" | "unretained";
+}
+
+export interface ContextEntryPage {
+  items: TextEntry[];
+  nextPageToken?: string;
+}
+
+export interface ContextPage {
+  items: Context[];
+  nextPageToken?: string;
+}
+
+export interface ContextSearch {
+  elementState?: "open" | "closed";
+  elementType?: string;
+  languages?: string[];
+  limit?: number;
+  /** Omission uses hybrid, or text while the index has no embeddings. */
+  mode?: "text" | "vector" | "hybrid";
+  /** Beginning of the keys to select. */
+  prefix?: string;
+  query: string;
+  /** Names of the sources knowledge entries copy. */
+  sources?: string[];
+  /** Select entries changed after this time. */
+  updatedAfter?: string;
+  /** Select entries changed before this time. */
+  updatedBefore?: string;
 }
 
 export interface Counter {
@@ -930,7 +974,6 @@ export interface EventSource {
 
 export interface Excerpt {
   end: number;
-  passage: string;
   section: string;
   start: number;
   text: string;
@@ -1140,10 +1183,10 @@ export interface Job {
 
 export interface JobContext {
   access: Access;
-  element: Scope;
+  element: string;
   languages: Languages;
   runId: string;
-  workflow: Scope;
+  workflow: string;
 }
 
 export interface JobList {
@@ -1154,6 +1197,24 @@ export interface JobList {
   jobs: Attempt[];
   /** Continuation cursor, bound to this run and omitted on the final page. */
   next?: string;
+}
+
+export interface JobSearchInputBody {
+  /** What to search. Omission searches everything the job may read. */
+  in?: ("memory" | "knowledge")[];
+  languages?: string[];
+  limit?: number;
+  /** Omission uses hybrid, or text while the index has no embeddings. */
+  mode?: "text" | "vector" | "hybrid";
+  /** Beginning of the keys to select. */
+  prefix?: string;
+  query: string;
+  /** Names of the sources knowledge entries copy. */
+  sources?: string[];
+  /** Select entries changed after this time. */
+  updatedAfter?: string;
+  /** Select entries changed before this time. */
+  updatedBefore?: string;
 }
 
 export interface JobSecretOutputBody {
@@ -1175,175 +1236,6 @@ export interface JwksOutputBody {
    * fields for that key type.
    */
   keys: unknown[];
-}
-
-export interface KnowledgeContentPage {
-  content: string;
-  id: string;
-  nextOffset?: number;
-  offset: number;
-  revision: number;
-  totalBytes: number;
-}
-
-export interface KnowledgeEntry {
-  createdAt: string;
-  id: string;
-  key: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  revision: number;
-  scope: Scope;
-  source: KnowledgeSource;
-  state: string;
-  title?: string;
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export interface KnowledgeEnvelope {
-  content: KnowledgeContentPage;
-  createdAt: string;
-  id: string;
-  key: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  revision: number;
-  scope: Scope;
-  source: KnowledgeSource;
-  state: string;
-  title?: string;
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export interface KnowledgeListItem {
-  createdAt: string;
-  id: string;
-  index: IndexStatus;
-  key: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  revision: number;
-  scope: Scope;
-  source: KnowledgeSource;
-  state: string;
-  title?: string;
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export interface KnowledgeLookupRequest {
-  id: string;
-}
-
-export interface KnowledgeMatch {
-  excerpts: Excerpt[];
-  id: string;
-  key: string;
-  revision: number;
-  scope: Scope;
-  score: number;
-  source: KnowledgeSource;
-  title: string;
-}
-
-export interface KnowledgeMetadata {
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  source: KnowledgeSource;
-  title?: string;
-}
-
-export interface KnowledgeMutation {
-  action: string;
-  actor: string;
-  at: string;
-  entry: string;
-  key: string;
-  revision: number;
-  scope: Scope;
-}
-
-export interface KnowledgePageListItem {
-  items: KnowledgeListItem[];
-  next: string;
-}
-
-export interface KnowledgePageMutation {
-  items: KnowledgeMutation[];
-  next: string;
-}
-
-export interface KnowledgePublication {
-  content: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  source: KnowledgeSource;
-  title?: string;
-}
-
-export interface KnowledgeReindexRequest {
-  id?: string;
-}
-
-export interface KnowledgeReindexResponse {
-  request: string;
-}
-
-export interface KnowledgeRevision {
-  entry: string;
-  revision: number;
-  text: string;
-  title: string;
-}
-
-export interface KnowledgeSearchRequest {
-  keys?: string[];
-  languages?: string[];
-  limit?: number;
-  mode?: "text" | "vector" | "hybrid";
-  query: string;
-  scopes?: Scope[];
-  sources?: string[];
-}
-
-export interface KnowledgeSearchResponse {
-  indexingPending: number;
-  partial: boolean;
-  results: KnowledgeMatch[];
-}
-
-export interface KnowledgeSource {
-  id: string;
-  name: string;
-  url?: string;
-  version?: string;
-}
-
-export interface KnowledgeStatResponse {
-  etag: string;
-  id: string;
-  key: string;
-  revision: number;
-  scope: Scope;
-  state: string;
-}
-
-export interface KnowledgeWriteResponse {
-  changed: boolean;
-  etag: string;
-  id: string;
-  index?: IndexStatus;
-  key: string;
-  revision: number;
-  scope: Scope;
-  state: string;
 }
 
 export interface Languages {
@@ -1410,161 +1302,6 @@ export interface Login {
 export interface LoginInputBody {
   id: string;
   password: string;
-}
-
-export interface Memory {
-  createdAt: string;
-  id: string;
-  key: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  revision: number;
-  scope: Scope;
-  state: string;
-  title?: string;
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export interface MemoryContentPage {
-  content: string;
-  id: string;
-  nextOffset?: number;
-  offset: number;
-  revision: number;
-  totalBytes: number;
-}
-
-export interface MemoryEnvelope {
-  content: MemoryContentPage;
-  createdAt: string;
-  id: string;
-  key: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  revision: number;
-  scope: Scope;
-  state: string;
-  title?: string;
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export interface MemoryListItem {
-  createdAt: string;
-  id: string;
-  index: IndexStatus;
-  key: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  revision: number;
-  scope: Scope;
-  state: string;
-  title?: string;
-  updatedAt: string;
-  updatedBy: string;
-}
-
-export interface MemoryLookupRequest {
-  id: string;
-}
-
-export interface MemoryMatch {
-  excerpts: Excerpt[];
-  id: string;
-  key: string;
-  revision: number;
-  scope: Scope;
-  score: number;
-  title: string;
-}
-
-export interface MemoryMetadata {
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  title?: string;
-}
-
-export interface MemoryMutation {
-  action: string;
-  actor: string;
-  at: string;
-  key: string;
-  memory: string;
-  revision: number;
-  scope: Scope;
-}
-
-export interface MemoryPageListItem {
-  items: MemoryListItem[];
-  next: string;
-}
-
-export interface MemoryPageMutation {
-  items: MemoryMutation[];
-  next: string;
-}
-
-export interface MemoryPublication {
-  content: string;
-  language?: string;
-  mediaType: string;
-  refs?: Reference[];
-  title?: string;
-}
-
-export interface MemoryReindexRequest {
-  id?: string;
-}
-
-export interface MemoryReindexResponse {
-  request: string;
-}
-
-export interface MemoryRevision {
-  memory: string;
-  revision: number;
-  text: string;
-  title: string;
-}
-
-export interface MemorySearchRequest {
-  keys?: string[];
-  languages?: string[];
-  limit?: number;
-  mode?: "text" | "vector" | "hybrid";
-  query: string;
-  scopes?: Scope[];
-}
-
-export interface MemorySearchResponse {
-  indexingPending: number;
-  partial: boolean;
-  results: MemoryMatch[];
-}
-
-export interface MemoryStatResponse {
-  etag: string;
-  id: string;
-  key: string;
-  revision: number;
-  scope: Scope;
-  state: string;
-}
-
-export interface MemoryWriteResponse {
-  changed: boolean;
-  etag: string;
-  id: string;
-  index?: IndexStatus;
-  key: string;
-  revision: number;
-  scope: Scope;
-  state: string;
 }
 
 export interface MergeConflict {
@@ -1674,16 +1411,15 @@ export interface Patch {
   cacheMaxMiB?: number;
   cleanupTimeout?: string;
   compute?: ComputePatch;
-  knowledgeIndexConcurrency?: number;
-  knowledgeLimits?: TextLimitsPatch;
+  indexConcurrency?: number;
+  knowledgeEntryKiB?: number;
   languages?: LanguagesPatch;
   limits?: LimitsPatch;
   logFlushInterval?: string;
   logMaxRunMiB?: number;
   maxConcurrentJobs?: number;
   maxRetryDelay?: string;
-  memoryIndexConcurrency?: number;
-  memoryLimits?: TextLimitsPatch;
+  memoryEntryKiB?: number;
   objectMetadataKiB?: number;
   priorityInterval?: string;
   selftestImage?: string;
@@ -1764,8 +1500,10 @@ export interface ReadAccess {
   cache?: boolean;
   /** Read the entries of the run's element. */
   entries?: boolean;
+  /** Prefixes of the knowledge keys to read, or * for all of them. Omission grants all. */
   knowledge?: string[];
-  memory?: string[];
+  /** Read memory: the global entries with the changes of the run's element. Omission grants it. */
+  memory?: boolean;
   objects?: string[];
   secrets?: string[];
   variables?: string[];
@@ -1784,12 +1522,6 @@ export interface Record {
   type: string;
 }
 
-export interface Reference {
-  id?: string;
-  type?: string;
-  url?: string;
-}
-
 export interface RefreshCLIInputBody {
   refreshToken: string;
 }
@@ -1798,6 +1530,11 @@ export interface RegistryMetadata {
   host: string;
   updatedAt: string;
   username: string;
+}
+
+export interface ReindexResponse {
+  /** Read the index with this request to follow it. */
+  request: string;
 }
 
 export interface RenewJobTokenInputBody {
@@ -1916,15 +1653,19 @@ export interface Run {
 }
 
 export interface RunActivityEntry {
-  beforeRevision?: number;
-  entry: string;
-  revision: number;
-  scope: Scope;
+  /** The revision a change replaced. */
+  before?: ActivityVersion;
+  /** The element whose layer the call addressed, as type/id. */
+  element?: string;
+  /** The words of a search. */
+  query?: string;
+  /** The revision the call read, found or wrote. */
+  version?: ActivityVersion;
 }
 
 export interface RunActivityItem {
   at: string;
-  /** Present when resource is knowledge or memories. */
+  /** Present when resource is memory or knowledge. */
   entry?: RunActivityEntry;
   groupCount?: number;
   groupId?: string;
@@ -1936,8 +1677,9 @@ export interface RunActivityItem {
   /** Present when resource is objects. */
   objects?: RunActivityObject;
   operation: string;
-  /** The store this operation belongs to. id is unique only within it. */
-  resource: "objects" | "knowledge" | "memories";
+  outcome: "retained" | "unretained" | "refused";
+  /** The resource this operation addressed. Object IDs and entry IDs are numbered apart. */
+  resource: "objects" | "memory" | "knowledge";
 }
 
 export interface RunActivityObject {
@@ -2040,12 +1782,6 @@ export interface RunWorkflowStep {
   name: string;
   /** Step-entry identifier for this visit. Numeric differences between entries have no meaning. */
   stepEntry: number;
-}
-
-export interface Scope {
-  id?: string;
-  kind: "project" | "element" | "run" | "workflow";
-  type?: string;
 }
 
 export interface SearchPage {
@@ -2154,8 +1890,10 @@ export interface Settings {
    * declare.
    */
   compute: ComputePolicy;
-  knowledgeIndexConcurrency: number;
-  knowledgeLimits: TextLimits;
+  /** Entries the search index embeds at once. */
+  indexConcurrency: number;
+  /** Maximum size of a knowledge entry's content, in KiB. */
+  knowledgeEntryKiB: number;
   languages: Languages;
   limits: Limits;
   /** Interval between buffered log deliveries during a command; strictly positive. */
@@ -2163,8 +1901,8 @@ export interface Settings {
   logMaxRunMiB: number;
   maxConcurrentJobs: number;
   maxRetryDelay: string;
-  memoryIndexConcurrency: number;
-  memoryLimits: TextLimits;
+  /** Maximum size of a memory's content, in KiB. */
+  memoryEntryKiB: number;
   /** Maximum combined size of object label names and values, in KiB. */
   objectMetadataKiB: number;
   priorityInterval: string;
@@ -2285,35 +2023,191 @@ export interface Subject {
   value: string;
 }
 
-export interface TextLimits {
-  contentKiB: number;
-  /** Maximum UTF-8 content bytes per page, in KiB, before JSON escaping. */
-  contentPageKiB: number;
-  listItems: number;
-  queryChars: number;
-  references: number;
-  requestKiB: number;
-  searchResponseKiB: number;
-  searchResults: number;
-  snippetBytes: number;
-  sourceNameChars: number;
-  sourceValueChars: number;
-  titleChars: number;
+export interface TextEntry {
+  base?: number;
+  collection: string;
+  createdAt: string;
+  element?: string;
+  etag: string;
+  id: string;
+  key: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  revision: number;
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  stale?: boolean;
+  state: string;
+  summary: string;
+  updatedAt: string;
+  updatedBy: string;
 }
 
-export interface TextLimitsPatch {
-  contentKiB?: number;
-  contentPageKiB?: number;
-  listItems?: number;
-  queryChars?: number;
-  references?: number;
-  requestKiB?: number;
-  searchResponseKiB?: number;
-  searchResults?: number;
-  snippetBytes?: number;
-  sourceNameChars?: number;
-  sourceValueChars?: number;
-  titleChars?: number;
+export interface TextEntryContent {
+  base?: number;
+  collection: string;
+  content: string;
+  createdAt: string;
+  element?: string;
+  etag: string;
+  id: string;
+  key: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  revision: number;
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  stale?: boolean;
+  state: string;
+  summary: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface TextEntryDetail {
+  base?: number;
+  collection: string;
+  content: string;
+  createdAt: string;
+  element?: string;
+  etag: string;
+  id: string;
+  index: IndexStatus;
+  key: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  revision: number;
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  stale?: boolean;
+  state: string;
+  summary: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface TextEntryDocument {
+  content: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  summary: string;
+}
+
+export interface TextEntryItem {
+  base?: number;
+  collection: string;
+  createdAt: string;
+  element?: string;
+  etag: string;
+  id: string;
+  index: IndexStatus;
+  key: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  revision: number;
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  stale?: boolean;
+  state: string;
+  summary: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface TextEntryPage {
+  items: TextEntryItem[];
+  nextPageToken?: string;
+}
+
+export interface TextEntryReference {
+  id?: string;
+  type?: string;
+  url?: string;
+}
+
+export interface TextEntryRevision {
+  action: string;
+  actor: string;
+  at: string;
+  available: boolean;
+  revision: number;
+}
+
+export interface TextEntryRevisionPage {
+  items: TextEntryRevision[];
+  nextPageToken?: string;
+}
+
+export interface TextEntrySource {
+  id: string;
+  name: string;
+  url?: string;
+  version?: string;
+}
+
+export interface TextSearch {
+  languages?: string[];
+  limit?: number;
+  /** Omission uses hybrid, or text while the index has no embeddings. */
+  mode?: "text" | "vector" | "hybrid";
+  /** Beginning of the keys to select. */
+  prefix?: string;
+  query: string;
+  /** Names of the sources knowledge entries copy. */
+  sources?: string[];
+  /** Select entries changed after this time. */
+  updatedAfter?: string;
+  /** Select entries changed before this time. */
+  updatedBefore?: string;
+}
+
+export interface TextSearchMatch {
+  base?: number;
+  collection: string;
+  createdAt: string;
+  element?: string;
+  etag: string;
+  excerpts: Excerpt[];
+  id: string;
+  key: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  revision: number;
+  score: number;
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  stale?: boolean;
+  state: string;
+  summary: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface TextSearchResult {
+  indexingPending: number;
+  items: TextSearchMatch[];
+  /** The ranking used. */
+  mode: "text" | "vector" | "hybrid";
 }
 
 export interface TokenUsage {
@@ -2799,8 +2693,10 @@ export interface WriteAccess {
   element?: boolean;
   /** Write and delete the entries of the run's element. */
   entries?: boolean;
+  /** Prefixes of the knowledge keys to change, or * for all of them. */
   knowledge?: string[];
-  memory?: string[];
+  /** Change memory for the run's element. Global memory stays as it is. */
+  memory?: boolean;
   objects?: string[];
 }
 
@@ -2811,8 +2707,6 @@ export interface WriteAccess {
 export const operationPermissions = {
   "approve-cli-authorization": null,
   "approve-element-entry": "elements.entries.approve",
-  "audit-knowledge": "audits.knowledge.get",
-  "audit-memories": "audits.memories.get",
   "change-own-password": null,
   "close-element": "elements.close",
   "create-cli-authorization": null,
@@ -2823,24 +2717,21 @@ export const operationPermissions = {
   "create-user": "iam.users.create",
   "current-identity": null,
   "delete-assets-objects": "assets.objects.delete",
+  "delete-context-memories": "contexts.delete",
   "delete-definitions-draft": "definitions.drafts.delete",
   "delete-draft-assets": "definitions.drafts.update",
   "delete-element-entry": "elements.entries.delete",
-  "delete-elements-knowledge": "elements.knowledge.delete",
-  "delete-elements-memories": "elements.memories.delete",
   "delete-elements-objects": "elements.objects.delete",
   "delete-federation": "federations.delete",
+  "delete-knowledge": "knowledge.delete",
+  "delete-memories": "memories.delete",
   "delete-model": "models.delete",
   "delete-principal-bindings": "iam.bindings.update",
-  "delete-project-knowledge": "project.knowledge.delete",
-  "delete-project-memories": "project.memories.delete",
   "delete-project-objects": "project.objects.delete",
   "delete-registry": "registries.delete",
   "delete-role": "iam.roles.delete",
   "delete-role-bindings": "iam.bindings.update",
   "delete-run-activity": "runs.activity.delete",
-  "delete-runs-knowledge": "runs.knowledge.delete",
-  "delete-runs-memories": "runs.memories.delete",
   "delete-runs-objects": "runs.objects.delete",
   "delete-secret": "secrets.delete",
   "delete-service": "iam.serviceAccounts.delete",
@@ -2848,20 +2739,13 @@ export const operationPermissions = {
   "delete-signing-key": "signingKeys.delete",
   "delete-user": "iam.users.delete",
   "delete-variable": "variables.delete",
-  "delete-workflows-knowledge": "workflows.knowledge.delete",
-  "delete-workflows-memories": "workflows.memories.delete",
   "delete-workflows-objects": "workflows.objects.delete",
   "delete-workload-key": "workloadKeys.delete",
   "exchange-cli-authorization": null,
   "exchange-service-assertion": null,
-  "exclude-elements-knowledge": "elements.knowledge.exclude",
-  "exclude-elements-memories": "elements.memories.exclude",
-  "exclude-project-knowledge": "project.knowledge.exclude",
-  "exclude-project-memories": "project.memories.exclude",
-  "exclude-runs-knowledge": "runs.knowledge.exclude",
-  "exclude-runs-memories": "runs.memories.exclude",
-  "exclude-workflows-knowledge": "workflows.knowledge.exclude",
-  "exclude-workflows-memories": "workflows.memories.exclude",
+  "exclude-context-memories": "contexts.update",
+  "exclude-knowledge": "knowledge.update",
+  "exclude-memories": "memories.update",
   "export-configuration": null,
   "export-definitions-draft": "definitions.drafts.get",
   "export-definitions-version": "definitions.versions.get",
@@ -2872,78 +2756,50 @@ export const operationPermissions = {
   "get-user": "iam.users.get",
   "head-assets-objects": "assets.objects.get",
   "head-draft-assets": "definitions.drafts.get",
-  "head-elements-knowledge": "elements.knowledge.get",
-  "head-elements-memories": "elements.memories.get",
   "head-elements-objects": "elements.objects.get",
-  "head-project-knowledge": "project.knowledge.get",
-  "head-project-memories": "project.memories.get",
   "head-project-objects": "project.objects.get",
-  "head-runs-knowledge": "runs.knowledge.get",
-  "head-runs-memories": "runs.memories.get",
   "head-runs-objects": "runs.objects.get",
   "head-version-assets": "definitions.versions.get",
-  "head-workflows-knowledge": "workflows.knowledge.get",
-  "head-workflows-memories": "workflows.memories.get",
   "head-workflows-objects": "workflows.objects.get",
   "import-definitions-archive": "definitions.drafts.update",
-  "include-elements-knowledge": "elements.knowledge.include",
-  "include-elements-memories": "elements.memories.include",
-  "include-project-knowledge": "project.knowledge.include",
-  "include-project-memories": "project.memories.include",
-  "include-runs-knowledge": "runs.knowledge.include",
-  "include-runs-memories": "runs.memories.include",
-  "include-workflows-knowledge": "workflows.knowledge.include",
-  "include-workflows-memories": "workflows.memories.include",
+  "include-context-memories": "contexts.update",
+  "include-knowledge": "knowledge.update",
+  "include-memories": "memories.update",
   "issue-identity-token": null,
   "job-close-element": null,
   "job-delete-entry": null,
   "job-delete-knowledge": null,
-  "job-delete-memories": null,
+  "job-delete-memory": null,
   "job-delete-objects": null,
   "job-head-input-content": null,
-  "job-head-knowledge": null,
-  "job-head-memories": null,
   "job-head-objects": null,
-  "job-knowledge-lookup": null,
-  "job-knowledge-search": null,
   "job-list-elements": null,
   "job-list-entries": null,
   "job-list-knowledge": null,
-  "job-list-memories": null,
+  "job-list-memory": null,
   "job-list-objects": null,
-  "job-memories-lookup": null,
-  "job-memories-search": null,
   "job-open-element": null,
   "job-put-entry": null,
   "job-read-cache": null,
   "job-read-input": null,
   "job-read-input-content": null,
   "job-read-knowledge": null,
-  "job-read-knowledge-index": null,
-  "job-read-knowledge-passage": null,
-  "job-read-memories": null,
-  "job-read-memories-index": null,
-  "job-read-memories-passage": null,
+  "job-read-memory": null,
   "job-read-objects": null,
   "job-read-objects-metadata": null,
   "job-rename-objects": null,
   "job-replace-objects-metadata": null,
+  "job-search": null,
   "job-update-element": null,
-  "job-update-knowledge": null,
-  "job-update-memories": null,
   "job-update-objects-metadata": null,
   "job-write-cache": null,
   "job-write-knowledge": null,
-  "job-write-memories": null,
+  "job-write-memory": null,
   "job-write-objects": null,
   "job-write-output-content": null,
-  "knowledge-get": "knowledge.get",
-  "knowledge-index-status": "indexes.knowledge.get",
-  "knowledge-lookup": "knowledge.lookup",
-  "knowledge-reindex": "knowledge.reindex",
-  "knowledge-revisions-get": "knowledge.revisions.get",
-  "knowledge-search": "knowledge.search",
   "list-assets-objects": "assets.objects.list",
+  "list-context-memories": "contexts.list",
+  "list-contexts": "contexts.list",
   "list-definitions-draft-presence": "definitions.drafts.get",
   "list-definitions-drafts": "definitions.drafts.list",
   "list-definitions-triggers": "definitions.get",
@@ -2954,25 +2810,24 @@ export const operationPermissions = {
   "list-element-entry-history": "elements.entries.list",
   "list-element-runs": "runs.list",
   "list-element-statuses": "elements.get",
-  "list-elements-knowledge": "elements.knowledge.list",
-  "list-elements-memories": "elements.memories.list",
   "list-elements-objects": "elements.objects.list",
   "list-federations": "federations.list",
   "list-iam-bindings": "iam.bindings.list",
+  "list-knowledge": "knowledge.list",
+  "list-memories": "memories.list",
   "list-models": "models.list",
   "list-own-sessions": null,
   "list-permissions": null,
-  "list-project-knowledge": "project.knowledge.list",
-  "list-project-memories": "project.memories.list",
   "list-project-objects": "project.objects.list",
   "list-registries": "registries.list",
+  "list-revisions-context-memories": "contexts.get",
+  "list-revisions-knowledge": "knowledge.get",
+  "list-revisions-memories": "memories.get",
   "list-roles": "iam.roles.list",
   "list-run-activity": "runs.activity.get",
   "list-run-job-usage": "runs.get",
   "list-run-jobs": "runs.get",
   "list-runs": "runs.list",
-  "list-runs-knowledge": "runs.knowledge.list",
-  "list-runs-memories": "runs.memories.list",
   "list-runs-objects": "runs.objects.list",
   "list-secret-audit": "audits.secrets.get",
   "list-secrets": "secrets.list",
@@ -2985,18 +2840,10 @@ export const operationPermissions = {
   "list-users": "iam.users.list",
   "list-variables": "variables.list",
   "list-version-assets": "definitions.versions.get",
-  "list-workflows-knowledge": "workflows.knowledge.list",
-  "list-workflows-memories": "workflows.memories.list",
   "list-workflows-objects": "workflows.objects.list",
   "list-workload-keys": "workloadKeys.list",
   "login": null,
   "logout": null,
-  "memories-get": "memories.get",
-  "memories-index-status": "indexes.memories.get",
-  "memories-lookup": "memories.lookup",
-  "memories-reindex": "memories.reindex",
-  "memories-revisions-get": "memories.revisions.get",
-  "memories-search": "memories.search",
   "open-element": "elements.open",
   "patch-definitions-draft": "definitions.drafts.update",
   "patch-principal-bindings": "iam.bindings.update",
@@ -3018,6 +2865,7 @@ export const operationPermissions = {
   "read-assets-objects-metadata": "assets.objects.get",
   "read-ca": null,
   "read-configuration-files": null,
+  "read-context-memories": "contexts.get",
   "read-definitions-draft": "definitions.drafts.get",
   "read-definitions-trigger": "definitions.get",
   "read-definitions-version": "definitions.versions.get",
@@ -3025,14 +2873,6 @@ export const operationPermissions = {
   "read-draft-assets": "definitions.drafts.get",
   "read-element": "elements.get",
   "read-element-statistics": "statistics.usage.get",
-  "read-elements-knowledge": "elements.knowledge.get",
-  "read-elements-knowledge-index": "elements.knowledge.index.get",
-  "read-elements-knowledge-passage": "elements.knowledge.passages.get",
-  "read-elements-knowledge-revision": "elements.knowledge.revisions.get",
-  "read-elements-memories": "elements.memories.get",
-  "read-elements-memories-index": "elements.memories.index.get",
-  "read-elements-memories-passage": "elements.memories.passages.get",
-  "read-elements-memories-revision": "elements.memories.revisions.get",
   "read-elements-objects": "elements.objects.get",
   "read-elements-objects-metadata": "elements.objects.get",
   "read-federation": "federations.get",
@@ -3040,45 +2880,34 @@ export const operationPermissions = {
   "read-job-context": null,
   "read-job-secret": null,
   "read-job-variable": null,
+  "read-knowledge": "knowledge.get",
   "read-manifest": null,
+  "read-memories": "memories.get",
   "read-model": "models.get",
   "read-object": "objects.get",
   "read-object-metadata": "objects.get",
   "read-object-revision": "objects.get",
   "read-object-revision-metadata": "objects.get",
-  "read-project-knowledge": "project.knowledge.get",
-  "read-project-knowledge-index": "project.knowledge.index.get",
-  "read-project-knowledge-passage": "project.knowledge.passages.get",
-  "read-project-knowledge-revision": "project.knowledge.revisions.get",
-  "read-project-memories": "project.memories.get",
-  "read-project-memories-index": "project.memories.index.get",
-  "read-project-memories-passage": "project.memories.passages.get",
-  "read-project-memories-revision": "project.memories.revisions.get",
   "read-project-objects": "project.objects.get",
   "read-project-objects-metadata": "project.objects.get",
   "read-project-status": "project.get",
   "read-published-definitions": "definitions.get",
+  "read-revision-context-memories": "contexts.get",
+  "read-revision-knowledge": "knowledge.get",
+  "read-revision-memories": "memories.get",
   "read-role": "iam.roles.get",
   "read-run": "runs.get",
   "read-run-activity-content": "runs.activity.get",
-  "read-run-activity-knowledge": "runs.activity.get",
-  "read-run-activity-memory": "runs.activity.get",
+  "read-run-activity-entry": "runs.activity.get",
   "read-run-activity-metadata": "runs.activity.get",
   "read-run-events": "runs.get",
   "read-run-input": "runs.get",
   "read-run-job": "runs.get",
   "read-run-job-log": "runs.jobs.logs.get",
   "read-run-workflow": "runs.get",
-  "read-runs-knowledge": "runs.knowledge.get",
-  "read-runs-knowledge-index": "runs.knowledge.index.get",
-  "read-runs-knowledge-passage": "runs.knowledge.passages.get",
-  "read-runs-knowledge-revision": "runs.knowledge.revisions.get",
-  "read-runs-memories": "runs.memories.get",
-  "read-runs-memories-index": "runs.memories.index.get",
-  "read-runs-memories-passage": "runs.memories.passages.get",
-  "read-runs-memories-revision": "runs.memories.revisions.get",
   "read-runs-objects": "runs.objects.get",
   "read-runs-objects-metadata": "runs.objects.get",
+  "read-search-index": "index.get",
   "read-selftest": "project.get",
   "read-service-account-jwks": null,
   "read-settings": "settings.get",
@@ -3086,21 +2915,17 @@ export const operationPermissions = {
   "read-variable": "variables.get",
   "read-version-assets": "definitions.versions.get",
   "read-worker": null,
-  "read-workflows-knowledge": "workflows.knowledge.get",
-  "read-workflows-knowledge-index": "workflows.knowledge.index.get",
-  "read-workflows-knowledge-passage": "workflows.knowledge.passages.get",
-  "read-workflows-knowledge-revision": "workflows.knowledge.revisions.get",
-  "read-workflows-memories": "workflows.memories.get",
-  "read-workflows-memories-index": "workflows.memories.index.get",
-  "read-workflows-memories-passage": "workflows.memories.passages.get",
-  "read-workflows-memories-revision": "workflows.memories.revisions.get",
   "read-workflows-objects": "workflows.objects.get",
   "read-workflows-objects-metadata": "workflows.objects.get",
   "read-workload-discovery": null,
   "read-workload-jwks": null,
   "rebase-definitions-draft": "definitions.drafts.update",
+  "rebuild-search-index": "index.rebuild",
   "refresh-cli-access": null,
   "refuse-element-entry": "elements.entries.approve",
+  "reindex-context-memories": "index.rebuild",
+  "reindex-knowledge": "index.rebuild",
+  "reindex-memories": "index.rebuild",
   "rename-assets-objects": "assets.objects.update",
   "rename-draft-assets": "definitions.drafts.update",
   "rename-elements-objects": "elements.objects.update",
@@ -3129,6 +2954,9 @@ export const operationPermissions = {
   "rotate-signing-key": "signingKeys.rotate",
   "rotate-workload-key": "workloadKeys.rotate",
   "save-definitions-draft": "definitions.drafts.update",
+  "search-contexts": "contexts.get",
+  "search-knowledge": "knowledge.get",
+  "search-memories": "memories.get",
   "search-objects": "objects.search",
   "send-action": null,
   "send-outcome": null,
@@ -3143,36 +2971,23 @@ export const operationPermissions = {
   "sync-configuration": null,
   "update-assets-objects-metadata": "assets.objects.update",
   "update-element": "elements.update",
-  "update-elements-knowledge": "elements.knowledge.update",
-  "update-elements-memories": "elements.memories.update",
   "update-elements-objects-metadata": "elements.objects.update",
   "update-federation": "federations.update",
-  "update-project-knowledge": "project.knowledge.update",
-  "update-project-memories": "project.memories.update",
   "update-project-objects-metadata": "project.objects.update",
-  "update-runs-knowledge": "runs.knowledge.update",
-  "update-runs-memories": "runs.memories.update",
   "update-runs-objects-metadata": "runs.objects.update",
   "update-service-account": "iam.serviceAccounts.update",
   "update-settings": "settings.update",
   "update-user": "iam.users.update",
-  "update-workflows-knowledge": "workflows.knowledge.update",
-  "update-workflows-memories": "workflows.memories.update",
   "update-workflows-objects-metadata": "workflows.objects.update",
   "validate-definitions-draft": "definitions.drafts.update",
   "write-assets-objects": "assets.objects.update",
+  "write-context-memories": "contexts.update",
   "write-draft-assets": "definitions.drafts.update",
-  "write-elements-knowledge": "elements.knowledge.update",
-  "write-elements-memories": "elements.memories.update",
   "write-elements-objects": "elements.objects.update",
-  "write-project-knowledge": "project.knowledge.update",
-  "write-project-memories": "project.memories.update",
+  "write-knowledge": "knowledge.update",
+  "write-memories": "memories.update",
   "write-project-objects": "project.objects.update",
-  "write-runs-knowledge": "runs.knowledge.update",
-  "write-runs-memories": "runs.memories.update",
   "write-runs-objects": "runs.objects.update",
-  "write-workflows-knowledge": "workflows.knowledge.update",
-  "write-workflows-memories": "workflows.memories.update",
   "write-workflows-objects": "workflows.objects.update",
 } as const;
 

@@ -39,7 +39,7 @@ var Subjects = []struct{ Kind, File string }{
 
 // IndexingSettings are the runtime settings an indexing file holds; an
 // execution file holds all the others.
-var IndexingSettings = []string{"languages", "knowledgeLimits", "knowledgeIndexConcurrency", "memoryLimits", "memoryIndexConcurrency"}
+var IndexingSettings = []string{"languages", "memoryEntryKiB", "knowledgeEntryKiB", "indexConcurrency"}
 
 // entriesField names the field holding the entries of a file that is not a
 // settings file.

@@ -60,7 +60,7 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 		}
 		variableFiles = append(variableFiles, protocol.VariableFileValue{Path: file.Path, Value: value})
 	}
-	captured, err := p.knowledgeContext(ctx, attempt)
+	captured, err := p.jobContext(ctx, attempt)
 	if err != nil {
 		return protocol.Job{}, err
 	}
@@ -262,27 +262,26 @@ func decodeLogPage(source io.Reader, after, limit int) ([]protocol.Record, error
 // This is an application limit; records include metadata as well as output.
 const maxLogLineBytes = 1 << 20
 
-func (p *jobsPort) knowledgeContext(ctx context.Context, attempt workflow.JobRun[definitions.Job]) (corpus.JobContext, error) {
+// jobContext is what the job's run captured for it.
+func (p *jobsPort) jobContext(ctx context.Context, attempt workflow.JobRun[definitions.Job]) (corpus.JobContext, error) {
 	languages, err := p.server.executions.RunLanguages(ctx, attempt.Spec.RunID)
 	if err != nil {
 		return corpus.JobContext{}, err
 	}
-	result := corpus.JobContext{RunID: attempt.Spec.RunID, Languages: languages, Access: attempt.Spec.Job.Access}
-	result.Element = corpus.Scope{Kind: corpus.ElementScope, Type: attempt.Spec.Element.Type, ID: attempt.Spec.Element.ID}
-	result.Workflow = corpus.Scope{Kind: corpus.WorkflowScope, ID: attempt.Spec.WorkflowID}
-	return result, nil
+	element := attempt.Spec.Element
+	return corpus.JobContext{RunID: attempt.Spec.RunID, Element: element.Type + "/" + element.ID, Workflow: attempt.Spec.WorkflowID,
+		Languages: languages, Access: attempt.Spec.Job.Access}, nil
 }
 
-// Context reads captured information; knowledge entry operations separately check attempt state.
 func (p *jobsPort) Context(ctx context.Context, id string) (corpus.JobContext, error) {
 	attempt, err := p.server.engine.GetJobRun(ctx, id)
 	if err != nil {
 		return corpus.JobContext{}, err
 	}
 	if attempt.Status.State.IsTerminal() {
-		return corpus.JobContext{}, api.Refuse(api.Forbidden, "the job has ended")
+		return corpus.JobContext{}, errJobEnded
 	}
-	return p.knowledgeContext(ctx, attempt)
+	return p.jobContext(ctx, attempt)
 }
 
 func actionElement(current workflow.Element, action protocol.Action) workflow.Element {

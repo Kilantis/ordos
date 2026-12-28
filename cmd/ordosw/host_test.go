@@ -35,6 +35,9 @@ type call struct {
 	// contentType and body preserve the transmitted representation.
 	contentType string
 	body        string
+	// ifMatch and ifNoneMatch are the version the request requires.
+	ifMatch     string
+	ifNoneMatch string
 }
 
 func (f *project) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -53,6 +56,8 @@ func (f *project) RoundTrip(request *http.Request) (*http.Response, error) {
 		token:       request.Header.Get("Authorization"),
 		contentType: request.Header.Get("Content-Type"),
 		body:        body,
+		ifMatch:     request.Header.Get("If-Match"),
+		ifNoneMatch: request.Header.Get("If-None-Match"),
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, recorded)

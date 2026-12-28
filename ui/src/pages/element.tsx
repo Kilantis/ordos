@@ -34,8 +34,7 @@ import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
 import { Files } from "./files";
-import { Knowledge } from "./knowledge";
-import { Memories } from "./memories";
+import { ElementMemory } from "./entries";
 import {
   ElementRunsTab,
   ElementStatisticsTab,
@@ -51,7 +50,6 @@ const tabs = [
   "statistics",
   "files",
   "memory",
-  "knowledge",
 ] as const;
 export type ElementTab = (typeof tabs)[number];
 
@@ -206,7 +204,6 @@ function ElementView({
           { key: "statistics", label: text.statistics },
           { key: "files", label: text.files },
           { key: "memory", label: text.memory },
-          { key: "knowledge", label: text.knowledge },
         ]}
       >
         <div className="elp__panel">
@@ -236,22 +233,7 @@ function ElementView({
             />
           )}
           {tab === "memory" && (
-            <Memories
-              filters={{
-                scope: "element",
-                elementType: element.type,
-                elementId: element.id,
-              }}
-            />
-          )}
-          {tab === "knowledge" && (
-            <Knowledge
-              filters={{
-                scope: "element",
-                elementType: element.type,
-                elementId: element.id,
-              }}
-            />
+            <ElementMemory element={`${element.type}/${element.id}`} />
           )}
         </div>
       </Tabs>
@@ -687,7 +669,6 @@ const messages = defineMessages({
     statistics: "Statistics",
     files: "Files",
     memory: "Memory",
-    knowledge: "Knowledge",
   },
   fr: {
     elements: "Éléments",
@@ -735,6 +716,5 @@ const messages = defineMessages({
     statistics: "Statistiques",
     files: "Fichiers",
     memory: "Mémoire",
-    knowledge: "Connaissance",
   },
 });

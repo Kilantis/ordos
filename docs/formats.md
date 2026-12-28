@@ -133,7 +133,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `files` | File destinations with the same value syntax, or a prompt: `{prompt: name}` or a list of text and `{prompt: name}`. Secret files use `0600`; the others use `0644`. |
 | `context` | Prompt every agent command of the job receives before its own; see [Prompts and context](#prompts-and-context). |
 | `inheritContext` | `false` starts the context from the job's own, without the inherited one. |
-| `access` | Read/write scope lists for objects, knowledge and memory, plus boolean cache and element grants. |
+| `access` | What the job reads and writes: object scopes, memory, knowledge keys, secrets, variables, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
 
 A value is a string or an object referencing exactly one secret or variable.
 Reference names must be nonempty at publication; other object fields are rejected.
@@ -156,9 +156,12 @@ A job reused in two steps receives each step's settings independently.
 - Each explicitly declared `access.read` or `access.write` list replaces the
   inherited list for that resource. `[]` denies access; omission inherits.
   Output permissions remain restricted to the step's output producer.
-- `access.read.cache`/`access.write.cache` and the element grants are booleans,
-  not lists, so there is no `[]` to deny an inherited grant: a `true` at any
-  enclosing layer (workflow, step or job) grants it.
+- Each knowledge list accepts at most 256 prefixes. A prefix must start a valid
+  key of at most 200 bytes. Use `"*"` to grant all keys.
+- For `access.read.memory`, the closest declared value wins, `false` included.
+- `access.write.memory`, `access.read.cache`, `access.write.cache` and the
+  element grants cannot deny an inherited grant: a `true` at any enclosing
+  layer (workflow, step or job) grants it.
 - Each declared `compute` amount replaces the inherited amount; the others are
   inherited. Project defaults fill the amounts still unset when the job starts.
 - `context` adds up: each layer's context comes after the inherited one, from
@@ -175,7 +178,7 @@ steps:
   - name: review
     access:
       read:
-        knowledge: [project, element]
+        knowledge: [docs/]
       write:
         objects: [run]
     jobs: [security]
@@ -361,34 +364,43 @@ whether as literal text, a secret or a variable.
 access:
   read:
     objects: [project, element, run, input, assets]
-    knowledge: []
+    memory: true
+    knowledge: [guide, docs/]
     secrets: [gitlab-token]
     cache: true
   write:
     objects: [run, output]
-    memory: [element]
+    memory: true
+    knowledge: [deliveries/]
     cache: true
 ```
 
-For each resource, an omitted `read` allows `project`, the current `element` and
-`run`. Objects also allow `input` and `assets`. An explicit list
-replaces these defaults; `[]` denies all reads. The current `workflow`, its
-storage shared by all its runs and versions, is never a default: declare it to
-read or write it. Writes always require an explicit list, including objects `output`.
+| Resource | Declared as | Omitted `read` | Omitted `write` |
+|---|---|---|---|
+| `objects` | Scopes | `project`, `element`, `run`, `input` and `assets` | None |
+| `memory` | `true` or `false` | All of it | None |
+| `knowledge` | Beginnings of keys, or `"*"` for all | All of it | None |
+| `secrets`, `variables` | Names | None | Not writable |
+| `cache` | `true` or `false` | None | None |
+
+An explicit value replaces the default; `[]` denies all. For objects, the
+current `workflow`, its storage shared by all its runs and versions, is never a
+default: declare it to read or write it. Writing `output` also needs its scope.
 For example, `write.objects: [run]` allows run files but not action or attachment
 publication. Secrets are also denied by default: `read.secrets` lists configured
 secret names available on demand; an injection declaration grants its named secret.
 
 Input and assets are read-only for workers. Output is
-write-only and cannot be granted to before or ordinary parallel jobs. There are
-no per-key rules or local-path mappings. Asset administration uses separate
-operator permissions. Knowledge and memory accept only `project`, `element`,
-`run` and `workflow`; writing a scope does not imply reading it.
+write-only and cannot be granted to before or ordinary parallel jobs. Objects
+have no per-key rules or local-path mappings. Asset administration uses separate
+operator permissions. Writing does not imply reading.
 
-`access.read.cache`/`access.write.cache` grant the job-scoped build/tool cache. Unlike the
-other resources, cache is a single boolean, not a scope list: there is no
-project/element/run sub-scoping, and both directions default to denied. See
-[the build/tool cache](objects.md#buildtool-cache).
+A job that writes memory changes it for its element only, and a write without
+the grant is recorded without changing anything. See
+[Knowledge and memory](knowledge-and-memory.md#access).
+
+`access.read.cache`/`access.write.cache` grant the job-scoped
+[build/tool cache](objects.md#buildtool-cache).
 
 Three booleans grant access to the run's own element, and default to denied:
 `access.read.entries` reads its entries, `access.write.entries` writes and

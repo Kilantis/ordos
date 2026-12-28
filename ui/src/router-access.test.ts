@@ -50,22 +50,13 @@ test("an administration section requires the read it shows", () => {
 });
 
 test("every page of the application declares its access", () => {
-  // Memories and knowledge declare theirs with their own permission change.
-  const pending = [
-    "/knowledge",
-    "/knowledge/$key",
-    "/memories",
-    "/memories/new",
-    "/memories/$key",
-  ];
   const undeclared = Object.values(router.routesById)
     .filter(
       (route) =>
         route.parentRoute?.id === "/framed" &&
         route.options.component !== undefined &&
         route.options.beforeLoad === undefined &&
-        route.options.staticData?.access === undefined &&
-        !pending.includes(route.fullPath),
+        route.options.staticData?.access === undefined,
     )
     .map((route) => route.fullPath);
   expect(undeclared).toEqual([]);

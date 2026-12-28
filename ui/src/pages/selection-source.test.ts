@@ -43,7 +43,7 @@ test("editing one job's access preserves siblings and its instructions", () => {
   const d = sample(),
     selected = { what: "job", at: 0, job: 0 } as const;
   const job = selectionValue(d, selected) as JobSpec;
-  job.access = { read: { objects: [] }, write: { knowledge: ["project"] } };
+  job.access = { read: { objects: [] }, write: { knowledge: ["guides/"] } };
   const next = applySource(d, selected, stringify(job));
   expect(promptBody(next.steps[0].jobs[0].sequence?.[1].prompt)).toBe(
     "# Task\nKeep this text",
@@ -79,7 +79,7 @@ test("invalid YAML, unknown fields and wrong types are rejected without mutating
     "files: { config: null }",
     "secrets: { TOKEN: token }",
     "access: { objects: { read: [] } }",
-    "access: { read: { memory: false } }",
+    "access: { read: { memory: [] } }",
     "commands: [{ run: echo, objects: list }]",
   ]) {
     expect(() => applySource(d, selected, text)).toThrow();
@@ -235,13 +235,13 @@ test("workflow files keep job declarations beside the step sequence", () => {
 test("YAML displays job references and access scopes on compact lines", () => {
   const draft = sample();
   draft.steps[0].jobs[0].access = {
-    read: { objects: ["input", "element"], memory: [] },
+    read: { objects: ["input", "element"], memory: false },
     write: { objects: ["run", "output"] },
   };
   const yaml = selectionYAML(draft, { what: "workflow" });
   expect(yaml).toContain("jobs: [ agent, peer ]");
   expect(yaml).toContain("objects: [ input, element ]");
-  expect(yaml).toContain("memory: []");
+  expect(yaml).toContain("memory: false");
   expect(
     selectionValue(applySource(draft, { what: "workflow" }, yaml), {
       what: "workflow",
@@ -257,13 +257,13 @@ test("shared settings and named prompts remain declarations when editing a job",
     workflow: {
       image: "base",
       env: { URL: "https://ordos-board" },
-      access: { read: { memory: ["project"] } },
+      access: { read: { memory: true } },
     },
     steps: [
       {
         name: "first",
         image: "first",
-        access: { read: { memory: [] } },
+        access: { read: { memory: false } },
         jobs: ["inspect"],
       },
       { name: "second", image: "second", jobs: ["inspect"] },
@@ -285,7 +285,7 @@ test("shared settings and named prompts remain declarations when editing a job",
   );
   const saved = selectionValue(changed, selected) as typeof doc;
   expect(saved.workflow.image).toBe("base");
-  expect(saved.steps[0].access?.read.memory).toEqual([]);
+  expect(saved.steps[0].access?.read.memory).toBe(false);
   expect(saved.steps[1].image).toBe("second");
   expect(saved.jobs.inspect.commands[0]).toEqual(doc.jobs.inspect.commands[0]);
   expect(saved.prompts).toEqual(doc.prompts);

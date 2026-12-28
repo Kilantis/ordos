@@ -93,7 +93,7 @@ function ExecutionDetails({
       one.job === execution.job,
   );
 
-  // Read the definition retained for this execution’s run.
+  // Read the definition retained for this execution's run.
   const workflowQuery = useApiQuery(
     ["run-workflow", execution.run],
     () => runWorkflow(execution.run),
@@ -342,8 +342,8 @@ function effectiveAccess(
   const scopes = ["project", "element", "run"];
   const read = {
     objects: job.access?.read?.objects ?? [...scopes, "input", "assets"],
-    memory: job.access?.read?.memory ?? scopes,
-    knowledge: job.access?.read?.knowledge ?? scopes,
+    memory: job.access?.read?.memory ?? true,
+    knowledge: job.access?.read?.knowledge ?? ["*"],
     secrets: [
       ...new Set([
         ...(job.access?.read?.secrets ?? []),
@@ -373,7 +373,7 @@ function effectiveAccess(
     objects: (job.access?.write?.objects ?? []).filter(
       (scope) => scope !== "output" || canOutput,
     ),
-    memory: job.access?.write?.memory ?? [],
+    memory: job.access?.write?.memory ?? false,
     knowledge: job.access?.write?.knowledge ?? [],
   };
   return { read, write };
@@ -391,22 +391,30 @@ function AccessSummary({
         <section key={operation}>
           <h3>{operation === "read" ? text.read : text.write}</h3>
           <dl>
-            {Object.entries(resources).map(([resource, scopes]) => (
-              <div key={resource}>
-                <dt>{text[resource as keyof typeof access.read]}</dt>
-                <dd>
-                  {scopes.length ? (
-                    scopes.map((scope) => (
-                      <span className="job-scope" key={scope}>
-                        {scope}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="sub">{text.none}</span>
-                  )}
-                </dd>
-              </div>
-            ))}
+            {Object.entries(resources).map(([resource, granted]) => {
+              const names =
+                typeof granted === "boolean"
+                  ? granted
+                    ? [text.allowed]
+                    : []
+                  : granted;
+              return (
+                <div key={resource}>
+                  <dt>{text[resource as keyof typeof access.read]}</dt>
+                  <dd>
+                    {names.length ? (
+                      names.map((name) => (
+                        <span className="job-scope" key={name}>
+                          {name}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="sub">{text.none}</span>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         </section>
       ))}
@@ -740,6 +748,7 @@ const messages = defineMessages({
     secrets: "Secrets",
     variables: "Variables",
     none: "None",
+    allowed: "Allowed",
     output: "Output",
     live: "live",
     followOutput: "Follow output",
@@ -753,7 +762,7 @@ const messages = defineMessages({
     agentPrompt: (input: string) => `Agent prompt · ${input}`,
     standardInput: "standard input",
     notStarted: "Not started.",
-    reading: "Reading this attempt’s log…",
+    reading: "Reading this attempt's log…",
     noRetainedOutput: "No retained log output.",
     noOutputYet: "No log output yet.",
     closedWithRecords: "Log closed. All retained records are displayed.",
@@ -799,6 +808,7 @@ const messages = defineMessages({
     secrets: "Secrets",
     variables: "Variables",
     none: "Aucun",
+    allowed: "Autorisé",
     output: "Sortie",
     live: "en direct",
     followOutput: "Suivre la sortie",

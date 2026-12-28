@@ -1,6 +1,6 @@
 ---
 name: ordos-job
-description: Use ordosw inside an ordos job to read and publish artifacts and manage memory in the appropriate scope.
+description: Use ordosw inside an ordos job to read and publish artifacts and use memory and knowledge.
 ---
 
 # Working in an ordos job
@@ -20,10 +20,7 @@ to upload. Do not include credentials in published resources.
 
 | Resource | Holds |
 |---|---|
-| Run memory | A concise handoff needed by the next job when artifacts do not already carry it. |
-| Element memory | Decisions, verified conclusions and unresolved blockers needed by later runs of this element. |
-| Workflow memory | Reusable lessons specific to this workflow, across elements. |
-| Project memory (global) | Verified project-wide knowledge useful across elements and workflows. |
+| Memory | Decisions, verified conclusions, reusable lessons and unresolved blockers that later runs of this element need. |
 | Knowledge | Copies of reference material, each with its source. |
 | `run/` objects | Files the next steps of this run need. |
 | `element/` objects | Files the later runs of this element need. |
@@ -32,8 +29,8 @@ to upload. Do not include credentials in published resources.
 | Variables and secrets | Configuration and credentials from ordos; never publish them. |
 
 Start with the ticket, supplied plans and previous results. When a decision or
-recipe is missing, search that topic with `ordosw memory search "topic" --mode hybrid`
-and read the relevant entries. Narrow by scope when useful. Stop searching when
+recipe is missing, search that topic with `ordosw search "topic"`, which covers
+memory and knowledge, and read the relevant entries. Stop searching when
 the question is answered; verify historical advice against current sources and
 configuration.
 
@@ -43,12 +40,11 @@ Keep execution history and detailed results in logs/artifacts, linking to eviden
 where useful. Plans already passed to the next job need no duplicate summary.
 No new reusable information means no memory write.
 
-Before creating an entry, look for the same subject in the appropriate scope.
-Update its stable key, preserving useful facts and replacing obsolete conclusions.
+Before creating an entry, look for the same subject. Update its stable key, preserving useful facts and replacing obsolete conclusions.
 For conflicting lessons, reconcile the supported facts into one maintained entry;
 remove a redundant entry or leave a short reference if existing consumers need it.
-Date environment-dependent observations. Read the current content and ETag before
-each update or deletion; reconcile concurrent edits rather than overwriting them.
+Date environment-dependent observations. Read the current entry before each
+update or deletion; reconcile concurrent edits rather than overwriting them.
 
 ## Good use
 
@@ -61,8 +57,8 @@ each update or deletion; reconcile concurrent edits rather than overwriting them
 - Use a stable key for each decision or lesson and update its current conclusion.
   Link to evidence instead of copying the run history. Write in the language
   used with people, given by `ordosw context`, unless your instructions say otherwise.
-- Memory and knowledge keys use lowercase letters, digits and single hyphens,
-  at most 120 characters, without a leading or trailing hyphen.
+- Memory and knowledge keys are paths such as `docs/setup`: lowercase letters,
+  digits and single hyphens between slashes, at most 200 bytes.
 - An access refusal or a conflict fails the command: read the message and fix
   the cause. Do not work around it by keeping the file locally.
 - Never publish a secret, in a file or in memory.
@@ -95,19 +91,20 @@ Several sources download into one directory under their file names. A missing
 item fails the command unless `--ignore-missing` is given; a permission refusal
 always fails.
 
-Object search is by prefix. Knowledge and memories have their own search,
-one command family each:
+Object search is by prefix. Memory and knowledge are searched by meaning and by
+words:
 
 ```sh
-ordosw knowledge search "network constraints" --mode hybrid
-ordosw knowledge get --scope project --key network-constraints
-ordosw memory search "previous review" --mode hybrid
-ordosw memory search "functional test prerequisites" --mode hybrid --scope project
+ordosw search "network constraints"
+ordosw memory search "previous review" --updated-after 2026-01-01T00:00:00Z
+ordosw knowledge search "booking rules" --prefix docs/ --limit 5
+ordosw memory list
+ordosw knowledge read docs/network --content
 ```
 
-Read returned passages or full entries before relying on them. Keep citation
-IDs and revisions when reporting conclusions. An index is not a source fetcher;
-your workflow retrieves sources and publishes changes explicitly.
+Read the excerpts or full entries before relying on them. Cite keys and
+revisions when reporting conclusions. ordos does not fetch sources; your
+workflow retrieves them and publishes changes explicitly.
 
 ## Publish
 
@@ -155,36 +152,32 @@ in an ordinary local directory. Download colliding objects to separate names.
 Symlinks retain their target text, not the content of their target. Do not follow
 links to make an upload work. Archives are ordinary files, not a required form.
 
-Knowledge entries and memories are published by scope and key, with ETags:
+Memory and knowledge entries have a key, a one-line summary and a text:
 
 ```sh
-# A new durable decision, after checking for an existing entry on this subject.
-ordosw memory put --scope element --key summary --title "Element decisions" --file summary.md --create
-ordosw memory get --scope workflow --key test-prerequisites > memory.json
-jq -r '.content.content' memory.json > lesson.md
-# Edit lesson.md, keeping the useful parts of the existing lesson.
-jq --rawfile content lesson.md \
-  '{title, mediaType, language, refs, content: $content}' memory.json > updated-memory.json
-ordosw memory put --scope workflow --key test-prerequisites \
-  --memory-file updated-memory.json --etag "$(jq -r '.etag' memory.json)"
-ordosw memory get --scope workflow --key test-prerequisites
-ordosw knowledge put --scope project --key handbook --file handbook.md \
-  --source handbook --source-id v4 --create
+ordosw memory write decisions --summary "Decisions on this ticket" --file decisions.md
+ordosw memory read decisions --content > decisions.md
+# Edit decisions.md, keeping what still holds.
+ordosw memory write decisions --summary "Decisions on this ticket" --file decisions.md
+ordosw knowledge write handbook --summary "Team handbook" --file handbook.md \
+  --source-name handbook --source-id v4
 ```
 
-`put` replaces the whole entry: title, media type, language and references as
-well as the content. Use `--memory-file` (`--entry-file` for knowledge) to
-preserve those fields on updates, as above, or change them deliberately. When updating knowledge, also preserve
-its `source` object; the memory example has no source.
-`get` returns a JSON envelope: `.content.content` is the Markdown text;
-`.content` is an object, not the text to publish. Read back an updated memory
-to check its content. On an ETag conflict, read the latest entry and reconcile
-the changes before retrying; refreshing only the ETag would overwrite them.
-Use `--create` for a new entry and the observed ETag to update one. A knowledge
-entry records the material it copies: its `--source` and `--source-id` are required
-and cannot change afterwards. A memory has no source. Do not claim that
-indexing has synchronized an external source or that a search exhaustively
-lists everything relevant.
+A write creates the entry, or replaces the version your job last read or wrote.
+It is refused when the key has an entry you did not read (`ALREADY_EXISTS`), or
+one that changed since (`REVISION_CONFLICT`): read it, reconcile the changes and
+write again. `--force` replaces whatever is there; keep it for copies whose
+source is the reference.
+
+A write replaces the whole entry: give the summary, and the language, references
+and source if it has any, every time. `read` without `--content` prints them as
+JSON, and `--document` takes them all from one JSON or YAML file. A knowledge
+entry names the material it copies with `--source-name` and `--source-id`; two
+entries cannot copy the same one. A memory has no source.
+
+What you write to memory belongs to this run's element. A write or a delete
+prints its `outcome`: `unretained` means that the job's access does not grant it
+and that nothing changed. A search does not list everything relevant.
 
 ## Track the element
 

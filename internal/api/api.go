@@ -284,15 +284,19 @@ func mountOpen[I, O any](to huma.API, op huma.Operation, handle func(ctx context
 	huma.Register(to, op, handle)
 }
 
-// schemaName adds Knowledge, Memory or Compute to schema names to avoid
-// collisions and ambiguous names such as Resources or Policy. The type string
-// identifies generic arguments, including knowledge.ListItem in corpus.Page.
+// schemaName adds a family to schema names that would collide or be ambiguous,
+// such as Resources or Entry.
 func schemaName(t reflect.Type, hint string) string {
+	named := t
+	if named.Kind() == reflect.Pointer {
+		named = named.Elem()
+	}
+	if name, ok := entrySchemaNames[named]; ok {
+		return name
+	}
 	name := huma.DefaultSchemaNamer(t, hint)
 	identity := t.PkgPath() + " " + t.String()
 	for _, family := range []struct{ path, prefix string }{
-		{"internal/knowledge", "Knowledge"},
-		{"internal/memories", "Memory"},
 		{"internal/compute", "Compute"},
 	} {
 		if strings.Contains(identity, family.path) && !strings.HasPrefix(name, family.prefix) {

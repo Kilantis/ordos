@@ -47,7 +47,7 @@ type EngineStatus struct {
 	Fingerprint string   `json:"fingerprint,omitempty"`
 }
 
-// Engine embeds one collection's entries in the background and its search
+// Engine embeds the entries in the background and its search
 // queries on demand. It loads the model when either first needs it.
 type Engine struct {
 	store   IndexStore
@@ -339,10 +339,10 @@ func (e *Engine) embedEntry(model Embedder, work IndexWork) IndexResult {
 		result.Failure, result.Permanent = "the embedding model does not cover the entry's language", true
 		return result
 	}
-	chunks, err := ChunkText(e.ctx, model, e.options.Limits, work.Title, work.MediaType, work.Text)
+	chunks, err := ChunkText(e.ctx, model, e.options.Limits, work.Summary, work.MediaType, work.Text)
 	for _, chunk := range chunks {
 		var vector []float32
-		if vector, err = e.embed(e.ctx, model, EmbeddingText(work.Title, work.Text[chunk.Start:chunk.End]), false); err != nil {
+		if vector, err = e.embed(e.ctx, model, EmbeddingText(work.Summary, work.Text[chunk.Start:chunk.End]), false); err != nil {
 			break
 		}
 		result.Passages = append(result.Passages, EmbeddedPassage{Chunk: chunk, Vector: vector})
@@ -351,7 +351,7 @@ func (e *Engine) embedEntry(model Embedder, work IndexWork) IndexResult {
 		result.Passages = nil
 		result.Failure = "embedding the entry failed"
 		if errors.Is(err, ErrModelInput) {
-			result.Failure, result.Permanent = "the entry's title or content does not fit the embedding model", true
+			result.Failure, result.Permanent = "the entry's summary or content does not fit the embedding model", true
 		}
 		if e.ctx.Err() == nil {
 			e.options.Log.Error("embedding an entry failed", "entry", work.Entry, "reason", err)

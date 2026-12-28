@@ -10,9 +10,8 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/corpus"
-	"code.kilantis.com/ordos/internal/knowledge"
-	"code.kilantis.com/ordos/internal/memories"
 	"code.kilantis.com/ordos/internal/objects"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -24,12 +23,13 @@ type ObjectActivity interface {
 	OpenActivityVersion(context.Context, string, string, int64, string, objects.Range) (io.ReadCloser, objects.Object, error)
 }
 
-// runActivityStores defines the order in which resource histories are paged.
-var runActivityStores = []string{"objects", "knowledge", "memories"}
+// runActivityStores defines the order in which the two histories are paged:
+// objects, then the entries of memory and knowledge.
+var runActivityStores = []string{"objects", "entries"}
 
 type runActivityListInput struct {
 	Run       string `path:"run"`
-	Resource  string `query:"resource" enum:"objects,knowledge,memories" doc:"Omission pages through objects, knowledge entries, then memories."`
+	Resource  string `query:"resource" enum:"objects,memory,knowledge" doc:"Omission pages through objects, then memory and knowledge."`
 	JobRunID  string `query:"jobRunId"`
 	StepEntry int    `query:"stepEntry" minimum:"1"`
 	jobIDs    []string
@@ -39,7 +39,8 @@ type runActivityListInput struct {
 	GroupID   string `query:"groupId"`
 	Grouped   bool   `query:"grouped" doc:"Group recursive object transfers before pagination."`
 	Direction string `query:"direction" enum:"read,write"`
-	Operation string `query:"operation" enum:"read,head,list,write,delete,rename,metadata" doc:"Select object operations only."`
+	Operation string `query:"operation" enum:"read,head,list,search,write,delete,exclude,include,rename,metadata"`
+	Outcome   string `query:"outcome" enum:"retained,unretained,refused" doc:"unretained is a write the job's access did not grant, refused a read."`
 	Scope     string `query:"scope" enum:"project,element,run,workflow,input,output,assets"`
 	Namespace string `query:"namespace" doc:"Exact object namespace."`
 	Prefix    string `query:"prefix" doc:"Literal object key prefix."`
@@ -60,20 +61,21 @@ type runActivityObject struct {
 	BeforeETag string `json:"beforeETag,omitempty"`
 }
 
-// runActivityEntry identifies a knowledge entry or memory revision.
+// runActivityEntry describes a call to memory or knowledge.
 type runActivityEntry struct {
-	Entry          string       `json:"entry"`
-	Scope          corpus.Scope `json:"scope"`
-	Revision       int64        `json:"revision"`
-	BeforeRevision int64        `json:"beforeRevision,omitempty"`
+	Element string            `json:"element,omitempty" doc:"The element whose layer the call addressed, as type/id."`
+	Query   string            `json:"query,omitempty" doc:"The words of a search."`
+	Version *activity.Version `json:"version,omitempty" doc:"The revision the call read, found or wrote."`
+	Before  *activity.Version `json:"before,omitempty" doc:"The revision a change replaced."`
 }
 
 // runActivityItem records one operation. Resource selects Objects or Entry.
 type runActivityItem struct {
-	Resource       string             `json:"resource" enum:"objects,knowledge,memories" doc:"The store this operation belongs to. id is unique only within it."`
+	Resource       string             `json:"resource" enum:"objects,memory,knowledge" doc:"The resource this operation addressed. Object IDs and entry IDs are numbered apart."`
 	ID             int64              `json:"id"`
 	JobRunID       string             `json:"jobRunId"`
 	Operation      string             `json:"operation"`
+	Outcome        activity.Outcome   `json:"outcome" enum:"retained,unretained,refused"`
 	Key            string             `json:"key"`
 	At             time.Time          `json:"at"`
 	GroupID        string             `json:"groupId,omitempty"`
@@ -81,7 +83,7 @@ type runActivityItem struct {
 	GroupRoot      string             `json:"groupRoot,omitempty"`
 	GroupCount     int                `json:"groupCount,omitempty"`
 	Objects        *runActivityObject `json:"objects,omitempty" doc:"Present when resource is objects."`
-	Entry          *runActivityEntry  `json:"entry,omitempty" doc:"Present when resource is knowledge or memories."`
+	Entry          *runActivityEntry  `json:"entry,omitempty" doc:"Present when resource is memory or knowledge."`
 }
 
 type runActivityPage struct {
@@ -96,16 +98,16 @@ type runActivityListOutput struct {
 
 // mountRunsActivity exposes recorded operations and retained object contents.
 func (s *Server) mountRunsActivity(group huma.API) {
-	var activity ObjectActivity = s.opts.Objects
+	var recorded ObjectActivity = s.opts.Objects
 
 	mount(group, access.RunsActivityGet, huma.Operation{
 		OperationID: "list-run-activity",
 		Method:      http.MethodGet,
 		Path:        "/runs/{run}/activity",
-		Summary:     "Recorded object, knowledge entry and memory operations for this run",
-		Description: "Operations are paged by resource (objects, knowledge, memories), newest first within each. jobRunId and stepEntry select one job or step passage. Cursors are bound to the run and filters; object and entry IDs with revisions retrieve the recorded content through the corresponding resource route.",
+		Summary:     "List the calls this run's jobs made to objects, memory and knowledge",
+		Description: "Objects come first, then memory and knowledge, newest first within each. jobRunId and stepEntry select one job or step passage. Cursors are bound to the run and filters. A version retrieves the recorded content through the run's revision routes.",
 		Errors:      refusals,
-	}, s.listRunActivity(activity))
+	}, s.listRunActivity(recorded))
 
 	s.mountActivityEntries(group)
 	if s.opts.Objects == nil {
@@ -113,21 +115,21 @@ func (s *Server) mountRunsActivity(group huma.API) {
 	}
 	mount(group, access.RunsActivityDelete, huma.Operation{
 		OperationID:   "delete-run-activity",
-		Summary:       "Forget a run's object, knowledge entry and memory attribution",
-		Description:   "Delete the run's object, knowledge entry and memory activity and retained read references. Current resources and the run remain intact. Versions no longer referenced become eligible for cleanup.",
+		Summary:       "Forget a run's activity",
+		Description:   "Current objects and entries and the run remain intact. Revisions no other run cites become eligible for cleanup.",
 		Method:        http.MethodDelete,
 		Path:          "/runs/{run}/activity",
 		DefaultStatus: http.StatusNoContent,
 		Errors:        refusals,
 	}, s.forgetRunHistory)
 
-	if activity != nil {
-		s.mountActivityObjects(group, activity)
+	if recorded != nil {
+		s.mountActivityObjects(group, recorded)
 	}
 }
 
 // listRunActivity pages one resource at a time.
-func (s *Server) listRunActivity(activity ObjectActivity) func(context.Context, *runActivityListInput) (*runActivityListOutput, error) {
+func (s *Server) listRunActivity(recorded ObjectActivity) func(context.Context, *runActivityListInput) (*runActivityListOutput, error) {
 	return func(ctx context.Context, in *runActivityListInput) (*runActivityListOutput, error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "read run", err)
@@ -138,12 +140,9 @@ func (s *Server) listRunActivity(activity ObjectActivity) func(context.Context, 
 		}
 		// The binding deliberately omits the page size: a caller may change
 		// it between pages, but not the filters the cursor was produced under.
-		binding := corpusCursor(struct {
-			Route, Run, Resource, JobRunID, Direction, Operation, Namespace, Prefix, Scope, Text string
-			StepEntry                                                                            int
-			Key, EntryID, ObjectID, GroupID                                                      string
-			Grouped                                                                              bool
-		}{"run-activity", in.Run, in.Resource, in.JobRunID, in.Direction, in.Operation, in.Namespace, in.Prefix, in.Scope, in.Q, in.StepEntry, in.Key, in.EntryID, in.ObjectID, in.GroupID, in.Grouped})
+		query := *in
+		query.Cursor, query.Limit = "", 0
+		binding := queryDigest(query)
 		cursor, err := decodeCursor(in.Cursor, binding)
 		if err != nil {
 			return nil, err
@@ -170,10 +169,10 @@ func (s *Server) listRunActivity(activity ObjectActivity) func(context.Context, 
 		}
 		// Without an object read model there is nothing to report for that
 		// store; move straight on rather than spend a page saying so.
-		if store == "objects" && activity == nil && resource == "" {
-			store = "knowledge"
+		if store == "objects" && recorded == nil && resource == "" {
+			store = "entries"
 		}
-		items, next, err := s.runActivityStorePage(ctx, activity, store, in, position)
+		items, next, err := s.runActivityStorePage(ctx, recorded, store, in, position)
 		if err != nil {
 			return nil, err
 		}
@@ -190,123 +189,88 @@ func (s *Server) listRunActivity(activity ObjectActivity) func(context.Context, 
 	}
 }
 
-// Object-specific filters exclude knowledge entry and memory operations.
+// runActivityResource names the only store the filters can match, or none when
+// both can.
 func runActivityResource(in *runActivityListInput) (string, error) {
-	objectsOnly := in.ObjectID != "" || in.Grouped || in.GroupID != "" || in.Operation != "" || in.Namespace != "" || in.Prefix != "" ||
-		in.Scope == "input" || in.Scope == "output" || in.Scope == "assets"
-	if in.EntryID != "" && (in.Resource == "objects" || objectsOnly) {
-		return "", Refuse(InvalidArgument, "entryId cannot be combined with object filters")
+	objectsOnly := in.ObjectID != "" || in.Grouped || in.GroupID != "" || in.Namespace != "" || in.Prefix != "" || in.Scope != "" ||
+		slices.Contains([]string{"head", "rename", "metadata"}, in.Operation)
+	entriesOnly := in.EntryID != "" || in.Outcome != "" && in.Outcome != string(activity.Retained) || slices.Contains([]string{"search", "exclude", "include"}, in.Operation) ||
+		in.Resource != "" && in.Resource != "objects"
+	switch {
+	case objectsOnly && entriesOnly:
+		return "", Refuse(InvalidArgument, "these filters select objects on one side, and memory or knowledge on the other")
+	case objectsOnly || in.Resource == "objects":
+		if entriesOnly {
+			return "", Refuse(InvalidArgument, "these filters do not select objects")
+		}
+		return "objects", nil
+	case entriesOnly:
+		return "entries", nil
 	}
-	if !objectsOnly {
-		return in.Resource, nil
-	}
-	if in.Resource != "" && in.Resource != "objects" {
-		return "", Refuse(InvalidArgument, "object filters require resource=objects")
-	}
-	return "objects", nil
+	return "", nil
 }
 
 // runActivityStorePage reads one page from one store and returns that store's own
 // continuation position, empty when the store is exhausted.
-func (s *Server) runActivityStorePage(ctx context.Context, activity ObjectActivity, store string, in *runActivityListInput, position string) ([]runActivityItem, string, error) {
+func (s *Server) runActivityStorePage(ctx context.Context, recorded ObjectActivity, store string, in *runActivityListInput, position string) ([]runActivityItem, string, error) {
 	items := []runActivityItem{}
-	switch store {
-	case "objects":
-		if activity == nil || in.EntryID != "" {
+	var before int64
+	if position != "" {
+		var err error
+		if before, err = strconv.ParseInt(position, 10, 64); err != nil || before <= 0 {
+			return nil, "", Refuse(InvalidArgument, "invalid activity cursor")
+		}
+	}
+	var next int64
+	if store == "objects" {
+		if recorded == nil {
 			return items, "", nil
 		}
 		filter := objects.ActivityFilter{
 			RunID: in.Run, ObjectID: in.ObjectID, Key: in.Key, GroupID: in.GroupID, Grouped: in.Grouped, JobRunID: in.JobRunID, JobRunIDs: in.jobIDs, Operation: in.Operation, Direction: in.Direction,
 			Namespace: in.Namespace, Scope: objects.Scope(in.Scope), Prefix: in.Prefix, Text: in.Q, Limit: in.Limit,
 		}
-		if position != "" {
-			before, err := strconv.ParseInt(position, 10, 64)
-			if err != nil || before <= 0 {
-				return nil, "", Refuse(InvalidArgument, "invalid activity cursor")
-			}
-			filter.Before = before
-		}
-		found, err := activity.ObjectActivity(ctx, filter)
+		filter.Before = before
+		found, err := recorded.ObjectActivity(ctx, filter)
 		if err != nil {
 			return nil, "", s.objectError(ctx, err)
 		}
 		for _, item := range found.Items {
 			items = append(items, runActivityItem{
-				Resource: "objects", ID: item.ID, JobRunID: item.JobRunID, Operation: item.Operation,
+				Resource: "objects", ID: item.ID, JobRunID: item.JobRunID, Operation: item.Operation, Outcome: activity.Retained,
 				Key: item.Key, At: item.At,
 				Objects: &runActivityObject{ID: item.ObjectID, Revision: item.Revision, BeforeRevision: item.BeforeRevision, Namespace: item.Namespace, BeforeKey: item.BeforeKey, ETag: item.ETag, BeforeETag: item.BeforeETag},
 				GroupID: item.GroupID, GroupOperation: item.GroupOperation, GroupRoot: item.GroupRoot, GroupCount: item.GroupCount,
 			})
 		}
-		next := ""
-		if found.Next > 0 {
-			next = strconv.FormatInt(found.Next, 10)
+		next = found.Next
+	} else {
+		filter := activity.Filter{
+			RunID: in.Run, JobRunIDs: in.jobIDs, Resource: activity.Resource(in.Resource), Outcome: activity.Outcome(in.Outcome), Operation: in.Operation,
+			Item: in.EntryID, Key: in.Key, Text: in.Q, Before: before, Limit: in.Limit,
 		}
-		return items, next, nil
-	case "knowledge":
-		session, err := s.openKnowledgeForActivity(ctx)
+		if in.JobRunID != "" && filter.JobRunIDs == nil {
+			filter.JobRunIDs = []string{in.JobRunID}
+		}
+		if in.Direction != "" {
+			filter.Changes = new(in.Direction == "write")
+		}
+		found, err := s.opts.Corpus.Activity(ctx, filter)
 		if err != nil {
-			return nil, "", err
+			return nil, "", translateError(ctx, s.opts.Log, "list run activity", err)
 		}
-		found, err := session.Service.Activity(ctx, knowledge.ActivityQuery{
-			RunID: in.Run, Key: in.Key, EntryID: in.EntryID, JobID: in.JobRunID, JobIDs: in.jobIDs, Direction: in.Direction, Scope: corpus.ScopeKind(in.Scope), Text: in.Q, Limit: min(in.Limit, session.Limits.ListItems), Cursor: position,
-		})
-		if err != nil {
-			return nil, "", s.knowledgeError(ctx, err, false)
-		}
-		for _, item := range found.Items {
+		for _, call := range found.Calls {
 			items = append(items, runActivityItem{
-				Resource: "knowledge", ID: item.ID, JobRunID: item.JobID, Operation: item.Operation,
-				Key: item.Key, At: item.At,
-				Entry: &runActivityEntry{Entry: item.Entry, Scope: item.Scope, Revision: item.Revision, BeforeRevision: item.BeforeRevision},
+				Resource: string(call.Resource), ID: call.ID, JobRunID: call.JobRunID, Operation: call.Operation, Outcome: call.Outcome, Key: call.Key, At: call.At,
+				Entry: &runActivityEntry{Element: call.Element, Query: call.Query, Version: call.Version, Before: call.Before},
 			})
 		}
-		return items, found.Next, nil
-	default:
-		session, err := s.openMemoriesForActivity(ctx)
-		if err != nil {
-			return nil, "", err
-		}
-		found, err := session.Service.Activity(ctx, memories.ActivityQuery{
-			RunID: in.Run, Key: in.Key, EntryID: in.EntryID, JobID: in.JobRunID, JobIDs: in.jobIDs, Direction: in.Direction, Scope: corpus.ScopeKind(in.Scope), Text: in.Q, Limit: min(in.Limit, session.Limits.ListItems), Cursor: position,
-		})
-		if err != nil {
-			return nil, "", s.memoryError(ctx, err, false)
-		}
-		for _, item := range found.Items {
-			items = append(items, runActivityItem{
-				Resource: "memories", ID: item.ID, JobRunID: item.JobID, Operation: item.Operation,
-				Key: item.Key, At: item.At,
-				Entry: &runActivityEntry{Entry: item.Memory, Scope: item.Scope, Revision: item.Revision, BeforeRevision: item.BeforeRevision},
-			})
-		}
-		return items, found.Next, nil
+		next = found.Next
 	}
-}
-
-// Open text stores only when the selected activity resource needs them.
-func (s *Server) openKnowledgeForActivity(ctx context.Context) (KnowledgeSession, error) {
-	caller, operator := CallerOf(ctx)
-	if !operator {
-		return KnowledgeSession{}, Refuse(Forbidden, "authentication required")
+	if next == 0 {
+		return items, "", nil
 	}
-	session, err := s.opts.Corpus.OpenKnowledge(ctx, caller, nil)
-	if err != nil {
-		return KnowledgeSession{}, s.knowledgeError(ctx, err, false)
-	}
-	return session, nil
-}
-
-func (s *Server) openMemoriesForActivity(ctx context.Context) (MemorySession, error) {
-	caller, operator := CallerOf(ctx)
-	if !operator {
-		return MemorySession{}, Refuse(Forbidden, "authentication required")
-	}
-	session, err := s.opts.Corpus.OpenMemories(ctx, caller, nil)
-	if err != nil {
-		return MemorySession{}, s.memoryError(ctx, err, false)
-	}
-	return session, nil
+	return items, strconv.FormatInt(next, 10), nil
 }
 
 type runActivityObjectContentInput struct {
@@ -318,14 +282,14 @@ type runActivityObjectContentInput struct {
 	Length   int64  `query:"length" default:"-1" minimum:"-1"`
 }
 
-func (s *Server) mountActivityObjects(group huma.API, activity ObjectActivity) {
+func (s *Server) mountActivityObjects(group huma.API, recorded ObjectActivity) {
 	mount(group, access.RunsActivityGet, huma.Operation{
 		OperationID: "read-run-activity-metadata", Method: http.MethodGet, Path: "/runs/{run}/activity/objects/{id}/revisions/{revision}/metadata", Summary: "Read an object revision recorded by a run", Errors: objectOpErrors(),
 	}, func(ctx context.Context, in *runActivityRevisionInput) (*objectOutput, error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "read run", err)
 		}
-		obj, err := activity.ActivityVersion(ctx, in.Run, in.ID, in.Revision)
+		obj, err := recorded.ActivityVersion(ctx, in.Run, in.ID, in.Revision)
 		if err != nil {
 			return nil, s.objectError(ctx, err)
 		}
@@ -341,7 +305,7 @@ func (s *Server) mountActivityObjects(group huma.API, activity ObjectActivity) {
 		if err != nil {
 			return nil, err
 		}
-		body, obj, err := activity.OpenActivityVersion(ctx, in.Run, in.ID, in.Revision, match, objects.Range{Offset: in.Offset, Length: in.Length})
+		body, obj, err := recorded.OpenActivityVersion(ctx, in.Run, in.ID, in.Revision, match, objects.Range{Offset: in.Offset, Length: in.Length})
 		if err != nil {
 			return nil, s.objectError(ctx, err)
 		}
@@ -355,54 +319,18 @@ type runActivityRevisionInput struct {
 	Revision int64  `path:"revision" minimum:"1"`
 }
 
-type activityKnowledgeOutput struct {
-	CacheControl string `header:"Cache-Control"`
-	Body         struct {
-		Entry   knowledge.Entry `json:"entry"`
-		Content string          `json:"content"`
-	}
-}
-type activityMemoryOutput struct {
-	CacheControl string `header:"Cache-Control"`
-	Body         struct {
-		Memory  memories.Memory `json:"memory"`
-		Content string          `json:"content"`
-	}
-}
-
 func (s *Server) mountActivityEntries(group huma.API) {
-	mount(group, access.RunsActivityGet, huma.Operation{OperationID: "read-run-activity-knowledge", Method: http.MethodGet, Path: "/runs/{run}/activity/knowledge/{id}/revisions/{revision}", Summary: "Read a knowledge entry version observed by the run", Errors: refusals}, func(ctx context.Context, in *runActivityRevisionInput) (*activityKnowledgeOutput, error) {
+	mount(group, access.RunsActivityGet, huma.Operation{
+		OperationID: "read-run-activity-entry", Method: http.MethodGet, Path: "/runs/{run}/activity/entries/{id}/revisions/{revision}", Errors: refusals,
+		Summary: "Read a memory or a knowledge entry at a revision the run recorded",
+	}, func(ctx context.Context, in *runActivityRevisionInput) (*bodyOutput[corpus.Content], error) {
 		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "read run", err)
 		}
-		session, err := s.openKnowledgeForActivity(ctx)
+		content, err := s.entries(ctx).Recorded(ctx, in.Run, activity.Version{Item: in.ID, Revision: in.Revision})
 		if err != nil {
-			return nil, err
+			return nil, s.corpusError(ctx, err)
 		}
-		content, err := session.Service.ActivityVersion(ctx, in.Run, in.ID, in.Revision)
-		if err != nil {
-			return nil, s.knowledgeError(ctx, err, false)
-		}
-		out := &activityKnowledgeOutput{CacheControl: "no-store"}
-		out.Body.Entry = content.Entry
-		out.Body.Content = content.Text
-		return out, nil
-	})
-	mount(group, access.RunsActivityGet, huma.Operation{OperationID: "read-run-activity-memory", Method: http.MethodGet, Path: "/runs/{run}/activity/memories/{id}/revisions/{revision}", Summary: "Read a memory version observed by the run", Errors: refusals}, func(ctx context.Context, in *runActivityRevisionInput) (*activityMemoryOutput, error) {
-		if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
-			return nil, translateError(ctx, s.opts.Log, "read run", err)
-		}
-		session, err := s.openMemoriesForActivity(ctx)
-		if err != nil {
-			return nil, err
-		}
-		content, err := session.Service.ActivityVersion(ctx, in.Run, in.ID, in.Revision)
-		if err != nil {
-			return nil, s.memoryError(ctx, err, false)
-		}
-		out := &activityMemoryOutput{CacheControl: "no-store"}
-		out.Body.Memory = content.Memory
-		out.Body.Content = content.Text
-		return out, nil
+		return body(content), nil
 	})
 }

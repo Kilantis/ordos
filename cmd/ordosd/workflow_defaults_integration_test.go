@@ -20,7 +20,7 @@ func TestWorkflowDefaults_PublishAndSnapshot(t *testing.T) {
 	draft.Definitions.Workflows["review"] = api.WorkflowSpec{
 		WorkflowDefaults: api.WorkflowDefaults{Image: "busybox:1", Env: map[string]api.WorkflowValue{"URL": {Literal: "first"}}, Files: map[string]api.WorkflowFile{"~/.gitconfig": {WorkflowValue: api.WorkflowValue{Literal: "original"}}}},
 		Prompts:          map[string]string{"review": "Original instructions"},
-		Steps:            []api.WorkflowStep{{Name: "review", Jobs: []string{"inspect"}, WorkflowDefaults: api.WorkflowDefaults{Access: objects.Access{Read: objects.ReadAccess{Memory: []objects.Scope{}}}}}},
+		Steps:            []api.WorkflowStep{{Name: "review", Jobs: []string{"inspect"}, WorkflowDefaults: api.WorkflowDefaults{Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{}}}}}},
 		Jobs:             map[string]api.WorkflowJob{"inspect": {Commands: []definitions.Command{{Agent: new("cat"), Input: "stdin", Prompt: definitions.Prompt{{Name: "review"}}}}}},
 	}
 	draft = saveDraft(t, s, draft)
@@ -46,7 +46,7 @@ func TestWorkflowDefaults_PublishAndSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := frozen.Spec.Steps[0].Jobs[0].Spec
-	if job.Image != "busybox:1" || job.Env["URL"] != "first" || job.Files["~/.gitconfig"] != "original" || !reflect.DeepEqual(job.Commands[0].Prompt, definitions.Text("Original instructions")) || job.Access.Read.Memory == nil || len(job.Access.Read.Memory) != 0 {
+	if job.Image != "busybox:1" || job.Env["URL"] != "first" || job.Files["~/.gitconfig"] != "original" || !reflect.DeepEqual(job.Commands[0].Prompt, definitions.Text("Original instructions")) || job.Access.Read.Knowledge == nil || len(job.Access.Read.Knowledge) != 0 {
 		t.Fatalf("snapshot changed: %+v", job)
 	}
 	var view api.WorkflowDefinition

@@ -17,20 +17,12 @@ const codes = defineMessages({
     REVISION_CONFLICT:
       "The item changed. Read its current revision before trying again.",
     PRECONDITION_REQUIRED: "This operation requires the item's current ETag.",
-    KNOWLEDGE_ENTRY_EXISTS:
-      "A knowledge entry with this identity or source already exists.",
-    KNOWLEDGE_ENTRY_DELETED: "This knowledge entry is deleted.",
-    MEMORY_NOT_FOUND: "The memory was not found.",
-    MEMORY_EXISTS: "A memory with this identity already exists.",
-    MEMORY_DELETED: "This memory is deleted.",
-    KNOWLEDGE_ENTRY_NOT_FOUND: "The knowledge entry was not found.",
+    ALREADY_EXISTS: "An entry already has this key, or copies this source.",
     INDEX_UNAVAILABLE:
-      "Vector search is unavailable. Check the search index status.",
+      "Searching by meaning is unavailable. Check the search index.",
     CONFLICT: "The request conflicts with the current state.",
     RATE_LIMITED: "Too many requests. Please try again shortly.",
     INTERNAL: "The server could not complete the request.",
-    EDITOR_LIMIT:
-      "The editor supports entries up to 8 MiB. Read this entry by pages or edit it with the CLI.",
     CLIENT_ERROR: "The interface could not load this data.",
     METHOD_NOT_ALLOWED: "This operation is not supported.",
     UNREACHABLE: "The server could not be reached. Check your connection.",
@@ -47,20 +39,12 @@ const codes = defineMessages({
       "L'élément a changé. Relisez sa révision actuelle avant de réessayer.",
     PRECONDITION_REQUIRED:
       "Cette opération nécessite l'ETag actuel de l'élément.",
-    KNOWLEDGE_ENTRY_EXISTS:
-      "Une entrée de connaissance avec cette identité ou cette source existe déjà.",
-    KNOWLEDGE_ENTRY_DELETED: "Cette entrée de connaissance est supprimée.",
-    MEMORY_NOT_FOUND: "La mémoire est introuvable.",
-    MEMORY_EXISTS: "Une mémoire avec cette identité existe déjà.",
-    MEMORY_DELETED: "Cette mémoire est supprimée.",
-    KNOWLEDGE_ENTRY_NOT_FOUND: "L'entrée de connaissance est introuvable.",
+    ALREADY_EXISTS: "Une entrée a déjà cette clé, ou copie cette source.",
     INDEX_UNAVAILABLE:
-      "La recherche vectorielle est indisponible. Vérifiez l'état de l'index de recherche.",
+      "La recherche par sens est indisponible. Vérifiez l'index de recherche.",
     CONFLICT: "La requête est en conflit avec l'état actuel.",
     RATE_LIMITED: "Trop de requêtes. Réessayez dans un instant.",
     INTERNAL: "Le serveur n'a pas pu traiter la requête.",
-    EDITOR_LIMIT:
-      "L'éditeur accepte les entrées jusqu'à 8 Mio. Lisez cette entrée par pages ou modifiez-la avec la CLI.",
     CLIENT_ERROR: "L'interface n'a pas pu charger ces données.",
     METHOD_NOT_ALLOWED: "Cette opération n'est pas prise en charge.",
     UNREACHABLE: "Le serveur est injoignable. Vérifiez votre connexion.",

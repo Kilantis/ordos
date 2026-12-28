@@ -24,7 +24,7 @@ func (s *server) runObjectCleanup(ctx context.Context) <-chan struct{} {
 }
 
 // objectCleanupOnce runs one maintenance sweep over unused objects, unused
-// knowledge entry and memory revisions and cache eviction. A nil store (as in a test
+// memory and knowledge revisions and cache eviction. A nil store (as in a test
 // server) skips its sweep.
 func (s *server) objectCleanupOnce(ctx context.Context) {
 	if s.objects != nil {
@@ -35,20 +35,12 @@ func (s *server) objectCleanupOnce(ctx context.Context) {
 			s.log.Info("removed unused objects", "count", removed)
 		}
 	}
-	if s.memories != nil {
-		removed, err := s.memories.CollectUnusedRevisions(ctx, 100)
+	if s.corpus != nil {
+		dropped, err := s.corpus.CollectUnusedRevisions(ctx, 100)
 		if err != nil && ctx.Err() == nil {
-			s.log.Warn("cleaning unused memory revisions failed", "reason", err)
-		} else if removed > 0 {
-			s.log.Info("removed unused memory revisions", "count", removed)
-		}
-	}
-	if s.knowledge != nil {
-		removed, err := s.knowledge.CollectUnusedRevisions(ctx, 100)
-		if err != nil && ctx.Err() == nil {
-			s.log.Warn("cleaning unused knowledge entry revisions failed", "reason", err)
-		} else if removed > 0 {
-			s.log.Info("removed unused knowledge entry revisions", "count", removed)
+			s.log.Warn("cleaning unused memory and knowledge revisions failed", "reason", err)
+		} else if dropped > 0 {
+			s.log.Info("removed unused memory and knowledge revisions", "count", dropped)
 		}
 	}
 	if s.cache != nil {

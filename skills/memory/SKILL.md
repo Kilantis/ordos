@@ -1,67 +1,67 @@
 ---
 name: memory
-description: Keep your own working notes across jobs, runs and elements with ordosw memory; consult them before acting and record what the next job or the next element will need.
+description: Keep your own working notes across jobs and runs on one element with ordosw memory; consult them before acting and record what a later job will need.
 ---
 
 # Memory
 
-Memories are notes you write for yourself. ordos retains current revisions and
-older revisions referenced by recorded reads or run activity; unreferenced older
-revisions are periodically removed. People can read, correct or exclude memories.
-Nothing writes them for you: decide what to
-consult, what to record and where.
+Memories are notes agents write for the agents that come after them. Nothing
+writes them for you: decide what to consult and what to record. People read,
+correct or exclude them.
 
-## Scopes
+## What you see and what you change
 
-| Scope | Lives for | Record |
-|---|---|---|
-| `run` | This run, every step and retry | Facts the next step needs: what you verified, commands that work, pitfalls, where results are. |
-| `element` | This element (intent, topic…), across runs | Decisions and their reasons, rejected alternatives, open points, what a reviewer asked and how you answered. |
-| `workflow` | This workflow, across its elements and runs | Verified lessons specific to this workflow. Requires explicit scope access. |
-| `project` | Every element of the project | Habits and conventions that apply to all future work, one per entry. |
+You see one memory: the global entries, which every element shares, with the
+changes made for your element (intent, topic…) on top. What you write or delete
+belongs to your element. Its later runs see it, whatever their workflow; other
+elements do not. People choose what becomes global.
 
-`run`, `element` and `workflow` always mean your own; you cannot reach a neighbour's.
-`ordosw context` shows which scopes this job may read and write. A scope you cannot
-write is still worth reading.
+`ordosw context` shows whether this job may read and write memory. A write that
+prints `"outcome": "unretained"` appears only in run activity. The job lacks
+write access. Say so in your result instead of trying again.
 
 ## Before acting
 
 ```sh
-ordosw memory list --scope project
-ordosw memory list --scope element
-ordosw memory list --scope run
-ordosw memory search "deployment history" --mode hybrid
-ordosw memory get --scope project --key habit-date-format
+ordosw memory list
+ordosw memory read conventions/dates --content
+ordosw memory search "deployment history"
+ordosw search "booking rules"
 ```
 
-List project habits and read the ones that concern your task. Read this
-element's and this run's notes. Search when the subject may have been met
-elsewhere. Memories are hints from earlier work: the code, the request and
+The list gives each entry's key and summary: read those that concern your task.
+Search when the subject may have been met elsewhere; `ordosw search` also covers
+knowledge. Memories are hints from earlier work: the code, the request and
 explicit human instructions take precedence. When a memory turns out to be
 wrong, correct it.
 
 ## Recording
 
 ```sh
-ordosw memory put --scope run --key notes-for-review --title "Notes for reviewers" --file notes.md --create
-ordosw memory get --scope element --key decisions > current.json
-ordosw memory put --scope element --key decisions --title "Design decisions" --file decisions.md --etag "$(jq -r .etag current.json)"
+ordosw memory write decisions --summary "Design decisions and their reasons" --file decisions.md
+ordosw memory read decisions --content > decisions.md
+# Edit decisions.md, keeping what still applies.
+ordosw memory write decisions --summary "Design decisions and their reasons" --file decisions.md
 ```
 
-- Use a stable, descriptive key. Project habits use `habit-<subject>` with a
-  title stating the rule. `put` replaces the title too: pass `--title` on
-  every update, rewritten when the rule changes.
-- Update an existing entry rather than creating a near-duplicate. Read it,
-  merge your change, and pass the ETag from that read. On `REVISION_CONFLICT`,
-  read again and merge; never overwrite unseen changes.
-- `--create` only for a new key.
+- Record what spares the next job an investigation: decisions with their reasons,
+  rejected alternatives, open points, commands that work, pitfalls, what a
+  reviewer asked and how you answered.
+- Use a stable key that names the subject. Group keys with slashes, as in
+  `conventions/dates`. They use lowercase letters, digits and single hyphens.
+- The summary says in one line what the entry holds: readers choose from it.
+  A write replaces it with the text, so give it every time.
+- Update an entry rather than creating a near-duplicate. Read it, merge your
+  change and write it back: the write replaces the version you read. When it is
+  refused with `REVISION_CONFLICT`, someone changed the entry since: read it
+  again and merge. Do not use `--force` to get past it.
 - Write short Markdown that stands alone: the rule or fact, why, and where it
   came from (the run, comment or review).
-- Record a project habit only when it should apply to every future element.
-  When a person contradicts a habit, rewrite it at once and cite their comment.
+- When a person contradicts a memory, rewrite it at once and cite their comment.
 - Never record credentials, tokens or personal data.
 
-`ordosw memory delete --scope … --key … --etag …` withdraws an entry that has
-become meaningless. Prefer correcting it when the correction is itself useful.
+`ordosw memory delete KEY` removes an entry that has become meaningless, for your
+element only. Prefer correcting it when the correction is itself useful.
 
-Mention in your result which memories you used and which you wrote.
+Mention in your result which memories you used and which you wrote, and which
+ones would help every element.

@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -24,19 +23,19 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
 	"code.kilantis.com/ordos/internal/corpus"
+	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 	"code.kilantis.com/ordos/internal/hooks"
-	knowledgestore "code.kilantis.com/ordos/internal/knowledge/store"
-	memorystore "code.kilantis.com/ordos/internal/memories/store"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/pages"
@@ -157,14 +156,12 @@ type server struct {
 	settings settings.Settings
 	log      *slog.Logger
 
-	database        *db.Database
-	knowledge       *knowledgestore.Store
-	memories        *memorystore.Store
-	objects         *objectstore.Store
-	knowledgeEngine *corpus.Engine
-	memoryEngine    *corpus.Engine
-	// embedder holds the embedding model both engines share, closed last.
-	embedder         io.Closer
+	database *db.Database
+	activity *activity.Store
+	corpus   *corpusstore.Store
+	// searchEngine embeds the entries. It is nil in a build without a model.
+	searchEngine     *corpus.Engine
+	objects          *objectstore.Store
 	executions       *executionstore.Store
 	definitionsStore *definitionsstore.Store
 	elementRecords   *elementstore.Store
@@ -199,10 +196,6 @@ type server struct {
 
 const workflowTablePrefix = "ordos_"
 
-// Knowledge and memories use separate tables. Only knowledge entries have
-// external source identities.
-const knowledgeTablePrefix = "ordos_knowledge_"
-const memoryTablePrefix = "ordos_memories_"
 const executionTablePrefix = "ordos_"
 
 func workflowSchema() (string, fs.FS, error) {
@@ -216,8 +209,6 @@ func executionSchema() (string, fs.FS, error) {
 func definitionsSchema() (string, fs.FS, error)    { return definitionsstore.Schema(workflowTablePrefix) }
 func authenticationSchema() (string, fs.FS, error) { return authstore.Schema("ordos_") }
 func configurationSchema() (string, fs.FS, error)  { return configurationstore.Schema("ordos_") }
-func knowledgeSchema() (string, fs.FS, error)      { return knowledgestore.Schema(knowledgeTablePrefix) }
-func memoriesSchema() (string, fs.FS, error)       { return memorystore.Schema(memoryTablePrefix) }
 func objectsSchema() (string, fs.FS, error)        { return objectstore.Schema() }
 func selftestSchema() (string, fs.FS, error)       { return selfteststore.Schema("ordos_") }
 
@@ -255,16 +246,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	}
 	s.runtimeSettings = &runtimeSettings{store: settingsStore, server: s}
 	s.runtimeSettings.current.Store(&operational)
-	s.knowledge, err = knowledgestore.New(database, knowledgeTablePrefix, operational.KnowledgeLimits.StorageLimits())
-	if err != nil {
-		s.close()
-		return nil, err
-	}
-	s.memories, err = memorystore.New(database, memoryTablePrefix, operational.MemoryLimits.StorageLimits())
-	if err != nil {
-		s.close()
-		return nil, err
-	}
+	s.activity = activity.New(database)
 	s.vault, err = authstore.NewVault(database, "ordos_", config.MasterKey)
 	if err != nil {
 		s.close()
@@ -402,6 +384,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	}
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
+	s.corpus = corpusstore.New(corpusstore.Options{Database: database, Activity: s.activity, Limits: s.corpusLimits, ElementState: s.elementRecords.StatusCondition})
 	workflowStore.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
 		captured, err := settingsStore.GetTx(ctx, tx)
 		if err != nil {
@@ -480,7 +463,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		return nil, fmt.Errorf("serving the operator interface: %w", err)
 	}
 	s.api.Mount("/", interfacePages)
-	if err := s.startIndexes(lifetime); err != nil {
+	if err := s.startSearchEngine(lifetime); err != nil {
 		s.close()
 		return nil, err
 	}
@@ -490,19 +473,9 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 // close cancels background work, then closes the blob store and database connections.
 func (s *server) close() {
 	s.stopLifetime()
-	if s.memoryEngine != nil {
-		if err := s.memoryEngine.Close(); err != nil {
-			s.log.Error("closing memory engine failed", "reason", err)
-		}
-	}
-	if s.knowledgeEngine != nil {
-		if err := s.knowledgeEngine.Close(); err != nil {
-			s.log.Error("closing knowledge engine failed", "reason", err)
-		}
-	}
-	if s.embedder != nil {
-		if err := s.embedder.Close(); err != nil {
-			s.log.Error("closing the embedding model failed", "reason", err)
+	if s.searchEngine != nil {
+		if err := s.searchEngine.Close(); err != nil {
+			s.log.Error("closing the search engine failed", "reason", err)
 		}
 	}
 	if s.store != nil {

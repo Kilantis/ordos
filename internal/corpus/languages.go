@@ -68,8 +68,8 @@ func ParseLanguage(value string) (string, error) {
 	return tag.String(), nil
 }
 
-// NormalizeLanguageFilters applies the same exact-tag matching to both search engines.
-func NormalizeLanguageFilters(values []string) ([]string, error) {
+// NormalizeLanguages normalizes the language tags of a filter.
+func NormalizeLanguages(values []string) ([]string, error) {
 	if len(values) > 256 {
 		return nil, &ValidationError{Field: "languages", Problem: "must contain at most 256 values"}
 	}

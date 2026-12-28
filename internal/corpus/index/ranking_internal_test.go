@@ -34,21 +34,3 @@ func TestExcerptEndsOnACharacter(t *testing.T) {
 		t.Fatalf("truncated excerpt: %+v", got)
 	}
 }
-
-func TestFilterSQLBudget(t *testing.T) {
-	valid := corpus.Selector{Scope: corpus.Scope{Kind: "project"}}
-	tooMany := make(corpus.Filter, 257)
-	for i := range tooMany {
-		tooMany[i] = valid
-	}
-	if _, _, err := Selection(tooMany); !errors.Is(err, corpus.ErrInvalid) {
-		t.Fatalf("selector bound: %v", err)
-	}
-	valid.Keys = make([]string, 4097)
-	for i := range valid.Keys {
-		valid.Keys[i] = "key"
-	}
-	if _, _, err := Selection(corpus.Filter{valid, valid}); !errors.Is(err, corpus.ErrInvalid) {
-		t.Fatalf("total key bound: %v", err)
-	}
-}

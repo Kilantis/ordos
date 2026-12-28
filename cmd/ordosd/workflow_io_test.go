@@ -71,7 +71,7 @@ func TestWorkflowResultOwner(t *testing.T) {
 }
 
 func TestWorkflowAccessRoundTrip(t *testing.T) {
-	original := api.WorkflowJob{Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}, Memory: []objects.Scope{objects.Element}}}}
+	original := api.WorkflowJob{Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}, Memory: true}}}
 	saved, err := json.Marshal(workflowJob("code", original))
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestWorkflowAccessRoundTrip(t *testing.T) {
 	if result.Access.Read.Objects == nil || len(result.Access.Read.Objects) != 0 || len(result.Access.Write.Objects) != 1 || result.Access.Write.Objects[0] != objects.Run {
 		t.Fatalf("lost explicit object restrictions: %+v", result.Access)
 	}
-	if result.Access.Read.Knowledge != nil || result.Access.Write.Memory[0] != objects.Element {
+	if result.Access.Read.Knowledge != nil || !result.Access.Write.Memory {
 		t.Fatalf("lost defaults or memory permissions: %+v", result.Access)
 	}
 }

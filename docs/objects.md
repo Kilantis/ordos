@@ -12,19 +12,17 @@ Declare permissions, not file names or local paths:
 ```yaml
 access:
   read:
-    knowledge: []
+    objects: [element, run, input]
   write:
     objects: [run, output]
-    memory: [element]
 ```
 
-| Resource | Default read | Default write | Also declarable |
-|---|---|---|---|
-| `objects` | `project`, `element`, `run`, `input`, `assets` | None | `workflow` (read and write), `output` (write) |
-| `memory` | `project`, `element`, `run` | None | `workflow` |
-| `knowledge` | `project`, `element`, `run` | None | `workflow` |
+| Default read | Default write | Also declarable |
+|---|---|---|
+| `project`, `element`, `run`, `input`, `assets` | None | `workflow` (read and write), `output` (write) |
 
-An explicit list replaces the default. `[]` denies the operation. `element`,
+[Memory and knowledge](knowledge-and-memory.md#access) have their own grants. An
+explicit list replaces the default. `[]` denies the operation. `element`,
 `run` and `workflow` always mean this job's own element, run and workflow; the
 worker cannot name a neighbour's identity. Writes do not imply reads. A job can
 list elements without gaining access to their resources.
@@ -64,8 +62,8 @@ ordosw objects get run/build.log ./excerpt --offset 1024 --length 4096
 ```
 
 Listing supports key prefixes, a `/` delimiter, pagination, and exact or prefix
-filters on labels. It does not support substring searches. Knowledge and
-memories provide content search separately.
+filters on labels. It does not support substring searches. Memory and knowledge
+have their own [search](knowledge-and-memory.md#search).
 
 The default order is `sort=key&order=asc`. `sort=size` orders by `(size, key)`
 to break ties. Pass the returned cursor with `--cursor` and keep the same
@@ -198,9 +196,6 @@ A label write is an operation of the run that made it, recorded like a write
 or a deletion and reported by the run activity as `metadata`. A job may read and
 write labels wherever its declared access already lets it read and write that
 scope; there is no separate grant for them.
-
-`knowledgeLimits` and `memoryLimits` separately control knowledge and memory
-titles, sources and content.
 
 ## Run input
 
@@ -451,29 +446,36 @@ lose buffered output. Stored logs are masked subject to the
 
 ## Run activity (runs.activity.*)
 
-The activity journal records successful worker reads and writes across objects,
-knowledge and memories. It includes input attachments, output files and assets
+The activity journal records what the jobs of a run read and write in objects,
+memory and knowledge. It includes input attachments, output files and assets
 accessed by a job. Attribution comes from the authenticated attempt. Operator
 browsing adds no worker activity.
 
+For memory and knowledge, it also records each entry a search found, refused
+reads and unretained writes.
+
 `GET /api/v1/runs/{run}/activity` requires `runs.activity.get`. Filters:
 
-- `resource`: `objects`, `knowledge` or `memories`.
-- `scope`: project, element, run or workflow; input, output and assets select objects.
+- `resource`: `objects`, `memory` or `knowledge`.
+- `outcome`: `retained`, `unretained` (a write the access does not grant) or `refused` (a read it does not grant).
+- `scope`: project, element, run, workflow, input, output or assets; objects only.
 - `jobRunId`, `stepEntry` (one passage, including retries), `direction` (read/write).
 - `key` (exact match), `q` (case-insensitive key substring).
-- `entryId`: one knowledge entry's or memory's operations; `objectId`: one object's operations.
-- `operation`, `prefix`, `namespace`, `groupId` and `grouped`: objects only.
+- `entryId`: one memory's or knowledge entry's operations; `objectId`: one object's operations.
+- `operation`: such as `read`, `search`, `write` or `delete`.
+- `prefix`, `namespace`, `groupId` and `grouped`: objects only.
 
 The same journal serves the run, step and job views. Filters apply before
-pagination. Results page through objects, knowledge and memories in that order,
-newest first within each store. `limit` accepts 1–200 (default 50). Pass `next` as
+pagination. Results page through objects, then memory and knowledge,
+newest first within each. `limit` accepts 1–200 (default 50). Pass `next` as
 `cursor`; cursors are bound to the run and filters.
 
 Each entry provides the operation ID, resource type, job, key and timestamp.
-It also identifies the resource and its observed revision. Writes record the
-previous revision when one existed. Operation IDs identify events; resource IDs
-and revisions identify the content those events accessed.
+It also identifies the resource and its observed revision. Retained writes
+record the previous revision when one existed. An unretained write records only
+the submitted entry, which can be read through this run's activity. Operation
+IDs identify events; resource IDs and revisions identify the content those
+events accessed.
 
 Historical reads use the real resource ID and revision. The server verifies
 that the requested revision was observed by the selected run. Knowing an ID
@@ -481,8 +483,7 @@ alone does not grant access to another run's history.
 
 | Route under `/api/v1/runs/{run}/activity` | Response | Permission |
 | --- | --- | --- |
-| `/knowledge/{id}/revisions/{revision}` | Knowledge entry metadata and content as JSON | `runs.activity.get` |
-| `/memories/{id}/revisions/{revision}` | Memory metadata and content as JSON | `runs.activity.get` |
+| `/entries/{id}/revisions/{revision}` | A memory or knowledge entry, with its text, as JSON | `runs.activity.get` |
 | `/objects/{id}/revisions/{revision}` | File bytes | `runs.activity.get` |
 | `/objects/{id}/revisions/{revision}/metadata` | Object metadata as JSON | `runs.activity.get` |
 

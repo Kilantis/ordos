@@ -101,15 +101,15 @@ func TestJob_ShortcutsKeepShellSyntax(t *testing.T) {
 		{Objects: new(`get element/source "$DIR" --recursive`)},
 		{Input: "manifest > events.json"},
 		{Output: new("action ready --body result.json")},
-		{Knowledge: new(`search "design" --mode hybrid`)},
-		{Memory: new("list --scope element")},
+		{Knowledge: new(`search "design" --limit 5`)},
+		{Memory: new("list decisions/")},
 		{Secret: new("file token token --mode 0400")},
 	}}
 	commands, prompts, err := job.ExecutionCommands()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`ordosw objects get element/source "$DIR" --recursive`, "ordosw input manifest > events.json", "ordosw output action ready --body result.json", `ordosw knowledge search "design" --mode hybrid`, "ordosw memory list --scope element", "ordosw secret file token token --mode 0400"}
+	want := []string{`ordosw objects get element/source "$DIR" --recursive`, "ordosw input manifest > events.json", "ordosw output action ready --body result.json", `ordosw knowledge search "design" --limit 5`, "ordosw memory list decisions/", "ordosw secret file token token --mode 0400"}
 	if !slices.Equal(commands, want) || len(prompts) != 0 {
 		t.Fatalf("commands=%v prompts=%v", commands, prompts)
 	}

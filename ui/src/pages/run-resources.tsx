@@ -5,12 +5,17 @@ import { Table } from "../../../design-system/src/components/Table";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Button } from "../../../design-system/src/components/Button";
 import { attempts } from "../api/api";
-import { readEntryRevision } from "../api/resource-activity";
 import { apiUrl, get } from "../api/http";
-import type { Object as StoredObject, RunActivityItem } from "../api/contract";
+import type {
+  ActivityVersion,
+  Object as StoredObject,
+  RunActivityItem,
+  TextEntryContent,
+} from "../api/contract";
 import {
-  activityLocation,
   activityObjectPath,
+  readRecordedEntry,
+  recordedVersions,
   resourceActivity,
 } from "../api/resource-activity";
 import type { ResourceKind } from "../api/resource-activity";
@@ -47,8 +52,22 @@ function decodeText(bytes: Uint8Array, size: number): string | undefined {
   return undefined;
 }
 
-function hasBeforeState(item: RunActivityItem): boolean {
-  return !!(item.entry?.beforeRevision ?? item.objects?.beforeRevision);
+// The operation as if it had replaced and left the given versions.
+function withVersions(
+  item: RunActivityItem,
+  before: ActivityVersion | undefined,
+  version: ActivityVersion | undefined,
+): RunActivityItem {
+  return item.objects
+    ? {
+        ...item,
+        objects: {
+          ...item.objects,
+          revision: version?.revision ?? 0,
+          beforeRevision: before?.revision,
+        },
+      }
+    : { ...item, entry: { ...item.entry, before, version } };
 }
 
 export function RunResources({
@@ -71,8 +90,8 @@ export function RunResources({
   const tabs = can("list-run-activity")
     ? [
         { key: "objects", label: text.objects },
+        { key: "memory", label: text.memories },
         { key: "knowledge", label: text.knowledge },
-        { key: "memories", label: text.memories },
       ]
     : [];
   const current = (
@@ -86,6 +105,7 @@ export function RunResources({
     jobRunId:
       group?.jobRunId ?? job ?? tags.find((tag) => tag.field === "job")?.value,
     direction: tags.find((tag) => tag.field === "direction")?.value,
+    outcome: tags.find((tag) => tag.field === "outcome")?.value,
     scope: tags.find((tag) => tag.field === "scope")?.value,
     q: tags.find((tag) => tag.field === "text")?.value,
   };
@@ -147,7 +167,11 @@ export function RunResources({
             active={current}
             onChange={(key) => {
               setKind(key as ResourceKind);
-              setTags(tags.filter((tag) => tag.field !== "scope"));
+              setTags(
+                tags.filter(
+                  (tag) => tag.field !== "scope" && tag.field !== "outcome",
+                ),
+              );
             }}
           />
           {group && (
@@ -171,14 +195,30 @@ export function RunResources({
                 default: true,
                 placeholder: text.findResource,
               },
-              {
-                key: "scope",
-                label: text.scope,
-                options: (current === "objects"
-                  ? ["project", "workflow", "element", "run", "input", "output", "assets"]
-                  : ["project", "workflow", "element", "run"]
-                ).map((value) => ({ value, label: value })),
-              },
+              current === "objects"
+                ? {
+                    key: "scope",
+                    label: text.scope,
+                    options: [
+                      "project",
+                      "workflow",
+                      "element",
+                      "run",
+                      "input",
+                      "output",
+                      "assets",
+                    ].map((value) => ({ value, label: value })),
+                  }
+                : {
+                    key: "outcome",
+                    label: text.outcome,
+                    options: (
+                      ["retained", "unretained", "refused"] as const
+                    ).map((value) => ({
+                      value,
+                      label: text.outcomeName(value),
+                    })),
+                  },
               {
                 key: "direction",
                 label: text.access,
@@ -229,10 +269,10 @@ export function RunResources({
                         <button type="button" onClick={() => open(row)}>
                           {!group && row.groupId
                             ? `${row.groupOperation} ${row.groupRoot}`
-                            : row.key || text.allKeys}
+                            : operationTitle(row)}
                         </button>
-                        <span title={activityLocation(row)}>
-                          {resourceLocation(activityLocation(row))}
+                        <span title={row.objects?.namespace}>
+                          {operationLocation(row)}
                         </span>
                         {!group && row.groupId && (
                           <span>
@@ -251,6 +291,8 @@ export function RunResources({
                         {!group && row.groupId
                           ? row.groupOperation
                           : row.operation}
+                        {row.outcome !== "retained" &&
+                          ` · ${text.outcomeName(row.outcome)}`}
                       </span>
                     ),
                   },
@@ -325,29 +367,36 @@ export function OperationDetails({
   const can = useAllowed();
   const canRead =
     can(
-      item.resource === "objects"
-        ? "read-run-activity-content"
-        : item.resource === "memories"
-          ? "read-run-activity-memory"
-          : "read-run-activity-knowledge",
+      item.objects ? "read-run-activity-content" : "read-run-activity-entry",
     ) === true;
   const canReadMetadata = can("read-run-activity-metadata") === true;
   const canView = item.objects ? canRead || canReadMetadata : canRead;
   const canCompare = canRead && (!item.objects || canReadMetadata);
-  const showDiffAction =
-    canCompare && hasBeforeState(chosen) && item.operation !== "list";
+  const { before, version } = recordedVersions(chosen);
+  const showDiffAction = canCompare && before !== undefined;
   return (
     <Drawer
       frame={frame}
-      title={item.key || text.objectListing}
+      title={operationTitle(item)}
       busy={false}
       onClose={close}
     >
       <div className="resource-operation__detail">
         <Properties
           items={[
-            { label: text.location, value: activityLocation(item) },
+            { label: text.location, value: operationLocation(item) },
             { label: text.operation, value: item.operation },
+            ...(item.outcome === "retained"
+              ? []
+              : [
+                  {
+                    label: text.outcome,
+                    value: text.outcomeDetail(item.outcome),
+                  },
+                ]),
+            ...(item.entry?.query
+              ? [{ label: text.query, value: item.entry.query }]
+              : []),
             {
               label: "Job",
               value: (
@@ -361,47 +410,27 @@ export function OperationDetails({
               ),
             },
             { label: text.time, value: formatDateTime(item.at) },
-            ...(item.entry
-              ? [{ label: text.recordedRevision, value: item.entry.revision }]
+            ...(item.entry?.version
+              ? [
+                  {
+                    label: text.recordedRevision,
+                    value: item.entry.version.revision,
+                  },
+                ]
               : []),
           ]}
         />
-        {item.operation !== "list" && canView && (
+        {item.operation !== "list" && (item.objects || version) && canView && (
           <ActivityVersions
             run={run}
             item={item}
             canCompare={canCompare}
-            onView={(revision) => {
-              setChosen(
-                item.entry
-                  ? {
-                      ...item,
-                      entry: {
-                        ...item.entry,
-                        revision,
-                        beforeRevision: undefined,
-                      },
-                    }
-                  : {
-                      ...item,
-                      objects: {
-                        ...item.objects!,
-                        revision,
-                        beforeRevision: undefined,
-                      },
-                    },
-              );
+            onView={(version) => {
+              setChosen(withVersions(item, undefined, version));
               setDiff(false);
             }}
-            onCompare={(beforeRevision) => {
-              setChosen((current) =>
-                current.entry
-                  ? { ...current, entry: { ...current.entry, beforeRevision } }
-                  : {
-                      ...current,
-                      objects: { ...current.objects!, beforeRevision },
-                    },
-              );
+            onCompare={(before) => {
+              setChosen(withVersions(chosen, before, version));
               setDiff(true);
             }}
           />
@@ -446,46 +475,50 @@ function ActivityVersions({
 }: {
   run: string;
   item: RunActivityItem;
-  onView: (revision: number) => void;
-  onCompare: (revision: number) => void;
+  onView: (version: ActivityVersion) => void;
+  onCompare: (version: ActivityVersion) => void;
   canCompare: boolean;
 }) {
   const text = useMessages(messages);
   const [open, setOpen] = useState(false);
-  const position = usePageCursor(
-    `${run}:${item.resource}:${activityLocation(item)}:${item.key}`,
-  );
+  // Every version of an object, or every version the run's jobs met under the
+  // key of an entry: the global one, and the element's.
+  const filters = item.objects
+    ? { objectId: item.objects.id }
+    : { key: item.key };
+  const selection = JSON.stringify([run, item.resource, filters]);
+  const position = usePageCursor(selection);
   const answer = useApiQuery(
-    [
-      "activity-versions",
-      run,
-      item.resource,
-      item.entry?.entry,
-      item.objects?.id,
-      item.key,
-      position.cursor,
-      position.limit,
-    ],
+    ["activity-versions", selection, position.cursor, position.limit],
     () =>
       resourceActivity(
         run,
-        item.resource as ResourceKind,
-        item.entry
-          ? { entryId: item.entry.entry }
-          : { objectId: item.objects!.id },
+        item.resource,
+        filters,
         position.cursor,
         position.limit,
       ),
     () => false,
     !open,
   );
-  const versions = new Map<number, { at: string }>();
+  const versions = new Map<
+    string,
+    { version: ActivityVersion; at: string; element?: string }
+  >();
   if (answer?.ok)
     for (const operation of answer.value.items) {
-      const resource = operation.entry ?? operation.objects;
-      if (!resource) continue;
-      for (const revision of [resource.beforeRevision, resource.revision]) {
-        if (revision) versions.set(revision, { at: operation.at });
+      const { before, version } = recordedVersions(operation);
+      for (const found of [before, version]) {
+        if (!found) continue;
+        versions.set(`${found.item}:${found.revision}`, {
+          version: found,
+          at: operation.at,
+          // A call on an element replaces its own version, or the global one.
+          element:
+            found.item === version?.item
+              ? operation.entry?.element
+              : undefined,
+        });
       }
     }
   return (
@@ -501,10 +534,13 @@ function ActivityVersions({
         ) : (
           <>
             <ul className="resource-version-list">
-              {[...versions].map(([version, info]) => (
-                <li key={version}>
-                  <strong>{text.revisionNumber(version)}</strong>
-                  <time dateTime={info.at}>{formatDateTime(info.at)}</time>
+              {[...versions].map(([key, { version, at, element }]) => (
+                <li key={key}>
+                  <strong>
+                    {text.revisionNumber(version.revision)}
+                    {item.entry && ` · ${element ?? text.global}`}
+                  </strong>
+                  <time dateTime={at}>{formatDateTime(at)}</time>
                   <Button variant="quiet" onClick={() => onView(version)}>
                     {text.view}
                   </Button>
@@ -531,6 +567,15 @@ function ActivityVersions({
   );
 }
 
+function useRecordedEntry(run: string, version: ActivityVersion | undefined) {
+  return useApiQuery(
+    ["activity-entry", run, version],
+    () => readRecordedEntry(run, version!),
+    () => false,
+    version === undefined,
+  );
+}
+
 function EntryActivityContent({
   run,
   item,
@@ -539,31 +584,29 @@ function EntryActivityContent({
   item: RunActivityItem;
 }) {
   const text = useMessages(messages);
-  const entry = item.entry!;
-  const answer = useApiQuery(
-    ["activity-revision", run, item.resource, entry.entry, entry.revision],
-    () =>
-      readEntryRevision(
-        run,
-        item.resource as "knowledge" | "memories",
-        entry.entry,
-        entry.revision,
-      ),
-    () => false,
-  );
+  const { before, version } = recordedVersions(item);
+  const deleted = item.operation === "delete" && before !== undefined;
+  const shown = deleted ? before : version;
+  const answer = useRecordedEntry(run, shown);
+  if (!shown) return <Note>{text.noContent}</Note>;
   if (!answer) return <Note>{text.loadingRecorded}</Note>;
-  if (!answer.ok) return <Note error>{errorMessage(answer.error)}</Note>;
-  const metadata = answer.value.entry ?? answer.value.memory;
+  if (!answer.ok)
+    return (
+      <Note error={answer.error.code !== "NOT_FOUND"}>
+        {answer.error.code === "NOT_FOUND"
+          ? text.notRetained
+          : errorMessage(answer.error)}
+      </Note>
+    );
   return (
     <>
-      {metadata && (
-        <Properties
-          items={[
-            { label: text.title, value: metadata.title },
-            { label: text.revision, value: metadata.revision },
-          ]}
-        />
-      )}
+      {deleted && <Note>{text.beforeDeletion}</Note>}
+      <Properties
+        items={[
+          { label: text.summary, value: answer.value.summary },
+          { label: text.revision, value: answer.value.revision },
+        ]}
+      />
       <pre className="resource-operation__content">{answer.value.content}</pre>
     </>
   );
@@ -578,40 +621,19 @@ export function EntryDiff({
 }) {
   const text = useMessages(messages);
   const [metadataOpen, setMetadataOpen] = useState(false);
-  const entry = item.entry!;
-  const after = useApiQuery(
-    ["activity-revision", run, item.resource, entry.entry, entry.revision],
-    () =>
-      readEntryRevision(
-        run,
-        item.resource as "knowledge" | "memories",
-        entry.entry,
-        entry.revision,
-      ),
-    () => false,
-    !entry.revision,
-  );
-  const before = useApiQuery(
-    [
-      "activity-revision",
-      run,
-      item.resource,
-      entry.entry,
-      entry.beforeRevision,
-    ],
-    () =>
-      readEntryRevision(
-        run,
-        item.resource as "knowledge" | "memories",
-        entry.entry,
-        entry.beforeRevision!,
-      ),
-    () => false,
-    !entry.beforeRevision,
-  );
-  if ((entry.revision && !after) || (entry.beforeRevision && !before))
+  const versions = recordedVersions(item);
+  const before = useRecordedEntry(run, versions.before);
+  const after = useRecordedEntry(run, versions.version);
+  if ((versions.version && !after) || (versions.before && !before))
     return <Note>{text.loadingCompare}</Note>;
-  if (after && !after.ok) return <Note error>{errorMessage(after.error)}</Note>;
+  if (after && !after.ok)
+    return (
+      <Note error>
+        {after.error.code === "NOT_FOUND"
+          ? text.laterMissing
+          : errorMessage(after.error)}
+      </Note>
+    );
   if (before && !before.ok)
     return (
       <Note error>
@@ -620,19 +642,13 @@ export function EntryDiff({
           : errorMessage(before.error)}
       </Note>
     );
-  const beforeMetadata = before?.ok
-    ? (before.value.entry ?? before.value.memory)
-    : undefined;
-  const afterMetadata = after?.ok
-    ? (after.value.entry ?? after.value.memory)
-    : undefined;
-  const metadataBefore = JSON.stringify(beforeMetadata ?? {}, null, 2);
-  const metadataAfter = JSON.stringify(afterMetadata ?? {}, null, 2);
+  const metadataBefore = describedMetadata(before?.value);
+  const metadataAfter = describedMetadata(after?.value);
   return (
     <>
       <AsyncTextDiff
-        before={before?.ok ? before.value.content : ""}
-        after={after?.ok ? after.value.content : ""}
+        before={before?.value.content ?? ""}
+        after={after?.value.content ?? ""}
       />
       {metadataBefore !== metadataAfter && (
         <Disclosure
@@ -646,6 +662,17 @@ export function EntryDiff({
         </Disclosure>
       )}
     </>
+  );
+}
+
+// What a writer says of an entry, besides its content.
+function describedMetadata(entry: TextEntryContent | undefined): string {
+  if (!entry) return "";
+  const { summary, mediaType, language, source, refs } = entry;
+  return JSON.stringify(
+    { summary, mediaType, language, source, refs },
+    null,
+    2,
   );
 }
 
@@ -893,6 +920,18 @@ function ObjectDiffResult({
   );
 }
 
+function operationTitle(item: RunActivityItem): string {
+  const text = messages[currentLanguage()];
+  if (item.key) return item.key;
+  return item.entry?.query ? `“${item.entry.query}”` : text.allKeys;
+}
+
+function operationLocation(item: RunActivityItem): string {
+  return item.objects
+    ? resourceLocation(item.objects.namespace)
+    : (item.entry?.element ?? messages[currentLanguage()].global);
+}
+
 // Stored namespaces retain "storage" even though the API uses "objects".
 function resourceLocation(value: string): string {
   const text = messages[currentLanguage()];
@@ -949,7 +988,19 @@ const messages = defineMessages({
     time: "Time",
     noOperations: "No matching operations recorded.",
     activityPages: "Resource activity pages",
-    objectListing: "Object listing",
+    global: "Global",
+    outcome: "Outcome",
+    outcomeName: (outcome: RunActivityItem["outcome"]): string =>
+      ({
+        retained: "retained",
+        unretained: "not retained",
+        refused: "refused",
+      })[outcome],
+    outcomeDetail: (outcome: RunActivityItem["outcome"]): string =>
+      outcome === "refused"
+        ? "Refused: the job's access does not allow this call."
+        : "Not retained: the job's access does not allow this write. It is kept here only.",
+    query: "Search",
     location: "Location",
     recordedRevision: "Recorded revision",
     hideDiff: "Hide diff",
@@ -968,7 +1019,7 @@ const messages = defineMessages({
     compare: "Compare",
     historyPages: "History pages",
     loadingRecorded: "Loading recorded content…",
-    title: "Title",
+    summary: "Summary",
     revision: "Revision",
     loadingCompare: "Loading versions to compare…",
     earlierMissing: "The earlier version is no longer available.",
@@ -1024,7 +1075,7 @@ const messages = defineMessages({
       ({
         objects: "Activité des objets",
         knowledge: "Activité des connaissances",
-        memories: "Activité des mémoires",
+        memory: "Activité des mémoires",
       })[kind],
     resource: "Ressource",
     allKeys: "Toutes les clés",
@@ -1033,7 +1084,19 @@ const messages = defineMessages({
     time: "Heure",
     noOperations: "Aucune opération correspondante enregistrée.",
     activityPages: "Pages de l'activité des ressources",
-    objectListing: "Liste d'objets",
+    global: "Globale",
+    outcome: "Résultat",
+    outcomeName: (outcome) =>
+      ({
+        retained: "retenu",
+        unretained: "non retenu",
+        refused: "refusé",
+      })[outcome],
+    outcomeDetail: (outcome) =>
+      outcome === "refused"
+        ? "Refusé : l'accès du job ne permet pas cet appel."
+        : "Non retenu : l'accès du job ne permet pas cette écriture. Elle n'est conservée qu'ici.",
+    query: "Recherche",
     location: "Emplacement",
     recordedRevision: "Révision enregistrée",
     hideDiff: "Masquer le diff",
@@ -1052,7 +1115,7 @@ const messages = defineMessages({
     compare: "Comparer",
     historyPages: "Pages de l'historique",
     loadingRecorded: "Chargement du contenu enregistré…",
-    title: "Titre",
+    summary: "Résumé",
     revision: "Révision",
     loadingCompare: "Chargement des versions à comparer…",
     earlierMissing: "La version antérieure n'est plus disponible.",

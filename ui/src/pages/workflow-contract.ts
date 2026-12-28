@@ -467,7 +467,7 @@ const resources: Shape = {
   cache: "boolean",
   entries: "boolean",
   objects: ["string"],
-  memory: ["string"],
+  memory: "boolean",
   knowledge: ["string"],
 };
 const amountsShape: Shape = {

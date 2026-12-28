@@ -1,6 +1,7 @@
 package definitions
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -59,8 +60,8 @@ func Inherit(base, job Job) Job {
 	result.Access = objects.Access{
 		Read: objects.ReadAccess{
 			Objects:   objects.ReadScopes(job.Access.Read.Objects, base.Access.Read.Objects),
-			Memory:    objects.ReadScopes(job.Access.Read.Memory, base.Access.Read.Memory),
-			Knowledge: objects.ReadScopes(job.Access.Read.Knowledge, base.Access.Read.Knowledge),
+			Memory:    cmp.Or(job.Access.Read.Memory, base.Access.Read.Memory),
+			Knowledge: inheritList(base.Access.Read.Knowledge, job.Access.Read.Knowledge),
 			Secrets:   inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
 			Variables: inheritList(base.Access.Read.Variables, job.Access.Read.Variables),
 			// Cache is a plain grant, not a scope list: there is no "unset" state
@@ -72,8 +73,8 @@ func Inherit(base, job Job) Job {
 		},
 		Write: objects.WriteAccess{
 			Objects:   objects.ReadScopes(job.Access.Write.Objects, base.Access.Write.Objects),
-			Memory:    objects.ReadScopes(job.Access.Write.Memory, base.Access.Write.Memory),
-			Knowledge: objects.ReadScopes(job.Access.Write.Knowledge, base.Access.Write.Knowledge),
+			Memory:    base.Access.Write.Memory || job.Access.Write.Memory,
+			Knowledge: inheritList(base.Access.Write.Knowledge, job.Access.Write.Knowledge),
 			Cache:     base.Access.Write.Cache || job.Access.Write.Cache,
 			Entries:   base.Access.Write.Entries || job.Access.Write.Entries,
 			Element:   base.Access.Write.Element || job.Access.Write.Element,

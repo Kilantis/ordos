@@ -13,15 +13,10 @@ import (
 type Code string
 
 const (
-	RevisionConflict       Code = "REVISION_CONFLICT"
-	PreconditionRequired   Code = "PRECONDITION_REQUIRED"
-	KnowledgeEntryExists   Code = "KNOWLEDGE_ENTRY_EXISTS"
-	KnowledgeEntryDeleted  Code = "KNOWLEDGE_ENTRY_DELETED"
-	KnowledgeEntryNotFound Code = "KNOWLEDGE_ENTRY_NOT_FOUND"
-	MemoryNotFound         Code = "MEMORY_NOT_FOUND"
-	MemoryExists           Code = "MEMORY_EXISTS"
-	MemoryDeleted          Code = "MEMORY_DELETED"
-	IndexUnavailable       Code = "INDEX_UNAVAILABLE"
+	RevisionConflict     Code = "REVISION_CONFLICT"
+	PreconditionRequired Code = "PRECONDITION_REQUIRED"
+	AlreadyExists        Code = "ALREADY_EXISTS"
+	IndexUnavailable     Code = "INDEX_UNAVAILABLE"
 	// InvalidArgument covers invalid fields, declarations and cursor/query mismatches.
 	InvalidArgument Code = "INVALID_ARGUMENT"
 
@@ -55,7 +50,7 @@ const (
 
 // codes lists the categories accepted by Valid.
 var codes = []Code{
-	RevisionConflict, PreconditionRequired, KnowledgeEntryExists, KnowledgeEntryDeleted, KnowledgeEntryNotFound, MemoryNotFound, MemoryExists, MemoryDeleted, IndexUnavailable,
+	RevisionConflict, PreconditionRequired, AlreadyExists, IndexUnavailable,
 	InvalidArgument,
 	NotFound,
 	MethodNotAllowed,
@@ -84,13 +79,13 @@ func (c Code) status() int {
 	switch c {
 	case InvalidArgument:
 		return http.StatusBadRequest
-	case NotFound, KnowledgeEntryNotFound, MemoryNotFound:
+	case NotFound:
 		return http.StatusNotFound
 	case MethodNotAllowed:
 		return http.StatusMethodNotAllowed
 	case Forbidden, InsufficientPermission:
 		return http.StatusForbidden
-	case Conflict, RevisionConflict, KnowledgeEntryExists, KnowledgeEntryDeleted, MemoryExists, MemoryDeleted:
+	case Conflict, RevisionConflict, AlreadyExists:
 		return http.StatusConflict
 	case PreconditionRequired:
 		return http.StatusPreconditionRequired

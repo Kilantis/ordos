@@ -212,7 +212,7 @@ func (s *Server) resumeRun(ctx context.Context, in *runInput) (*emptyResponse, e
 	return &emptyResponse{}, nil
 }
 
-// forgetRunHistory deletes the run's object, knowledge and memory attribution.
+// forgetRunHistory deletes the run's activity.
 // It preserves the run and the resources themselves.
 func (s *Server) forgetRunHistory(ctx context.Context, in *runInput) (*emptyResponse, error) {
 	// Check that the run exists, even if it has no recorded activity.
@@ -222,8 +222,8 @@ func (s *Server) forgetRunHistory(ctx context.Context, in *runInput) (*emptyResp
 	if err := s.opts.Objects.ForgetRun(ctx, in.Run); err != nil {
 		return nil, s.objectError(ctx, err)
 	}
-	if err := s.opts.Corpus.ForgetRunActivity(ctx, in.Run); err != nil {
-		return nil, s.knowledgeError(ctx, err, true)
+	if err := s.opts.Corpus.ForgetActivity(ctx, in.Run); err != nil {
+		return nil, translateError(ctx, s.opts.Log, "forget run activity", err)
 	}
 	return &emptyResponse{}, nil
 }

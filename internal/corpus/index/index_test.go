@@ -4,7 +4,9 @@ package index_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/corpus"
+	"code.kilantis.com/ordos/internal/corpus/index"
+	"code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
-	"code.kilantis.com/ordos/internal/memories"
-	"code.kilantis.com/ordos/internal/memories/store"
 )
 
 // topicModel embeds a text by the topics it names, so similarity is known.
@@ -49,6 +52,7 @@ func (m *topicModel) Close() error { return nil }
 
 type fixture struct {
 	t       *testing.T
+	db      *db.Database
 	records *store.Store
 	model   *topicModel
 }
@@ -60,18 +64,18 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	name, schema, err := store.Schema("test_")
-	if err != nil {
-		t.Fatal(err)
+	for _, schema := range []func() (string, fs.FS, error){activity.Schema, store.Schema} {
+		name, files, err := schema()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.Migrate(t.Context(), name, files); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := database.Migrate(t.Context(), name, schema); err != nil {
-		t.Fatal(err)
-	}
-	records, err := store.New(database, "test_", corpus.DefaultLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &fixture{t: t, records: records, model: &topicModel{}}
+	limits := store.Limits{EntryBytes: map[corpus.Collection]int{corpus.Memory: 1 << 16}, Language: "en"}
+	records := store.New(store.Options{Database: database, Activity: activity.New(database), Limits: func() store.Limits { return limits }})
+	return &fixture{t: t, db: database, records: records, model: &topicModel{}}
 }
 
 func (f *fixture) options(fingerprint string) corpus.EngineOptions {
@@ -91,20 +95,35 @@ func (f *fixture) start(options corpus.EngineOptions) *corpus.Engine {
 		f.t.Fatal(err)
 	}
 	f.t.Cleanup(func() { engine.Close() })
+	f.records.UseEngine(engine)
 	return engine
 }
 
-func (f *fixture) create(key, text string) memories.Memory {
+var memory = store.View{Collection: corpus.Memory}
+
+func document(text string) corpus.Document {
+	return corpus.Document{Metadata: corpus.Metadata{Summary: "Notes", MediaType: "text/plain"}, Text: text}
+}
+
+func (f *fixture) put(key string, document corpus.Document) corpus.Entry {
 	f.t.Helper()
-	memory, err := f.records.Create(f.t.Context(), memories.Identity{Scope: corpus.Scope{Kind: corpus.ProjectScope}, Key: key}, publication(text), "test")
+	result, err := f.records.Put(f.t.Context(), memory, key, document, store.PutOptions{})
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return memory
+	return result.Entry
 }
 
-func publication(text string) memories.Publication {
-	return memories.Publication{Metadata: memories.Metadata{MediaType: "text/plain", Language: "en"}, Text: text}
+func (f *fixture) create(key, text string) corpus.Entry {
+	f.t.Helper()
+	return f.put(key, document(text))
+}
+
+func (f *fixture) remove(key string) {
+	f.t.Helper()
+	if _, err := f.records.Delete(f.t.Context(), memory, key, store.Condition{}); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *fixture) awaitState(id, state string) corpus.IndexStatus {
@@ -134,14 +153,13 @@ func await(t *testing.T, check func() error) {
 	}
 }
 
-func (f *fixture) search(engine *corpus.Engine, mode, text string, limit int) (memories.SearchResponse, error) {
-	service := memories.NewService(f.records, memories.Access{Operator: &memories.OperatorRights{Read: true, List: true}}, engine)
-	return service.Search(f.t.Context(), memories.SearchQuery{Text: text, Mode: mode, Limit: limit})
+func (f *fixture) search(mode store.Mode, text string, limit int) (store.SearchResult, error) {
+	return f.records.Search(f.t.Context(), store.SearchQuery{Views: []store.View{memory}, Text: text, Mode: mode, Limit: limit})
 }
 
-func keys(response memories.SearchResponse) string {
+func keys(result store.SearchResult) string {
 	var found []string
-	for _, match := range response.Results {
+	for _, match := range result.Matches {
 		found = append(found, match.Key)
 	}
 	return strings.Join(found, " ")
@@ -149,24 +167,28 @@ func keys(response memories.SearchResponse) string {
 
 func TestSearchModes(t *testing.T) {
 	f := newFixture(t)
-	engine := f.start(f.options("one"))
+	f.start(f.options("one"))
 	similar := f.create("similar", "Network network notes")
 	mixed := f.create("mixed", "network and database")
 	other := f.create("other", "release schedule")
-	for _, memory := range []memories.Memory{similar, mixed, other} {
-		f.awaitState(memory.ID, "ready")
+	for _, entry := range []corpus.Entry{similar, mixed, other} {
+		f.awaitState(entry.ID, "ready")
 	}
-	for _, test := range []struct{ mode, text, want string }{
-		{memories.TextSearch, "database", "mixed"},
-		{memories.VectorSearch, "network", "similar mixed other"},
-		{memories.HybridSearch, "network database", "mixed similar other"},
+	for _, test := range []struct {
+		mode       store.Mode
+		text, want string
+	}{
+		{store.Text, "database", "mixed"},
+		{store.Vector, "network", "similar mixed other"},
+		{store.Hybrid, "network database", "mixed similar other"},
 	} {
-		response, err := f.search(engine, test.mode, test.text, 5)
+		response, err := f.search(test.mode, test.text, 5)
 		if err != nil || keys(response) != test.want || response.IndexingPending != 0 {
 			t.Errorf("%s search for %q = %+v, %v; want %s", test.mode, test.text, response, err, test.want)
 		}
 	}
-	if response, err := f.search(nil, memories.VectorSearch, "network", 5); !errors.Is(err, corpus.ErrIndexUnavailable) {
+	f.records.UseEngine(nil)
+	if response, err := f.search(store.Vector, "network", 5); !errors.Is(err, corpus.ErrIndexUnavailable) {
 		t.Errorf("vector search without an engine: %+v %v", response, err)
 	}
 }
@@ -174,16 +196,16 @@ func TestSearchModes(t *testing.T) {
 // A long entry must not use up the results other entries should have.
 func TestSearchLimitCountsEntries(t *testing.T) {
 	f := newFixture(t)
-	engine := f.start(f.options("one"))
+	f.start(f.options("one"))
 	long := f.create("long", strings.Repeat("network ", 400))
 	short := f.create("short", "network database")
 	f.awaitState(long.ID, "ready")
 	f.awaitState(short.ID, "ready")
-	response, err := f.search(engine, memories.VectorSearch, "network", 2)
+	response, err := f.search(store.Vector, "network", 2)
 	if err != nil || keys(response) != "long short" {
 		t.Fatalf("results: %+v %v", response, err)
 	}
-	excerpts := response.Results[0].Excerpts
+	excerpts := response.Matches[0].Excerpts
 	if len(excerpts) != 3 || excerpts[0].Span == excerpts[1].Span {
 		t.Fatalf("a long entry cites its three best passages: %+v", excerpts)
 	}
@@ -191,40 +213,33 @@ func TestSearchLimitCountsEntries(t *testing.T) {
 
 func TestEmbeddingsFollowTheText(t *testing.T) {
 	f := newFixture(t)
-	engine := f.start(f.options("one"))
-	memory := f.create("notes", "network")
-	f.awaitState(memory.ID, "ready")
+	f.start(f.options("one"))
+	entry := f.create("notes", "network")
+	f.awaitState(entry.ID, "ready")
 	embedded := f.model.embedded.Load()
 
-	publication := publication("network")
-	publication.Refs = []corpus.Reference{{ID: "42"}}
-	replaced, err := f.records.Replace(t.Context(), memory.ID, 1, publication, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status, err := f.records.IndexStatus(t.Context(), memory.ID); err != nil || status.State != "ready" {
+	linked := document("network")
+	linked.Refs = []corpus.Reference{{ID: "42"}}
+	f.put("notes", linked)
+	if status, err := f.records.IndexStatus(t.Context(), entry.ID); err != nil || status.State != "ready" {
 		t.Fatalf("a change outside the text queued the entry: %+v %v", status, err)
 	}
-	excluded, err := f.records.Apply(t.Context(), memory.ID, replaced.Memory.Revision, memories.Exclude, "test")
-	if err != nil {
+	if _, err := f.records.SetExcluded(t.Context(), memory, "notes", store.Condition{}, true); err != nil {
 		t.Fatal(err)
 	}
-	if response, err := f.search(engine, memories.VectorSearch, "network", 5); err != nil || len(response.Results) != 0 {
+	if response, err := f.search(store.Vector, "network", 5); err != nil || len(response.Matches) != 0 {
 		t.Fatalf("excluded entry found: %+v %v", response, err)
 	}
-	included, err := f.records.Apply(t.Context(), memory.ID, excluded.Memory.Revision, memories.Include, "test")
-	if err != nil {
+	if _, err := f.records.SetExcluded(t.Context(), memory, "notes", store.Condition{}, false); err != nil {
 		t.Fatal(err)
 	}
-	if response, err := f.search(engine, memories.VectorSearch, "network", 5); err != nil || len(response.Results) != 1 {
+	if response, err := f.search(store.Vector, "network", 5); err != nil || len(response.Matches) != 1 {
 		t.Fatalf("included entry not found: %+v %v", response, err)
 	}
 	if f.model.embedded.Load() != embedded {
 		t.Fatal("an unchanged text was embedded again")
 	}
-	if _, err := f.records.Apply(t.Context(), memory.ID, included.Memory.Revision, memories.Delete, "test"); err != nil {
-		t.Fatal(err)
-	}
+	f.remove("notes")
 	overview, err := f.records.IndexOverview(t.Context(), "")
 	if err != nil || overview.Disk.IndexBytes != 0 || len(overview.Counts) != 1 || overview.Counts[0] != (corpus.IndexCount{State: "deleted", Entries: 1}) {
 		t.Fatalf("a deleted entry kept embeddings: %+v %v", overview, err)
@@ -233,7 +248,7 @@ func TestEmbeddingsFollowTheText(t *testing.T) {
 
 func TestOvertakenResultIsIgnored(t *testing.T) {
 	f := newFixture(t)
-	memory := f.create("notes", "network")
+	entry := f.create("notes", "network")
 	index := f.records.Index()
 	if ready, err := index.IndexReady(t.Context(), "one"); ready || err != nil {
 		t.Fatalf("index with work left: ready=%v %v", ready, err)
@@ -242,9 +257,7 @@ func TestOvertakenResultIsIgnored(t *testing.T) {
 	if err != nil || len(stale) != 1 || stale[0].Text != "network" {
 		t.Fatalf("work: %+v %v", stale, err)
 	}
-	if _, err := f.records.Replace(t.Context(), memory.ID, 1, publication("database"), "test"); err != nil {
-		t.Fatal(err)
-	}
+	f.create("notes", "database")
 	save := func(work corpus.IndexWork) {
 		t.Helper()
 		passage := corpus.EmbeddedPassage{Chunk: corpus.Chunk{Span: corpus.Span{End: int64(len(work.Text))}}, Vector: []float32{1}}
@@ -257,12 +270,12 @@ func TestOvertakenResultIsIgnored(t *testing.T) {
 	if err != nil || len(work) != 1 || work[0].Text != "database" {
 		t.Fatalf("a stale result completed newer work: %+v %v", work, err)
 	}
-	request, err := f.records.Reindex(t.Context(), memory.ID, 2)
+	request, err := f.records.Reindex(t.Context(), memory, "notes")
 	if err != nil || request == "" {
 		t.Fatalf("reindex: %q %v", request, err)
 	}
 	save(work[0])
-	if status, err := f.records.IndexStatus(t.Context(), memory.ID); err != nil || status.State != "pending" {
+	if status, err := f.records.IndexStatus(t.Context(), entry.ID); err != nil || status.State != "pending" {
 		t.Fatalf("an earlier result satisfied the reindex request: %+v %v", status, err)
 	}
 	if work, err = index.IndexWork(t.Context(), "one", 1); err != nil || len(work) != 1 {
@@ -270,7 +283,7 @@ func TestOvertakenResultIsIgnored(t *testing.T) {
 	}
 	save(work[0])
 	overview, err := f.records.IndexOverview(t.Context(), request)
-	if err != nil || overview.Request == nil || overview.Request.State != "ready" || overview.Request.Entry != memory.ID {
+	if err != nil || overview.Request == nil || overview.Request.State != "ready" || overview.Request.Entry != entry.ID {
 		t.Fatalf("request: %+v %v", overview, err)
 	}
 	if ready, err := index.IndexReady(t.Context(), "one"); !ready || err != nil {
@@ -281,8 +294,8 @@ func TestOvertakenResultIsIgnored(t *testing.T) {
 func TestAnotherModelRebuildsTheIndex(t *testing.T) {
 	f := newFixture(t)
 	engine := f.start(f.options("one"))
-	memory := f.create("notes", "network")
-	f.awaitState(memory.ID, "ready")
+	entry := f.create("notes", "network")
+	f.awaitState(entry.ID, "ready")
 	if err := engine.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +316,10 @@ func TestAnotherModelRebuildsTheIndex(t *testing.T) {
 		t.Fatal("the engine is ready before it rebuilt the index")
 	}
 	vector := &corpus.QueryVector{Values: make([]float32, len(topics)+1), Fingerprint: "one"}
-	if _, err := f.records.Search(t.Context(), memories.SearchQuery{Filter: corpus.Filter{{AllScopes: true}}, Text: "network", Mode: memories.VectorSearch, Limit: 5}, vector); !errors.Is(err, corpus.ErrIndexUnavailable) {
+	if err := f.db.Read(t.Context(), func(tx *sql.Tx) error {
+		_, err := f.records.Index().Search(t.Context(), tx, index.Query{Where: "1", Vector: vector, Limit: 5})
+		return err
+	}); !errors.Is(err, corpus.ErrIndexUnavailable) {
 		t.Fatalf("search compared embeddings of different models: %v", err)
 	}
 	release()
@@ -313,24 +329,23 @@ func TestAnotherModelRebuildsTheIndex(t *testing.T) {
 		}
 		return nil
 	})
-	if response, err := f.search(engine, memories.VectorSearch, "network", 5); err != nil || len(response.Results) != 1 || f.model.embedded.Load() == embedded {
+	if response, err := f.search(store.Vector, "network", 5); err != nil || len(response.Matches) != 1 || f.model.embedded.Load() == embedded {
 		t.Fatalf("rebuilt index: %+v %v", response, err)
 	}
 }
 
 func TestReindexEverything(t *testing.T) {
 	f := newFixture(t)
-	engine := f.start(f.options("one"))
-	memory := f.create("notes", "network")
-	f.awaitState(memory.ID, "ready")
+	f.start(f.options("one"))
+	entry := f.create("notes", "network")
+	f.awaitState(entry.ID, "ready")
 	embedded := f.model.embedded.Load()
-	service := memories.NewService(f.records, memories.Access{Operator: &memories.OperatorRights{Read: true, List: true, Reindex: true}}, engine)
-	request, err := service.Reindex(t.Context(), "", 0)
+	request, err := f.records.ReindexAll(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	await(t, func() error {
-		overview, err := service.IndexOverview(t.Context(), request)
+		overview, err := f.records.IndexOverview(t.Context(), request)
 		if err == nil && (overview.Rebuilding || overview.Request.State != "ready" || f.model.embedded.Load() == embedded) {
 			err = errors.New("index is still rebuilding")
 		}
@@ -342,9 +357,9 @@ func TestEmbeddingFailures(t *testing.T) {
 	f := newFixture(t)
 	f.model.fail.Store(true)
 	engine := f.start(f.options("one"))
-	memory := f.create("notes", "network")
+	entry := f.create("notes", "network")
 	await(t, func() error {
-		status, err := f.records.IndexStatus(t.Context(), memory.ID)
+		status, err := f.records.IndexStatus(t.Context(), entry.ID)
 		if err == nil && (status.State != "pending" || status.Attempts == 0 || status.NextAttempt == nil) {
 			err = errors.New("the failed attempt was not recorded")
 		}
@@ -354,28 +369,25 @@ func TestEmbeddingFailures(t *testing.T) {
 		t.Fatalf("inference failures are not reported: %+v", status)
 	}
 	f.model.fail.Store(false)
-	f.awaitState(memory.ID, "ready")
+	f.awaitState(entry.ID, "ready")
 	if status := engine.Status(); status.Error != "" {
 		t.Fatalf("a recovered model still reports an error: %+v", status)
 	}
 
-	unsupported := publication("network")
+	unsupported := document("network")
 	unsupported.Language = "tlh"
-	replaced, err := f.records.Replace(t.Context(), memory.ID, 1, unsupported, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status := f.awaitState(replaced.Memory.ID, "failed"); status.Error == "" || status.NextAttempt != nil {
+	f.put("notes", unsupported)
+	if status := f.awaitState(entry.ID, "failed"); status.Error == "" || status.NextAttempt != nil {
 		t.Fatalf("permanent failure: %+v", status)
 	}
-	if response, err := f.search(engine, memories.VectorSearch, "network", 5); err != nil || len(response.Results) != 0 {
+	if response, err := f.search(store.Vector, "network", 5); err != nil || len(response.Matches) != 0 {
 		t.Fatalf("an entry without embeddings was found: %+v %v", response, err)
 	}
 }
 
 func TestModelThatDoesNotLoadKeepsEntriesPending(t *testing.T) {
 	f := newFixture(t)
-	memory := f.create("notes", "network")
+	entry := f.create("notes", "network")
 	options := f.options("one")
 	var opens atomic.Int32
 	options.OpenEmbedder = func() (corpus.Embedder, error) {
@@ -391,10 +403,10 @@ func TestModelThatDoesNotLoadKeepsEntriesPending(t *testing.T) {
 		}
 		return nil
 	})
-	if status, err := f.records.IndexStatus(t.Context(), memory.ID); err != nil || status.State != "pending" || status.Attempts != 0 {
+	if status, err := f.records.IndexStatus(t.Context(), entry.ID); err != nil || status.State != "pending" || status.Attempts != 0 {
 		t.Fatalf("a missing model consumed the entry's attempts: %+v %v", status, err)
 	}
-	if status := f.awaitState(memory.ID, "ready"); status.Attempts != 0 || opens.Load() != 2 {
+	if status := f.awaitState(entry.ID, "ready"); status.Attempts != 0 || opens.Load() != 2 {
 		t.Fatalf("recovered entry: %+v after %d model loads", status, opens.Load())
 	}
 }
@@ -417,12 +429,10 @@ func TestRebuildInvalidatesWorkInFlight(t *testing.T) {
 			case "model":
 				_, err = idx.IndexReady(ctx, "two")
 			case "reindex":
-				_, err = f.records.Reindex(ctx, "", 0)
+				_, err = f.records.ReindexAll(ctx)
 			case "restore":
-				if _, err := f.records.Apply(ctx, m.ID, 1, memories.Delete, "test"); err != nil {
-					t.Fatal(err)
-				}
-				_, err = f.records.Replace(ctx, m.ID, 2, publication("network"), "test")
+				f.remove("notes")
+				f.create("notes", "network")
 			case "retry":
 				err = idx.SaveIndex(ctx, corpus.IndexResult{Work: work[0], Failure: "retry"})
 			}
@@ -442,24 +452,24 @@ func TestRebuildInvalidatesWorkInFlight(t *testing.T) {
 func TestSearchRestrictsRankingAndPendingCount(t *testing.T) {
 	f := newFixture(t)
 	engine := f.start(f.options("one"))
-	allowed := f.create("allowed", "network database")
-	hidden := f.create("hidden", "network network")
+	allowed := f.create("allowed/notes", "network database")
+	other := f.create("other/notes", "network network")
 	f.awaitState(allowed.ID, "ready")
-	f.awaitState(hidden.ID, "ready")
-	service := memories.NewService(f.records, memories.Access{Read: corpus.Filter{{Scope: allowed.Scope, Keys: []string{allowed.Key}}}}, engine)
-	for _, mode := range []string{memories.TextSearch, memories.HybridSearch, memories.VectorSearch} {
-		got, err := service.Search(t.Context(), memories.SearchQuery{Mode: mode, Text: "network", Limit: 1})
-		if err != nil || keys(got) != "allowed" {
+	f.awaitState(other.ID, "ready")
+	view := store.View{Collection: corpus.Memory, Prefixes: []string{"allowed/"}}
+	for _, mode := range []store.Mode{store.Text, store.Hybrid, store.Vector} {
+		got, err := f.records.Search(t.Context(), store.SearchQuery{Views: []store.View{view}, Mode: mode, Text: "network", Limit: 1})
+		if err != nil || keys(got) != "allowed/notes" {
 			t.Fatalf("%s: %+v %v", mode, got, err)
 		}
 	}
 	if err := engine.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f.create("pending", "network")
-	got, err := service.Search(t.Context(), memories.SearchQuery{Mode: memories.TextSearch, Text: "network"})
-	if err != nil || keys(got) != "allowed" || got.IndexingPending != 0 {
-		t.Fatalf("hidden pending entry: %+v %v", got, err)
+	f.create("other/pending", "network")
+	got, err := f.records.Search(t.Context(), store.SearchQuery{Views: []store.View{view}, Mode: store.Text, Text: "network"})
+	if err != nil || keys(got) != "allowed/notes" || got.IndexingPending != 0 {
+		t.Fatalf("a pending entry outside the view is counted: %+v %v", got, err)
 	}
 }
 
@@ -532,21 +542,5 @@ func TestCloseDuringModelLoad(t *testing.T) {
 	release()
 	if err := <-closed; !errors.Is(err, closeFailure) {
 		t.Fatalf("lost close error: %v", err)
-	}
-}
-
-type failedAccessStore struct{ *store.Store }
-
-func (failedAccessStore) RecordAccess(context.Context, string, string, string, []memories.Memory) error {
-	return corpus.ErrConflict
-}
-
-func TestFailedAccessRecordDiscardsResults(t *testing.T) {
-	f := newFixture(t)
-	m := f.create("notes", "network")
-	service := memories.NewService(failedAccessStore{f.records}, memories.Access{Job: "job", Read: corpus.Filter{{Scope: m.Scope}}}, nil)
-	got, err := service.Search(t.Context(), memories.SearchQuery{Mode: memories.TextSearch, Text: "network"})
-	if !errors.Is(err, corpus.ErrConflict) || len(got.Results) != 0 || got.IndexingPending != 0 {
-		t.Fatalf("failed access: %+v %v", got, err)
 	}
 }

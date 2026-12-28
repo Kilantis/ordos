@@ -11,7 +11,7 @@ import (
 
 func TestContextUsesCurrentAttempt(t *testing.T) {
 	client, calls := serving(t, func(request call) *http.Response {
-		return jsonResponse(http.StatusOK, `{"runId":"run-one","languages":{"exchange":"fr","documentation":"en","additional":[]},"access":{"read":{"memory":["run"]}}}`)
+		return jsonResponse(http.StatusOK, `{"runId":"run-one","languages":{"exchange":"fr","documentation":"en","additional":[]},"access":{"read":{"memory":true}}}`)
 	})
 	var out, errs bytes.Buffer
 	if status := showContext(t.Context(), client, nil, &out, &errs); status != 0 {

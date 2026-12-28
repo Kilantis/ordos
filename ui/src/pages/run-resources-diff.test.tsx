@@ -106,6 +106,7 @@ function writeItem(): RunActivityItem {
     id: 9,
     key: "notes.txt",
     operation: "write",
+    outcome: "retained",
     jobRunId: "job-1",
     at: "2026-01-01T00:00:00Z",
     objects: {
@@ -175,6 +176,7 @@ function deleteItem(): RunActivityItem {
     id: 11,
     key: "notes.txt",
     operation: "delete",
+    outcome: "retained",
     jobRunId: "job-1",
     at: "2026-01-01T00:00:00Z",
     objects: {
@@ -200,33 +202,35 @@ test("ObjectDiff renders a full removal for a delete", async () => {
   expect(removed.closest(".text-diff__line")?.className).toContain("remove");
 });
 
-function memoryItem(beforeRevision: number): RunActivityItem {
+function memoryItem(): RunActivityItem {
   return {
-    resource: "memories",
+    resource: "memory",
     id: 5,
     key: "note",
-    operation: "replace",
+    operation: "write",
+    outcome: "retained",
     jobRunId: "job-1",
     at: "2026-01-01T00:00:00Z",
     entry: {
-      beforeRevision,
-      entry: "mem-1",
-      revision: 3,
-      scope: { kind: "run", id: "r" },
+      element: "ticket/A-1",
+      before: { item: "global-1", revision: 7 },
+      version: { item: "own-1", revision: 1 },
     },
   };
 }
 
-const noteRevisions = "/api/v1/runs/r/activity/memories/mem-1/revisions";
+const recorded = "/api/v1/runs/r/activity/entries";
+const globalNote = `${recorded}/global-1/revisions/7`;
+const ownNote = `${recorded}/own-1/revisions/1`;
 
 test("EntryDiff renders line differences between revisions", async () => {
   stubFetch({
-    [`${noteRevisions}/3`]: () =>
-      json({ memory: { revision: 3, title: "Note" }, content: "new text" }),
-    [`${noteRevisions}/2`]: () =>
-      json({ memory: { revision: 2, title: "Note" }, content: "old text" }),
+    [ownNote]: () =>
+      json({ revision: 1, summary: "Note", content: "new text" }),
+    [globalNote]: () =>
+      json({ revision: 7, summary: "Note", content: "old text" }),
   });
-  draw(<EntryDiff run="r" item={memoryItem(2)} />);
+  draw(<EntryDiff run="r" item={memoryItem()} />);
   const removed = await screen.findByText("old text");
   const added = await screen.findByText("new text");
   expect(removed.closest(".text-diff__line")?.className).toContain("remove");
@@ -235,28 +239,26 @@ test("EntryDiff renders line differences between revisions", async () => {
 
 test("EntryDiff degrades gracefully when the earlier revision is no longer retained", async () => {
   stubFetch({
-    [`${noteRevisions}/3`]: () =>
-      json({ memory: { revision: 3, title: "Note" }, content: "new text" }),
-    [`${noteRevisions}/2`]: () => notFound(),
+    [ownNote]: () =>
+      json({ revision: 1, summary: "Note", content: "new text" }),
+    [globalNote]: () => notFound(),
   });
-  draw(<EntryDiff run="r" item={memoryItem(2)} />);
+  draw(<EntryDiff run="r" item={memoryItem()} />);
   expect(
     await screen.findByText("The earlier version is no longer available."),
   ).toBeTruthy();
 });
 
-for (const resource of ["knowledge", "memories"] as const) {
-  test(`${resource} activity does not read content with the other resource grant`, async () => {
-    permissionState.grants = [
-      `runs.activity.${resource === "knowledge" ? "memories" : "knowledge"}.get`,
-    ];
+for (const resource of ["knowledge", "memory"] as const) {
+  test(`${resource} activity needs the activity permission to read content`, async () => {
+    permissionState.grants = [`${resource}.get`];
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     draw(
       withRouter(
         <OperationDetails
           run="r"
-          item={{ ...memoryItem(2), resource }}
+          item={{ ...memoryItem(), resource }}
           jobLabel="job-1"
           close={() => {}}
         />,
@@ -297,20 +299,20 @@ test("the activity permission reads the recorded metadata and content", async ()
   ).toBeNull();
 });
 
-test("memory history views and compares numeric revisions without version tokens", async () => {
+test("the versions of an entry are the global one and the element's", async () => {
   permissionState.grants = ["runs.activity.get"];
   stubFetch({
-    "/api/v1/runs/r/activity": () => json({ items: [memoryItem(2)] }),
-    [`${noteRevisions}/3`]: () =>
-      json({ memory: { revision: 3, title: "Note" }, content: "new text" }),
-    [`${noteRevisions}/2`]: () =>
-      json({ memory: { revision: 2, title: "Note" }, content: "old text" }),
+    "/api/v1/runs/r/activity": () => json({ items: [memoryItem()] }),
+    [ownNote]: () =>
+      json({ revision: 1, summary: "Note", content: "new text" }),
+    [globalNote]: () =>
+      json({ revision: 7, summary: "Note", content: "old text" }),
   });
   draw(
     withRouter(
       <OperationDetails
         run="r"
-        item={memoryItem(2)}
+        item={memoryItem()}
         jobLabel="job-1"
         close={() => {}}
       />,

@@ -162,7 +162,7 @@ func TestRunActivity_ObjectIDDoesNotContinueIntoOtherResources(t *testing.T) {
 	if status != http.StatusOK || backend.filter.ObjectID != "file-id" || body["next"] != nil {
 		t.Fatalf("object-only activity continued outside its filter: %d %v, filter %+v", status, body, backend.filter)
 	}
-	for _, query := range []string{"resource=knowledge&objectId=file-id", "resource=memories&objectId=file-id", "entryId=entry&objectId=file-id"} {
+	for _, query := range []string{"resource=knowledge&objectId=file-id", "resource=memory&objectId=file-id", "entryId=entry&objectId=file-id"} {
 		before := backend.calls
 		status, body := requestJSON(t, server, http.MethodGet, "/api/v1/runs/r/activity?"+query, "", operatorHeaders())
 		if status != http.StatusBadRequest || backend.calls != before {
@@ -189,7 +189,7 @@ func TestRunActivityRejectsCursorForAnotherResource(t *testing.T) {
 		if err := json.Unmarshal(raw, &cursor); err != nil {
 			t.Fatal(err)
 		}
-		cursor["position"] = "knowledge:"
+		cursor["position"] = "entries:"
 		raw, err = json.Marshal(cursor)
 		if err != nil {
 			t.Fatal(err)

@@ -37,7 +37,7 @@ function example() {
           ],
           access: {
             read: { objects: [] },
-            write: { objects: ["run"], memory: ["element"] },
+            write: { objects: ["run"], memory: true },
           },
         },
       ],
@@ -68,7 +68,7 @@ test("workflow conversion preserves the complete job contract", () => {
     },
     access: {
       read: { objects: [] },
-      write: { objects: ["run"], memory: ["element"] },
+      write: { objects: ["run"], memory: true },
     },
   });
 });
@@ -169,7 +169,7 @@ test("an unnamed transition cannot be exported as an executable definition", () 
 test("access defaults and explicit empty scopes survive JSON import and export", () => {
   for (const access of [
     {},
-    { read: { objects: [], memory: [] }, write: { objects: [] } },
+    { read: { objects: [], memory: false }, write: { objects: [] } },
   ]) {
     const draft = blank();
     draft.steps[0].jobs[0].access = access;
@@ -286,7 +286,7 @@ test("command shortcuts and agent input modes survive editor round trips", () =>
     { agent: "claude -p", input: "env", prompt: "Review the code." },
   ];
   spec.jobs.build.access = {
-    read: { secrets: ["gitlab-token"], memory: [] },
+    read: { secrets: ["gitlab-token"], memory: false },
     write: { objects: ["output"] },
   };
   expect(workflowSpec(fromWorkflow(spec))).toEqual(spec);

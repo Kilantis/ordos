@@ -21,7 +21,7 @@ func TestKnowledgeContextPreservesRunLanguages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.close()
-	grants := objects.Access{Write: objects.WriteAccess{Memory: []objects.Scope{objects.Element}}}
+	grants := objects.Access{Write: objects.WriteAccess{Memory: true}}
 	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: grants}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "work", Jobs: []workflow.Job[definitions.Job]{{Name: "code", Spec: job}}}}}
 	if err = s.workflows.CreateWorkflow(t.Context(), "context", definition); err != nil {
@@ -44,7 +44,7 @@ func TestKnowledgeContextPreservesRunLanguages(t *testing.T) {
 		t.Fatal(err)
 	}
 	context, err := (&jobsPort{server: s}).Context(t.Context(), attempt.ID)
-	if err != nil || context.Languages.Exchange != "fr" || context.RunID != run.ID || context.Element.ID != "42" || len(context.Access.Write.Memory) != 1 {
+	if err != nil || context.Languages.Exchange != "fr" || context.RunID != run.ID || context.Element != "intent/42" || !context.Access.Write.Memory {
 		t.Fatalf("context: %+v %v", context, err)
 	}
 	next, err := s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "context", Element: workflow.Element{Type: "intent", ID: "43"}})

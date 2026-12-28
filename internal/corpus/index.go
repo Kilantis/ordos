@@ -37,8 +37,7 @@ type Chunk struct {
 
 type Excerpt struct {
 	Chunk
-	Passage string `json:"passage"`
-	Text    string `json:"text"`
+	Text string `json:"text"`
 }
 
 // QueryVector is an embedded search query, comparable only with embeddings
@@ -52,7 +51,7 @@ type QueryVector struct {
 // attempt across replacements, retries and rebuilds.
 type IndexWork struct {
 	Entry     string
-	Title     string
+	Summary   string
 	MediaType string
 	Language  string
 	Text      string

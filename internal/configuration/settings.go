@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,11 +18,10 @@ import (
 var ErrInvalid = errors.New("invalid runtime settings")
 
 type Settings struct {
-	Languages                 corpus.Languages `json:"languages"`
-	KnowledgeLimits           TextLimits       `json:"knowledgeLimits"`
-	KnowledgeIndexConcurrency int              `json:"knowledgeIndexConcurrency" minimum:"1" maximum:"256"`
-	MemoryLimits              TextLimits       `json:"memoryLimits"`
-	MemoryIndexConcurrency    int              `json:"memoryIndexConcurrency" minimum:"1" maximum:"256"`
+	Languages         corpus.Languages `json:"languages"`
+	MemoryEntryKiB    int              `json:"memoryEntryKiB" minimum:"1" maximum:"65536" doc:"Maximum size of a memory's content, in KiB."`
+	KnowledgeEntryKiB int              `json:"knowledgeEntryKiB" minimum:"1" maximum:"65536" doc:"Maximum size of a knowledge entry's content, in KiB."`
+	IndexConcurrency  int              `json:"indexConcurrency" minimum:"1" maximum:"256" doc:"Entries the search index embeds at once."`
 
 	TechnicalRetry     workflow.RetryPolicy `json:"technicalRetry"`
 	MaxConcurrentJobs  int                  `json:"maxConcurrentJobs" minimum:"1"`
@@ -48,16 +48,15 @@ func Defaults() Settings {
 			Delay:        workflow.Duration(3 * time.Second),
 			MaximumDelay: new(workflow.Duration(30 * time.Second)),
 		},
-		Languages:                 corpus.DefaultLanguages(),
-		KnowledgeLimits:           DefaultTextLimits(),
-		KnowledgeIndexConcurrency: 1,
-		MemoryLimits:              DefaultTextLimits(),
-		MemoryIndexConcurrency:    1,
-		LogFlushInterval:          workflow.Duration(3 * time.Second),
-		MaxConcurrentJobs:         4,
-		CleanupTimeout:            workflow.Duration(30 * time.Second),
-		MaxRetryDelay:             workflow.Duration(5 * time.Minute),
-		StopGracePeriod:           workflow.Duration(30 * time.Second),
+		Languages:         corpus.DefaultLanguages(),
+		MemoryEntryKiB:    64,
+		KnowledgeEntryKiB: 1024,
+		IndexConcurrency:  1,
+		LogFlushInterval:  workflow.Duration(3 * time.Second),
+		MaxConcurrentJobs: 4,
+		CleanupTimeout:    workflow.Duration(30 * time.Second),
+		MaxRetryDelay:     workflow.Duration(5 * time.Minute),
+		StopGracePeriod:   workflow.Duration(30 * time.Second),
 		Limits: workflow.Limits{
 			Creating: workflow.Duration(5 * time.Minute),
 			Starting: workflow.Duration(30 * time.Second),
@@ -78,17 +77,13 @@ func (s Settings) Check() error {
 	if _, err := s.Languages.Normalize(); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	if err := s.KnowledgeLimits.Check("knowledgeLimits"); err != nil {
-		return err
-	}
-	if err := s.MemoryLimits.Check("memoryLimits"); err != nil {
-		return err
-	}
-	if s.KnowledgeIndexConcurrency < 1 || s.KnowledgeIndexConcurrency > 256 {
-		return fmt.Errorf("%w: knowledgeIndexConcurrency must be between 1 and 256", ErrInvalid)
-	}
-	if s.MemoryIndexConcurrency < 1 || s.MemoryIndexConcurrency > 256 {
-		return fmt.Errorf("%w: memoryIndexConcurrency must be between 1 and 256", ErrInvalid)
+	for _, field := range []struct {
+		name           string
+		value, maximum int
+	}{{"memoryEntryKiB", s.MemoryEntryKiB, maxEntryKiB}, {"knowledgeEntryKiB", s.KnowledgeEntryKiB, maxEntryKiB}, {"indexConcurrency", s.IndexConcurrency, maxIndexConcurrency}} {
+		if field.value < 1 || field.value > field.maximum {
+			return fmt.Errorf("%w: %s must be between 1 and %d", ErrInvalid, field.name, field.maximum)
+		}
 	}
 
 	if s.StopGracePeriod > workflow.Duration(math.MaxInt64)-s.CleanupTimeout {
@@ -144,6 +139,12 @@ func (s Settings) Check() error {
 	return nil
 }
 
+const (
+	// maxEntryKiB bounds what one request holds in memory.
+	maxEntryKiB         = 64 << 10
+	maxIndexConcurrency = 256
+)
+
 // maxImageBytes bounds a stored image reference. Registry, repository and tag
 // or digest fit well within it; the exact limit is naming policy.
 const maxImageBytes = 512
@@ -166,11 +167,10 @@ func (s Settings) MaxRunLogBytes() int64 { return s.LogMaxRunMiB << 20 }
 func (s Settings) MaxCacheBytes() int64  { return s.CacheMaxMiB << 20 }
 
 type Patch struct {
-	Languages                 *LanguagesPatch  `json:"languages,omitempty"`
-	KnowledgeLimits           *TextLimitsPatch `json:"knowledgeLimits,omitempty"`
-	KnowledgeIndexConcurrency *int             `json:"knowledgeIndexConcurrency,omitempty" minimum:"1" maximum:"256"`
-	MemoryLimits              *TextLimitsPatch `json:"memoryLimits,omitempty"`
-	MemoryIndexConcurrency    *int             `json:"memoryIndexConcurrency,omitempty" minimum:"1" maximum:"256"`
+	Languages         *LanguagesPatch `json:"languages,omitempty"`
+	MemoryEntryKiB    *int            `json:"memoryEntryKiB,omitempty" minimum:"1" maximum:"65536"`
+	KnowledgeEntryKiB *int            `json:"knowledgeEntryKiB,omitempty" minimum:"1" maximum:"65536"`
+	IndexConcurrency  *int            `json:"indexConcurrency,omitempty" minimum:"1" maximum:"256"`
 
 	TechnicalRetry     *RetryPatch        `json:"technicalRetry,omitempty"`
 	MaxConcurrentJobs  *int               `json:"maxConcurrentJobs,omitempty" minimum:"1"`
@@ -188,6 +188,26 @@ type Patch struct {
 	CacheMaxMiB        *int64             `json:"cacheMaxMiB,omitempty" minimum:"1"`
 	CacheMaxAge        *workflow.Duration `json:"cacheMaxAge,omitempty"`
 	SelftestImage      *string            `json:"selftestImage,omitempty"`
+}
+
+type LanguagesPatch struct {
+	Exchange      *string   `json:"exchange,omitempty"`
+	Documentation *string   `json:"documentation,omitempty"`
+	Additional    *[]string `json:"additional,omitempty"`
+}
+
+func (p LanguagesPatch) apply(l corpus.Languages) corpus.Languages {
+	l = l.Clone()
+	if p.Exchange != nil {
+		l.Exchange = *p.Exchange
+	}
+	if p.Documentation != nil {
+		l.Documentation = *p.Documentation
+	}
+	if p.Additional != nil {
+		l.Additional = slices.Clone(*p.Additional)
+	}
+	return l
 }
 
 type RetryPatch struct {
@@ -267,17 +287,14 @@ func (p Patch) Apply(s Settings) (Settings, error) {
 		return Settings{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	s.Languages = normalized
-	if p.KnowledgeLimits != nil {
-		s.KnowledgeLimits = p.KnowledgeLimits.apply(s.KnowledgeLimits)
+	if p.MemoryEntryKiB != nil {
+		s.MemoryEntryKiB = *p.MemoryEntryKiB
 	}
-	if p.KnowledgeIndexConcurrency != nil {
-		s.KnowledgeIndexConcurrency = *p.KnowledgeIndexConcurrency
+	if p.KnowledgeEntryKiB != nil {
+		s.KnowledgeEntryKiB = *p.KnowledgeEntryKiB
 	}
-	if p.MemoryLimits != nil {
-		s.MemoryLimits = p.MemoryLimits.apply(s.MemoryLimits)
-	}
-	if p.MemoryIndexConcurrency != nil {
-		s.MemoryIndexConcurrency = *p.MemoryIndexConcurrency
+	if p.IndexConcurrency != nil {
+		s.IndexConcurrency = *p.IndexConcurrency
 	}
 
 	if p.MaxConcurrentJobs != nil {

@@ -281,7 +281,7 @@ ordos config sync config --env-file .env
 | `registries.yaml` | `registries` | Registry hosts and usernames, with where `sync` reads each password. |
 | `prices.yaml` | `prices` | Each model's currency and prices per million tokens. |
 | `execution.yaml` | `execution` | Every runtime setting except the indexing ones. |
-| `indexing.yaml` | `indexing` | Languages, and the limits and concurrency of the knowledge and memory indexes. |
+| `indexing.yaml` | `indexing` | Languages, entry size limits and concurrency for the shared search index. |
 
 ```yaml
 # secrets.yaml
@@ -467,7 +467,7 @@ A draft copies the published workflows, triggers and assets of a version. Its
 edits are durable but inactive. Each save creates a draft revision, which records
 who saved it and when. CLI edits send the ETag read with that revision; a
 concurrent edit returns a conflict naming the current revision, its author and
-its time, instead of overwriting someone else’s changes. Keep the `etag` field
+its time, instead of overwriting someone else's changes. Keep the `etag` field
 when editing an exported draft file. Saved revisions remain readable through the
 API until the draft is published or discarded. Missing dependencies are allowed while editing;
 `check` validates the complete candidate without publishing anything. `publish`
@@ -739,134 +739,149 @@ See [object commands and version checks](objects.md#publication-and-concurrency)
 
 ## Knowledge and memory
 
-[Knowledge and memory](knowledge-and-memory.md) explains how to use both in
-workflows. This section is the command reference.
+[Knowledge and memory](knowledge-and-memory.md) explains how to use both. This
+section is the command reference.
 
-Knowledge and memories are two separate resources with two parallel command
-families — `ordos knowledge ...` and `ordos memories ...` — each addressed by a
-`project`, `element`, `run` or `workflow` `--scope`, plus a `--key` for anything keyed.
-
-A knowledge entry is a copy of external material and carries the source it was
-copied from: `--source` and `--source-id` are required when publishing one,
-and they stay fixed for that entry's life. Knowledge entries are published by
-jobs; source retrieval and updates belong to your workflows, and ordos never
-fetches an entry's source URL. A memory is written by an agent for itself, has no
-source at all, and operators can edit one directly.
+`ordos memory` works on global memory, and with `--element type/id` on what one
+element changed for itself. `ordos knowledge` works on knowledge. Inside a job,
+`ordosw memory` and `ordosw knowledge` work on what the job sees, with the same
+verbs and options.
 
 ```sh
-ordos memories list --scope project
-ordos memories put --scope project --key conventions --file conventions.md --create
-ordos memories get --scope project --key conventions
-ordos knowledge search "network constraints" --mode text
-ordos memories put --scope project --key conventions --file conventions.md --etag '"ETAG_FROM_STAT"'
-ordos memories exclude --scope project --key conventions --etag '"ETAG_FROM_STAT"'
+ordos memory list conventions/
+ordos memory read conventions/dates --content
+ordos memory search "date format"
+ordos memory write conventions/dates --summary "Dates are ISO 8601" --file dates.md
+ordos memory write conventions/dates --summary "Dates are ISO 8601" --file dates.md --etag ETAG
+ordos knowledge list --source repository --state active --state excluded
 ```
 
-For an element scope, add `--element-type`/`--element-id`; for a run scope,
-add `--run-id`; for a workflow scope, add `--workflow-id`. Keep the ETag exactly as returned, including its quotes. A
-stale ETag produces `REVISION_CONFLICT`; refresh the entry and decide
-whether to retry. The CLI never substitutes a newer ETag automatically.
-Knowledge and memory `get` commands include the HTTP `etag` in their JSON output.
-Use it with `put --etag` to update the revision read by that command. The assembled
-text is in `content.content`.
+| Command | Does |
+|---|---|
+| `list [PREFIX]` | Lists entries by key, without their text; `--order-by updated` lists the latest change first. |
+| `read KEY` | Prints an entry as JSON, its text in `content`; `--content` prints the text alone. |
+| `search QUERY` | Searches by meaning and by words; `--mode vector` or `--mode text` uses one of them. |
+| `write KEY` | Creates an entry, or replaces the version read. |
+| `delete KEY` | Deletes an entry. |
+| `exclude KEY`, `include KEY` | Takes an entry out of every search and every job's reach, or puts it back. Not available in jobs. |
+| `revisions KEY` | Lists an entry's changes; `read KEY --revision N` prints one. Not available in jobs. |
+| `reindex KEY` | Computes an entry's embeddings again. Not available in jobs. |
 
-`--create` and `--etag` are mutually exclusive — `put` always resolves to the
-same scope/key address on the wire (`PUT .../{key}`, `?allowMissing=true`
-only with `--create`); there is no separate create-by-POST and no `--id`
-addressing for `put`. Use `--entry-file file.yaml` for knowledge or
-`--memory-file file.yaml` for memories to supply metadata and content together,
-instead of `--file` and the individual metadata options. Each file option
-accepts `-` for stdin.
+Lists and searches accept `--updated-after`, `--updated-before` and
+`--language`, and for knowledge `--source`. Searches also accept `--prefix` and
+`--limit`. `--help` after a command gives all its options.
 
-`get` assembles content pages from one revision and emits the merged
-metadata+content envelope as JSON. Use `--revision` to confirm the content it
-assembles is still the cited revision (a replaced revision returns a
-conflict rather than newer text). `--max-bytes` bounds file input or
-assembled content (default 8 MiB); `--page-bytes` controls the per-request
-content size (default 64 KiB, which must fit the server's configured page
-limit).
+### Write an entry
 
-Search supports `vector` (the default), `text`, and `hybrid`. Hybrid search combines
-text and vector ranks; scores are not confidence estimates. Results include up to
-three bounded excerpts per entry, with exact UTF-8 offsets and passage IDs.
-Vector excerpts also include their Markdown section heading when available.
-Use `ordos knowledge get --scope SCOPE --key KEY --passage PASSAGE --revision REVISION`
-to read a cited excerpt.
+`--summary` says in one line what the entry holds. The text comes from `--file`,
+where `-` reads standard input, or from `--text`. Knowledge also needs
+`--source-name` and `--source-id`; `--source-url` and `--source-version` are
+optional. `--media-type`, `--language` and `--ref` complete the entry.
 
-Publication updates text search immediately and queues vector indexing. The
-`indexingPending` count covers only the caller's selected, authorized entries.
-`partial` means the response size limit left results out. Refine the query or
-filters rather than treating this as a full listing.
-Vector and hybrid searches return `INDEX_UNAVAILABLE` while rebuilding or when
-the embedding model is unavailable. Portable development builds support `--mode text`.
+A write replaces the whole entry: give the summary, the source and the
+references every time. `--document` takes them all, with the text, from one JSON
+or YAML file:
+
+```yaml
+summary: Dates are ISO 8601
+language: en
+refs:
+  - url: https://git.example.com/project/pulls/12
+content: |
+  Write dates as `2026-01-31`, in the interface and in the API.
+```
+
+### Replace the version you read
+
+A write that names no version creates the entry, and is refused when the key
+already has one. To replace an entry, name the version you read, so that nobody's
+change is lost:
+
+- `ordos` takes the `etag` that `read` printed, with `--etag`.
+- `ordosw` remembers the version each command of the job read or wrote, and
+  replaces that one.
+
+When the entry changed in between, the command fails with `REVISION_CONFLICT`:
+read it again and merge. `--force` replaces whatever is there. `delete`,
+`exclude` and `include` follow the same rule.
+
+### Memory of an element
 
 ```sh
-ordos knowledge status
-ordos memories status
-ordos knowledge index --scope project --key conventions
-ordos knowledge reindex --id ENTRY_ID --etag '"ETAG_FROM_STAT"'
-ordos knowledge reindex --all
-ordos knowledge status --request REQUEST_ID
+ordos contexts list --element-type intent --element-state open --order-by updated
+ordos contexts search "rejected alternatives"
+ordos memory list --element intent/rooms-12
+ordos memory read decisions --element intent/rooms-12 --content
 ```
 
-The interface exposes the same controls in **Content → Knowledge** and **Content → Memories** (content) and **Configuration → Search index** (index settings).
-Knowledge and memories are indexed separately, so `status` reports on one
-index at a time: engine state, per-state counts of entries and passages, the
-size of the embeddings in the database and of the model's files. Public health reports only
-whether the `knowledge` and `memories` components are available, without model
-names, paths or error details.
+`contexts list` names the elements that changed memory, with the number of
+entries they wrote (`memories`), of global entries they deleted for themselves
+(`hidden`) and of entries whose global version changed since (`stale`).
+`contexts search` searches what every element changed.
 
-An embedding failure clears from an index's health after a successful search or
-indexing attempt. On an idle project it remains visible until one of these runs.
+With `--element`, `write` accepts `--base N`: the element's entry then accounts
+for revision N of the global one. It stays stale if a newer revision exists.
+`delete` removes the element's version, and the element sees the global entry
+again.
 
-The overall health `up` flag is also false while knowledge or memory search is not ready,
-including model loading and index rebuilds. Job scheduling remains available.
-
-Reindexing returns a request ID and runs asynchronously. Repeating an already
-pending reindex request returns its existing ID. Failed entries remain visible;
-retry them explicitly after correcting their content or language. Model loading
-failures leave entries pending and retry automatically without consuming their
-per-entry attempts. Loading retries back off from two seconds to one minute.
-A job can use `ordosw knowledge index --scope run --key KEY` with read or write access;
-it receives only the indexing state, without global statistics.
-
-For operator element scopes, supply `--element-type` and `--element-id`; for run
-scopes, supply `--run-id`. Jobs use `ordosw knowledge` and `ordosw memory` with the
-same read, search and publication commands, but only pick the scope *kind*
-with `--scope project|element|run|workflow`; the job's own bound element/run/workflow
-identity is substituted server-side regardless, so the `--element-type`/
-`--element-id`/`--run-id`/`--workflow-id` options are unavailable to a job. The job's
-`access.read` and `access.write` scope lists control knowledge and memory access. A write-only job can use `stat` (resolve an opaque ID to its address)
-and publish with an ETag but cannot read content or metadata.
-
-`ordosw knowledge get` and `ordosw memory get` fail on an absent entry with a message
-naming its scope and key, such as `knowledge: run/notes: knowledge entry not found`.
-With `--ignore-missing`, they print that message followed by `, skipped` on
-standard error, write nothing to standard output and succeed. A scope or key
-outside the job's read access is refused rather than reported absent, so the
-option does not skip it; other refusals and errors also fail.
+### In a job
 
 ```sh
-ordosw knowledge get --scope project --key handbook --ignore-missing
-ordosw memory get --scope element --key summary --ignore-missing
+ordosw context
+ordosw memory list
+ordosw memory read decisions --content --ignore-missing
+ordosw memory write decisions --summary "Design decisions" --file decisions.md
+ordosw search "date format" --limit 5
 ```
 
-Operators can `exclude`, `include` and `delete` knowledge entries and memories, and
-use `audit` to read each resource's own mutation journal. Exclusion survives
-later publications. Deletion — by an operator or a worker's own withdrawal —
-never blocks the next publication at the same identity: there is no "blocked"
-state and no reopen step; republishing at the same scope/key with the required ETag restores its content. A worker deleting
-a knowledge entry withdraws it: the text goes and the source identity stays
-reserved. An operator exclusion remains effective; a worker's own withdrawal
-cannot undo it. Excluded content is hidden from jobs; operators can still inspect it. A completed job loses
-knowledge and memory access. Run memories and references to the revisions the
-job read remain available afterward.
+`ordosw context` prints what the job may read and write. `ordosw search` covers
+the memory and knowledge the job may read.
 
-The database stores current content, administrative state, read references and
-embeddings for both resources, in one table set each. An entry and its
-embeddings change in one transaction, so a backup of the database holds a
-coherent index and a restore needs no reindexing. Do not restore a live
-database under a running ordosd.
+A write or a delete prints its `outcome`: `retained`, or `unretained` when the
+job's access does not grant it. An unretained change is recorded in the run's
+activity and changes nothing; the command still succeeds.
+
+`read` fails when there is no such entry. With `--ignore-missing`, it prints a
+line on standard error, nothing on standard output, and succeeds. A read outside
+the job's access fails either way.
+
+A completed job can no longer reach memory or knowledge. What its run read and
+wrote stays in the [run activity](objects.md#run-activity-runsactivity).
+
+### The search index
+
+One index covers memory and knowledge. The interface shows and controls it in
+**Configuration → Search index**.
+
+```sh
+ordos index status
+ordos memory list --index-state failed
+ordos knowledge reindex guide
+ordos index rebuild
+ordos index status --request REQUEST
+```
+
+Text search covers an entry as soon as it is written. Its embeddings are
+computed in the background: a search result reports in `indexingPending` how many
+entries it could not yet compare by meaning. `vector` and `hybrid` searches answer
+`INDEX_UNAVAILABLE` while the index is rebuilt, and in a server without an
+embedding model, such as a portable development build. A search without `--mode`
+then uses the words alone.
+
+`index status` gives the state of the engine, the number of entries and passages
+in each state, and the size of the embeddings and of the model's files. An entry
+whose embedding failed keeps its error and stays available to text search;
+reindex it after correcting its text or language. `reindex` and `rebuild` return
+a request to follow with `--request`.
+
+A model that fails to load leaves entries pending. ordosd tries again after two
+seconds, then waits longer each time, up to one minute. `ordos health` reports
+the `search` component down until the index is ready, without the model's name or
+error; jobs still run.
+
+An entry and its embeddings are in the database and change together, so a backup
+of the database holds a coherent index and a restore needs no reindexing. Do not
+restore a live database under a running ordosd.
 
 ## Control execution
 
@@ -912,8 +927,9 @@ transfers are explicit CLI calls inside those commands. Workflow commands can ca
 ```sh
 ordosw context
 ordosw secret file gitlab-token token --mode 0400
-ordosw knowledge search "design" --mode hybrid
-ordosw memory list --scope element
+ordosw search "design"
+ordosw memory list
+ordosw memory read decisions --content --ignore-missing
 ordosw elements list
 ordosw output action approved --element intent --id 42 --body result.txt
 ordosw output action approved --body-json '{"accepted":true}'
@@ -927,6 +943,7 @@ ordosw tokens --model model-a --input 123 --output 42 --cached-input 20
 ```
 
 `context` prints the run identity, captured languages and resource permissions as JSON.
+`memory`, `knowledge` and `search` are described in [In a job](#in-a-job).
 `elements list` lists element records with their figures; it does not grant access to their resources.
 Object, input and output transfers, including downloads of several keys and
 `--ignore-missing`, are described in [Objects, inputs and logs](objects.md).

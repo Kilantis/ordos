@@ -3,6 +3,7 @@ package objects
 import (
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -48,8 +49,6 @@ func TestAccessRejectsInvalidScopeAuthority(t *testing.T) {
 		{Access{Read: ReadAccess{Objects: []Scope{Output}}}, true},
 		{Access{Write: WriteAccess{Objects: []Scope{Input}}}, true},
 		{Access{Write: WriteAccess{Objects: []Scope{Assets}}}, true},
-		{Access{Read: ReadAccess{Memory: []Scope{Input}}}, true},
-		{Access{Write: WriteAccess{Knowledge: []Scope{Output}}}, true},
 		{Access{Read: ReadAccess{Objects: []Scope{Run, Run}}}, true},
 	} {
 		if err := tc.a.Validate(tc.producer); err == nil {
@@ -74,8 +73,44 @@ func TestAccessOutputRequiresExplicitEligibleGrant(t *testing.T) {
 	}
 }
 
-// Cache is a plain grant, unlike the objects, memory and knowledge entry scope lists: it
-// needs no default-fallback behavior, just a stable round trip.
+func TestAccessToMemoryAndKnowledge(t *testing.T) {
+	for _, test := range []struct {
+		declared          string
+		readsMemory       bool
+		readable, written []string
+	}{
+		{`{}`, true, nil, []string{}},
+		{`{"read":{"memory":true,"knowledge":["*"]},"write":{"knowledge":["*"]}}`, true, nil, nil},
+		{`{"read":{"memory":false,"knowledge":[]},"write":{"knowledge":[]}}`, false, []string{}, []string{}},
+		{`{"read":{"knowledge":["guides/","api"]},"write":{"knowledge":["guides/go"]}}`, true, []string{"guides/", "api"}, []string{"guides/go"}},
+	} {
+		var access Access
+		if err := json.Unmarshal([]byte(test.declared), &access); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(access)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var restored Access
+		if err := json.Unmarshal(encoded, &restored); err != nil {
+			t.Fatal(err)
+		}
+		if err := restored.Validate(false); err != nil {
+			t.Errorf("%s: %v", test.declared, err)
+		}
+		if restored.ReadsMemory() != test.readsMemory || !reflect.DeepEqual(restored.KnowledgeRead(), test.readable) || !reflect.DeepEqual(restored.KnowledgeWrite(), test.written) {
+			t.Errorf("%s: memory %v, knowledge read %#v, written %#v", test.declared, restored.ReadsMemory(), restored.KnowledgeRead(), restored.KnowledgeWrite())
+		}
+	}
+	for _, prefix := range []string{"", "/guides", "guides//go", "Guides", "guides/*", "-a", "a-/b", "a--b", "a/-", strings.Repeat("a", 201), strings.Repeat("a", 199) + "/"} {
+		if err := (Access{Read: ReadAccess{Knowledge: []string{prefix}}}).Validate(false); err == nil {
+			t.Errorf("accepted the knowledge prefix %q", prefix)
+		}
+	}
+}
+
+// Cache is a plain grant: it needs a stable round trip and has no default.
 func TestAccessCacheGrantRoundTrips(t *testing.T) {
 	for _, tc := range []struct {
 		input             string
@@ -120,5 +155,20 @@ func TestAccessSecretNames(t *testing.T) {
 		if err := (Access{Read: ReadAccess{Secrets: names}}).Validate(false); err == nil {
 			t.Fatalf("accepted invalid secret names: %v", names)
 		}
+	}
+}
+
+func TestKnowledgeGrantLimits(t *testing.T) {
+	prefixes := []string{"a-", "b/", strings.Repeat("a", 200)}
+	for len(prefixes) < 256 {
+		prefixes = append(prefixes, strconv.Itoa(len(prefixes)))
+	}
+	access := Access{Read: ReadAccess{Knowledge: prefixes}}
+	if err := access.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	access.Read.Knowledge = append(prefixes, "more")
+	if err := access.Validate(false); err == nil {
+		t.Fatal("accepted more prefixes than a query can use")
 	}
 }

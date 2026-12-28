@@ -19,10 +19,10 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 | `cmd/ordos` | Operator API client. |
 | `cmd/ordosd` | Server entrypoint and composition. |
 | `cmd/ordosw` | Container worker and its HTTP client. |
-| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,access,knowledge,memories,corpus,selftest,db}` | Domain libraries and their internal implementations. |
+| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,access,corpus,activity,selftest,db}` | Domain libraries and their internal implementations. |
 | `internal/execution/protocol` | Shared worker/server messages and wire validation, without local I/O. |
 | `internal/{api,definitions,settings,configuration,repository}` | API, declarations, installation readers, runtime settings and cross-domain persistence. |
-| `internal/{workflow,execution,definitions,access,configuration,objects,knowledge,memories,elements,selftest}/store/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
+| `internal/{workflow,execution,definitions,access,configuration,objects,corpus,elements,selftest}/store/schema`, `internal/activity/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
 | `internal/pages` | The operator interface as the server serves it. Its generated `dist/` bundle is ignored by Git. |
 | `native/corpus` | The Rust search library linked by native builds. |
 | `ui/` | The operator interface: its sources, its tools and its tests. |
@@ -182,8 +182,7 @@ permission names of its own (`ui/src/shell/permissions.ts`):
   or any of a set (`anyOf`). The choice can depend on search parameters.
   Navigation hides inaccessible pages. Direct links show an access denied
   message when the caller lacks the required permissions.
-  `router-access.test.ts` fails when an application page declares none,
-  except memories and knowledge.
+  `router-access.test.ts` fails when an application page declares none.
 - A control is shown when the caller may call the operation it triggers.
 - A section that needs another read is left out when that read is refused.
 - A form that needs a read to be filled in, such as the roles to choose from,
@@ -348,11 +347,11 @@ Persistence adapters expose embedded schema files under a stable migration names
 checks recorded filenames and content digests, and applies pending files.
 
 `workflow/store`, `execution/store`, `definitions/store`, `access/store`,
-`configuration/store`, `knowledge/store`, `memories/store`, `elements/store` and `selftest/store` expose
+`configuration/store`, `elements/store` and `selftest/store` expose
 `Schema(prefix)` and require the same prefix in `New`. Their prefixes apply to
-tables, indexes and migration namespaces. The server passes `ordos_`, except for knowledge (`ordos_knowledge_`) and memories
-(`ordos_memories_`); this is a Go composition choice, not a
-deployment configuration field.
+tables, indexes and migration namespaces. The server passes `ordos_`; this is a Go
+composition choice, not a deployment configuration field. `corpus/store`,
+`activity` and `objects/store` use fixed names, and their `Schema()` takes no prefix.
 
 1. Add a new ordered file to the owning adapter's `schema/` directory.
 2. Keep previously applied files byte-for-byte unchanged, including comments.

@@ -1,7 +1,7 @@
 // Command ordosw runs inside a job container. With no arguments it fetches the
 // manifest, executes commands, uploads logs,
 // and reports the outcome. Jobs invoke context to read their run context, or
-// objects, input, output, knowledge, memory, elements, entries, cache,
+// objects, input, output, memory, knowledge, search, elements, entries, cache,
 // secret and variable to exchange resources, or usage and tokens to report
 // measurements.
 //
@@ -31,6 +31,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/worker"
 )
@@ -95,10 +96,10 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 		return runElements(ctx, client, args[1:], os.Stdout, errs)
 	case "entries":
 		return runEntries(ctx, client, args[1:], os.Stdout, errs)
-	case "knowledge":
-		return runKnowledge(ctx, client, args[1:], os.Stdin, os.Stdout, errs)
-	case "memory":
-		return runMemories(ctx, client, args[1:], os.Stdin, os.Stdout, errs)
+	case "memory", "knowledge":
+		return runCollection(ctx, client, corpus.Collection(args[0]), args[1:], os.Stdin, os.Stdout, errs)
+	case "search":
+		return runSearch(ctx, client, args[1:], os.Stdout, errs)
 	case "context":
 		return showContext(ctx, client, args[1:], os.Stdout, errs)
 	case "identity-token":
@@ -108,7 +109,7 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	case "tokens":
 		return sendTokens(ctx, client, args[1:], errs)
 	}
-	fmt.Fprintf(errs, "unknown subcommand %q; use objects, input, output, cache, elements, entries, knowledge, memory, context, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
+	fmt.Fprintf(errs, "unknown subcommand %q; use objects, input, output, cache, elements, entries, memory, knowledge, search, context, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
 	return failureExitCode
 }
 

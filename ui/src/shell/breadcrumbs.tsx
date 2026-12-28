@@ -57,7 +57,9 @@ export function Breadcrumbs() {
         {trail ??
           (pathname === "/memories/new"
             ? text.newMemory
-            : nested
+            : pathname === "/knowledge/new"
+              ? text.newKnowledge
+              : nested
               ? decodePathSegment(parts.at(-1) ?? "")
               : label)}
       </span>
@@ -119,12 +121,14 @@ const messages = defineMessages({
     access: "Access",
     notFound: "Page not found",
     newMemory: "New memory",
+    newKnowledge: "New knowledge entry",
   },
   fr: {
     sessions: "Mes sessions",
     access: "Accès",
     notFound: "Page introuvable",
     newMemory: "Nouvelle mémoire",
+    newKnowledge: "Nouvelle connaissance",
   },
 });
 

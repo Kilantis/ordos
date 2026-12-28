@@ -26,8 +26,9 @@ This page lists the rules specific to ordos.
 
 ## Content
 
-- Knowledge and Memories use larger, bounded content previews with scope, date
-  and status visible.
+- Knowledge and Memories list each entry's key and summary, with its last
+  change. A state appears only when it differs from the usual one: excluded,
+  behind global memory or not indexed.
 - Workflow diagrams reserve room for labels. Labels, connectors and nodes
   stay aligned during resizing and zoom, without overlapping.
 

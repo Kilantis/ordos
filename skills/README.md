@@ -13,7 +13,7 @@ that write workflows.
 | Skill | Use |
 |---|---|
 | [ordos-job](ordos-job/SKILL.md) | Working inside a job with `ordosw`: context, objects, outputs and resource scopes. |
-| [memory](memory/SKILL.md) | Keeping working notes across jobs, runs and elements with `ordosw memory`. |
+| [memory](memory/SKILL.md) | Keeping working notes across jobs and runs with `ordosw memory`. |
 | [workflow-design](workflow-design/SKILL.md) | Designing and writing workflows, triggers, jobs and prompts with a person. |
 
 ## Skills for software work

@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -24,49 +23,6 @@ const (
 	// the first ranks of one list from outweighing agreement between both.
 	fusionOffset = 60
 )
-
-// Selection restricts entries aliased d to the authorized scopes and keys
-// before ranking or pagination. An empty filter grants no access.
-func Selection(filter corpus.Filter) (string, []any, error) {
-	// Stay below SQLite's expression-depth and bound-parameter limits.
-	const maxSelectors, maxKeys = 256, 8192
-	if len(filter) > maxSelectors {
-		return "", nil, fmt.Errorf("filter exceeds %d selectors: %w", maxSelectors, corpus.ErrInvalid)
-	}
-	keys := 0
-	for _, selector := range filter {
-		if len(selector.Keys) > maxKeys-keys {
-			return "", nil, fmt.Errorf("filter exceeds %d keys: %w", maxKeys, corpus.ErrInvalid)
-		}
-		keys += len(selector.Keys)
-	}
-	if err := filter.Validate(); err != nil {
-		return "", nil, err
-	}
-	var clauses []string
-	var args []any
-	for _, f := range filter {
-		if f.Keys != nil && len(f.Keys) == 0 {
-			continue
-		}
-		clause := "(1"
-		if !f.AllScopes {
-			clause += " AND d.scope=?"
-			args = append(args, f.Scope.String())
-		}
-		if f.Keys != nil {
-			clause += " AND d.key IN (" + strings.TrimSuffix(strings.Repeat("?,", len(f.Keys)), ",") + ")"
-			for _, key := range f.Keys {
-				args = append(args, key)
-			}
-		}
-		clauses = append(clauses, clause+")")
-	}
-	if len(clauses) == 0 {
-		return "0", nil, nil
-	}
-	return "(" + strings.Join(clauses, " OR ") + ")", args, nil
-}
 
 // Query searches the active entries selected by Where, a condition on the
 // entries table aliased d.
@@ -106,7 +62,7 @@ func (x *Index) Search(ctx context.Context, tx *sql.Tx, q Query) ([]Match, error
 		if !ready {
 			return nil, corpus.ErrIndexUnavailable
 		}
-		ranked, err := x.rank(ctx, tx, "SELECT p.entry,1-min(vec_distance_cosine(p.embedding,?)) AS score FROM "+x.passages+" p JOIN "+x.entries+" d ON d.id=p.entry"+
+		ranked, err := x.rank(ctx, tx, "SELECT p.entry,1-min(vec_distance_cosine(p.embedding,?)) AS score FROM "+passages+" p JOIN "+entries+" d ON d.id=p.entry"+
 			" WHERE d.state='active' AND "+q.Where+" GROUP BY p.entry ORDER BY score DESC,p.entry LIMIT ?", encode(q.Vector.Values), q.Args, depth)
 		if err != nil {
 			return nil, err
@@ -118,8 +74,8 @@ func (x *Index) Search(ctx context.Context, tx *sql.Tx, q Query) ([]Match, error
 		if terms, err = searchTerms(q.Words); err != nil {
 			return nil, err
 		}
-		ranked, err := x.rank(ctx, tx, "SELECT d.id,-bm25("+x.search+") AS score FROM "+x.search+" JOIN "+x.entries+" d ON d.seq="+x.search+".rowid"+
-			" WHERE "+x.search+" MATCH ? AND d.state='active' AND "+q.Where+" ORDER BY score DESC,d.id LIMIT ?", terms, q.Args, depth)
+		ranked, err := x.rank(ctx, tx, "SELECT d.id,-bm25("+search+") AS score FROM "+search+" JOIN "+entries+" d ON d.seq="+search+".rowid"+
+			" WHERE "+search+" MATCH ? AND d.state='active' AND "+q.Where+" ORDER BY score DESC,d.id LIMIT ?", terms, q.Args, depth)
 		if err != nil {
 			return nil, err
 		}
@@ -185,8 +141,8 @@ func (x *Index) cite(ctx context.Context, tx *sql.Tx, match *Match, q Query, ter
 	match.Excerpts = []corpus.Excerpt{}
 	if q.Vector != nil {
 		rows, err := tx.QueryContext(ctx, "SELECT p.start,p.section,substr(CAST(d.text AS BLOB),p.start+1,min(p.end-p.start,?)) FROM"+
-			" (SELECT entry,start,end,section,vec_distance_cosine(embedding,?) AS distance FROM "+x.passages+" WHERE entry=? ORDER BY distance,start LIMIT ?) p"+
-			" JOIN "+x.entries+" d ON d.id=p.entry ORDER BY p.distance,p.start", q.SnippetBytes, encode(q.Vector.Values), match.Entry, maxExcerpts)
+			" (SELECT entry,start,end,section,vec_distance_cosine(embedding,?) AS distance FROM "+passages+" WHERE entry=? ORDER BY distance,start LIMIT ?) p"+
+			" JOIN "+entries+" d ON d.id=p.entry ORDER BY p.distance,p.start", q.SnippetBytes, encode(q.Vector.Values), match.Entry, maxExcerpts)
 		if err != nil {
 			return err
 		}
@@ -210,8 +166,8 @@ func (x *Index) cite(ctx context.Context, tx *sql.Tx, match *Match, q Query, ter
 	var start int64
 	var text []byte
 	err := tx.QueryRowContext(ctx, "SELECT instr(CAST(d.text AS BLOB),CAST(s.around AS BLOB))-1,substr(CAST(s.around AS BLOB),1,?) FROM"+
-		" (SELECT rowid AS seq,snippet("+x.search+",1,'','','',32) AS around FROM "+x.search+" WHERE "+x.search+" MATCH ? AND rowid=(SELECT seq FROM "+x.entries+" WHERE id=?)) s"+
-		" JOIN "+x.entries+" d ON d.seq=s.seq", q.SnippetBytes, terms, match.Entry).Scan(&start, &text)
+		" (SELECT rowid AS seq,snippet("+search+",1,'','','',32) AS around FROM "+search+" WHERE "+search+" MATCH ? AND rowid=(SELECT seq FROM "+entries+" WHERE id=?)) s"+
+		" JOIN "+entries+" d ON d.seq=s.seq", q.SnippetBytes, terms, match.Entry).Scan(&start, &text)
 	if errors.Is(err, sql.ErrNoRows) {
 		// The entry came from the vector ranking alone.
 		return nil
@@ -231,16 +187,14 @@ func excerpt(start int64, section string, text []byte) corpus.Excerpt {
 	for len(text) > 0 && !utf8.Valid(text) {
 		text = text[:len(text)-1]
 	}
-	cited := corpus.Excerpt{Chunk: corpus.Chunk{Span: corpus.Span{Start: start, End: start + int64(len(text))}, Section: section}, Text: string(text)}
-	cited.Passage = cited.Span.Passage()
-	return cited
+	return corpus.Excerpt{Chunk: corpus.Chunk{Span: corpus.Span{Start: start, End: start + int64(len(text))}, Section: section}, Text: string(text)}
 }
 
 // Pending counts the active entries selected by where that have no embeddings
 // yet.
 func (x *Index) Pending(ctx context.Context, tx *sql.Tx, where string, args []any) (int64, error) {
 	var count int64
-	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM "+x.targets+" t JOIN "+x.entries+" d ON d.id=t.entry"+
+	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM "+targets+" t JOIN "+entries+" d ON d.id=t.entry"+
 		" WHERE t.state='pending' AND d.state='active' AND "+where, args...).Scan(&count)
 	return count, err
 }

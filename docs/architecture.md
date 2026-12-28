@@ -34,10 +34,11 @@ and work that has become eligible without another notification.
 | `worker` | Local commands, resource transfers, masking and record delivery. |
 | `execution` | Server-side progress and log archival contracts. |
 | `objects` | Scope permissions, object catalog, conditional publication and immutable input snapshots. |
-| `knowledge` | Copies of external sources, with source identity, revisions and access rules. |
-| `memories` | Agent-authored text, revisions and access rules. |
-| `corpus` | Shared scopes, limits and validation for knowledge and memories, and the engine that embeds them. |
-| `corpus/index` | Full-text index, passages, embeddings and search ranking, in the tables of each resource. |
+| `corpus` | Memory and knowledge: their entries, limits and validation, and the engine that embeds them. |
+| `corpus/store` | Entries, element layers, revisions and the views jobs and people read. |
+| `corpus/index` | Full-text index, passages, embeddings and search ranking, beside the entries. |
+| `corpus/cli` | The memory, knowledge and search commands `ordos` and `ordosw` share. |
+| `activity` | Calls the jobs of a run make to memory and knowledge, with their outcome. |
 | `execution/store` | Live log batches, outcomes, actions, usage, model prices and archival state. |
 | `reporting` | Read-only aggregation of run states, attempt durations and usage across component stores. |
 | `execution/protocol` | Shared manifests, records, actions, outcomes and wire validation. |
@@ -78,9 +79,9 @@ importing the HTTP server package. `definitions` depends on the workflow model,
 while the generic workflow engine does not depend on product definitions.
 
 Within `api`, objects have separate route sets for operators and for jobs over
-shared object operations. Knowledge and memories share their journal and index
-administration handlers, while their resource services remain separate:
-knowledge tracks external sources and memories track agent-authored text.
+shared object operations. Memory and knowledge are two collections of one store.
+Operators address the global entries and each element's layer apart; a job
+reads the global entries with its element's layer on top.
 
 The design system, from its own repository, contains presentation components
 and styles shared with ordos-board. Application models, API clients and backend
@@ -191,9 +192,10 @@ are insufficient for these guarantees.
 
 Most domain stores accept a prefix for tables, indexes and migration namespaces.
 The same prefix must be supplied to a store and its schema. The server uses
-`ordos_`, except for knowledge (`ordos_knowledge_`) and memories (`ordos_memories_`).
+`ordos_`.
 A different prefix selects separate state; it does not rename existing tables.
-`objects/store` and `repository/hooks` use fixed SQL names and accept no prefix.
+`corpus/store`, `activity`, `objects/store` and `repository/hooks` use fixed SQL
+names and accept no prefix.
 SQLite is the implemented backend; there is no PostgreSQL adapter.
 
 State is authoritative. Presentation history is recorded after successful

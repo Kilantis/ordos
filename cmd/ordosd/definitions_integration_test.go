@@ -288,7 +288,7 @@ func TestDefinitionsAPI_RejectsObsoleteJobAndCommandForms(t *testing.T) {
 		`{"steps":[{"name":"work","before":{"name":"prepare","image":"alpine","commands":[{"run":"true"}]}}]}`,
 		`{"steps":[{"name":"work","jobs":["code"]}],"jobs":{"code":{"image":"alpine","commands":[{"type":"cmd","command":"true"}]}}}`,
 		`{"steps":[],"jobs":{"code":{"access":{"objects":{"read":[]}}}}}`,
-		`{"steps":[],"jobs":{"code":{"access":{"read":{"memory":false}}}}}`,
+		`{"steps":[],"jobs":{"code":{"access":{"read":{"memory":["project"]}}}}}`,
 		`{"steps":[],"jobs":{"code":{"secrets":{"TOKEN":"token"}}}}`,
 		`{"steps":[],"jobs":{"code":{"secretFiles":[{"secret":"token","path":"token"}]}}}`,
 		`{"steps":[],"jobs":{"code":{"secrets":{"files":{"token":{"secret":"token","mode":"0400"}}}}}}`,

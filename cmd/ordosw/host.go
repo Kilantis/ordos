@@ -307,13 +307,14 @@ func refusalOf(response *http.Response, credentials ...string) error {
 	if !isRetryableStatus(response.StatusCode) {
 		refused = fmt.Errorf("%w: %w", refused, worker.ErrPermanentRejection)
 	}
-	return &refusal{status: response.StatusCode, err: refused}
+	return &refusal{status: response.StatusCode, code: failure.Code, err: refused}
 }
 
 // refusal is an unsuccessful API response. Its message keeps the server's
 // diagnostic; its status lets commands recognise a missing resource.
 type refusal struct {
 	status int
+	code   string
 	err    error
 }
 
@@ -325,6 +326,15 @@ func (r *refusal) Unwrap() error { return r.err }
 func isNotFound(err error) bool {
 	var refused *refusal
 	return errors.As(err, &refused) && refused.status == http.StatusNotFound
+}
+
+// errorCode returns the API's stable code of a refusal, if it has one.
+func errorCode(err error) string {
+	var refused *refusal
+	if errors.As(err, &refused) {
+		return refused.code
+	}
+	return ""
 }
 
 // isRetryableStatus treats server failures, rate limiting and request timeouts
