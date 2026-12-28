@@ -99,7 +99,7 @@ shared prompt to every agent step for this.
 
 People can edit a memory, exclude it so jobs no longer see it, include it
 again, or delete it. Rewriting an excluded entry does not include it. A run's
-[activity](objects.md#run-activity-runsactivity) shows which revisions each job
+[activity](files.md#run-activity) shows which revisions each job
 read and wrote.
 
 A rule that holds for every item belongs in a more durable place: the

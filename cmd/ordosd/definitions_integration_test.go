@@ -264,7 +264,7 @@ func TestDefinitionsAPI_RejectsInvalidLocalJobs(t *testing.T) {
 		{"missing job", api.WorkflowStep{Name: "work", Jobs: []string{"missing"}}, nil},
 		{"missing before", api.WorkflowStep{Name: "work", Before: "missing"}, nil},
 		{"missing after", api.WorkflowStep{Name: "work", After: "missing"}, nil},
-		{"unused invalid access", api.WorkflowStep{Name: "work"}, map[string]api.WorkflowJob{"unused": {Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{"neighbor"}}}}}},
+		{"unused invalid access", api.WorkflowStep{Name: "work"}, map[string]api.WorkflowJob{"unused": {Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: objects.Access{Read: objects.ReadAccess{Secrets: []string{""}}}}}},
 		{"unused invalid command", api.WorkflowStep{Name: "work"}, map[string]api.WorkflowJob{"unused": {Image: "alpine", Commands: []definitions.Command{{Run: new("true"), Agent: new("agent"), Input: "stdin", Prompt: definitions.Text("Review.")}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

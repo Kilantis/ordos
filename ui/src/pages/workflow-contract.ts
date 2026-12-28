@@ -4,7 +4,7 @@ import type { JobDefaults } from "../api/workflow-defaults";
 import { declaredDefaults } from "../api/workflow-defaults";
 import { declaredCompute } from "../api/compute";
 import type { JobInstruction } from "./workflow-draft";
-import { blank, emptyJob, orderedJobs } from "./workflow-draft";
+import { blank, emptyJob, ordoswCommands, orderedJobs } from "./workflow-draft";
 import type {
   Definitions,
   EndpointDeclaration,
@@ -452,23 +452,23 @@ export function fromWorkflow(
 
 // Check transport shape without rejecting incomplete drafts. Unknown keys must never disappear.
 type Shape = string | { [key: string]: Shape } | [Shape];
-const commandKinds = [
-  "run",
-  "agent",
-  "objects",
-  "input",
-  "output",
-  "knowledge",
-  "memory",
-  "secret",
-  "variable",
-] as const;
-const resources: Shape = {
+const commandKinds = ["run", "agent", ...ordoswCommands] as const;
+const sharedGrants = {
   cache: "boolean",
   entries: "boolean",
-  objects: ["string"],
+  files: "boolean",
+  scratch: "boolean",
   memory: "boolean",
   knowledge: ["string"],
+} satisfies Shape;
+const accessShape: Shape = {
+  read: {
+    ...sharedGrants,
+    input: "boolean",
+    secrets: ["string"],
+    variables: ["string"],
+  },
+  write: { ...sharedGrants, output: "boolean", element: "boolean" },
 };
 const amountsShape: Shape = {
   cpu: "string",
@@ -484,10 +484,7 @@ const defaultsShape: Shape = {
   workdir: "string",
   runnerTags: ["string"],
   compute: computeShape,
-  access: {
-    read: { ...resources, secrets: ["string"], variables: ["string"] },
-    write: { ...resources, element: "boolean" },
-  },
+  access: accessShape,
   env: { "*": "value" },
   files: { "*": "file" },
   context: "prompt",
@@ -504,10 +501,7 @@ const jobShape: Shape = {
     },
   ],
   timeout: "string",
-  access: {
-    read: { ...resources, secrets: ["string"], variables: ["string"] },
-    write: { ...resources, element: "boolean" },
-  },
+  access: accessShape,
   env: { "*": "value" },
   files: { "*": "file" },
 };

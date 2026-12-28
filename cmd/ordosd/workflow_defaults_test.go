@@ -18,7 +18,7 @@ func inheritedWorkflow() api.WorkflowSpec {
 		WorkflowDefaults: api.WorkflowDefaults{
 			Image: "base", Env: map[string]api.WorkflowValue{"BASE": {Literal: "yes"}, "LEVEL": {Literal: "workflow"}, "TOKEN": {Secret: new("base-token")}},
 			Files:  map[string]api.WorkflowFile{"~/token": {WorkflowValue: api.WorkflowValue{Secret: new("base-token")}}, "~/.gitconfig": {WorkflowValue: api.WorkflowValue{Literal: "[user]\n  name = Demo\n"}}},
-			Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{"guides"}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}}},
+			Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{"guides"}}, Write: objects.WriteAccess{Knowledge: []string{"notes"}}},
 		},
 		Prompts: map[string]string{"review": "Read the change carefully."},
 		Steps: []api.WorkflowStep{
@@ -67,9 +67,9 @@ func TestWorkflowDefaults_ResolveEachUseAndPreserveDeclaration(t *testing.T) {
 		t.Fatalf("declarations or denial lost: %s", after)
 	}
 	resolved.Steps[0].Jobs[0].Spec.Env["BASE"] = "changed"
-	resolved.Steps[0].Jobs[0].Spec.Access.Write.Objects[0] = objects.Project
+	resolved.Steps[0].Jobs[0].Spec.Access.Write.Knowledge[0] = "changed"
 	current, _ := json.Marshal(source)
-	if !reflect.DeepEqual(before, current) || second.Env["BASE"] != "yes" || second.Access.Write.Objects[0] != objects.Run {
+	if !reflect.DeepEqual(before, current) || second.Env["BASE"] != "yes" || second.Access.Write.Knowledge[0] != "notes" {
 		t.Fatal("resolution aliases source or another job")
 	}
 }
@@ -111,11 +111,6 @@ func TestWorkflowDefaults_ValidateEffectiveJobs(t *testing.T) {
 			s.Env["ORDOS_PROMPT"] = api.WorkflowValue{Literal: "override"}
 			s.Jobs["shared"].Commands[0].Input = "env"
 		}, "reserved"},
-		{"output on before", func(s *api.WorkflowSpec) {
-			s.Steps[0].Before = "setup"
-			s.Jobs["setup"] = api.WorkflowJob{Commands: []definitions.Command{{Run: new("true")}}}
-			s.Access.Write.Objects = []objects.Scope{objects.Output}
-		}, "not allowed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, _ := json.Marshal(source)

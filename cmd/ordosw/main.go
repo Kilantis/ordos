@@ -1,9 +1,7 @@
 // Command ordosw runs inside a job container. With no arguments it fetches the
-// manifest, executes commands, uploads logs,
-// and reports the outcome. Jobs invoke context to read their run context, or
-// objects, input, output, memory, knowledge, search, elements, entries, cache,
-// secret and variable to exchange resources, or usage and tokens to report
-// measurements.
+// manifest, executes commands, uploads logs and reports the outcome. The job's
+// commands invoke it with a subcommand to read their context, exchange
+// resources with the server or report measurements.
 //
 // A reported job failure still exits zero: a nonzero container exit signals a
 // worker failure and causes a retry, which would otherwise repeat failed job
@@ -33,6 +31,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	files "code.kilantis.com/ordos/internal/objects/cli"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
@@ -80,16 +79,15 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	}
 	switch args[0] {
 	case "output":
-		if len(args) > 1 && args[1] == "action" {
-			return sendAction(ctx, client, args[2:], errs)
-		}
-		return runResources(ctx, client, args[0], args[1:], os.Stdout, errs)
+		return runOutput(ctx, client, args[1:], os.Stdout, errs)
+	case "input":
+		return runInput(ctx, client, args[1:], os.Stdout, errs)
 	case "secret":
 		return runSecret(ctx, client, args[1:], errs)
 	case "variable":
 		return runVariable(ctx, client, args[1:], os.Stdout, errs)
-	case "objects", "input":
-		return runResources(ctx, client, args[0], args[1:], os.Stdout, errs)
+	case "files", "scratch", "resources":
+		return runFiles(ctx, client, files.Target(args[0]), args[0], args[1:], os.Stdin, os.Stdout, errs)
 	case "cache":
 		return runCache(ctx, client, args[1:], os.Stdout, errs)
 	case "elements":
@@ -109,7 +107,7 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	case "tokens":
 		return sendTokens(ctx, client, args[1:], errs)
 	}
-	fmt.Fprintf(errs, "unknown subcommand %q; use objects, input, output, cache, elements, entries, memory, knowledge, search, context, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
+	fmt.Fprintf(errs, "unknown subcommand %q; use context, input, output, memory, knowledge, files, scratch, resources, search, cache, elements, entries, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
 	return failureExitCode
 }
 

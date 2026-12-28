@@ -50,8 +50,8 @@ command.
 - **Environment and files**: literal text, `{variable: name}`,
   `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
   Environment and files.
-- **Access**: object scopes, memory grants and knowledge prefixes; writes are never granted by
-  default. formats.md, Resource access and job context.
+- **Access**: Files, scratch, inputs, outputs, memory and knowledge prefixes.
+  Jobs have no write access by default. formats.md, Resource access and job context.
 - **Context**: `ordosw context` prints the job's identity, its permissions and the
   run's languages (the language used with people and those of the documents).
   configuration.md, Dynamic settings.
@@ -71,17 +71,20 @@ command.
 
 ## Data
 
-- **Input**: the events of the run and their attachments (`ordosw input`).
-  objects.md, Run input.
-- **Output**: the action, its body and attachments from the step's result
-  producer; a successor workflow receives them. objects.md, Output.
-- **Objects**: files in the `project`, `element`, `run` and `workflow`
-  scopes, with labels, archives and versions that prevent overwriting unseen
-  changes. objects.md.
-- **Assets**: those of the definitions version, fixed for a run, at
-  `workflow/assets/`; shared assets, read live, at `assets/`. objects.md, Assets.
+- **Inputs**: the events that started the run, then what its finished steps
+  produced (`ordosw input`). files.md, Inputs.
+- **Outputs**: items with data and files any job hands to the later steps
+  (`ordosw output add`), and the action from the step's result producer; a
+  successor workflow receives them. files.md, Outputs.
+- **Files**: global files with the changes for the run's element on top, with
+  labels, archives and versions that prevent overwriting unseen changes
+  (`ordosw files`). files.md, Files.
+- **Scratch**: files the jobs of one run share (`ordosw scratch`). files.md,
+  Scratch.
+- **Resources**: the assets of the definitions version, fixed for a run
+  (`ordosw resources`). files.md, Resources.
 - **Cache**: `ordosw cache pull` and `push` keep build and tool caches between
-  jobs. objects.md, Build/tool cache.
+  jobs. files.md, Build and tool cache.
 - **Memory**: global notes with the changes for the run's element on top. Jobs
   write to their element; people edit both in the interface. operations.md,
   Knowledge and memory.

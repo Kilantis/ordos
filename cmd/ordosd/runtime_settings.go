@@ -50,11 +50,11 @@ func (s *server) artifactLimit() int64 {
 	}
 	return configuration.Defaults().MaxArtifactBytes()
 }
-func (s *server) objectMetadataLimit() int64 {
+func (s *server) fileLabelsLimit() int64 {
 	if s.runtimeSettings != nil {
-		return s.runtimeSettings.current.Load().MaxObjectMetadataBytes()
+		return s.runtimeSettings.current.Load().MaxFileLabelsBytes()
 	}
-	return configuration.Defaults().MaxObjectMetadataBytes()
+	return configuration.Defaults().MaxFileLabelsBytes()
 }
 func (s *server) logLimit() int64 {
 	if s.runtimeSettings != nil {

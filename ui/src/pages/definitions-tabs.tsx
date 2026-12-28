@@ -2,8 +2,12 @@ import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 import { Button } from "../../../design-system/src/components/Button";
 import { apiUrl } from "../api/http";
-import { objectsPage } from "../api/objects";
-import type { ObjectLocation } from "../api/objects";
+import {
+  draftAssets,
+  filePage,
+  versionAssets,
+  type FileSet,
+} from "../api/files";
 import type { OperationId } from "../api/contract";
 import { useApiQuery } from "../shell/queries";
 import { useAllowed } from "../shell/permissions";
@@ -32,11 +36,10 @@ export function assetsTarget(
   return number === undefined ? undefined : { version: number };
 }
 
-export function assetsLocation(
+export const assetFiles = (
   target: { draft: string } | { version: number },
-): ObjectLocation {
-  return { scope: "assets", ...target };
-}
+): FileSet =>
+  "draft" in target ? draftAssets(target.draft) : versionAssets(target.version);
 
 // Address of the pack of the definitions shown, with their assets; with
 // `assets`, of their assets alone, under its prefix when it has one.
@@ -72,20 +75,15 @@ function useAssetCount(
   const allowed =
     target !== undefined && can(assetsListOperation(target)) === true;
   const answer = useApiQuery(
-    ["objects", "count", target],
+    ["files", "count", target],
     () =>
-      objectsPage(
-        assetsLocation(target!),
-        { sort: "size" },
-        undefined,
-        countLimit,
-      ),
+      filePage(assetFiles(target!), { orderBy: "size" }, undefined, countLimit),
     () => false,
     !allowed,
   );
   if (!answer?.ok) return undefined;
-  const { items, next } = answer.value;
-  return next ? `${countLimit}+` : String(items.length);
+  const { items, nextPageToken } = answer.value;
+  return nextPageToken ? `${countLimit}+` : String(items.length);
 }
 
 // The views of the definitions shown, each at its own address, which keeps

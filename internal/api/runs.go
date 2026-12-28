@@ -219,10 +219,7 @@ func (s *Server) forgetRunHistory(ctx context.Context, in *runInput) (*emptyResp
 	if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 		return nil, translateError(ctx, s.opts.Log, "forget run history", err)
 	}
-	if err := s.opts.Objects.ForgetRun(ctx, in.Run); err != nil {
-		return nil, s.objectError(ctx, err)
-	}
-	if err := s.opts.Corpus.ForgetActivity(ctx, in.Run); err != nil {
+	if err := s.opts.Activity.Forget(ctx, in.Run); err != nil {
 		return nil, translateError(ctx, s.opts.Log, "forget run activity", err)
 	}
 	return &emptyResponse{}, nil

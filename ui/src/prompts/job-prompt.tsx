@@ -5,7 +5,11 @@ import type { ReactElement, ReactNode } from "react";
 import { Choice, Text, TextArea } from "../parts/field";
 import { AgentContext, type ContextLayers } from "./agent-context";
 import type { Origin } from "./origin";
-import { type JobDraft, type JobInstruction } from "../pages/workflow-draft";
+import {
+  ordoswCommands,
+  type JobDraft,
+  type JobInstruction,
+} from "../pages/workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
 /** Each command owns its execution mode and, for an agent, its instructions. */
@@ -151,16 +155,7 @@ export function JobPrompt({
                   label={text.commandLabel}
                   width="medium"
                   value={current.type}
-                  options={[
-                    "cmd",
-                    "objects",
-                    "input",
-                    "output",
-                    "knowledge",
-                    "memory",
-                    "secret",
-                    "variable",
-                  ]}
+                  options={["cmd", ...ordoswCommands]}
                   optionLabel={(value) =>
                     value === "cmd" ? text.shellRun : `ordosw ${value}`
                   }

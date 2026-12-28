@@ -32,7 +32,7 @@ func TestHookAdmission_RetryAfterInputFailureAndImmutableAggregatedInputs(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.objects = objectstore.New(s.database, closed.Files())
+	s.objects = objectstore.New(s.database, closed.Files(), s.activity)
 	if err := closed.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -146,4 +146,25 @@ func publishTestWorkflow(t *testing.T, s *server, id string, spec api.WorkflowSp
 	draft.Definitions.Workflows[id] = spec
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
+}
+
+func TestOnlyAdmittedPayloadsAreCatalogued(t *testing.T) {
+	s := definitionServer(t)
+	addSteps(t, s, "build", workflow.Step[definitions.Job]{Name: "work", Jobs: []workflow.Job[definitions.Job]{declared("code", true)}})
+	port := runsPort{engine: s.engine, server: s}
+	for _, tc := range []struct {
+		key, body, workflow string
+		accepted, kept      bool
+	}{
+		{"first", "original", "build", true, true}, {"first", "changed", "build", true, false}, {"invalid", "orphan", "missing", false, false}, {"second", "original", "build", true, true},
+	} {
+		_, err := port.CreateRun(t.Context(), hooks.RunRequest{Workflow: tc.workflow, Event: "push", Element: hooks.Element{Type: "ticket", ID: "one"}}, hooks.Delivery{Key: tc.key, Body: []byte(tc.body)})
+		if (err == nil) != tc.accepted {
+			t.Fatalf("%s: %v", tc.key, err)
+		}
+		files, err := s.listFiles(t.Context(), payloadNamespace([]byte(tc.body)))
+		if err != nil || (len(files) == 1) != tc.kept {
+			t.Errorf("%s: files=%v, error=%v", tc.body, files, err)
+		}
+	}
 }

@@ -83,9 +83,9 @@ func TestDeploy_SynchronizesTheDraftWithTheFolder(t *testing.T) {
 	want := []string{
 		"POST /api/v1/definitions/drafts",
 		"PUT /api/v1/definitions/drafts/draft-1",
-		"GET /api/v1/definitions/drafts/draft-1/assets/objects?limit=1000&sort=size",
-		"PUT /api/v1/definitions/drafts/draft-1/assets/objects/" + notes + "?allowMissing=true&force=true&mode=420",
-		"DELETE /api/v1/definitions/drafts/draft-1/assets/objects/" + stale + "?force=true",
+		"GET /api/v1/definitions/drafts/draft-1/assets/objects?pageSize=1000",
+		"PUT /api/v1/definitions/drafts/draft-1/assets/objects/" + notes + "?mode=420",
+		"DELETE /api/v1/definitions/drafts/draft-1/assets/objects/" + stale,
 		"POST /api/v1/definitions/drafts/draft-1:validate",
 		"POST /api/v1/definitions/drafts/draft-1:publish?etag=3",
 	}

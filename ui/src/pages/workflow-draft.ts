@@ -66,18 +66,22 @@ export function orderedJobs(
 
 export type Part = "before" | "job" | "after";
 
+// The ordosw commands a job names by their first word.
+export const ordoswCommands = [
+  "files",
+  "memory",
+  "knowledge",
+  "scratch",
+  "resources",
+  "input",
+  "output",
+  "secret",
+  "variable",
+] as const;
+
 // Agent commands receive a prompt through stdin or an environment variable.
 export interface JobInstruction {
-  type:
-    | "cmd"
-    | "agent"
-    | "objects"
-    | "input"
-    | "output"
-    | "knowledge"
-    | "memory"
-    | "secret"
-    | "variable";
+  type: "cmd" | "agent" | (typeof ordoswCommands)[number];
   id: string;
   command: string;
   // An agent's instructions, in order.
@@ -346,20 +350,6 @@ export function fileValue(pieces: PromptPiece[]): FileValue {
     "text" in piece ? piece.text : { prompt: piece.prompt },
   );
   return list.length === 1 && typeof list[0] !== "string" ? list[0] : list;
-}
-
-export function canInheritOutput(
-  step: StepDraft,
-  fromWorkflow = false,
-): boolean {
-  if (fromWorkflow && step.defaults?.access.write?.objects !== undefined)
-    return true;
-  return orderedJobs(step).every(
-    ({ job, part }) =>
-      job.access.write?.objects !== undefined ||
-      part === "after" ||
-      (part === "job" && !step.after && step.jobs.length === 1),
-  );
 }
 
 const messages = defineMessages({

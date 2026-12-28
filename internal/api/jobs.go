@@ -19,7 +19,9 @@ const maxActionBytes = protocol.MaxActionBytes
 // Worker guards match the path's JobRun ID to the token before these handlers run.
 // Request bodies reuse execution's shared wire types to prevent format drift.
 
-type jobRunInput struct {
+// JobRunInput is the path of every route a job calls. Its name is exported
+// because parameters of unexported embedded structs are not bound.
+type JobRunInput struct {
 	JobRunID string `path:"jobRun" doc:"Job run ID matching the job token."`
 }
 
@@ -59,7 +61,7 @@ type outcomeInput struct {
 }
 
 // readManifest returns the worker's job instructions.
-func (s *Server) readManifest(ctx context.Context, in *jobRunInput) (*manifestOutput, error) {
+func (s *Server) readManifest(ctx context.Context, in *JobRunInput) (*manifestOutput, error) {
 	manifest, err := s.opts.Jobs.Manifest(ctx, in.JobRunID)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read job manifest", err)
@@ -112,7 +114,7 @@ type jobContextOutput struct {
 	Body         corpus.JobContext
 }
 
-func (s *Server) readJobContext(ctx context.Context, in *jobRunInput) (*jobContextOutput, error) {
+func (s *Server) readJobContext(ctx context.Context, in *JobRunInput) (*jobContextOutput, error) {
 	captured, err := s.opts.Jobs.Context(ctx, in.JobRunID)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read job context", err)

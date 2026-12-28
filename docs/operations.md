@@ -33,8 +33,8 @@ See [Configuration](configuration.md) and [Security](security.md).
 
 ```sh
 ordos workflow --help
-ordos assets --help
-ordos assets put --help
+ordos files --help
+ordos files put --help
 ```
 
 Command help explains the action, shows its usage, then lists flags with their
@@ -223,8 +223,8 @@ report without starting another check.
 | `runtime` | The server reached Docker or Kubernetes. |
 | `container` | The runtime pulled the image and started the container. |
 | `worker` | The container downloaded `ordosw` and reached the API at `worker-api-url`, or `api-url` when no worker override is set. |
-| `probe-job` | The job read the published check file and published its own resource. |
-| `verify-job` | A second container read that resource back from the object catalogue. |
+| `probe-job` | The job read the global check file and wrote a file to scratch. |
+| `verify-job` | A second container read that file from the same run’s scratch space. |
 | `logs` | Job output reached the server and is readable. |
 | `log-archive` | The run's logs were archived to the object store. |
 
@@ -437,10 +437,11 @@ Deploy the source folder directly or reduce the definition size.
 Only publication or `ordos definitions delete` removes a draft.
 
 Publication makes the draft's assets those of the new version; a job reads
-those of its run's version at `workflow/assets/`. The shared assets are not
-changed. If a step fails, the draft keeps what was done before it: correct the
-folder and deploy again to create a new draft from the selected published
-version. That new deployment resends assets that differ from that version,
+those of its run's version with `ordosw resources`.
+
+If a step fails, the draft keeps what was done before it: correct the folder
+and deploy again to create a new draft from the selected published version.
+That new deployment resends assets that differ from that version,
 including assets uploaded only to the failed draft. Delete the failed draft
 with `ordos definitions delete DRAFT` when it is no longer needed.
 
@@ -609,50 +610,42 @@ and `definitions.drafts.update`. With `--draft`, it requires
 `definitions.drafts.get` instead of create. `export --draft` requires
 `definitions.drafts.get`.
 
-## Publish assets
+## Manage files
 
-The shared assets are project files jobs may read with default object access or
-an explicit `assets` read scope, independent of the
-definitions: ordinary objects, under ordinary path keys, in one collection. The
-assets published with the definitions are deployed with them instead; see
-[Deploy a definitions folder](#deploy-a-definitions-folder). The default key is the
-file's name; `--key` chooses another, including a path such as
-`tools/bin/compile`. Keys cannot start with `workflows/`.
+Global files are what every element's jobs see, unless their element changed
+them. They do not belong to the definitions: publishing a version leaves them as
+they are. Files that must stay the same for a whole run belong to the
+[definitions assets](api.md#definitions-assets) instead.
 
 ```sh
-ordos assets put ./tools/bin/compile --key tools/bin/compile
-ordos assets sync ./tools --prefix tools/
-ordos assets sync ./tools --prefix tools/ --replace
-ordos assets list --prefix tools/ --sort size --order desc
-ordos assets read tools/bin/compile
-ordos assets rename tools/bin/compile tools/bin/cc
-ordos assets download tools/bin/cc --output ./cc
-ordos assets delete tools/bin/cc
+ordos files list reports/ --recursive
+ordos files get conventions.md ./conventions.md
+ordos files put ./conventions.md conventions.md --etag ETAG
+ordos files sync ./docs docs/ --delete --dry-run
+ordos files labels conventions.md description="House style"
+ordos files rename conventions.md house/conventions.md
+ordos files delete house/conventions.md
 ```
 
-`put` creates the key if absent and replaces its content if present. `sync`
-walks a directory tree and publishes one object per file, keeping the relative
-path under `--prefix`.
+`put` creates the file. To replace one, name the version you read with `--etag`,
+from the output of `list`, or use `--force`. `sync` sends the files whose content
+or mode changed, at the versions it just listed; `--delete` removes those the
+directory does not have. [Commands on files](files.md#commands-on-files)
+describes the options, archives and conflicts.
 
-Without `--replace`, published keys absent from the directory remain. With it,
-the CLI uploads every local file, then sends individual delete requests for the
-keys under the prefix it did not upload. An empty directory with `--replace`
-requests deletion of every key under the prefix. If an upload fails, earlier
-uploads remain but no deletions are sent. A refused deletion stops the sync;
-earlier operations remain applied.
+With `--element ticket/a-1`, the same commands work on what one element changed,
+except `rename`. Find those elements with:
 
-Use `- --key NAME` to stream a file from stdin. Downloads default to stdout.
-The dynamic `artifactMaxMiB` setting bounds an object's bytes. A file below
-8 MiB has the SHA-256 of its content as its ETag. A larger file is cut into
-content-defined chunks and its ETag is the SHA-256 of the chunk list; `ordos
-deploy` compares that value and the executable bits to send only changed
-assets. Uploaded files keep their executable bits; other permissions are
-normalized to `0644`.
+```sh
+ordos contexts list --element-type ticket --updated-after 2026-05-01T00:00:00Z
+```
 
-Jobs read the shared assets as they are when they read them: a key replaced,
-renamed or deleted changes what running jobs read. Files a run must keep for
-its whole duration belong to the [definitions assets](api.md#definitions-assets).
-See [Objects](objects.md).
+`ordos knowledge files` manages the files of a knowledge entry, whose key comes
+first: `ordos knowledge files put guide/architecture ./queue.svg queue.svg`.
+
+The `artifactMaxMiB` setting bounds a file's size. The ETag of a file below 8 MiB
+is the SHA-256 of its content. A larger file is cut into content-defined chunks,
+and its ETag is the SHA-256 of the list of chunks.
 
 ## Run and inspect work
 
@@ -669,9 +662,7 @@ ordos trigger-calls read <call-id>
 
 Starting requires a workflow and an element type and ID. Event and body are
 optional; a body requires an event name. The CLI sends UTF-8 content without
-interpreting JSON or YAML. Jobs call `ordosw input manifest` to read inline values,
-event identities and attached-file references, then download selected attachments
-with `ordosw input get`.
+interpreting JSON or YAML. Jobs read it with [`ordosw input`](files.md#inputs).
 
 Trigger call lists omit bodies and headers; `trigger-calls read` returns the
 complete retained call.
@@ -703,39 +694,22 @@ HTTP pages expose `closed` for the end of collection, `archived` for completed
 archival, and `first` for the earliest retained record offset. Continue with
 `next`; offsets remain stable when the beginning is removed.
 
-### Inspect stored resources
+### Inspect files, inputs and outputs
 
-The [objects browser](objects.md#operator-inspection) lists project, asset,
-element and run objects by prefix, with each object's `description` label in a
-column it can filter and edit; use
-[run activity](objects.md#run-activity-runsactivity) to inspect input, output and
-asset versions accessed by jobs. Operators nest the objects API under the real parent per
-scope, and address a key as a single base64url (RFC 4648 §5, unpadded)
-path segment:
+A run's page shows what started the run, what its jobs added for the later steps,
+and in **Resources** every call they made to memory, knowledge and files, with
+the content of each version. See [Run activity](files.md#run-activity).
+
+The API gives the same: `GET /runs/{run}/input`, `/runs/{run}/outputs` and
+`/runs/{run}/activity`. In a file's address, the key is one base64url
+(RFC 4648 §5, unpadded) segment:
 
 ```sh
 curl --fail --silent --show-error \
   -H "Authorization: Bearer $ORDOS_TOKEN" \
-  "$ORDOS_SERVER/api/v1/runs/RUN/objects?prefix=reports/"
-curl --fail --silent --show-error \
-  -H "Authorization: Bearer $ORDOS_TOKEN" \
-  "$ORDOS_SERVER/api/v1/runs/RUN/objects/cmVwb3J0cy9yZXZpZXcuanNvbg" \
-  --output review.json  # key "reports/review.json", base64url-encoded
+  "$ORDOS_SERVER/api/v1/files/cmVwb3J0cy9yZXZpZXcuanNvbg" \
+  --output review.json  # key "reports/review.json"
 ```
-
-`runs.objects.list`/`.get` allow listing and reading, including an object's
-[labels](objects.md#labels) at `.../objects/{key}/metadata`;
-`runs.objects.update`/`.delete` authorize mutations, labels included (`update`
-needs `?allowMissing=true` to create, not just replace). A
-listing reports labels with `includeMetadata=true` and filters on them with
-`meta=name=value` or `metaPrefix=name=value`, so a caller holding
-`runs.objects.list` alone already sees the labels of the keys it enumerates.
-Use `/api/v1/elements/{type}/{id}/objects` for an element
-scope, or `/api/v1/project/objects` for the project scope, with the
-matching `elements.objects.*`/`project.objects.*` permissions. Worker
-commands use their captured identity instead. Stored objects are current
-versions; an execution's definition does not prove that a file was published.
-See [object commands and version checks](objects.md#publication-and-concurrency).
 
 ## Knowledge and memory
 
@@ -846,7 +820,7 @@ line on standard error, nothing on standard output, and succeeds. A read outside
 the job's access fails either way.
 
 A completed job can no longer reach memory or knowledge. What its run read and
-wrote stays in the [run activity](objects.md#run-activity-runsactivity).
+wrote stays in the [run activity](files.md#run-activity).
 
 ### The search index
 
@@ -921,7 +895,7 @@ for authentication and permissions.
 
 ## Commands inside a job
 
-The server starts `ordosw` to run commands and report their result. Resource
+The server starts `ordosw` to run commands and report their result. File
 transfers are explicit CLI calls inside those commands. Workflow commands can call:
 
 ```sh
@@ -933,26 +907,27 @@ ordosw memory read decisions --content --ignore-missing
 ordosw elements list
 ordosw output action approved --element intent --id 42 --body result.txt
 ordosw output action approved --body-json '{"accepted":true}'
-ordosw input manifest
-ordosw objects get project/conventions.md ./conventions.md
-ordosw objects get assets/config.yaml run/review.json ./inputs/ --ignore-missing
-ordosw objects put ./report.json run/report.json
-ordosw output put ./proofs proofs/ --recursive
+ordosw output add proofs --file ./proofs
+ordosw input --last
+ordosw files get conventions.md ./conventions.md
+ordosw files put ./report.json reports/report.json
+ordosw scratch put ./build.tar build.tar
+ordosw resources get skills/ .agents/skills --recursive
 ordosw usage --count files=12 --count seconds=1.25
 ordosw tokens --model model-a --input 123 --output 42 --cached-input 20
 ```
 
-`context` prints the run identity, captured languages and resource permissions as JSON.
+`context` prints the run identity, captured languages and access as JSON.
 `memory`, `knowledge` and `search` are described in [In a job](#in-a-job).
 `elements list` lists element records with their figures; it does not grant access to their resources.
-Object, input and output transfers, including downloads of several keys and
-`--ignore-missing`, are described in [Objects, inputs and logs](objects.md).
+`files`, `scratch`, `resources`, `input` and `output` are described in
+[Files, inputs and outputs](files.md).
 
 `output action` submits a name, optional next element type (`--element`) and ID (`--id`) and optional UTF-8 body.
 `--body` and `--body-json` are alternatives; the latter accepts inline text
 without checking JSON syntax. Only `after`, or the sole ordinary job without
-`after`, can submit an action, and only while its object output write permission
-is enabled. While it runs, each accepted call replaces the previous action
+`after`, can submit an action, and only with
+`access.write.output`. While it runs, each accepted call replaces the previous action
 and data. Its final accepted value is used when it finishes successfully.
 
 `usage` records general measurements for this execution, with repeated

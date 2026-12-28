@@ -18,7 +18,9 @@ import (
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
+	"code.kilantis.com/ordos/internal/layers"
 	"code.kilantis.com/ordos/internal/objects"
+	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -41,23 +43,18 @@ func (b *corpusBackend) JobEntries(_ context.Context, job access.Job) (*corpusst
 
 func (b *corpusBackend) MaxEntryBytes(corpus.Collection) int { return maxTestEntry }
 
-func (b *corpusBackend) Activity(ctx context.Context, filter activity.Filter) (activity.Page, error) {
-	return b.calls.List(ctx, filter)
-}
-
-func (b *corpusBackend) ForgetActivity(ctx context.Context, run string) error {
-	return b.calls.Forget(ctx, run)
-}
-
 const maxTestEntry = 1 << 10
 
-// corpusAPI is a server with memory and knowledge, seen by an operator and by
-// one job.
+// corpusAPI is a server with memory, knowledge and files, seen by an operator
+// and by one job.
 type corpusAPI struct {
 	*testing.T
 	*corpusBackend
-	server *api.Server
-	job    string
+	files   *fileBackend
+	layers  *layers.Store
+	project *testProject
+	server  *api.Server
+	job     string
 }
 
 func newCorpusAPI(t *testing.T, configure ...func(*api.Options)) *corpusAPI {
@@ -67,7 +64,7 @@ func newCorpusAPI(t *testing.T, configure ...func(*api.Options)) *corpusAPI {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	for _, schema := range []func() (string, fs.FS, error){activity.Schema, corpusstore.Schema} {
+	for _, schema := range []func() (string, fs.FS, error){activity.Schema, corpusstore.Schema, objectstore.Schema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -77,26 +74,35 @@ func newCorpusAPI(t *testing.T, configure ...func(*api.Options)) *corpusAPI {
 		}
 	}
 	calls := activity.New(database)
+	elementState := func(string) string { return "'open'=?" }
 	backend := &corpusBackend{calls: calls, entries: corpusstore.New(corpusstore.Options{
 		Database: database, Activity: calls,
 		Limits: func() corpusstore.Limits {
 			return corpusstore.Limits{Language: "en", EntryBytes: map[corpus.Collection]int{corpus.Memory: maxTestEntry, corpus.Knowledge: maxTestEntry}}
 		},
-		ElementState: func(string) string { return "'open'=?" },
+		ElementState: elementState,
 	})}
 	project := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleOperator}, runs: map[string]workflow.Run{"own-run": {ID: "own-run"}}}
-	server, signer := newTestServer(t, project, append([]func(*api.Options){func(o *api.Options) { o.Corpus = backend }}, configure...)...)
+	files := newFileBackend(t, database, calls, backend)
+	changed := layers.New(database, elementState)
+	server, signer := newTestServer(t, project, append([]func(*api.Options){func(o *api.Options) {
+		o.Corpus, o.Files, o.Activity = backend, files, calls
+		o.Layers = changed
+	}}, configure...)...)
 	token, err := signer.Issue(access.Job{Execution: "attempt"}, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &corpusAPI{T: t, corpusBackend: backend, server: server, job: token}
+	return &corpusAPI{T: t, corpusBackend: backend, files: files, layers: changed, project: project, server: server, job: token}
 }
 
 type answer struct {
 	status int
 	etag   string
+	header http.Header
 	body   map[string]any
+	// content is the body of an answer that is not JSON.
+	content string
 }
 
 // call sends a request: below the job's routes with the job's token when path
@@ -118,8 +124,10 @@ func (f *corpusAPI) call(method, path, body string, headers ...string) answer {
 	}
 	recorder := httptest.NewRecorder()
 	f.server.ServeHTTP(recorder, request)
-	result := answer{status: recorder.Code, etag: recorder.Header().Get("ETag"), body: map[string]any{}}
-	if recorder.Body.Len() > 0 {
+	result := answer{status: recorder.Code, etag: recorder.Header().Get("ETag"), header: recorder.Header(), body: map[string]any{}}
+	if recorder.Header().Get("Content-Type") == "application/octet-stream" {
+		result.content = recorder.Body.String()
+	} else if recorder.Body.Len() > 0 {
 		if err := json.Unmarshal(recorder.Body.Bytes(), &result.body); err != nil {
 			f.Fatalf("%s %s answered %q: %v", method, path, recorder.Body, err)
 		}
@@ -287,7 +295,7 @@ func TestEachPermissionOpensItsRoutesOnly(t *testing.T) {
 	}
 	for _, held := range routes {
 		project := &testProject{authenticated: true, permissions: []access.Permission{held.permission}}
-		server, _ := newTestServer(t, project, func(o *api.Options) { o.Corpus = f.corpusBackend })
+		server, _ := newTestServer(t, project, func(o *api.Options) { o.Corpus, o.Layers = f.corpusBackend, f.layers })
 		limited := &corpusAPI{T: t, corpusBackend: f.corpusBackend, server: server}
 		for _, route := range routes {
 			// Routes that change something run once, under their permission.
@@ -387,7 +395,7 @@ func TestJobAccessBoundsItsCalls(t *testing.T) {
 	if got, want := strings.Join(outcomes, ", "), "write unretained, search refused, read refused, list refused"; got != want {
 		t.Errorf("recorded memory calls: %s; want %s", got, want)
 	}
-	version := calls[0].(map[string]any)["entry"].(map[string]any)["version"].(map[string]any)
+	version := calls[0].(map[string]any)["version"].(map[string]any)
 	kept := f.want(http.StatusOK, "GET", fmt.Sprintf("runs/own-run/activity/entries/%s/revisions/%v", version["item"], version["revision"]), "")
 	if kept.body["content"] != "new" {
 		t.Errorf("the unretained write kept %v", kept.body)

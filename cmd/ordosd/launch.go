@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,8 +19,6 @@ import (
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
-	"code.kilantis.com/ordos/internal/objects"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/runner"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -46,7 +43,6 @@ type launcher struct {
 
 	executions     *executionstore.Store
 	files          *blobstore.Files
-	objects        *objectstore.Store
 	maxRunLogBytes int64
 
 	// server is the address used by the worker and its download command.
@@ -443,41 +439,6 @@ func (l *launcher) settle(jobRunID string, state workflow.JobRunState, failed wo
 	result.Failure = failed
 	if detail != "" {
 		result.Detail = l.maskRuntimeDiagnostic(jobRunID, detail)
-	}
-	if state == workflow.JobRunSucceeded {
-		attempt, err := l.engine.GetJobRun(l.lifetime, jobRunID)
-		if err != nil {
-			l.log.Error("reading attempt for output failed; completion deferred", "attempt", jobRunID, "reason", l.maskRuntimeError(jobRunID, err))
-			return false
-		}
-		if attempt.Status.State.IsTerminal() {
-			return true
-		}
-
-		definition, err := l.engine.GetRunWorkflow(l.lifetime, attempt.Spec.RunID)
-		if err != nil {
-			l.log.Error("reading output producer failed; completion deferred", "attempt", jobRunID, "reason", err)
-			return false
-		}
-		producer := jobSetsOutput(definition.Spec, attempt.Spec.StepName, attempt.Spec.JobName)
-		if slices.Contains(attempt.Spec.Job.Access.ObjectsWrite(producer), objects.Output) {
-			if err := l.objects.Freeze(l.lifetime, "output/"+jobRunID); err != nil {
-				l.log.Error("closing attempt output failed; completion deferred", "attempt", jobRunID, "reason", err)
-				return false
-			}
-			files, err := l.objects.List(l.lifetime, "output/"+jobRunID, objects.ListOptions{Limit: 1})
-			if err != nil {
-				l.log.Error("reading closed attempt output failed; completion deferred", "attempt", jobRunID, "reason", err)
-				return false
-			}
-			if len(files.Items) > 0 {
-				result.OutputKey = "input/output/" + jobRunID
-				if err := l.objects.Snapshot(l.lifetime, "output/"+jobRunID, result.OutputKey); err != nil && !errors.Is(err, objects.ErrConflict) {
-					l.log.Error("preserving attempt output failed; completion deferred", "attempt", jobRunID, "reason", err)
-					return false
-				}
-			}
-		}
 	}
 	switch err := l.engine.EndJobRun(l.lifetime, jobRunID, state, result); {
 	case err == nil:

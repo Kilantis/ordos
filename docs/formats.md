@@ -57,13 +57,13 @@ editable definition file, use the editor's YAML export.
       "image": "golang",
       "commands": [
         {
-          "run": "ordosw objects get element/sources/ ./src --recursive"
+          "run": "ordosw files get sources/ ./src --recursive"
         },
         {
           "run": "(cd src && go build -o ../program ./cmd/program)"
         },
         {
-          "run": "ordosw output put ./program program"
+          "run": "ordosw output add program --file ./program"
         }
       ],
       "timeout": "30m",
@@ -72,15 +72,8 @@ editable definition file, use the editor's YAML export.
         "REGISTRY_TOKEN": {"secret": "registry-pull"}
       },
       "access": {
-        "read": {
-          "objects": [
-            "element"
-          ]
-        },
         "write": {
-          "objects": [
-            "output"
-          ]
+          "output": true
         }
       }
     }
@@ -133,7 +126,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `files` | File destinations with the same value syntax, or a prompt: `{prompt: name}` or a list of text and `{prompt: name}`. Secret files use `0600`; the others use `0644`. |
 | `context` | Prompt every agent command of the job receives before its own; see [Prompts and context](#prompts-and-context). |
 | `inheritContext` | `false` starts the context from the job's own, without the inherited one. |
-| `access` | What the job reads and writes: object scopes, memory, knowledge keys, secrets, variables, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
+| `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
 
 A value is a string or an object referencing exactly one secret or variable.
 Reference names must be nonempty at publication; other object fields are rejected.
@@ -153,14 +146,13 @@ A job reused in two steps receives each step's settings independently.
 - `env` and `files` merge by destination name or path. A child replaces the
   inherited entry, regardless of its source. An empty string is a literal
   replacement too; it does not remove the entry.
-- Each explicitly declared `access.read` or `access.write` list replaces the
-  inherited list for that resource. `[]` denies access; omission inherits.
-  Output permissions remain restricted to the step's output producer.
+- A declared `knowledge`, `secrets` or `variables` list replaces the inherited
+  one. `[]` denies access; omission inherits.
 - Each knowledge list accepts at most 256 prefixes. A prefix must start a valid
   key of at most 200 bytes. Use `"*"` to grant all keys.
-- For `access.read.memory`, the closest declared value wins, `false` included.
-- `access.write.memory`, `access.read.cache`, `access.write.cache` and the
-  element grants cannot deny an inherited grant: a `true` at any enclosing
+- For the reads of files, inputs, scratch and memory, the closest declared value
+  wins, `false` included.
+- The other booleans cannot deny an inherited grant: a `true` at any enclosing
   layer (workflow, step or job) grants it.
 - Each declared `compute` amount replaces the inherited amount; the others are
   inherited. Project defaults fill the amounts still unset when the job starts.
@@ -180,7 +172,7 @@ steps:
       read:
         knowledge: [docs/]
       write:
-        objects: [run]
+        scratch: true
     jobs: [security]
 
 jobs:
@@ -282,13 +274,13 @@ See [the runnable shared-settings example](../examples/workflows/shared-settings
 ### Command shortcuts
 
 `run` executes shell text. `agent` executes shell text with its declared prompt.
-`objects`, `input`, `output`, `knowledge`, `memory`, `secret` and `variable` are shortcuts for
-`ordosw <name> <value>`, with the same shell quoting, variables and redirections:
+`files`, `scratch`, `resources`, `input`, `output`, `knowledge`, `memory`, `secret` and
+`variable` are shortcuts for `ordosw <name> <value>`, with the same shell quoting, variables and redirections:
 
 ```yaml
 commands:
-  - objects: get element/source/ source --recursive
-  - input: manifest > events.json
+  - files: get source/ source --recursive
+  - input: --last > event.json
   - secret: file gitlab-token token --mode 0400
   - run: ./source/build.sh
   - output: action ready --element intent --id 42 --body result.json
@@ -339,21 +331,15 @@ commands:
 ```
 
 The assets published with the definitions are shared by every workflow of the
-version. A job reads those of its run's version at `workflow/assets/`, whatever
-is published later, once it declares the `workflow` scope:
+version. A job reads those of its run's version with `ordosw resources`, whatever
+is published later:
 
 ```yaml
 jobs:
   plan:
-    access:
-      read:
-        objects: [input, workflow]
     commands:
-      - objects: get workflow/assets/skills/ .agents/skills -r
+      - resources: get skills/ .agents/skills -r
 ```
-
-The shared assets, read at `assets/<key>`, are read as they are when the job
-reads them.
 
 The job variable names are reserved: `env` cannot declare them at any level,
 whether as literal text, a secret or a variable.
@@ -363,13 +349,17 @@ whether as literal text, a secret or a variable.
 ```yaml
 access:
   read:
-    objects: [project, element, run, input, assets]
+    files: true
+    input: true
+    scratch: true
     memory: true
     knowledge: [guide, docs/]
     secrets: [gitlab-token]
     cache: true
   write:
-    objects: [run, output]
+    files: true
+    output: true
+    scratch: true
     memory: true
     knowledge: [deliveries/]
     cache: true
@@ -377,30 +367,28 @@ access:
 
 | Resource | Declared as | Omitted `read` | Omitted `write` |
 |---|---|---|---|
-| `objects` | Scopes | `project`, `element`, `run`, `input` and `assets` | None |
-| `memory` | `true` or `false` | All of it | None |
+| `files`, `scratch`, `memory` | `true` or `false` | All of it | None |
+| `input` | `true` or `false` | All of it | Not writable |
+| `output` | `true` | Not readable | None |
 | `knowledge` | Beginnings of keys, or `"*"` for all | All of it | None |
 | `secrets`, `variables` | Names | None | Not writable |
 | `cache` | `true` or `false` | None | None |
 
-An explicit value replaces the default; `[]` denies all. For objects, the
-current `workflow`, its storage shared by all its runs and versions, is never a
-default: declare it to read or write it. Writing `output` also needs its scope.
-For example, `write.objects: [run]` allows run files but not action or attachment
-publication. Secrets are also denied by default: `read.secrets` lists configured
-secret names available on demand; an injection declaration grants its named secret.
+An explicit value replaces the default; `false` or `[]` denies all. Writing does
+not imply reading. `read.secrets` lists the secrets available on demand; an
+injection declaration grants its named secret.
 
-Input and assets are read-only for workers. Output is
-write-only and cannot be granted to before or ordinary parallel jobs. Objects
-have no per-key rules or local-path mappings. Asset administration uses separate
-operator permissions. Writing does not imply reading.
+`write.output` lets any job add [outputs](files.md#outputs). Only the step's
+output producer also sets the action with it. The files published with the
+definitions need no grant.
 
-A job that writes memory changes it for its element only, and a write without
-the grant is recorded without changing anything. See
+A job that writes files or memory changes them for its element only, and a write
+without the grant is recorded without changing anything. See
+[Files, inputs and outputs](files.md) and
 [Knowledge and memory](knowledge-and-memory.md#access).
 
 `access.read.cache`/`access.write.cache` grant the job-scoped
-[build/tool cache](objects.md#buildtool-cache).
+[build/tool cache](files.md#build-and-tool-cache).
 
 Three booleans grant access to the run's own element, and default to denied:
 `access.read.entries` reads its entries, `access.write.entries` writes and
@@ -420,8 +408,8 @@ access:
 
 `ordosw context` prints server-captured identity, languages and access declarations.
 Languages are fixed at run creation. Neither editing local context nor listing
-elements grants access to another element or run. Read [objects](objects.md) for
-object commands and [knowledge and memory](operations.md#knowledge-and-memory) for search.
+elements grants access to another element or run. Read [files, inputs and outputs](files.md) for
+file commands and [knowledge and memory](operations.md#knowledge-and-memory) for search.
 
 ### Prompts
 
@@ -503,20 +491,20 @@ one traversal. Failed steps do not follow transitions. See
 
 ### Input and output
 
-Commands retrieve input explicitly with `ordosw input manifest`, `ordosw input list`
-and `ordosw input get`. The manifest contains events and attachment references.
-Input remains fixed across steps and retries; there is no automatic extraction.
+Commands retrieve the [inputs](files.md#inputs) explicitly with `ordosw input` and
+`ordosw input get`: the events that started the run and what its finished steps
+produced. Retries read the same ones.
 
 Only `after`, or the sole ordinary job without `after`, controls the result.
-It calls `ordosw output action` and can upload attachments with `ordosw output put` while
-its output write permission is enabled. Files are isolated per producing
-attempt. A failed attempt's files are not substituted for a successful retry.
-A transition within the same workflow leaves input unchanged; a successor
-workflow receives the selected result and its published attachments.
+It calls `ordosw output action` while its output write permission is enabled.
+Every job with that permission can hand items to the later steps with
+`ordosw output add`. A failed attempt's items are discarded. A successor
+workflow receives the action and the items of the step it follows.
 
-Use `ordosw objects put` with run or element scope to share files between jobs.
-The workdir is ephemeral. Scope grants authorize access, not the existence or
-correctness of a file: verify required results explicitly in your commands.
+Use `ordosw scratch` to share files between the jobs of a run, and `ordosw files`
+to keep them for the element. The workdir is ephemeral. A grant does not prove
+that a file exists or is correct: verify required results explicitly in your
+commands.
 
 ## Triggers
 
@@ -729,7 +717,7 @@ intent-delivery/
 
 | Path | Role |
 |---|---|
-| `assets/…` | An asset of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs read at `workflow/assets/skills/review/SKILL.md`. |
+| `assets/…` | An asset of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs read with `ordosw resources get skills/review/SKILL.md ./SKILL.md`. |
 | A `.yaml`, `.yml` or `.json` file with `type: variables` | Variables of the definitions; see [Definitions variables](#definitions-variables). |
 | A `.yaml`, `.yml` or `.json` file with `type: project` | Prompts, context and element declarations of the project; see [Prompts and context](#prompts-and-context) and [Element declarations](#element-declarations). |
 | Other `.yaml`, `.yml` or `.json` file | A definition fragment. It must state `type` and `id`; a file without them is an error naming it. |
@@ -762,11 +750,8 @@ type: workflow
 id: intent-code
 jobs:
   plan:
-    access:
-      read:
-        objects: [workflow]
     commands:
-      - objects: get workflow/assets/skills/ .agents/skills -r
+      - resources: get skills/ .agents/skills -r
       - run: ls .agents/skills
 ```
 
@@ -806,9 +791,7 @@ creating or replacing files; with replace, it also removes the draft's assets
 the folder does not hold. A new draft starts with the assets of the version it
 copies, and publication makes the draft's assets those of the new version,
 which every workflow of the version shares. A job reads the assets of its
-run's version at `workflow/assets/`, whatever is published later. The shared
-assets, read at `assets/<key>`, change only through the Shared assets page and
-`ordos assets`.
+run's version with `ordosw resources`, whatever is published later.
 [`examples/definitions`](../examples/definitions) is a small complete folder.
 
 An export writes a published version or a draft as a definitions folder. Each
@@ -1037,9 +1020,9 @@ workflow:
   workdir: /tmp
 ```
 
-Because `HOME` is the working directory, `ordosw objects put .` from it also
-publishes the worker, ordos CA and files injected under `~/`, secrets
-included. Publish named files or a subdirectory instead.
+Because `HOME` is the working directory, `ordosw files put . KEY -r` from it also
+sends the worker, ordos CA and files injected under `~/`, secrets
+included. Send named files or a subdirectory instead.
 
 ### Compute
 

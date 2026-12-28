@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/layers"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -59,11 +61,17 @@ type Options struct {
 	// APIURL is the audience for service assertions and the browser origin.
 	APIURL string
 
-	Objects ObjectStore
+	// Files opens the sets of files. Optional: nil disables their routes, and
+	// those of the runs' inputs and outputs.
+	Files Files
 	// Cache serves the job-scoped build/tool cache. Optional: nil disables the
-	// /cache routes. Unlike Objects, it is never reached by operator routes.
-	Cache    ResourceCache
-	Corpus   Corpus
+	// /cache routes, which only jobs reach.
+	Cache  ResourceCache
+	Corpus Corpus
+	// Layers lists the elements that changed memory or files.
+	Layers *layers.Store
+	// Activity is the journal of the calls the runs' jobs make.
+	Activity *activity.Store
 	Settings Settings
 	Secrets  Secrets
 	// Variables manages non-secret configuration values. Optional: nil
@@ -102,11 +110,9 @@ type Options struct {
 	// ArtifactLimit supplies the current positive limit when settings are dynamic.
 	ArtifactLimit func() int64
 
-	// ObjectMetadataLimit supplies how many bytes of labels one object may
-	// carry. It is optional: left out, the built-in default applies, which is
-	// what keeps the contract generator able to build a Server from empty
-	// dependencies.
-	ObjectMetadataLimit func() int64
+	// FileLabelsLimit supplies how many bytes the labels of one file may take.
+	// Nil selects 8 KiB, the default of the setting.
+	FileLabelsLimit func() int64
 
 	// Log receives panics and internal errors. Nil selects slog.Default.
 	Log *slog.Logger
@@ -195,6 +201,8 @@ func (o Options) usable() error {
 		{"Engine", o.Engine != nil},
 		{"Settings", o.Settings != nil},
 		{"Corpus", o.Corpus != nil},
+		{"Layers", o.Layers != nil},
+		{"Activity", o.Activity != nil},
 		{"WorkflowDefinitions", o.WorkflowDefinitions != nil},
 		{"DefinitionsDrafts", o.DefinitionsDrafts != nil},
 		{"Project", o.Project != nil},
@@ -224,15 +232,11 @@ func (s *Server) artifactLimit() int64 {
 	return s.opts.MaxArtifactBytes
 }
 
-// defaultObjectMetadataBytes is the label budget a Server built without live
-// settings applies: the same 8 KiB the configuration defaults to.
-const defaultObjectMetadataBytes = 8 << 10
-
-func (s *Server) objectMetadataLimit() int64 {
-	if s.opts.ObjectMetadataLimit != nil {
-		return s.opts.ObjectMetadataLimit()
+func (s *Server) fileLabelsLimit() int64 {
+	if s.opts.FileLabelsLimit != nil {
+		return s.opts.FileLabelsLimit()
 	}
-	return defaultObjectMetadataBytes
+	return 8 << 10
 }
 
 // ServeHTTP answers one request.

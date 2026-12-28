@@ -3,7 +3,6 @@ package api
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"time"
 
 	"code.kilantis.com/ordos/internal/reporting"
@@ -87,12 +86,11 @@ type Element struct {
 	ID   string `json:"id" doc:"Element ID within its type."`
 }
 
-// Event contains a trigger name and inline or artifact-backed content.
+// Event is what started the run, with its inline content.
 type Event struct {
 	Name    string      `json:"name" doc:"Event name used for aggregation."`
-	Content string      `json:"content,omitempty" doc:"Inline event content, limited to 64 KiB. Payload files are available in the input archive."`
-	Number  int         `json:"number"`
-	Path    string      `json:"path" doc:"Relative directory inside the run input archive."`
+	Content string      `json:"content,omitempty" doc:"Inline event content, limited to 64 KiB. The run's input lists the event's files."`
+	Number  int         `json:"number" doc:"The event's ID in the run's input."`
 	At      time.Time   `json:"at"`
 	Source  EventSource `json:"source"`
 }
@@ -119,12 +117,11 @@ type Transition struct {
 
 // Result describes the output or failure of a run or attempt.
 type Result struct {
-	Action    string `json:"action,omitempty" doc:"Reported step action, if any."`
-	Output    string `json:"output,omitempty" doc:"Inline result content."`
-	HasOutput bool   `json:"hasOutput,omitempty" doc:"The result references an immutable output collection."`
-	Failure   string `json:"failure,omitempty" enum:"configuration,create,start,exited,worker,timeout,worker-lost,runtime-lost" doc:"Failure category: configuration is a rejected job declaration; exited is a script failure; worker is a worker execution or reporting failure. Other categories identify runtime lifecycle failures."`
-	ExitCode  int    `json:"exitCode,omitempty" doc:"Exit status when available: the script's code for an exited failure, or the worker container's code for a worker failure."`
-	Detail    string `json:"detail,omitempty" doc:"Diagnostic explanation; engine decisions do not depend on this text."`
+	Action   string `json:"action,omitempty" doc:"Reported step action, if any."`
+	Output   string `json:"output,omitempty" doc:"Inline result content."`
+	Failure  string `json:"failure,omitempty" enum:"configuration,create,start,exited,worker,timeout,worker-lost,runtime-lost" doc:"Failure category: configuration is a rejected job declaration; exited is a script failure; worker is a worker execution or reporting failure. Other categories identify runtime lifecycle failures."`
+	ExitCode int    `json:"exitCode,omitempty" doc:"Exit status when available: the script's code for an exited failure, or the worker container's code for a worker failure."`
+	Detail   string `json:"detail,omitempty" doc:"Diagnostic explanation; engine decisions do not depend on this text."`
 }
 
 // Attempt identifies one job attempt by step, entry and number. Different steps
@@ -193,7 +190,7 @@ func showRun(run workflow.Run) Run {
 		shown.Transitions = append(shown.Transitions, RunTransitionCount{Step: pass.Step, Action: pass.Action, Count: pass.Times})
 	}
 	for index, event := range run.Spec.Events {
-		shown.Events = append(shown.Events, Event{Name: event.Name, Content: event.Content, Number: index + 1, Path: strconv.Itoa(index+1) + "/", At: event.At,
+		shown.Events = append(shown.Events, Event{Name: event.Name, Content: event.Content, Number: index + 1, At: event.At,
 			Source: EventSource{Kind: event.Source.Kind, ID: event.Source.ID, Path: event.Source.Path, Workflow: event.Source.WorkflowID, Run: event.Source.RunID, Step: event.Source.Step, StepEntry: event.Source.StepEntry, Endpoint: event.Source.Endpoint, Trigger: event.Source.Trigger}})
 	}
 	for _, transition := range run.Status.Followed {
@@ -222,12 +219,11 @@ func showResult(result workflow.Result) *Result {
 		return nil
 	}
 	shown := &Result{
-		Action:    result.Action,
-		Output:    result.OutputContent,
-		HasOutput: result.OutputKey != "",
-		Failure:   string(result.Failure.Kind),
-		ExitCode:  result.Failure.ExitCode,
-		Detail:    result.Detail,
+		Action:   result.Action,
+		Output:   result.OutputContent,
+		Failure:  string(result.Failure.Kind),
+		ExitCode: result.Failure.ExitCode,
+		Detail:   result.Detail,
 	}
 	return shown
 }

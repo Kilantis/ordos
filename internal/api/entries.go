@@ -17,6 +17,8 @@ import (
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/corpus/store"
+	"code.kilantis.com/ordos/internal/layers"
+	"code.kilantis.com/ordos/internal/objects"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -29,10 +31,6 @@ type Corpus interface {
 	JobEntries(context.Context, access.Job) (*store.Store, corpus.JobContext, error)
 	// MaxEntryBytes bounds the content of the collection's entries.
 	MaxEntryBytes(corpus.Collection) int
-	// Activity lists the calls recorded for a run.
-	Activity(context.Context, activity.Filter) (activity.Page, error)
-	// ForgetActivity deletes them.
-	ForgetActivity(ctx context.Context, runID string) error
 }
 
 // entrySchemaNames keeps the types of memory and knowledge apart from the
@@ -41,7 +39,11 @@ var entrySchemaNames = map[reflect.Type]string{
 	reflect.TypeFor[corpus.Entry]():            "TextEntry",
 	reflect.TypeFor[corpus.Document]():         "TextEntryDocument",
 	reflect.TypeFor[corpus.Content]():          "TextEntryContent",
-	reflect.TypeFor[store.Detail]():            "TextEntryDetail",
+	reflect.TypeFor[entryDetail]():             "TextEntryDetail",
+	reflect.TypeFor[entryContent]():            "ContextEntryContent",
+	reflect.TypeFor[objects.Object]():          "File",
+	reflect.TypeFor[filePage]():                "FilePage",
+	reflect.TypeFor[fileChange]():              "ContextFileChange",
 	reflect.TypeFor[corpus.Source]():           "TextEntrySource",
 	reflect.TypeFor[corpus.Reference]():        "TextEntryReference",
 	reflect.TypeFor[corpus.Revision]():         "TextEntryRevision",
@@ -115,7 +117,7 @@ type EntryKeyInput struct {
 	Key string `path:"key" doc:"The entry's key, base64url-encoded (RFC 4648 §5, unpadded)."`
 }
 
-func (in EntryKeyInput) decode() (string, error) { return decodeObjectKey(in.Key) }
+func (in EntryKeyInput) decode() (string, error) { return decodeKey(in.Key) }
 
 // EntryFilter narrows a list or a search.
 type EntryFilter struct {
@@ -169,21 +171,9 @@ func corpusBody[T any](entry corpus.Entry, status int, value T) *corpusOutput[T]
 	return &corpusOutput[T]{ETag: strconv.Quote(entry.ETag), CacheControl: "no-store", Status: status, Body: value}
 }
 
-// entryPrecondition reads what a change must hold. Every change needs one, so
-// two writers never overwrite each other unknowingly.
 func entryPrecondition(ifMatch, ifNoneMatch string) (store.Condition, error) {
-	switch {
-	case ifMatch != "" && ifNoneMatch != "" || ifNoneMatch != "" && ifNoneMatch != "*":
-		return store.Condition{}, Refuse(InvalidArgument, "use either If-Match or If-None-Match: *")
-	case ifNoneMatch != "":
-		return store.Condition{Create: true}, nil
-	case ifMatch == "*":
-		return store.Condition{}, nil
-	case ifMatch == "":
-		return store.Condition{}, Refuse(PreconditionRequired, "send If-None-Match: * to create the entry, If-Match with its ETag to replace it, or If-Match: * to replace whatever is there")
-	}
-	etag, err := objectMatch(ifMatch)
-	return store.Condition{ETag: etag}, err
+	create, etag, err := precondition(ifMatch, ifNoneMatch, "entry")
+	return store.Condition{Create: create, ETag: etag}, err
 }
 
 func (s *Server) corpusError(ctx context.Context, err error) error {
@@ -334,7 +324,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 	})
 	mount(group, family.get, family.operation(huma.Operation{
 		OperationID: "read", Method: http.MethodGet, Path: "/{key}", Summary: "Read an entry: " + family.noun,
-	}), func(ctx context.Context, in *corpusKeyInput) (*corpusOutput[store.Detail], error) {
+	}), func(ctx context.Context, in *corpusKeyInput) (*corpusOutput[entryDetail], error) {
 		key, err := in.decode()
 		if err != nil {
 			return nil, err
@@ -344,7 +334,11 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 		if err != nil {
 			return nil, s.corpusError(ctx, err)
 		}
-		return corpusBody(content.Entry, http.StatusOK, content), nil
+		files, err := s.filesOf(ctx, content.Entry)
+		if err != nil {
+			return nil, err
+		}
+		return corpusBody(content.Entry, http.StatusOK, entryDetail{content, files}), nil
 	})
 	mount(group, family.update, family.operation(huma.Operation{
 		OperationID: "write", Method: http.MethodPut, Path: "/{key}", Summary: "Create or replace an entry: " + family.noun,
@@ -470,6 +464,25 @@ func (s *Server) searchEntries(ctx context.Context, entries *store.Store, in Ent
 	return body(result), nil
 }
 
+// entryDetail and entryContent add a knowledge entry's files.
+type entryDetail struct {
+	store.Detail
+	Files []objects.Object `json:"files,omitempty" doc:"The files of a knowledge entry."`
+}
+
+type entryContent struct {
+	corpus.Content
+	Files []objects.Object `json:"files,omitempty" doc:"The files of a knowledge entry."`
+}
+
+func (s *Server) filesOf(ctx context.Context, entry corpus.Entry) ([]objects.Object, error) {
+	if entry.Collection != corpus.Knowledge || s.opts.Files == nil {
+		return nil, nil
+	}
+	files, err := s.opts.Files.OfKnowledge(ctx, entry.Key)
+	return files, s.fileError(ctx, err)
+}
+
 func putStatus(result store.Result) int {
 	if result.Created {
 		return http.StatusCreated
@@ -498,8 +511,9 @@ type contextLayer struct {
 	ElementType string    `json:"elementType"`
 	ElementID   string    `json:"elementId"`
 	Memories    int64     `json:"memories" doc:"Memories the element created or changed."`
-	Hidden      int64     `json:"hidden" doc:"Global memories the element deleted for itself."`
-	Stale       int64     `json:"stale" doc:"Entries whose global memory has changed since the element's."`
+	Files       int64     `json:"files" doc:"Files the element created or changed."`
+	Hidden      int64     `json:"hidden" doc:"Global memories and files the element deleted for itself."`
+	Stale       int64     `json:"stale" doc:"Memories and files whose global version has changed since the element's."`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
@@ -520,23 +534,23 @@ type contextSearch struct {
 func (s *Server) mountContexts(group huma.API) {
 	mount(group, access.ContextsList, huma.Operation{
 		OperationID: "list-contexts", Method: http.MethodGet, Path: "/contexts", Errors: refusals,
-		Summary: "List the elements that changed memory for themselves",
+		Summary: "List the elements that changed memory or files for themselves",
 	}, func(ctx context.Context, in *layerListInput) (*bodyOutput[pageOf[contextLayer]], error) {
-		query := store.LayerQuery{ElementType: in.ElementType, ElementState: in.ElementState, UpdatedAfter: in.UpdatedAfter, UpdatedBefore: in.UpdatedBefore, Order: store.Order(in.OrderBy)}
+		query := layers.Query{ElementType: in.ElementType, ElementState: in.ElementState, UpdatedAfter: in.UpdatedAfter, UpdatedBefore: in.UpdatedBefore, Order: store.Order(in.OrderBy)}
 		binding := queryDigest(query)
 		var err error
 		if query.Cursor, err = decodeCursor(in.PageToken, binding); err != nil {
 			return nil, err
 		}
 		query.Limit = in.PageSize
-		page, err := s.entries(ctx).Layers(ctx, query)
+		page, err := s.opts.Layers.List(ctx, query)
 		if err != nil {
 			return nil, s.corpusError(ctx, err)
 		}
 		result := pageOf[contextLayer]{Items: []contextLayer{}, NextPageToken: encodeCursor(binding, page.Next)}
 		for _, layer := range page.Items {
 			kind, id := corpus.SplitElement(layer.Element)
-			result.Items = append(result.Items, contextLayer{ElementType: kind, ElementID: id, Memories: layer.Memories, Hidden: layer.Hidden, Stale: layer.Stale, UpdatedAt: layer.UpdatedAt})
+			result.Items = append(result.Items, contextLayer{ElementType: kind, ElementID: id, Memories: layer.Memories, Files: layer.Files, Hidden: layer.Hidden, Stale: layer.Stale, UpdatedAt: layer.UpdatedAt})
 		}
 		return body(result), nil
 	})

@@ -62,22 +62,11 @@ test("every page of the application declares its access", () => {
   expect(undeclared).toEqual([]);
 });
 
-test("object search works across scopes and browsing needs a listing", () => {
+test("the page of files opens to who lists global files or elements", () => {
   const access = router.routesByPath["/files"].options.staticData?.access;
   expect(pageAllowed(holding([]), access, {})).toBe(false);
-  expect(
-    pageAllowed(holding(["objects.search"]), access, {
-      scope: "assets",
-      q: "log",
-    }),
-  ).toBe(true);
-  expect(
-    pageAllowed(holding(["assets.objects.list"]), access, {
-      scope: "assets",
-      q: "log",
-    }),
-  ).toBe(false);
-  expect(pageAllowed(holding(["runs.objects.list"]), access, {})).toBe(true);
+  expect(pageAllowed(holding(["files.list"]), access, {})).toBe(true);
+  expect(pageAllowed(holding(["contexts.list"]), access, {})).toBe(true);
 });
 
 test("current assets need the version list, a numbered version does not", () => {

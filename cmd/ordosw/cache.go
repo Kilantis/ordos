@@ -13,6 +13,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/archive"
 	"code.kilantis.com/ordos/internal/cliargs"
+	files "code.kilantis.com/ordos/internal/objects/cli"
 )
 
 // runCache handles archive uploads and downloads. A cache miss succeeds.
@@ -123,7 +124,7 @@ func pullCache(ctx context.Context, h *host, key, destination string, limits arc
 		return false, nil
 	}
 	defer response.Body.Close()
-	if err := checkParents(destination); err != nil {
+	if err := files.CheckParents(destination); err != nil {
 		return false, err
 	}
 	if err := os.MkdirAll(destination, 0755); err != nil {

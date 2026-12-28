@@ -46,6 +46,7 @@ type Store struct {
 	// elementState is the SQL condition that an element's status is the bound
 	// value, for an element column expression.
 	elementState func(element string) string
+	removeFiles  func(ctx context.Context, tx *sql.Tx, key string) error
 
 	// caller and guard belong to one request.
 	actor  string
@@ -59,10 +60,13 @@ type Options struct {
 	// Limits is read by every write, so changed settings apply at once.
 	Limits       func() Limits
 	ElementState func(element string) string
+	// RemoveFiles removes the files of a deleted knowledge entry.
+	RemoveFiles func(ctx context.Context, tx *sql.Tx, key string) error
 }
 
 func New(options Options) *Store {
-	return &Store{db: options.Database, activity: options.Activity, index: index.New(options.Database), limits: options.Limits, elementState: options.ElementState}
+	return &Store{db: options.Database, activity: options.Activity, index: index.New(options.Database), limits: options.Limits,
+		elementState: options.ElementState, removeFiles: options.RemoveFiles}
 }
 
 // Index is the store the embedding engine fills.

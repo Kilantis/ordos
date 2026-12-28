@@ -36,8 +36,10 @@ import (
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 	"code.kilantis.com/ordos/internal/hooks"
+	"code.kilantis.com/ordos/internal/layers"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
+	"code.kilantis.com/ordos/internal/outputs"
 	"code.kilantis.com/ordos/internal/pages"
 	"code.kilantis.com/ordos/internal/reporting"
 	repositoryhooks "code.kilantis.com/ordos/internal/repository/hooks"
@@ -162,6 +164,8 @@ type server struct {
 	// searchEngine embeds the entries. It is nil in a build without a model.
 	searchEngine     *corpus.Engine
 	objects          *objectstore.Store
+	outputs          *outputs.Store
+	layers           *layers.Store
 	executions       *executionstore.Store
 	definitionsStore *definitionsstore.Store
 	elementRecords   *elementstore.Store
@@ -246,7 +250,6 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	}
 	s.runtimeSettings = &runtimeSettings{store: settingsStore, server: s}
 	s.runtimeSettings.current.Store(&operational)
-	s.activity = activity.New(database)
 	s.vault, err = authstore.NewVault(database, "ordos_", config.MasterKey)
 	if err != nil {
 		s.close()
@@ -271,7 +274,11 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		return nil, err
 	}
 	s.store = store
-	s.objects = objectstore.New(database, store.Files())
+	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
+	if err != nil {
+		s.close()
+		return nil, err
+	}
 	s.cache = objectcache.New(store.Files())
 	if config.TLS.Enabled {
 		hostnames, err := certificateHostnames(config.APIURL, config.WorkerURL())
@@ -328,7 +335,6 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		configuration:     s.operational,
 		vault:             s.vault,
 		files:             files,
-		objects:           s.objects,
 		server:            config.WorkerURL(),
 		ignoreCertificate: config.IgnoreCertificate,
 		trustedCA:         string(s.tls.CA),
@@ -345,6 +351,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	s.engine = workflow.New[definitions.Job](s.launcher, workflowStore, operational.WorkflowConfig())
 	s.launcher.engine = s.engine
 	s.workflows = workflowStore
+	s.openContext(files)
 	reportStore, err := selfteststore.New(database, "ordos_")
 	if err != nil {
 		s.close()
@@ -377,14 +384,8 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		}
 		return nil
 	})
-	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
-	if err != nil {
-		s.close()
-		return nil, err
-	}
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
-	s.corpus = corpusstore.New(corpusstore.Options{Database: database, Activity: s.activity, Limits: s.corpusLimits, ElementState: s.elementRecords.StatusCondition})
 	workflowStore.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
 		captured, err := settingsStore.GetTx(ctx, tx)
 		if err != nil {
@@ -420,7 +421,9 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Workload:            &workloadPort{Vault: s.vault, server: s, issuer: config.APIURL},
 		Settings:            s.runtimeSettings,
 		Corpus:              &corpusPort{server: s},
-		Objects:             &objectsPort{server: s},
+		Files:               &filesPort{server: s},
+		Layers:              s.layers,
+		Activity:            s.activity,
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,
 		Variables:           s.vault,
@@ -447,7 +450,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Workers:             workers,
 		MaxArtifactBytes:    operational.MaxArtifactBytes(),
 		ArtifactLimit:       s.artifactLimit,
-		ObjectMetadataLimit: s.objectMetadataLimit,
+		FileLabelsLimit:     s.fileLabelsLimit,
 		Log:                 log,
 	})
 	if err != nil {

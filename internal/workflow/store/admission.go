@@ -34,6 +34,14 @@ func (s *Store[J]) readAdmission(ctx context.Context, tx *sql.Tx, identity workf
 	return scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM "+s.tables.runs+" WHERE id = ?", runID))
 }
 
+type admissionInput struct{}
+
+// WithAdmissionInput attaches the publication of a staged input to this
+// admission. Replayed deliveries never publish a second input.
+func WithAdmissionInput(ctx context.Context, publish func(context.Context, *sql.Tx) error) context.Context {
+	return context.WithValue(ctx, admissionInput{}, publish)
+}
+
 // AdmitRun serializes candidate selection with queue departure and other inputs.
 // The engine has already decided whether this request is eligible to aggregate.
 func (s *Store[J]) AdmitRun(ctx context.Context, admission workflow.RunAdmission[J]) (workflow.Run, error) {
@@ -53,6 +61,11 @@ func (s *Store[J]) AdmitRun(ctx context.Context, admission workflow.RunAdmission
 		accepted, err = s.acceptRun(ctx, tx, admission)
 		if err != nil {
 			return err
+		}
+		if publish, ok := ctx.Value(admissionInput{}).(func(context.Context, *sql.Tx) error); ok {
+			if err := publish(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if admission.Identity != nil {
 			_, err = tx.ExecContext(ctx, "INSERT INTO "+s.tables.admissions+" (key, fingerprint, run) VALUES (?, ?, ?)",

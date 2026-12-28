@@ -8,8 +8,7 @@ import {
   useMessages,
 } from "../../design-system/src/i18n";
 import { Variables } from "./pages/variables";
-import { Files } from "./pages/files";
-import type { FileLocation } from "./pages/files";
+import { Files, readFilesSearch } from "./pages/files";
 import { Entries } from "./pages/entries";
 import { EntryPage } from "./pages/entry";
 import { NewEntry } from "./pages/entry-editor";
@@ -635,39 +634,11 @@ const definitionAssets = createRoute({
 const files = createRoute({
   getParentRoute: () => framed,
   path: "/files",
-  component: () => <Files location={files.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): FileLocation => ({
-    scope: ["project", "assets", "element", "run", "workflow"].includes(
-      String(search.scope),
-    )
-      ? (String(search.scope) as FileLocation["scope"])
-      : undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
-    runId: searchValue(search.runId) || undefined,
-    workflowId: searchValue(search.workflowId) || undefined,
-    q: searchValue(search.q) || undefined,
-    prefix: searchValue(search.prefix) || undefined,
-    description: searchValue(search.description) || undefined,
-    sort: searchValue(search.sort) === "size" ? "size" : undefined,
-    order: searchValue(search.order) === "desc" ? "desc" : undefined,
-  }),
+  component: () => <Files search={files.useSearch()} />,
+  validateSearch: readFilesSearch,
   staticData: {
-    access: (search) => {
-      if (searchValue(search.q)) return "search-objects";
-      if (search.scope === "assets") return "list-assets-objects";
-      // The location picker can switch scopes or start a global search.
-      return {
-        anyOf: [
-          "list-project-objects",
-          "list-elements-objects",
-          "list-runs-objects",
-          "list-workflows-objects",
-          "search-objects",
-        ],
-      };
-    },
-    heading: () => messages[currentLanguage()].objects,
+    access: { anyOf: ["list-files", "list-contexts"] },
+    heading: () => messages[currentLanguage()].files,
   } satisfies RouteHeading & RouteAccess,
 });
 
@@ -1043,7 +1014,7 @@ const messages = defineMessages({
     definitionVariables: "variables of the workflows",
     definitionPrompts: "project prompts",
     definitionSource: "all the definitions as YAML",
-    objects: "Objects",
+    files: "Files",
     knowledge: "knowledge",
     memories: "memories",
     newMemory: "new memory",
@@ -1088,7 +1059,7 @@ const messages = defineMessages({
     definitionVariables: "variables des workflows",
     definitionPrompts: "prompts du projet",
     definitionSource: "toutes les définitions en YAML",
-    objects: "Objets",
+    files: "Fichiers",
     knowledge: "connaissances",
     memories: "mémoires",
     newMemory: "nouvelle mémoire",

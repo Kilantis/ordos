@@ -5,6 +5,7 @@ import { runParent, useRunNavigationSearch } from "../shell/run-navigation";
 import { Menu } from "../../../design-system/src/components/Menu";
 import { Button } from "../../../design-system/src/components/Button";
 import { UsageDetails } from "../parts/usage";
+import { RunInputs, RunOutputs } from "./run-inputs";
 import { RunResources } from "./run-resources";
 import { useTrail } from "../shell/actions";
 import { useTitle } from "../shell/heading";
@@ -20,7 +21,7 @@ import {
   run as oneRun,
   stopRun,
 } from "../api/api";
-import type { ApiResult, Event, Run } from "../api/api";
+import type { ApiResult, Run } from "../api/api";
 import type { JobSummary, StepExecution } from "../api/run-summary";
 import {
   summarizeSteps,
@@ -459,16 +460,8 @@ function RunDetails({
                   </Note>
                 )}
               </section>
-              {(run.events ?? []).length > 0 && (
-                <section className="run-inputs" aria-label={text.inputEvents}>
-                  <h2>{text.inputEvents}</h2>
-                  <div className="files">
-                    {run.events!.map((event) => (
-                      <InputEvent key={event.number} event={event} />
-                    ))}
-                  </div>
-                </section>
-              )}
+              <RunInputs run={run.id} active={unfinished} />
+              <RunOutputs run={run.id} active={unfinished} />
             </>
           )}
           {!preview && tab === "resources" && (
@@ -671,16 +664,6 @@ function JobRow({ run, job }: { run: string; job: JobSummary }): ReactElement {
   );
 }
 
-function InputEvent({ event }: { event: Event }): ReactElement {
-  return (
-    <div className="file" title={event.content ?? ""}>
-      <span className="file__s w">{event.number}</span>
-      <span className="file__p">{event.name}</span>
-      <span className="file__v">{event.source.kind}</span>
-    </div>
-  );
-}
-
 function RunBackLink({ className = "run-back" }: { className?: string }) {
   const text = useMessages(messages);
   const { search } = useLocation();
@@ -725,7 +708,6 @@ const messages = defineMessages({
     noJobs: "No jobs started in this step.",
     noStep: "No step has started.",
     loadingExecution: "Loading execution…",
-    inputEvents: "Input events",
     relatedExecution: "Related execution",
     transitionSources: "Transition sources",
     executionSequence: "Execution sequence",
@@ -769,7 +751,6 @@ const messages = defineMessages({
     noJobs: "Aucun job n'a démarré dans cette étape.",
     noStep: "Aucune étape n'a démarré.",
     loadingExecution: "Chargement de l'exécution…",
-    inputEvents: "Événements d'entrée",
     relatedExecution: "Exécution associée",
     transitionSources: "Sources de transition",
     executionSequence: "Séquence d'exécution",

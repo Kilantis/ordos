@@ -43,7 +43,7 @@ test("editing one job's access preserves siblings and its instructions", () => {
   const d = sample(),
     selected = { what: "job", at: 0, job: 0 } as const;
   const job = selectionValue(d, selected) as JobSpec;
-  job.access = { read: { objects: [] }, write: { knowledge: ["guides/"] } };
+  job.access = { read: { files: false }, write: { knowledge: ["guides/"] } };
   const next = applySource(d, selected, stringify(job));
   expect(promptBody(next.steps[0].jobs[0].sequence?.[1].prompt)).toBe(
     "# Task\nKeep this text",
@@ -78,9 +78,10 @@ test("invalid YAML, unknown fields and wrong types are rejected without mutating
     "env: { X: { secret: key, variable: config } }",
     "files: { config: null }",
     "secrets: { TOKEN: token }",
-    "access: { objects: { read: [] } }",
+    "access: { files: { read: true } }",
     "access: { read: { memory: [] } }",
-    "commands: [{ run: echo, objects: list }]",
+    "access: { write: { input: true } }",
+    "commands: [{ run: echo, files: list }]",
   ]) {
     expect(() => applySource(d, selected, text)).toThrow();
     expect(JSON.stringify(d)).toBe(before);
@@ -232,15 +233,15 @@ test("workflow files keep job declarations beside the step sequence", () => {
   ).toThrow("Declare steps, jobs and prompts beside workflow");
 });
 
-test("YAML displays job references and access scopes on compact lines", () => {
+test("YAML displays job references and knowledge prefixes on compact lines", () => {
   const draft = sample();
   draft.steps[0].jobs[0].access = {
-    read: { objects: ["input", "element"], memory: false },
-    write: { objects: ["run", "output"] },
+    read: { knowledge: ["guides/", "rules/"], memory: false },
+    write: { files: true, output: true },
   };
   const yaml = selectionYAML(draft, { what: "workflow" });
   expect(yaml).toContain("jobs: [ agent, peer ]");
-  expect(yaml).toContain("objects: [ input, element ]");
+  expect(yaml).toContain("knowledge: [ guides/, rules/ ]");
   expect(yaml).toContain("memory: false");
   expect(
     selectionValue(applySource(draft, { what: "workflow" }, yaml), {

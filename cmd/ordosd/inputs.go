@@ -1,0 +1,294 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+
+	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
+	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/objects"
+	"code.kilantis.com/ordos/internal/outputs"
+	"code.kilantis.com/ordos/internal/workflow"
+)
+
+// inputItem is an input with the namespace of its files, empty when it has none.
+type inputItem struct {
+	api.Input
+	namespace string
+}
+
+func filesOf(items []inputItem, id string) (string, error) {
+	at := slices.IndexFunc(items, func(item inputItem) bool { return item.ID == id })
+	if at < 0 || items[at].namespace == "" {
+		return "", objects.ErrNotFound
+	}
+	return items[at].namespace, nil
+}
+
+// eventInputs returns the events that started a run, each named by its place.
+// An event another run's step sent comes with what that step produced.
+func (s *server) eventInputs(ctx context.Context, events []workflow.Event) ([]inputItem, error) {
+	var items []inputItem
+	for i, event := range events {
+		source := event.Source
+		items = append(items, inputItem{namespace: event.Key, Input: api.Input{ID: strconv.Itoa(i + 1), Name: event.Name, At: event.At, Data: api.InlineData(event.Content),
+			Origin: api.Origin{EventSource: api.EventSource{Kind: source.Kind, ID: source.ID, Path: source.Path, Workflow: source.WorkflowID, Run: source.RunID,
+				Step: source.Step, StepEntry: source.StepEntry, Endpoint: source.Endpoint, Trigger: source.Trigger}}}})
+		if source.RunID == "" || source.StepEntry == 0 {
+			continue
+		}
+		// The event already carries the action that followed the step.
+		sent, err := s.produced(ctx, source.RunID, false, func(at jobPlace) bool { return at.entry == source.StepEntry })
+		if err != nil && !errors.Is(err, workflow.ErrNoRun) {
+			return nil, err
+		}
+		items = append(items, sent...)
+	}
+	return items, nil
+}
+
+// jobInputs returns the inputs of an attempt: the run's events, then what the
+// jobs before it produced. A retry reads the same inputs.
+func (s *server) jobInputs(ctx context.Context, attempt workflow.JobRun[definitions.Job]) ([]inputItem, error) {
+	items, err := s.eventInputs(ctx, attempt.Spec.Events)
+	if err != nil {
+		return nil, err
+	}
+	definition, err := s.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
+	if err != nil {
+		return nil, err
+	}
+	mine, _ := placeOf(definition.Spec, attempt)
+	earlier, err := s.produced(ctx, attempt.Spec.RunID, true, func(at jobPlace) bool {
+		return at.entry < mine.entry || at.entry == mine.entry && at.phase < mine.phase
+	})
+	return append(items, earlier...), err
+}
+
+// jobPlace orders the jobs of a run: by visit to a step, then by phase of the
+// step, then as declared.
+type jobPlace struct{ entry, phase, order int }
+
+func (p jobPlace) compare(other jobPlace) int {
+	return cmp.Or(cmp.Compare(p.entry, other.entry), cmp.Compare(p.phase, other.phase), cmp.Compare(p.order, other.order))
+}
+
+// placeOf also reports whether the job sets its step's action.
+func placeOf(spec workflow.Spec[definitions.Job], attempt workflow.JobRun[definitions.Job]) (place jobPlace, setsAction bool) {
+	place.entry = attempt.Spec.StepEntry
+	at := slices.IndexFunc(spec.Steps, func(step workflow.Step[definitions.Job]) bool { return step.Name == attempt.Spec.StepName })
+	if at < 0 {
+		return place, false
+	}
+	step := spec.Steps[at]
+	if step.Prepare != nil && step.Prepare.Name == attempt.Spec.JobName {
+		return place, step.Prepare.SetsOutput
+	}
+	place.phase = 1
+	if step.WrapUpJob != nil && step.WrapUpJob.Name == attempt.Spec.JobName {
+		place.phase = 2
+		return place, step.WrapUpJob.SetsOutput
+	}
+	for i, job := range step.Jobs {
+		if job.Name == attempt.Spec.JobName {
+			place.order = i
+			return place, job.SetsOutput
+		}
+	}
+	return place, false
+}
+
+// produced returns what the selected jobs of a run added, for those that
+// succeeded, with the actions they set when asked.
+func (s *server) produced(ctx context.Context, runID string, actions bool, selected func(jobPlace) bool) ([]inputItem, error) {
+	definition, err := s.engine.GetRunWorkflow(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	attempts, err := s.attempts(ctx, workflow.JobRunQuery{RunID: runID, States: []workflow.JobRunState{workflow.JobRunSucceeded}})
+	if err != nil {
+		return nil, err
+	}
+	added, err := s.outputs.List(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	byJob := map[string][]outputs.Item{}
+	for _, item := range added {
+		if item.Outcome == activity.Retained {
+			byJob[item.JobRunID] = append(byJob[item.JobRunID], item)
+		}
+	}
+	type producer struct {
+		workflow.JobRun[definitions.Job]
+		place      jobPlace
+		setsAction bool
+	}
+	var producers []producer
+	for _, attempt := range attempts {
+		if place, setsAction := placeOf(definition.Spec, attempt); selected(place) {
+			producers = append(producers, producer{attempt, place, setsAction})
+		}
+	}
+	slices.SortStableFunc(producers, func(a, b producer) int { return a.place.compare(b.place) })
+	var items []inputItem
+	for _, job := range producers {
+		for _, item := range byJob[job.ID] {
+			items = append(items, producedItem(job.JobRun, item))
+		}
+		if result := job.Status.Result; actions && job.setsAction && result.Action != "" {
+			items = append(items, inputItem{Input: api.Input{ID: job.ID, Name: result.Action, At: job.Status.EndedAt, Data: api.InlineData(result.OutputContent), Origin: originOf(job.JobRun, api.FromAction)}})
+		}
+	}
+	return items, nil
+}
+
+func producedItem(attempt workflow.JobRun[definitions.Job], item outputs.Item) inputItem {
+	return inputItem{namespace: outputs.Namespace(item.JobRunID, item.ID),
+		Input: api.Input{ID: item.ID, Name: item.Name, At: item.At, Data: api.JSONValue(item.Data), Origin: originOf(attempt, api.FromOutput)}}
+}
+
+func originOf(attempt workflow.JobRun[definitions.Job], kind string) api.Origin {
+	return api.Origin{Job: attempt.Spec.JobName, JobRun: attempt.ID,
+		EventSource: api.EventSource{Kind: kind, Workflow: attempt.Spec.WorkflowID, Run: attempt.Spec.RunID, Step: attempt.Spec.StepName, StepEntry: attempt.Spec.StepEntry}}
+}
+
+// attempts returns every attempt a query selects.
+func (s *server) attempts(ctx context.Context, query workflow.JobRunQuery) ([]workflow.JobRun[definitions.Job], error) {
+	var all []workflow.JobRun[definitions.Job]
+	query.Limit = maxPage
+	for {
+		page, err := s.engine.ListJobRuns(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Items...)
+		if page.Next == "" {
+			return all, nil
+		}
+		query.Cursor = page.Next
+	}
+}
+
+// withFiles lists the files of each item.
+func (s *server) withFiles(ctx context.Context, items []inputItem) ([]api.Input, error) {
+	shown := make([]api.Input, 0, len(items))
+	for _, item := range items {
+		item.Files = []objects.Object{}
+		if item.namespace != "" {
+			var err error
+			if item.Files, err = s.listFiles(ctx, item.namespace); err != nil {
+				return nil, err
+			}
+		}
+		shown = append(shown, item.Input)
+	}
+	return shown, nil
+}
+
+func (p *filesPort) JobInputs(ctx context.Context, job access.Job) ([]api.Input, error) {
+	attempt, err := p.server.runningJob(ctx, job)
+	if err != nil {
+		return nil, err
+	}
+	items, err := p.server.jobInputs(ctx, attempt)
+	if err != nil {
+		return nil, err
+	}
+	return p.server.withFiles(ctx, items)
+}
+
+func (p *filesPort) RunInputs(ctx context.Context, runID string) ([]api.Input, error) {
+	run, err := p.server.engine.GetRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	items, err := p.server.eventInputs(ctx, run.Spec.Events)
+	if err != nil {
+		return nil, err
+	}
+	return p.server.withFiles(ctx, items)
+}
+
+func (p *filesPort) RunOutputs(ctx context.Context, runID string) ([]api.Output, error) {
+	s := p.server
+	if _, err := s.engine.GetRun(ctx, runID); err != nil {
+		return nil, err
+	}
+	added, err := s.outputs.List(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	attempts, err := s.attempts(ctx, workflow.JobRunQuery{RunID: runID})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]workflow.JobRun[definitions.Job], len(attempts))
+	for _, attempt := range attempts {
+		byID[attempt.ID] = attempt
+	}
+	items := make([]inputItem, len(added))
+	for i, item := range added {
+		items[i] = producedItem(byID[item.JobRunID], item)
+		if state := outputState(item, byID[item.JobRunID].Status.State); state == api.OutputDiscarded || state == api.OutputUnretained {
+			items[i].Data = nil
+			items[i].namespace = ""
+		}
+	}
+	inputs, err := s.withFiles(ctx, items)
+	if err != nil {
+		return nil, err
+	}
+	shown := make([]api.Output, len(added))
+	for i, item := range added {
+		shown[i] = api.Output{Input: inputs[i], State: outputState(item, byID[item.JobRunID].Status.State)}
+	}
+	return shown, nil
+}
+
+func outputState(item outputs.Item, job workflow.JobRunState) string {
+	switch {
+	case item.Outcome != activity.Retained:
+		return api.OutputUnretained
+	case job == workflow.JobRunSucceeded:
+		return api.OutputAvailable
+	case job.IsTerminal():
+		return api.OutputDiscarded
+	}
+	return api.OutputPending
+}
+
+func outputOutcome(granted objects.Access) activity.Outcome {
+	if granted.Write.Output {
+		return activity.Retained
+	}
+	return activity.Unretained
+}
+
+func (p *filesPort) AddOutput(ctx context.Context, job access.Job, item api.NewOutput) (activity.Outcome, error) {
+	s := p.server
+	attempt, err := s.runningJob(ctx, job)
+	if err != nil {
+		return "", err
+	}
+	added, err := s.outputs.Add(ctx, s.contextCaller(attempt), s.jobLifetimeGuard(attempt.ID),
+		outputs.Item{ID: item.ID, Name: item.Name, Data: []byte(item.Data), Outcome: outputOutcome(attempt.Spec.Job.Access)})
+	return added.Outcome, outputError(err)
+}
+
+func outputError(err error) error {
+	switch {
+	case errors.Is(err, outputs.ErrInvalid):
+		return api.Refuse(api.InvalidArgument, err.Error())
+	case errors.Is(err, outputs.ErrTaken):
+		return api.Refuse(api.AlreadyExists, err.Error())
+	case errors.Is(err, outputs.ErrTooMany):
+		return api.Refuse(api.Conflict, err.Error())
+	}
+	return err
+}

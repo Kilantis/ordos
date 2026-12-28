@@ -154,17 +154,16 @@ test("the YAML shows the part of the workflow its view shows", async () => {
 test("editing a job's access synchronizes YAML and saves the server draft without publishing", async () => {
   await style();
   fireEvent.click(screen.getByRole("button", { name: "Resource access" }));
-  fireEvent.change(screen.getByLabelText("Objects write mode"), {
-    target: { value: "custom" },
+  fireEvent.change(screen.getByLabelText("Temporary files write mode"), {
+    target: { value: "true" },
   });
-  expect(screen.queryByLabelText("Objects write output")).toBeNull();
   yaml(true);
   expect(screen.getByText("YAML of job style")).toBeDefined();
   const document = parse(selectionYAML());
-  expect(document.access.write.objects).toEqual([]);
+  expect(document.access.write).toEqual({ scratch: true });
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   const saved = (await savedDefinitions()).workflows.review;
-  expect(saved.jobs!.style.access?.write?.objects).toEqual([]);
+  expect(saved.jobs!.style.access?.write).toEqual({ scratch: true });
   expect(saved.steps[0].name).toBe("triage");
   expect(localStorage.getItem("ordos-workflow-draft:review")).toBeNull();
 });

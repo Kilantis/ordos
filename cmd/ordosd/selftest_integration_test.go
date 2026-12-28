@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/db"
@@ -101,7 +102,7 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, folder := range []schema{workflowSchema, executionSchema, configurationSchema, selftestSchema, objectsSchema} {
+	for _, folder := range []schema{workflowSchema, executionSchema, configurationSchema, selftestSchema} {
 		name, files, err := folder()
 		if err != nil {
 			t.Fatal(err)
@@ -139,7 +140,8 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 	attachVault(t, s)
 	runtime := &checkRuntime{server: s}
 	s.engine = workflow.New[definitions.Job](runtime, runs, defaults.WorkflowConfig())
-	s.objects = objectstore.New(database, disk.Files())
+	migrateContext(t, database)
+	s.openContext(disk.Files())
 	s.launcher = &launcher{lifetime: t.Context(), engine: s.engine, executions: executions, files: disk.Files(), log: s.log}
 	reports, err := selfteststore.New(database, "ordos_")
 	if err != nil {
@@ -654,19 +656,19 @@ func TestSelftest_CleanupReleasesObjectActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	scratch := s.objects.Bind(objectstore.Binding{Caller: activity.Caller{RunID: run.ID, JobRunID: "probe", API: activity.Context}, Resource: activity.Scratch})
+	address := objects.Address{Namespace: scratchNamespace(run.ID), Key: "selftest/probe.txt"}
+	if _, err := scratch.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, strings.NewReader("probe"), 5, objectstore.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	for range 3 {
 		if err := s.engine.RunScheduler(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	catalog := s.objects.WithActor(run.ID, "probe")
-	address := objects.Address{Namespace: "run/" + run.ID + "/storage", Key: "selftest/probe.txt"}
-	if _, err := catalog.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, strings.NewReader("probe"), 5, objects.Condition{}); err != nil {
-		t.Fatal(err)
-	}
-	filter := objects.ActivityFilter{RunID: run.ID, Limit: 10}
-	before, err := s.objects.Activity(t.Context(), filter)
-	if err != nil || len(before.Items) == 0 {
+	filter := activity.Filter{RunID: run.ID, Limit: 10}
+	before, err := s.activity.List(t.Context(), filter)
+	if err != nil || len(before.Calls) == 0 {
 		t.Fatalf("missing probe activity: %+v, %v", before, err)
 	}
 	report := selftest.Report{RunID: run.ID}
@@ -674,9 +676,12 @@ func TestSelftest_CleanupReleasesObjectActivity(t *testing.T) {
 	if !report.Removed {
 		t.Fatalf("cleanup failed: %+v", report)
 	}
-	after, err := s.objects.Activity(t.Context(), filter)
-	if err != nil || len(after.Items) != 0 {
+	after, err := s.activity.List(t.Context(), filter)
+	if err != nil || len(after.Calls) != 0 {
 		t.Fatalf("deleted self-test retained activity: %+v, %v", after, err)
+	}
+	if _, err := s.objects.Head(t.Context(), address); !errors.Is(err, objects.ErrNotFound) {
+		t.Fatalf("deleted self-test retained its scratch files: %v", err)
 	}
 }
 

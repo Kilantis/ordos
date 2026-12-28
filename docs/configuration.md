@@ -154,7 +154,7 @@ A build with the squo driver reads nonsecret options from
 `database.squo` in `secrets.yaml`. Each option must appear in only one file.
 Connection settings for durability, locking and read-only access are reserved.
 
-See [Objects](objects.md) for publication and retention guarantees.
+See [How files are stored](files.md#how-files-are-stored).
 
 ### Driver
 
@@ -303,7 +303,7 @@ Example JSON file:
 {
   "maxConcurrentJobs": 8,
   "artifactMaxMiB": 128,
-  "objectMetadataKiB": 16,
+  "fileLabelsKiB": 16,
   "limits": {"job": "20m"}
 }
 ```
@@ -339,8 +339,8 @@ attempt. Lowering it never removes accepted reports.
 | `compute.defaults.requests.cpu`, `.memory`, `.disk` | `""` | Request for jobs whose workflow, step and job leave that amount unset. Kubernetes quantities such as `500m` or `1Gi`; empty leaves it unset. |
 | `compute.defaults.limits.cpu`, `.memory`, `.disk` | `""` | Limit for jobs that leave that amount unset. |
 | `compute.maximum.cpu`, `.memory`, `.disk` | `""` | Largest request or limit a job may have. Publication refuses larger amounts; attempts of already published workflows are lowered to it. Defaults must fit it. Empty is unbounded. |
-| `artifactMaxMiB` | `64` | Maximum resource size per transfer; strictly positive integer. |
-| `objectMetadataKiB` | `8` | Total labels one object may carry, names and values together; 1–1024. See [object labels](objects.md#labels). |
+| `artifactMaxMiB` | `64` | Maximum size of one file or cached archive; strictly positive integer. |
+| `fileLabelsKiB` | `8` | Total labels one file may carry, names and values together; 1–1024. See [labels](files.md#labels). |
 | `logMaxRunMiB` | `64` | Retained log volume per run, including all jobs and retries; strictly positive integer. |
 | `usageMaxAttemptMiB` | `16` | Retained usage reports and their captured tariffs per attempt; strictly positive integer. At the limit, new reports are refused and accepted history remains. |
 | `cacheMaxMiB` | `10240` | Total job cache size maintenance keeps; strictly positive integer. Oldest archives are evicted first once exceeded. |

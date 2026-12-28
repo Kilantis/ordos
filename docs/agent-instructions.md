@@ -35,7 +35,7 @@ first on a new project.
 |---|---|
 | `AGENTS.md` | Read from the repository the job clones. A workflow can also write an agent's instructions file with `files`, built from named prompts, for instructions that are not about one repository. See [Prompts and context](formats.md#prompts-and-context). |
 | Prompt | Named prompts at project or workflow level. `context` on the project, a workflow, a step or a job adds up and precedes every agent command's own `prompt`. Use project context for shared vocabulary, and the command prompt for the step's mission. |
-| Skills | Assets of the definitions under `assets/skills/`. A job declaring the `workflow` object scope copies them with `ordosw objects get workflow/assets/skills/ .agents/skills -r`. A run reads the skills of its own definitions version, whatever is published later. Shared assets under `assets/` change for running jobs at their next read; use them only when that is wanted. See [Skills](../skills/README.md). |
+| Skills | Assets of the definitions under `assets/skills/`. A job copies them with `ordosw resources get skills/ .agents/skills -r`. A run reads the skills of its own definitions version, whatever is published later. See [Skills](../skills/README.md). |
 | Memory | Global memories, with what each element changed on top. Jobs read them by default and write them for their element with `access.write.memory`. Give agents the [memory skill](../skills/memory/SKILL.md). See [Knowledge and memory](knowledge-and-memory.md). |
 
 Prompts, skills and access are part of the published definitions. Keep the

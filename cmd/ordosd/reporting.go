@@ -59,8 +59,8 @@ func (p *executionsPort) GetExecution(ctx context.Context, id string) (api.Execu
 		Commands: attempt.Spec.Job.Commands,
 	}
 	result := attempt.Status.Result
-	if result.Action != "" || result.OutputContent != "" || result.OutputKey != "" || result.Failure.Kind != "" || result.Detail != "" {
-		item.Result = &api.Result{Action: result.Action, Output: result.OutputContent, HasOutput: result.OutputKey != "", Failure: string(result.Failure.Kind), ExitCode: result.Failure.ExitCode, Detail: result.Detail}
+	if result.Action != "" || result.OutputContent != "" || result.Failure.Kind != "" || result.Detail != "" {
+		item.Result = &api.Result{Action: result.Action, Output: result.OutputContent, Failure: string(result.Failure.Kind), ExitCode: result.Failure.ExitCode, Detail: result.Detail}
 	}
 	return item, nil
 }

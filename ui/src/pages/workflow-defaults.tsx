@@ -22,13 +22,11 @@ export function DefaultsEditor({
   inheritedContext,
   prompts = {},
   origins,
-  canOutput,
   change,
   expanded = false,
 }: {
   expanded?: boolean;
   value?: JobDefaultsDraft;
-  canOutput: boolean;
   inherited?: JobAccess;
   inheritedTags?: string[];
   inheritedCompute?: ComputeResources;
@@ -101,7 +99,6 @@ export function DefaultsEditor({
       <JobAccessEditor
         access={defaults.access}
         inherited={inherited}
-        canOutput={canOutput}
         change={(access) => write({ access })}
       />
     </Container>

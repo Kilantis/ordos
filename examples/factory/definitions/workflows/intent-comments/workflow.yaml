@@ -35,10 +35,7 @@ workflow:
   files:
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
-    read:
-      objects: [project, element, run, input, workflow]
     write:
-      objects: [run, element]
       memory: true
       element: true
       entries: true
@@ -54,7 +51,7 @@ jobs:
     compute:
       limits: {cpu: "4", memory: 6Gi}
     commands:
-      - objects: get workflow/assets/ /work/kit -r
+      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: board.py human-pending intent "$INTENT" || { echo "The newest comment is the factory's own; nothing to answer."; exit 0; }
       - run: load_intent && memory.sh entries >/work/context/knowledge.txt

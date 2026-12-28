@@ -59,7 +59,9 @@ func Inherit(base, job Job) Job {
 	result.Compute = compute.Inherit(base.Compute, job.Compute)
 	result.Access = objects.Access{
 		Read: objects.ReadAccess{
-			Objects:   objects.ReadScopes(job.Access.Read.Objects, base.Access.Read.Objects),
+			Files:     cmp.Or(job.Access.Read.Files, base.Access.Read.Files),
+			Input:     cmp.Or(job.Access.Read.Input, base.Access.Read.Input),
+			Scratch:   cmp.Or(job.Access.Read.Scratch, base.Access.Read.Scratch),
 			Memory:    cmp.Or(job.Access.Read.Memory, base.Access.Read.Memory),
 			Knowledge: inheritList(base.Access.Read.Knowledge, job.Access.Read.Knowledge),
 			Secrets:   inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
@@ -72,7 +74,9 @@ func Inherit(base, job Job) Job {
 			Entries: base.Access.Read.Entries || job.Access.Read.Entries,
 		},
 		Write: objects.WriteAccess{
-			Objects:   objects.ReadScopes(job.Access.Write.Objects, base.Access.Write.Objects),
+			Files:     base.Access.Write.Files || job.Access.Write.Files,
+			Output:    base.Access.Write.Output || job.Access.Write.Output,
+			Scratch:   base.Access.Write.Scratch || job.Access.Write.Scratch,
 			Memory:    base.Access.Write.Memory || job.Access.Write.Memory,
 			Knowledge: inheritList(base.Access.Write.Knowledge, job.Access.Write.Knowledge),
 			Cache:     base.Access.Write.Cache || job.Access.Write.Cache,

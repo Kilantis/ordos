@@ -9,9 +9,12 @@ See [development](development.md) for builds, the Vite server and tests.
 The sidebar groups pages under Dashboard, Workflows, Content, IAM,
 Project and Configuration. In compact mode, each section has an icon that
 opens its page list. Status and installation checks are separate from execution
-settings. Dashboard → **Received calls** lists the requests the endpoints
-received and what each started. Workflows holds **Definitions** and **Shared
-assets**.
+settings.
+
+- Dashboard → **Received calls**: the requests the endpoints received and what
+  each started.
+- Workflows → **Definitions**: workflows, jobs and their versioned resources.
+- Content → **Files**: global files and element changes.
 
 ## Language
 
@@ -311,8 +314,9 @@ through the API or `ordos entries`.
 
 The Runs tab paginates all runs; its journey shows the runs on the current page.
 Statistics include counters in both modes and attempt durations by job name and
-state. Job names shared by several workflows are grouped together. Files are
-scoped to the element. Memory shows what its runs changed for it.
+state. Job names shared by several workflows are grouped together. Files shows
+the element's changes to global files. Memory shows what its runs changed for
+it.
 
 Edit element declarations in the definitions' global YAML view, under
 `project.elements`. Entry triggers use the endpoint's YAML editor. See
@@ -367,44 +371,43 @@ all**. **Download all**, or **Download this folder** in a folder, downloads
 the files shown as a ZIP archive whose entries sit under `assets/`, so that
 importing it into a draft brings them back without changing its definitions.
 Each file's **…** menu downloads, replaces, renames or deletes it; a folder's
-downloads it as an archive. A job reads the assets of its run's version under `workflow/assets/`,
-read only, when its access declares the `workflow` scope.
+downloads it as an archive. A job reads the assets of its run's version with
+`ordosw resources`.
 To change a version's assets, start a draft from it with **New**. Reading
 draft assets requires `definitions.drafts.get`, changing them
 `definitions.drafts.update`, and reading a version's
 `definitions.versions.get`.
 
-Workflows → **Shared assets** opens the object browser on the shared asset
-collection, which belongs to no version: jobs read it under `assets/`, read
-only, as it is when they read it. Upload, replacement, download, rename and
-deletion are the object browser's own, so an asset is any file, archive or not,
-and folders come from key prefixes.
+## Files
 
-Renaming refuses an occupied destination and does not rewrite workflows. A
-replacement, rename or deletion reaches running jobs at their next read.
+Content → Files (`/files`) has the same two tabs as
+[Memories](#knowledge-and-memories):
 
-## Objects
+- **Global** lists the files every element sees.
+- **By element** lists the elements whose runs changed files or memory. Open one
+  to see its files, and which ones are behind the global version.
 
-Content → Objects browses project, asset, element, run and workflow objects
-by scope and prefix. The Workflow scope is a workflow's own storage, shared by
-all its runs and versions, chosen among the published workflows or by
-identifier; it needs the `workflows.objects.*` permissions. A key and keys beneath that prefix can coexist. Scope and identity
-select the collection; permissions control listing, content and label access.
-The description label appears in the list and can be filtered and edited.
-Each object's **…** menu downloads, replaces, describes, renames or deletes it,
-as its permissions allow.
+A list opens folder by folder. Its field searches keys and labels, and filters
+narrow it by the beginning of a key or of the description. Each file's **…** menu
+shows it, downloads it, replaces it, describes it, renames it or deletes it, as
+your permissions allow. Renaming refuses an occupied key. A change to a global
+file reaches running jobs at their next read, except those of an element that has
+its own version.
 
-Input, output and asset versions accessed by jobs are available in run activity.
-Operator inspection does not grant workers additional access.
-See [object inspection](objects.md#operator-inspection).
+## Inputs and outputs of a run
 
-Workflow jobs expose Resource access with separate Objects, Memory and Knowledge
-controls. For objects, Default displays the effective scopes. Custom scopes
-replace the defaults, including an empty selection that denies access. The
-`workflow` scope is never granted by default: a job adds it with custom scopes.
-Its objects under `workflow/assets/` stay read only. Memory is allowed or denied,
-for reading and for writing. Knowledge is granted by key prefixes, with `*` for
-every entry. The same permissions are visible on a job's execution page.
+A run's page shows its **Inputs**, the events that started it with their files,
+and its **Outputs**, the items its jobs added for the later steps. An output says
+when it is pending, was discarded because its job failed, or was not retained
+because the job's access does not allow outputs. Only the run's activity
+keeps the submitted content of discarded or unretained outputs.
+
+## What a job may access
+
+A job's **Resource access** has a line per resource: files, memory, knowledge,
+temporary files (scratch), inputs, outputs, secrets and variables. Each one is
+inherited, allowed or denied. Knowledge is granted by key prefixes, with `*` for
+every entry. The same access appears on a job execution's page.
 
 ## Knowledge and memories
 
@@ -419,14 +422,15 @@ active entries; excluded and deleted ones have a state filter.
 Memories has two tabs:
 
 - **Global** lists the memories every element sees.
-- **By element** lists the elements whose runs changed memory, with the number
-  of entries they changed, deleted for themselves, and left behind global
-  memory. Open one to read its version of each entry.
+- **By element** lists the elements whose runs changed memory or files, with the
+  number of each they changed, deleted for themselves, and left behind the
+  global version. Open one to read its version of each entry.
 
 An entry's page shows its text, summary, source, references, index state and
 history. Open a past revision to read it or compare it with the current one. An
 element's entry that is behind shows a comparison with the global one. A deleted
-entry keeps its history.
+entry keeps its history. A knowledge entry also shows its files, which people add,
+replace and delete there.
 
 People with the matching permission create and edit entries, exclude and include
 them, delete them, and index them again. When someone else saves an entry during
@@ -436,22 +440,21 @@ asks for confirmation.
 
 Markdown is rendered without active HTML or automatic image loads.
 
-The Resources tab shows the workflow diagram above a shared activity view.
-Select the run, a step passage or a job to filter operations on the server.
-All three tabs filter by name and read/write access. Objects also filter by
-scope, memory and knowledge by outcome.
-Recursive transfers are grouped; opening a group shows its paginated operations.
-Writes the job's access did not retain and calls it was refused are marked.
+The **Resources** tab of a run shows the workflow diagram above the calls its jobs
+made to memory, knowledge and files, latest first. Select the run, a visit to a
+step or a job to narrow the list. Its field finds text in keys and searches, and
+filters select a resource, reads or writes, and an outcome. A command that
+transferred several files has one line, which opens to its calls. Calls that were
+refused, and writes that were not retained, say so.
 
-Opening an operation displays its retained content and metadata. **Version history
-in this run** lists the versions observed or produced across the run's jobs;
-select a version to view it or compare it with the displayed version. Text diffs
-are computed in the browser with size limits; binary files can be downloaded.
-Historical content never falls back to current content.
+Open a call to see the content it read or wrote, and compare a change with what
+it replaced. **Version history in this run** lists the versions the run's jobs
+read or produced. Text is compared in the browser within size limits; other files
+can be downloaded. When a version is gone, the page says so and never shows the
+current one instead.
 
-Reads indicate server access, not proof that the worker consumed the entire
-response. Operator inspection adds no worker activity. Listing the activity and
-reading the content and metadata it observed require `runs.activity.get`.
+What people read does not appear there. Listing the calls and reading what they
+cite require `runs.activity.get`. See [Run activity](files.md#run-activity).
 
 **Configuration → Search index** (`/administration?section=search-index`) shows
 state of the index of memory and knowledge: counts, model, size and rebuild

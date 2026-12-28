@@ -11,7 +11,6 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/execution/protocol"
-	"code.kilantis.com/ordos/internal/workflow"
 )
 
 type countingLogin struct {
@@ -78,14 +77,5 @@ func TestTriggerCallSummaryOmitsRequestDataAndDetailPreservesIt(t *testing.T) {
 	}
 	if response := getResponse(server, "/api/v1/triggers/calls/hook", nil); response.Code != http.StatusForbidden {
 		t.Fatal(response.Code)
-	}
-}
-
-func TestRunResultDoesNotExposePrivateObjectAddress(t *testing.T) {
-	f := &testProject{authenticated: true, roles: []access.Role{access.RoleViewer}, runs: map[string]workflow.Run{"run": {ID: "run", Status: workflow.RunStatus{Result: workflow.Result{OutputKey: "input/output/private-key"}}}}}
-	server, _ := newTestServer(t, f)
-	response := getResponse(server, "/api/v1/runs/run", operatorHeaders())
-	if response.Code != 200 || strings.Contains(response.Body.String(), "private-key") || !strings.Contains(response.Body.String(), `"hasOutput":true`) {
-		t.Fatalf("%d %s", response.Code, response.Body)
 	}
 }

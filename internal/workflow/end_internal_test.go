@@ -17,7 +17,7 @@ func TestTransition_EndPreservesOutputAndSkipsRemainingSteps(t *testing.T) {
 			}})
 			run := f.start(t, "build", "item")
 			f.round(t)
-			result := Result{Action: action, OutputContent: "summary", OutputKey: "evidence/"}
+			result := Result{Action: action, OutputContent: "summary"}
 			f.end(t, run.ID, "check", JobRunSucceeded, result)
 			f.round(t)
 			current := f.run(t, run.ID)

@@ -41,7 +41,7 @@ const Workdir = "/tmp"
 // instead of passing silently.
 const probeMarker = "ordos-selftest-probe"
 
-// ProbeKey is the project-scope object the probe job reads, and ProbeContent
+// ProbeKey is the global file the probe job reads, and ProbeContent
 // is what it holds. The server writes the object before every check, so an
 // operator who edits or deletes it does not break the next one.
 const (
@@ -73,14 +73,14 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 					Workdir: Workdir,
 					Commands: []definitions.Command{{
 						Run: new("set -e\n" +
-							"ordosw objects get project/" + ProbeKey + " probe.txt\n" +
+							"ordosw files get " + ProbeKey + " probe.txt\n" +
 							"grep -q " + probeMarker + " probe.txt\n" +
 							"mkdir -p published\n" +
 							"echo " + probeMarker + " > published/probe.txt\n" +
 							"echo \"$ORDOS_EXECUTION\" >> published/probe.txt\n" +
-							"ordosw objects put published/probe.txt run/selftest/probe.txt\n"),
+							"ordosw scratch put published/probe.txt selftest/probe.txt\n"),
 					}},
-					Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{objects.Project}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}}},
+					Access: objects.Access{Write: objects.WriteAccess{Scratch: true}},
 				},
 			}},
 		}, {
@@ -94,13 +94,12 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 					Commands: []definitions.Command{{
 						Run: new("set -e\n" +
 							"mkdir -p published\n" +
-							"ordosw objects get run/selftest/probe.txt published/probe.txt\n" +
+							"ordosw scratch get selftest/probe.txt published/probe.txt\n" +
 							"grep -q " + probeMarker + " published/probe.txt\n" +
 							"published=$(sed -n 2p published/probe.txt)\n" +
 							"test -n \"$published\"\n" +
 							"test \"$published\" != \"$ORDOS_EXECUTION\"\n"),
 					}},
-					Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{objects.Run}}, Write: objects.WriteAccess{Objects: []objects.Scope{}}},
 				},
 			}},
 		}},

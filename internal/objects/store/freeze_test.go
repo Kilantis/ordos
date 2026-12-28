@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/objects"
+	"code.kilantis.com/ordos/internal/objects/store"
 )
 
 type pausedUpload struct {
@@ -28,15 +29,15 @@ func (r *pausedUpload) Read(data []byte) (int, error) {
 }
 
 func TestFreezeRejectsPublicationOfAnInflightUpload(t *testing.T) {
-	s, _ := setup(t)
+	s, database := setup(t)
 	body := &pausedUpload{Reader: strings.NewReader("late"), ready: make(chan struct{}), resume: make(chan struct{})}
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.Put(t.Context(), objects.Address{Namespace: "output/attempt", Key: "proof"}, objects.Object{Kind: objects.File, Mode: 0o644}, body, 4, objects.Condition{})
+		_, err := s.Put(t.Context(), objects.Address{Namespace: "output/attempt", Key: "proof"}, objects.Object{Kind: objects.File, Mode: 0o644}, body, 4, store.PutOptions{Condition: objects.Condition{Create: true}})
 		result <- err
 	}()
 	<-body.ready
-	err := s.Freeze(t.Context(), "output/attempt")
+	err := freeze(t, database, s, "output/attempt")
 	close(body.resume)
 	if err != nil {
 		t.Fatal(err)
@@ -44,10 +45,10 @@ func TestFreezeRejectsPublicationOfAnInflightUpload(t *testing.T) {
 	if err := <-result; !errors.Is(err, objects.ErrReadOnly) {
 		t.Fatalf("late publication=%v", err)
 	}
-	if err := s.Freeze(t.Context(), "output/attempt"); err != nil {
+	if err := freeze(t, database, s, "output/attempt"); err != nil {
 		t.Fatalf("repeated freeze=%v", err)
 	}
-	if err := s.Snapshot(t.Context(), "output/attempt", "input/settled"); err != nil {
+	if err := snapshot(t, database, s, "output/attempt", "input/settled"); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.List(t.Context(), "input/settled", objects.ListOptions{Limit: 10})

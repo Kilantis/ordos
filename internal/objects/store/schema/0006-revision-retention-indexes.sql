@@ -1,2 +1,0 @@
-CREATE INDEX ordos_resource_operations_object_revision ON ordos_resource_operations(object_id, revision);
-CREATE INDEX ordos_resource_operations_object_before_revision ON ordos_resource_operations(object_id, before_revision);

@@ -114,25 +114,25 @@ test("an address the interface routes is answered with the document", async () =
   ).toBe(true);
 });
 
-test("assets upload and download through the browser", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ordos-browser-asset-"));
+test("files upload and download through the browser", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ordos-browser-file-"));
   try {
-    const assetKey = `browser-upload-${Date.now()}.txt`;
-    const file = join(directory, assetKey);
+    const key = `browser-upload-${Date.now()}.txt`;
+    const file = join(directory, key);
     writeFileSync(file, "Browser upload preserves café and 🎉.");
 
-    await page.goto(`${served}/files?scope=assets`);
+    await page.goto(`${served}/files`);
     await page
       .getByRole("button", { name: "Upload file", exact: true })
       .click();
     const upload = page.getByRole("form", { name: "Upload file" });
     await upload.getByLabel("Choose file", { exact: true }).setInputFiles(file);
     await upload.getByRole("button", { name: "Upload", exact: true }).click();
-    await page.getByRole("row", { name: new RegExp(assetKey) }).waitFor();
+    await page.getByRole("row", { name: new RegExp(key) }).waitFor();
     await page.reload();
     const downloaded = page.waitForEvent("download");
     await page
-      .getByRole("button", { name: `Actions for ${assetKey}`, exact: true })
+      .getByRole("button", { name: `Actions for ${key}`, exact: true })
       .click();
     await page.getByRole("menuitem", { name: "Download", exact: true }).click();
     const download = await downloaded;
@@ -140,15 +140,15 @@ test("assets upload and download through the browser", async () => {
     expect(path).not.toBeNull();
     expect(readFileSync(path!)).toEqual(readFileSync(file));
     await page
-      .getByRole("button", { name: `Actions for ${assetKey}`, exact: true })
+      .getByRole("button", { name: `Actions for ${key}`, exact: true })
       .click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Delete object", exact: true })
+      .getByRole("button", { name: "Delete", exact: true })
       .click();
     await expect
-      .poll(() => page.getByRole("button", { name: assetKey }).count())
+      .poll(() => page.getByRole("button", { name: key }).count())
       .toBe(0);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -167,7 +167,7 @@ test("pages fit narrow and wide viewports in both themes", async () => {
         "/",
         "/runs",
         "/workflows?workflow=review",
-        "/files?scope=assets",
+        "/files",
         "/statistics",
         "/administration",
       ]) {

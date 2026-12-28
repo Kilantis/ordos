@@ -27,7 +27,9 @@ import {
   formatTokens,
 } from "../format";
 import { UsageDetails } from "../parts/usage";
+import { messages as accessMessages, type Granted } from "./job-access";
 import { RunResources } from "./run-resources";
+import { ordoswCommands } from "./workflow-draft";
 import { Tabs } from "../../../design-system/src/components/Tabs";
 import { Disclosure } from "../../../design-system/src/components/Disclosure";
 import { Note } from "../parts/note";
@@ -311,13 +313,7 @@ function ExecutionDetails({
               >
                 <h2>{text.grantedAccess}</h2>
                 <AccessSummary
-                  access={effectiveAccess(
-                    job,
-                    step?.after
-                      ? step.after === execution.job
-                      : step?.jobs?.length === 1 &&
-                          step.jobs[0] === execution.job,
-                  )}
+                  access={effectiveAccess(job)}
                 />
               </section>
             )}
@@ -335,14 +331,12 @@ function ExecutionDetails({
   );
 }
 
-function effectiveAccess(
-  job: import("../api/api").WorkflowJob,
-  canOutput: boolean,
-) {
-  const scopes = ["project", "element", "run"];
+function effectiveAccess(job: import("../api/api").WorkflowJob) {
   const read = {
-    objects: job.access?.read?.objects ?? [...scopes, "input", "assets"],
+    files: job.access?.read?.files ?? true,
     memory: job.access?.read?.memory ?? true,
+    scratch: job.access?.read?.scratch ?? true,
+    input: job.access?.read?.input ?? true,
     knowledge: job.access?.read?.knowledge ?? ["*"],
     secrets: [
       ...new Set([
@@ -370,10 +364,10 @@ function effectiveAccess(
     ],
   };
   const write = {
-    objects: (job.access?.write?.objects ?? []).filter(
-      (scope) => scope !== "output" || canOutput,
-    ),
+    files: job.access?.write?.files ?? false,
     memory: job.access?.write?.memory ?? false,
+    scratch: job.access?.write?.scratch ?? false,
+    output: job.access?.write?.output ?? false,
     knowledge: job.access?.write?.knowledge ?? [],
   };
   return { read, write };
@@ -385,6 +379,7 @@ function AccessSummary({
   access: ReturnType<typeof effectiveAccess>;
 }) {
   const text = useMessages(messages);
+  const accessText = useMessages(accessMessages);
   return (
     <div className="job-access-summary">
       {Object.entries(access).map(([operation, resources]) => (
@@ -400,7 +395,7 @@ function AccessSummary({
                   : granted;
               return (
                 <div key={resource}>
-                  <dt>{text[resource as keyof typeof access.read]}</dt>
+                  <dt>{accessText.resource(resource as Granted)}</dt>
                   <dd>
                     {names.length ? (
                       names.map((name) => (
@@ -694,15 +689,7 @@ export function ExecutionLog({
 function commandText(command: Command): string {
   if (command.agent !== undefined) return command.agent;
   if (command.run !== undefined) return command.run;
-  for (const kind of [
-    "objects",
-    "input",
-    "output",
-    "knowledge",
-    "memory",
-    "secret",
-    "variable",
-  ] as const) {
+  for (const kind of ordoswCommands) {
     if (command[kind] !== undefined) return `ordosw ${kind} ${command[kind]}`;
   }
   return "";
@@ -742,11 +729,6 @@ const messages = defineMessages({
     grantedAccess: "Granted access",
     read: "Read",
     write: "Write",
-    objects: "Objects",
-    memory: "Memory",
-    knowledge: "Knowledge",
-    secrets: "Secrets",
-    variables: "Variables",
     none: "None",
     allowed: "Allowed",
     output: "Output",
@@ -802,11 +784,6 @@ const messages = defineMessages({
     grantedAccess: "Accès accordés",
     read: "Lecture",
     write: "Écriture",
-    objects: "Objets",
-    memory: "Mémoire",
-    knowledge: "Connaissances",
-    secrets: "Secrets",
-    variables: "Variables",
     none: "Aucun",
     allowed: "Autorisé",
     output: "Sortie",

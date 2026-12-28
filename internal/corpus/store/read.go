@@ -63,6 +63,19 @@ func checkTarget(view View, key string) error {
 	return corpus.CheckElement(view.Element)
 }
 
+// CheckShown returns ErrNotFound unless the view shows an entry at the key, for
+// a transaction that depends on it.
+func (s *Store) CheckShown(ctx context.Context, tx *sql.Tx, view View, key string) error {
+	if err := checkTarget(view, key); err != nil {
+		return err
+	}
+	found, err := s.spot(ctx, tx, view, key)
+	if err == nil && found.visible(view) == nil {
+		return corpus.ErrNotFound
+	}
+	return err
+}
+
 // Detail pairs the current text and index state from one snapshot.
 type Detail struct {
 	corpus.Content

@@ -20,6 +20,7 @@ import (
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"code.kilantis.com/ordos/internal/layers"
 	"code.kilantis.com/ordos/internal/selftest"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -260,12 +261,6 @@ func (f *testProject) JobEntries(context.Context, access.Job) (*corpusstore.Stor
 
 func (f *testProject) MaxEntryBytes(corpus.Collection) int { return 1 << 10 }
 
-func (f *testProject) Activity(context.Context, activity.Filter) (activity.Page, error) {
-	return activity.Page{}, nil
-}
-
-func (f *testProject) ForgetActivity(context.Context, string) error { return nil }
-
 // newTestServer creates a server and signer using the fixture ports and fixed clock.
 func newTestServer(t *testing.T, f *testProject, configure ...func(*api.Options)) (*api.Server, *access.Signer) {
 	t.Helper()
@@ -297,6 +292,8 @@ func newTestServer(t *testing.T, f *testProject, configure ...func(*api.Options)
 		DefinitionsTriggers: f,
 		Settings:            f,
 		Corpus:              f,
+		Layers:              layers.New(nil, nil),
+		Activity:            activity.New(nil),
 		WorkflowDefinitions: f,
 		DefinitionsDrafts:   f,
 		Health:              f,
@@ -368,7 +365,7 @@ func TestNew_RequiresPositiveArtifactLimit(t *testing.T) {
 	for _, limit := range []int64{-1, 0} {
 		_, err := api.New(api.Options{
 			Guard: guard, Signer: signer, Authenticator: f, Engine: f, Project: f,
-			Logs: f, Usage: f, TriggerCalls: f, DefinitionsTriggers: f, WorkflowDefinitions: f, DefinitionsDrafts: f, Health: f, Selftest: f, Jobs: f, Workers: f, Settings: f, Corpus: f,
+			Logs: f, Usage: f, TriggerCalls: f, DefinitionsTriggers: f, WorkflowDefinitions: f, DefinitionsDrafts: f, Health: f, Selftest: f, Jobs: f, Workers: f, Settings: f, Corpus: f, Layers: layers.New(nil, nil), Activity: activity.New(nil),
 			MaxArtifactBytes: limit,
 		})
 		if err == nil || !strings.Contains(err.Error(), "MaxArtifactBytes") {

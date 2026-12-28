@@ -17,7 +17,7 @@ func TestJobSecretsGrantsAndLifetime(t *testing.T) {
 	s := definitionServer(t)
 	putTestSecrets(t, s, map[string]string{"on-demand": "one", "injected": "two", "private": "three"})
 	s.launcher.lifetime, s.launcher.vault = t.Context(), s.vault
-	job := resourceAttempt(t, s, "secrets", objects.Access{Read: objects.ReadAccess{Secrets: []string{"on-demand"}}}, nil, false)
+	job := runningJob(t, s, "secrets", objects.Access{Read: objects.ReadAccess{Secrets: []string{"on-demand"}}})
 	attempt, err := s.engine.GetJobRun(t.Context(), job.Execution)
 	if err != nil {
 		t.Fatal(err)

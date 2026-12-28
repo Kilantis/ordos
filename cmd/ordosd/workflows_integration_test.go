@@ -26,7 +26,6 @@ import (
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/hooks"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/reporting"
 	repositoryhooks "code.kilantis.com/ordos/internal/repository/hooks"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
@@ -186,7 +185,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema, objectsSchema} {
+	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -215,9 +214,14 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = disk.Close() })
-	s.objects = objectstore.New(database, disk.Files())
 	s.cache = objectcache.New(disk.Files())
-	s.launcher = &launcher{files: disk.Files(), objects: s.objects}
+	s.launcher = &launcher{files: disk.Files()}
+	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrateContext(t, database)
+	s.openContext(disk.Files())
 	s.definitionsStore, err = definitionsstore.New(database, workflowTablePrefix, s.validateDefinitions)
 	if err != nil {
 		t.Fatal(err)
@@ -244,10 +248,6 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		}
 		return nil
 	})
-	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
 	store.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
@@ -273,7 +273,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Engine: &enginePort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Objects: &objectsPort{server: s}, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Variables: s.vault, Workers: &workers{}, Log: s.log,
+	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Engine: &enginePort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Files: &filesPort{server: s}, Layers: s.layers, Activity: s.activity, FileLabelsLimit: s.fileLabelsLimit, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Variables: s.vault, Workers: &workers{}, Log: s.log,
 		Reporting: reporter, Elements: &elementsPort{server: s, reports: reporter}}
 	for _, change := range configure {
 		change(&options)

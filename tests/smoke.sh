@@ -442,7 +442,7 @@ storeSection() {
 		YAML
 		;;
 	s3)
-		# Only the server accesses the store; jobs use the server's objects API.
+		# Only the server accesses the store; jobs send and read files through the server.
 		cat <<-YAML
 			store:
 			  s3:
@@ -837,20 +837,20 @@ publishDeclarations() {
 	note "published workflows $(jq -r 'keys | join(", ")' "$work/workflows.json") and hook smoke atomically"
 }
 
-# Exercise asset publication under a path key, as a plain file and an archive.
-publishAssetTools() {
+# Publish global files under path keys, as a plain file and an archive.
+publishFiles() {
 	[ "$scenario" = path ] || return 0
-	stage "publish asset objects through the CLI"
+	stage "publish global files through the CLI"
 	mkdir "$work/tools"
 	printf '%s' "$projectID" >"$work/tools/marker"
 	tar -czf "$work/tools.tar.gz" -C "$work/tools" .
 	local response
-	response="$(operator assets sync "$work/tools" --prefix tools/)" || fail "asset tree publication failed"
-	printf '%s' "$response" | jq -e '.key == "tools/marker" and .size > 0' >/dev/null ||
-		fail "asset tree did not keep its relative path" "response: $response"
-	response="$(operator assets put "$work/tools.tar.gz" --key tools/bundle.tar.gz)" || fail "asset archive publication failed"
-	printf '%s' "$response" | jq -e '.key == "tools/bundle.tar.gz" and .size > 0' >/dev/null ||
-		fail "asset archive key did not survive publication" "response: $response"
+	response="$(operator files sync "$work/tools" tools/)" || fail "file tree publication failed"
+	printf '%s' "$response" | jq -e '.key == "tools/marker" and .file.size > 0' >/dev/null ||
+		fail "file tree did not keep its relative path" "response: $response"
+	response="$(operator files put "$work/tools.tar.gz" tools/bundle.tar.gz)" || fail "archive publication failed"
+	printf '%s' "$response" | jq -e '.key == "tools/bundle.tar.gz" and .file.size > 0' >/dev/null ||
+		fail "archive key did not survive publication" "response: $response"
 }
 
 # The happy path must take an action transition over the intermediate step.
@@ -867,25 +867,26 @@ writePathWorkflow() {
 	  jobs: {
 	    decide: { image: $image, commands: ([
 	        "echo first-" + $id,
-	        "ordosw objects get assets/tools/bundle.tar.gz tools --extract",
+	        "ordosw files get tools/bundle.tar.gz tools --extract",
 	        "test \"$(cat tools/marker)\" = " + $id,
-	        "ordosw objects get assets/tools/marker direct && test \"$(cat direct)\" = " + $id,
-	        "ordosw input manifest > manifest.json && test -s manifest.json",
+	        "ordosw files get tools/marker direct && test \"$(cat direct)\" = " + $id,
 	        "ordosw input get 1/payload event.json && test -s event.json",
 	        "mkdir shared && cp tools/marker shared/marker",
 	        "mkdir payload && dd if=/dev/urandom of=payload/data bs=1048576 count=65 && (cd payload && sha256sum data > checksum)",
-	        "ordosw objects put payload run/payload/ --recursive",
-	        "ordosw objects put shared project/shared-files/ --recursive",
+	        "ordosw scratch put payload payload/ --recursive",
+	        "ordosw files put shared shared/ --recursive",
+	        "ordosw output add handover --file tools/marker",
 	        "\"$HOME\"/.bin/ordosw output action deploy"
 	      ] | map({run: .})),
-	      access: {write: {objects: ["run", "project", "output"]}}
+	      access: {write: {files: true, scratch: true, output: true}}
 	    },
 	    never: { image: $image, commands: (["echo skipped-" + $id] | map({run: .}))},
 	    finish: { image: $image, commands: ([
-	        "ordosw input manifest > manifest.json && test -s manifest.json",
 	        "ordosw input get 1/payload event.json && test -s event.json",
-	        "ordosw objects get --recursive run/payload/ downloaded",
-	        "ordosw objects get run/payload/data range --offset 1024 --length 4096 && dd if=downloaded/data of=expected-range bs=1024 skip=1 count=4 2>/dev/null && cmp range expected-range",
+	        "id=$(ordosw input --name handover | cut -d \\\" -f 4) && ordosw input get \"$id/marker\" handed && test \"$(cat handed)\" = " + $id,
+	        "ordosw files get shared/marker kept && test \"$(cat kept)\" = " + $id,
+	        "ordosw scratch get --recursive payload/ downloaded",
+	        "ordosw scratch get payload/data range --offset 1024 --length 4096 && dd if=downloaded/data of=expected-range bs=1024 skip=1 count=4 2>/dev/null && cmp range expected-range",
 	        "(cd downloaded && test \"$(wc -c < data)\" -eq 68157440 && sha256sum -c checksum)",
 	        "echo second-" + $id
 	      ] | map({run: .}))
@@ -903,7 +904,7 @@ writePathWorkflow() {
 writeLoopWorkflow() {
 	jq -n --arg image "$image" --arg id "$projectID" '
 	{type: "workflow", id: "looping", workflow: {steps: [{name: "turn", jobs: ["round"], transitions: [{on: "again", step: "turn"}]}]}, jobs: {round: {
-	  access: {write: {objects: ["output"]}}, image: $image, commands: (["ordosw objects get project/shared-files/marker shared/marker", "test \"$(cat shared/marker)\" = " + $id, "echo looping-" + $id, "\"$HOME\"/.bin/ordosw output action again"] | map({run: .}))
+	  access: {write: {output: true}}, image: $image, commands: (["ordosw files get tools/marker marker", "test \"$(cat marker)\" = " + $id, "echo looping-" + $id, "\"$HOME\"/.bin/ordosw output action again"] | map({run: .}))
 	}}}
 	' >"$work/definitions/looping.workflow.json"
 	note "step turn loops on action again; the default loop limit permits one repeat"
@@ -951,7 +952,7 @@ writeRetryLimitWorkflow() {
 writeCommandFailureWorkflow() {
 	jq -n --arg image "$image" '{type:"workflow",id:"command-failure",workflow:{steps:[{name:"commands",jobs:["program","denied"]}]},jobs:{
 	program:{image:$image,commands:[{run:"exit 7"}]},
-	denied:{image:$image,commands:[{run:"printf denied > denied; ordosw objects put denied project/denied"}],access:{write:{objects:[]}}}
+	denied:{image:$image,commands:[{run:"ordosw files get denied denied"}],access:{read:{files:false}}}
 	}}' >"$work/definitions/command-failure.workflow.json"
 }
 
@@ -2107,7 +2108,7 @@ pass() {
 	writeDeclarations
 	start
 	authenticateOperator
-	publishAssetTools
+	publishFiles
 	publishDeclarations
 	checkConnectivity
 	sendHook

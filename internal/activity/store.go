@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"embed"
-	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -20,8 +19,6 @@ func Schema() (string, fs.FS, error) {
 	files, err := fs.Sub(schema, "schema")
 	return "activity", files, err
 }
-
-var ErrInvalid = errors.New("invalid activity request")
 
 // Store keeps the calls in the database of the items they cite, so a change
 // and its record commit together.
@@ -47,11 +44,17 @@ func (s *Store) Record(ctx context.Context, tx *sql.Tx, caller Caller, calls ...
 		if call.Before != nil {
 			before = *call.Before
 		}
+		var group Group
+		if caller.Group != nil {
+			group = *caller.Group
+			// Another job may choose the same ID.
+			group.ID = caller.JobRunID + "/" + group.ID
+		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO ordos_activity"+
-			" (run_id,job_run_id,api,resource,operation,outcome,element,key,query,item,revision,before_item,before_revision,at)"+
-			" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-			caller.RunID, caller.JobRunID, caller.API, call.Resource, call.Operation, call.Outcome, call.Element, call.Key, call.Query,
-			version.Item, version.Revision, before.Item, before.Revision, at); err != nil {
+			" (run_id,job_run_id,api,resource,operation,outcome,element,key,query,submitted,item,revision,before_item,before_revision,group_id,group_operation,group_root,at)"+
+			" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+			caller.RunID, caller.JobRunID, caller.API, call.Resource, call.Operation, call.Outcome, call.Element, call.Key, call.Query, call.Submitted,
+			version.Item, version.Revision, before.Item, before.Revision, group.ID, group.Operation, group.Root, at); err != nil {
 			return fmt.Errorf("recording a job's call: %w", err)
 		}
 	}
@@ -91,11 +94,14 @@ func (s *Store) List(ctx context.Context, filter Filter) (Page, error) {
 	where, args := []string{"run_id=?"}, []any{filter.RunID}
 	for _, field := range []struct{ column, value string }{
 		{"api", string(filter.API)}, {"resource", string(filter.Resource)}, {"outcome", string(filter.Outcome)},
-		{"operation", filter.Operation}, {"item", filter.Item}, {"key", filter.Key},
+		{"operation", filter.Operation}, {"key", filter.Key}, {"group_id", filter.GroupID},
 	} {
 		if field.value != "" {
 			where, args = append(where, field.column+"=?"), append(args, field.value)
 		}
+	}
+	if filter.Item != "" {
+		where, args = append(where, "(item=? OR before_item=?)"), append(args, filter.Item, filter.Item)
 	}
 	if filter.JobRunIDs != nil {
 		if len(filter.JobRunIDs) == 0 {
@@ -116,13 +122,22 @@ func (s *Store) List(ctx context.Context, filter Filter) (Page, error) {
 	if filter.Text != "" {
 		where, args = append(where, "(instr(lower(key),lower(?))>0 OR instr(lower(query),lower(?))>0)"), append(args, filter.Text, filter.Text)
 	}
+	if filter.Prefix != "" {
+		where, args = append(where, "substr(key,1,length(?))=?"), append(args, filter.Prefix, filter.Prefix)
+	}
+	// A command counts all its calls the filter selects, whatever the page.
+	latest, count, grouping, paged := "id", "1", "", "1"
+	if filter.Grouped {
+		// SQLite takes the other columns from the row of the maximum.
+		latest, count, grouping = "max(id)", "count(*)", " GROUP BY CASE WHEN group_id='' THEN id ELSE group_id END"
+	}
 	if filter.Before > 0 {
-		where, args = append(where, "id<?"), append(args, filter.Before)
+		paged, args = "id<?", append(args, filter.Before)
 	}
 	args = append(args, filter.Limit+1)
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT id,job_run_id,api,resource,operation,outcome,element,key,query,item,revision,before_item,before_revision,at"+
-			" FROM ordos_activity WHERE "+strings.Join(where, " AND ")+" ORDER BY id DESC LIMIT ?", args...)
+		rows, err := tx.QueryContext(ctx, "SELECT * FROM (SELECT "+latest+" AS id,job_run_id,api,resource,operation,outcome,element,key,query,submitted,item,revision,before_item,before_revision,"+
+			"group_id,group_operation,group_root,"+count+",at FROM ordos_activity WHERE "+strings.Join(where, " AND ")+grouping+") WHERE "+paged+" ORDER BY id DESC LIMIT ?", args...)
 		if err != nil {
 			return err
 		}
@@ -134,10 +149,14 @@ func (s *Store) List(ctx context.Context, filter Filter) (Page, error) {
 			}
 			var call Call
 			var version, before Version
+			var group Group
 			var at string
-			if err := rows.Scan(&call.ID, &call.JobRunID, &call.API, &call.Resource, &call.Operation, &call.Outcome, &call.Element, &call.Key, &call.Query,
-				&version.Item, &version.Revision, &before.Item, &before.Revision, &at); err != nil {
+			if err := rows.Scan(&call.ID, &call.JobRunID, &call.API, &call.Resource, &call.Operation, &call.Outcome, &call.Element, &call.Key, &call.Query, &call.Submitted,
+				&version.Item, &version.Revision, &before.Item, &before.Revision, &group.ID, &group.Operation, &group.Root, &group.Count, &at); err != nil {
 				return err
+			}
+			if group.ID != "" {
+				call.Group = &group
 			}
 			if version.Item != "" {
 				call.Version = &version

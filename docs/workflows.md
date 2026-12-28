@@ -50,11 +50,10 @@ Only the result producer with output write access may call `ordosw output action
 successor identifier and inline data. Its last accepted action and data become
 the step result on success; a failed job still fails the step.
 
-The producer can upload attachments with `ordosw output put`. Output write access
-requires an explicit `access.write.objects: [output]` grant, including for that producer. Failed attempts'
-attachments cannot become the successful retry's output. Commands retrieve
-incoming events with `ordosw input manifest` and select attachments with
-`ordosw input get`; no input/output directory mapping is needed.
+Any job with `access.write.output` can also hand items, with data and files, to
+the later steps with `ordosw output add`. The items of a failed attempt are
+discarded. Later steps read them, and the actions, with `ordosw input`. See
+[Inputs](files.md#inputs) and [Outputs](files.md#outputs).
 
 ## Starting runs and collecting events
 
@@ -71,14 +70,9 @@ normalized to slugs; a trigger whose normalized type or ID is empty or too long
 starts no run. A stored run whose element does not follow this rule remains
 readable and its successors keep that element unless an action selects another.
 
-Events retain their name, arrival time, data and provenance. Jobs calling
-`ordosw input manifest` receive the event list and attached-file references.
-Trigger bodies are available as attachments; inline values remain in the manifest.
-All steps and retries share the same run inputs. Step results do not append
-events to this input. Commands download selected attachments through `ordosw input`
-when their object read scopes include `input`, which is the default.
-`ordosw input get --ignore-missing` skips an attachment the event does not carry
-instead of failing. See [run input](objects.md#run-input).
+Events retain their name, arrival time, data and provenance. They come first in
+what `ordosw input` prints, in every step and retry. The body of a received call
+is the file `payload` of its event. See [Inputs](files.md#inputs).
 
 ### Webhook processing
 

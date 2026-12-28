@@ -20,6 +20,7 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/objects"
+	objectstore "code.kilantis.com/ordos/internal/objects/store"
 )
 
 // importDrafts holds one draft and records saves in the shared journal.
@@ -51,19 +52,26 @@ func (d *importDrafts) SaveDraft(_ context.Context, id string, defs api.Definiti
 
 // importAssets stores asset uploads in memory and can fail one key.
 type importAssets struct {
-	api.ObjectStore
-	api.ObjectCatalog
+	api.Files
+	api.FileStore
 	stored     map[string]string
 	failOn     string
 	failDelete string
 	journal    *[]string
 }
 
-func (a *importAssets) OpenObjects(_ context.Context, _ access.Caller, _ *access.Job, target api.ObjectTarget, writing bool) (api.ObjectSession, error) {
-	if target.Scope != objects.Assets || target.Draft != "draft-1" || !writing {
-		return api.ObjectSession{}, errors.New("unexpected object session")
+func (a *importAssets) Open(_ context.Context, caller access.Caller, set api.FileSet) (api.FileSession, error) {
+	if caller.ID != "alice" || set != (api.FileSet{Kind: api.DraftFiles, Draft: "draft-1"}) {
+		return api.FileSession{}, errors.New("unexpected set of files")
 	}
-	return api.ObjectSession{Objects: a, Namespace: "draft/draft-1/assets"}, nil
+	return api.FileSession{Files: draftAssets{a}, Namespace: "draft/draft-1/assets"}, nil
+}
+
+// draftAssets resolves the Open both interfaces declare.
+type draftAssets struct{ *importAssets }
+
+func (a draftAssets) Open(context.Context, objects.Address, string, objects.Range) (io.ReadCloser, objects.Object, error) {
+	return nil, objects.Object{}, errors.New("unexpected download")
 }
 
 func (a *importAssets) List(context.Context, string, objects.ListOptions) (objects.Page, error) {
@@ -83,12 +91,12 @@ func (a *importAssets) Delete(_ context.Context, address objects.Address, _ obje
 	return nil
 }
 
-func (a *importAssets) Put(_ context.Context, address objects.Address, object objects.Object, content io.Reader, size int64, condition objects.Condition) (objects.Object, error) {
+func (a *importAssets) Put(_ context.Context, address objects.Address, object objects.Object, content io.Reader, size int64, options objectstore.PutOptions) (objects.Object, error) {
 	if address.Key == a.failOn {
 		return objects.Object{}, errors.New("storage unavailable")
 	}
 	data, err := io.ReadAll(content)
-	if err != nil || int64(len(data)) != size || !condition.Force || condition.RequireExisting || object.Kind != "file" {
+	if err != nil || int64(len(data)) != size || options != (objectstore.PutOptions{}) || object.Kind != "file" {
 		return objects.Object{}, errors.New("unexpected upload")
 	}
 	*a.journal = append(*a.journal, "put "+address.Key)
@@ -114,7 +122,7 @@ func newImportFixture(t *testing.T, permissions ...access.Permission) *importFix
 	f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleOperator}, permissions: permissions}
 	fixture.server, _ = newTestServer(t, f, func(options *api.Options) {
 		options.DefinitionsDrafts = fixture.drafts
-		options.Objects = fixture.assets
+		options.Files = fixture.assets
 	})
 	return fixture
 }
@@ -278,7 +286,7 @@ func TestImportDraft_AssetsNeedOnlyTheDraftPermission(t *testing.T) {
 	if status, _, failure := importArchive(t, fixture.server, "etag=7", zipArchive(t, definitionsFiles())); status != http.StatusOK || fixture.assets.stored["demo/v1/skills/SKILL.md"] != "# Skill" {
 		t.Fatalf("draft permission only: %d %v, operations %v", status, failure, fixture.journal)
 	}
-	fixture = newImportFixture(t, access.AssetsObjectsUpdate)
+	fixture = newImportFixture(t, access.FilesUpdate)
 	if status, _, failure := importArchive(t, fixture.server, "etag=7", zipArchive(t, definitionsFiles())); status != http.StatusForbidden || len(fixture.journal) != 0 {
 		t.Fatalf("without definitions permission: %d %v", status, failure)
 	}

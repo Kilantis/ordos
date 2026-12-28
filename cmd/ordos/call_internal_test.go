@@ -81,10 +81,10 @@ func TestCall_BearerToken(t *testing.T) {
 	}
 }
 
-func TestAssetCommandsRejectRedirectResponses(t *testing.T) {
-	for _, command := range []string{"download", "delete"} {
-		t.Run(command, func(t *testing.T) {
-			transport, out, err := callOrdos(t, []answer{{status: http.StatusFound, body: "redirect page"}}, "assets", command, "tool")
+func TestFileCommandsRejectRedirectResponses(t *testing.T) {
+	for _, command := range [][]string{{"get", "tool", "-"}, {"delete", "tool"}} {
+		t.Run(command[0], func(t *testing.T) {
+			transport, out, err := callOrdos(t, []answer{{status: http.StatusFound, body: "redirect page"}}, append([]string{"files"}, command...)...)
 			if err == nil || !strings.Contains(err.Error(), "302") || out != "" || len(transport.requests) != 1 {
 				t.Fatalf("redirect: err=%v output=%q requests=%d", err, out, len(transport.requests))
 			}

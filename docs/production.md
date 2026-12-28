@@ -71,7 +71,7 @@ Back up these items together:
 | Item | Location with the example paths | Notes |
 |---|---|---|
 | SQLite database | `data/ordos.db` | Definitions, runs, identities, settings, encrypted secrets, and knowledge and memories with their search index. Back it up with ordosd stopped, or with SQLite's online backup. |
-| Object store | `data/store/` for disk, or the S3 bucket | Assets, run and element objects, archived logs. |
+| Object store | `data/store/` for disk, or the S3 bucket | Files, the definitions' assets, archived logs. |
 | Master key | `secrets.yaml` | Required to read encrypted values. |
 | Configuration | `config.yaml` | Restore with the same `project-id`. |
 | Generated CA | `data/tls/` | Keeps clients' trust after a restore. |

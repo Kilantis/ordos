@@ -7,27 +7,15 @@ import (
 	"code.kilantis.com/ordos/internal/corpus/entrykey"
 )
 
-type Scope string
-
-const (
-	Project Scope = "project"
-	Element Scope = "element"
-	Run     Scope = "run"
-	Input   Scope = "input"
-	Output  Scope = "output"
-	Assets  Scope = "assets"
-	// Workflow is the storage of the run's workflow, shared by all its runs
-	// and versions. For objects, its assets/ folder holds the assets of the
-	// run's definitions version, read-only.
-	Workflow Scope = "workflow"
-)
-
 // Everything is the knowledge prefix that covers every entry.
 const Everything = "*"
 
+// ReadAccess declares what a job reads. A field that is a pointer grants its
+// resource unless it is false.
 type ReadAccess struct {
-	Objects []Scope `json:"objects,omitzero"`
-	// Memory is granted unless it is false.
+	Files     *bool    `json:"files,omitzero" doc:"Read files: the global files with the changes of the run's element. Omission grants it."`
+	Input     *bool    `json:"input,omitzero" doc:"Read what started the run and what its finished steps produced. Omission grants it."`
+	Scratch   *bool    `json:"scratch,omitzero" doc:"Read the files the jobs of the run share. Omission grants it."`
 	Memory    *bool    `json:"memory,omitzero" doc:"Read memory: the global entries with the changes of the run's element. Omission grants it."`
 	Knowledge []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to read, or * for all of them. Omission grants all."`
 	Secrets   []string `json:"secrets,omitzero"`
@@ -39,7 +27,9 @@ type ReadAccess struct {
 }
 
 type WriteAccess struct {
-	Objects   []Scope  `json:"objects,omitzero"`
+	Files     bool     `json:"files,omitzero" doc:"Change files for the run's element. Global files stay as they are."`
+	Output    bool     `json:"output,omitzero" doc:"Add outputs, and set the step's action for the job that may."`
+	Scratch   bool     `json:"scratch,omitzero" doc:"Change the files the jobs of the run share."`
 	Memory    bool     `json:"memory,omitzero" doc:"Change memory for the run's element. Global memory stays as it is."`
 	Knowledge []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to change, or * for all of them."`
 	Cache     bool     `json:"cache,omitzero"`
@@ -55,14 +45,12 @@ type Access struct {
 	Write WriteAccess `json:"write,omitzero"`
 }
 
-func ReadScopes(scopes, defaults []Scope) []Scope {
-	if scopes != nil {
-		return slices.Clone(scopes)
-	}
-	return slices.Clone(defaults)
-}
+func granted(declared *bool) bool { return declared == nil || *declared }
 
-func (a Access) ReadsMemory() bool { return a.Read.Memory == nil || *a.Read.Memory }
+func (a Access) ReadsFiles() bool   { return granted(a.Read.Files) }
+func (a Access) ReadsInput() bool   { return granted(a.Read.Input) }
+func (a Access) ReadsScratch() bool { return granted(a.Read.Scratch) }
+func (a Access) ReadsMemory() bool  { return granted(a.Read.Memory) }
 
 // KnowledgeRead returns the prefixes a job reads, nil when it reads everything.
 func (a Access) KnowledgeRead() []string {
@@ -83,40 +71,7 @@ func prefixes(declared []string) []string {
 	return append([]string{}, declared...)
 }
 
-func (a Access) ObjectsRead() []Scope {
-	return ReadScopes(a.Read.Objects, []Scope{Project, Element, Run, Input, Assets})
-}
-
-func (a Access) ObjectsWrite(producer bool) []Scope {
-	scopes := slices.Clone(a.Write.Objects)
-	if !producer {
-		scopes = slices.DeleteFunc(scopes, func(scope Scope) bool { return scope == Output })
-	}
-	return scopes
-}
-
-func (a Access) Validate(producer bool) error {
-	writes := []Scope{Project, Element, Run, Workflow}
-	if producer {
-		writes = append(writes, Output)
-	}
-	for _, operation := range []struct {
-		name            string
-		scopes, allowed []Scope
-	}{
-		{"read", a.Read.Objects, []Scope{Project, Element, Run, Input, Assets, Workflow}}, {"write", a.Write.Objects, writes},
-	} {
-		seen := make(map[Scope]bool)
-		for _, scope := range operation.scopes {
-			if !slices.Contains(operation.allowed, scope) {
-				return fmt.Errorf("access.%s.objects: scope %q is not allowed", operation.name, scope)
-			}
-			if seen[scope] {
-				return fmt.Errorf("access.%s.objects: duplicate scope %q", operation.name, scope)
-			}
-			seen[scope] = true
-		}
-	}
+func (a Access) Validate() error {
 	for _, named := range []struct {
 		field string
 		names []string

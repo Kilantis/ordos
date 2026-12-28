@@ -162,28 +162,31 @@ func (l *Log) RecordOutcome(ctx context.Context, outcome protocol.Outcome) error
 
 // RecordAction replaces the current action until outcome reporting or completion.
 func (l *Log) RecordAction(ctx context.Context, action protocol.Action) error {
+	return l.database.Write(ctx, func(tx *sql.Tx) error { return l.RecordActionTx(ctx, tx, action) })
+}
+
+// RecordActionTx lets the caller record the action and its activity together.
+func (l *Log) RecordActionTx(ctx context.Context, tx *sql.Tx, action protocol.Action) error {
 	encoded, err := writeJSON(action)
 	if err != nil {
 		return fmt.Errorf("encode attempt %s action: %w", l.jobRun, err)
 	}
-	return l.database.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx,
-			"INSERT INTO "+l.progress+" (job_run, action) VALUES (?, ?)"+
-				" ON CONFLICT(job_run) DO UPDATE SET action = excluded.action"+
-				" WHERE "+l.progress+".outcome IS NULL AND "+l.progress+".actions_closed = 0 AND "+l.progress+".log_closed = 0",
-			l.jobRun, encoded)
-		if err != nil {
-			return fmt.Errorf("record attempt %s action: %w", l.jobRun, err)
-		}
-		changed, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if changed == 0 {
-			return execution.ErrActionsClosed
-		}
-		return nil
-	})
+	result, err := tx.ExecContext(ctx,
+		"INSERT INTO "+l.progress+" (job_run, action) VALUES (?, ?)"+
+			" ON CONFLICT(job_run) DO UPDATE SET action = excluded.action"+
+			" WHERE "+l.progress+".outcome IS NULL AND "+l.progress+".actions_closed = 0 AND "+l.progress+".log_closed = 0",
+		l.jobRun, encoded)
+	if err != nil {
+		return fmt.Errorf("record attempt %s action: %w", l.jobRun, err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return execution.ErrActionsClosed
+	}
+	return nil
 }
 
 // CloseActions returns the last action and prevents further changes atomically.

@@ -17,6 +17,20 @@ import (
 	"time"
 )
 
+type cacheTransport func(*http.Request) (*http.Response, error)
+
+func (f cacheTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func cacheTestHost(t *testing.T, answer func(*http.Request) *http.Response) *host {
+	t.Helper()
+	return &host{server: "https://project.test", execution: "job-1", token: "token", idleTimeout: time.Second, client: &http.Client{Transport: cacheTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("Authorization") != "Bearer token" {
+			t.Error("missing authorization")
+		}
+		return answer(r), nil
+	})}}
+}
+
 func TestCachePushThenPullRoundTrip(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.Mkdir("source", 0755); err != nil {
@@ -27,7 +41,7 @@ func TestCachePushThenPullRoundTrip(t *testing.T) {
 	}
 	var pushed bytes.Buffer
 	var pushes, pulls int
-	h := resourceTestHost(t, func(r *http.Request) *http.Response {
+	h := cacheTestHost(t, func(r *http.Request) *http.Response {
 		if r.URL.Path != "/api/v1/jobRuns/job-1/cache/lockfile-hash" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
@@ -74,7 +88,7 @@ func TestCachePushThenPullRoundTrip(t *testing.T) {
 
 func TestCachePullMissIsCleanNotAnError(t *testing.T) {
 	t.Chdir(t.TempDir())
-	h := resourceTestHost(t, func(r *http.Request) *http.Response {
+	h := cacheTestHost(t, func(r *http.Request) *http.Response {
 		return jsonResponse(404, `{"errorCode":"not-found","message":"cache entry not found"}`)
 	})
 	var out bytes.Buffer
@@ -90,7 +104,7 @@ func TestCachePullMissIsCleanNotAnError(t *testing.T) {
 }
 
 func TestCacheCommandFlagValidation(t *testing.T) {
-	h := resourceTestHost(t, func(r *http.Request) *http.Response { t.Fatalf("unexpected request: %s", r.URL); return nil })
+	h := cacheTestHost(t, func(r *http.Request) *http.Response { t.Fatalf("unexpected request: %s", r.URL); return nil })
 	for _, args := range [][]string{
 		{"push", "key"},                               // missing --archive
 		{"pull", "key"},                               // missing --archive
@@ -137,7 +151,7 @@ func TestCachePushExcludesTemporaryArchiveInsideSource(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "file"), []byte("data"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	client := resourceTestHost(t, func(r *http.Request) *http.Response {
+	client := cacheTestHost(t, func(r *http.Request) *http.Response {
 		compressed, err := gzip.NewReader(r.Body)
 		if err != nil {
 			t.Fatal(err)

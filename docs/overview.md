@@ -59,10 +59,10 @@ flowchart LR
 |---|---|
 | `ordosd` | The server. It serves the operator API, the interface and the hook endpoints, stores definitions and runs in SQLite, schedules jobs and starts their containers. |
 | `ordos` | The operator CLI. It manages definitions, assets, settings and credentials, and starts and inspects runs. |
-| `ordosw` | The worker inside each job container. It runs the job's commands and gives them access to objects, knowledge, memory, secrets and outputs. |
+| `ordosw` | The worker inside each job container. It runs the job's commands and gives them access to files, knowledge, memory, secrets, inputs and outputs. |
 | Runtime | Docker or Kubernetes. ordosd starts one container per job attempt and watches it. The container downloads `ordosw` from the server at startup. |
 | Hooks | Trigger definitions declare endpoints under `/api/v1/hooks/`. Each request is authenticated by its proof, then mapped to an element and the workflows that subscribe to it. |
-| Object store | Disk or S3 storage for assets, run and element objects, and archived logs. |
+| Object store | Disk or S3 storage for files, the definitions' assets and archived logs. |
 | Knowledge and memory | Searchable text resources. Knowledge holds copies of external material; memories are notes agents keep for later jobs. Both support text, vector and hybrid search. |
 | Interface | The operator web interface, built into ordosd and served beside the API. |
 | ordos-board | A separate tracker of intents and topics with process states. It sends webhooks to ordos hooks, and jobs report back through its API. See [Connecting ordos-board](ordos-board.md). |

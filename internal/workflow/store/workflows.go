@@ -47,6 +47,8 @@ type Store[J any] struct {
 	tables              tableNames
 	policy              workflow.QueuePolicy
 	validateDefinitions func(context.Context, *sql.Tx) error
+	finalizeJob         func(context.Context, *sql.Tx, string, workflow.JobRunState) error
+	finalizeRun         func(context.Context, *sql.Tx, string) error
 	initializeRun       func(context.Context, *sql.Tx, string) error
 	definitionsVersion  func(context.Context, *sql.Tx) (int64, error)
 }
@@ -62,6 +64,16 @@ func (s *Store[J]) SetDefinitionsValidator(validate func(context.Context, *sql.T
 // Configure it before serving requests. An error rolls back the new run.
 func (s *Store[J]) SetRunInitializer(initialize func(context.Context, *sql.Tx, string) error) {
 	s.initializeRun = initialize
+}
+
+// SetJobFinalizer settles an attempt's outputs in its final state transition.
+func (s *Store[J]) SetJobFinalizer(finalize func(context.Context, *sql.Tx, string, workflow.JobRunState) error) {
+	s.finalizeJob = finalize
+}
+
+// SetRunFinalizer releases run-scoped state in the transaction that ends a run.
+func (s *Store[J]) SetRunFinalizer(finalize func(context.Context, *sql.Tx, string) error) {
+	s.finalizeRun = finalize
 }
 
 // SetDefinitionsVersionReader supplies the published definitions version that

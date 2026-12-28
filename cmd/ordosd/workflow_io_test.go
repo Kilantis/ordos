@@ -34,36 +34,9 @@ func TestWorkflowResultOwner(t *testing.T) {
 			tc.step.Name = "work"
 			spec := workflowSpec(api.WorkflowSpec{Steps: []api.WorkflowStep{tc.step}, Jobs: jobs}, api.Definitions{})
 			for _, name := range []string{"setup", "decide", "one", "two"} {
-				if got := jobSetsOutput(spec, "work", name); got != (name == tc.owner) {
+				attempt := workflow.JobRun[definitions.Job]{Spec: workflow.JobRunSpec[definitions.Job]{StepName: "work", JobName: name}}
+				if _, got := placeOf(spec, attempt); got != (name == tc.owner) {
 					t.Fatalf("%s may set action: %v; owner %q", name, got, tc.owner)
-				}
-			}
-			for _, part := range []string{"before", "after", "one", "two"} {
-				candidate := workflowSpec(api.WorkflowSpec{Steps: []api.WorkflowStep{tc.step}, Jobs: jobs}, api.Definitions{})
-				step := &candidate.Steps[0]
-				var selected *workflow.Job[definitions.Job]
-				switch part {
-				case "before":
-					selected = step.Prepare
-				case "after":
-					selected = step.WrapUpJob
-				default:
-					for i := range step.Jobs {
-						if step.Jobs[i].Name == part {
-							selected = &step.Jobs[i]
-						}
-					}
-				}
-				if selected == nil {
-					continue
-				}
-				selected.Spec.Access.Write.Objects = []objects.Scope{objects.Output}
-				err := definitions.ValidateWorkflow(candidate, workflow.Limits{}, compute.Policy{}, definitions.Available{})
-				if (err == nil) != (selected.Name == tc.owner) {
-					t.Fatalf("%s output validation: %v; owner %q", selected.Name, err, tc.owner)
-				}
-				if err != nil && !strings.Contains(err.Error(), "output") {
-					t.Fatalf("diagnostic does not name output: %v", err)
 				}
 			}
 		})
@@ -71,7 +44,7 @@ func TestWorkflowResultOwner(t *testing.T) {
 }
 
 func TestWorkflowAccessRoundTrip(t *testing.T) {
-	original := api.WorkflowJob{Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}, Memory: true}}}
+	original := api.WorkflowJob{Access: objects.Access{Read: objects.ReadAccess{Files: new(false)}, Write: objects.WriteAccess{Scratch: true, Memory: true}}}
 	saved, err := json.Marshal(workflowJob("code", original))
 	if err != nil {
 		t.Fatal(err)
@@ -84,11 +57,8 @@ func TestWorkflowAccessRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Access.Read.Objects == nil || len(result.Access.Read.Objects) != 0 || len(result.Access.Write.Objects) != 1 || result.Access.Write.Objects[0] != objects.Run {
-		t.Fatalf("lost explicit object restrictions: %+v", result.Access)
-	}
-	if result.Access.Read.Knowledge != nil || !result.Access.Write.Memory {
-		t.Fatalf("lost defaults or memory permissions: %+v", result.Access)
+	if !reflect.DeepEqual(result.Access, original.Access) {
+		t.Fatalf("access: %+v, want %+v", result.Access, original.Access)
 	}
 }
 

@@ -17,7 +17,6 @@ import { Checkbox, Text } from "../parts/field";
 import { DefaultsEditor } from "./workflow-defaults";
 import type { TriggerDefinitions } from "./hook-triggers";
 import {
-  canInheritOutput,
   emptyJob,
   jobsByName,
   nextJobName,
@@ -320,7 +319,6 @@ export function StepPanel({
           <DefaultsEditor
             expanded
             value={step.defaults}
-            canOutput={canInheritOutput(step)}
             inherited={draft.defaults?.access}
             inheritedTags={draft.defaults?.runnerTags}
             inheritedCompute={draft.defaults?.compute}

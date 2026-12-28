@@ -12,10 +12,15 @@ CREATE TABLE ordos_activity (
     element TEXT NOT NULL,
     key TEXT NOT NULL,
     query TEXT NOT NULL,
+    submitted TEXT NOT NULL,
     item TEXT NOT NULL,
     revision INTEGER NOT NULL,
     before_item TEXT NOT NULL,
     before_revision INTEGER NOT NULL,
+    -- The command that made the call among others, empty for a single call.
+    group_id TEXT NOT NULL,
+    group_operation TEXT NOT NULL,
+    group_root TEXT NOT NULL,
     at TEXT NOT NULL
 );
 CREATE INDEX ordos_activity_run ON ordos_activity(run_id, id);

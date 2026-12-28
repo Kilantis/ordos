@@ -466,7 +466,7 @@ export function DefinitionsBar({
       queryClient.invalidateQueries({ queryKey: ["drafts"] }),
       queryClient.invalidateQueries({ queryKey: ["definitions"] }),
       queryClient.invalidateQueries({ queryKey: ["definitions-versions"] }),
-      queryClient.invalidateQueries({ queryKey: ["objects"] }),
+      queryClient.invalidateQueries({ queryKey: ["files"] }),
     ]);
     reset();
   }

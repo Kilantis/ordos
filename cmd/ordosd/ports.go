@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,9 +11,11 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/hooks"
+	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
 	"code.kilantis.com/ordos/internal/workflow"
+	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
 )
 
 // enginePort adapts workflow operations to the user API and requests scheduling
@@ -294,10 +297,13 @@ type runsPort struct {
 }
 
 func (p *runsPort) CreateRun(ctx context.Context, request hooks.RunRequest, delivery hooks.Delivery) (string, error) {
-	key, err := (&objectsPort{server: p.server}).prepareInput(ctx, delivery.Body)
+	key := payloadNamespace(delivery.Body)
+	publish, release, err := p.server.objects.StageInput(ctx, objects.Address{Namespace: key, Key: payloadKey}, bytes.NewReader(delivery.Body), int64(len(delivery.Body)))
 	if err != nil {
-		return "", fmt.Errorf("prepare the trigger input: %w", err)
+		return "", fmt.Errorf("storing the trigger's payload: %w", err)
 	}
+	defer release()
+	ctx = workflowstore.WithAdmissionInput(ctx, publish)
 	// Hooks owns delivery identity. In particular, a selected key may identify
 	// a retry with changed payload bytes; the first admitted input stays intact.
 	spec := workflow.RunRequest{

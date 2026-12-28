@@ -4,13 +4,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Button } from "../../../design-system/src/components/Button";
 import { DisplayMenu } from "../../../design-system/src/components/DisplayMenu";
 import type { MenuItem } from "../../../design-system/src/components/Menu";
-import { Table } from "../../../design-system/src/components/Table";
 import { Tabs } from "../../../design-system/src/components/Tabs";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
-import type { Context, TextEntryItem, TextSearchResult } from "../api/contract";
+import type { TextEntryItem, TextSearchResult } from "../api/contract";
 import {
   changeEntry,
-  contextPage,
   entryOperation,
   entryPage,
   entryRoute,
@@ -33,6 +31,7 @@ import { Pagination, usePageCursor } from "../parts/pagination";
 import { PageActions } from "../shell/actions";
 import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
+import { ContextTable } from "./contexts";
 import { EntryCard, indexStateLabel, previewText } from "./entry-card";
 import {
   applyEntryTags,
@@ -495,15 +494,9 @@ function Contexts({
   const can = useAllowed();
   const text = useMessages(messages);
   const filterText = useMessages(filterMessages);
-  const position = usePageCursor(JSON.stringify(search));
+  const { elementType, elementState, updatedAfter, updatedBefore } = search;
   const searching = search.q !== undefined;
-  const allowed = can(searching ? "search-contexts" : "list-contexts");
-  const listing = useApiQuery(
-    ["contexts", search, position.cursor, position.limit],
-    () => contextPage(search, position.cursor, position.limit),
-    () => false,
-    searching || !allowed,
-  );
+  const allowed = can("search-contexts");
   const results = useApiQuery(
     ["contexts", "search", search],
     () => searchContexts(search),
@@ -511,68 +504,22 @@ function Contexts({
     !searching || !allowed,
   );
   let body: ReactNode;
-  if (allowed === undefined) body = <Note>{text.loadingPermissions}</Note>;
+  if (!searching)
+    body = (
+      <ContextTable
+        page="/memories"
+        filters={{ elementType, elementState, updatedAfter, updatedBefore }}
+      />
+    );
+  else if (allowed === undefined) body = <Note>{text.loadingPermissions}</Note>;
   else if (!allowed) body = <Note>{text.denied}</Note>;
-  else if (searching)
+  else
     body = (
       <Results
         answer={results}
         wordsAsked={search.mode === "text"}
         onWordsOnly={() => show({ ...search, mode: "text" })}
       />
-    );
-  else if (!listing) body = <Note>{text.loading}</Note>;
-  else if (!listing.ok) body = <Note error>{errorMessage(listing.error)}</Note>;
-  else
-    body = (
-      <>
-        <Table
-          caption={text.byElement}
-          rows={listing.value.items}
-          rowKey={elementName}
-          empty={entryTags(search).length > 0 ? text.noMatch : text.noElement}
-          columns={[
-            {
-              key: "element",
-              header: text.element,
-              cell: (row: Context) => (
-                <Link to="/memories" search={{ element: elementName(row) }}>
-                  {elementName(row)}
-                </Link>
-              ),
-            },
-            {
-              key: "memories",
-              header: text.changed,
-              cell: (row: Context) => row.memories,
-            },
-            {
-              key: "hidden",
-              header: text.hidden,
-              secondary: true,
-              cell: (row: Context) => row.hidden,
-            },
-            {
-              key: "stale",
-              header: text.behind,
-              secondary: true,
-              cell: (row: Context) => row.stale,
-            },
-            {
-              key: "updated",
-              header: text.lastChange,
-              secondary: true,
-              cell: (row: Context) => formatDateTime(row.updatedAt),
-            },
-          ]}
-        />
-        <Pagination
-          position={position}
-          next={listing.value.nextPageToken}
-          label={text.pages}
-          rowCount={listing.value.items.length}
-        />
-      </>
     );
   return (
     <>
@@ -590,9 +537,6 @@ function Contexts({
     </>
   );
 }
-
-const elementName = (context: Context) =>
-  `${context.elementType}/${context.elementId}`;
 
 const messages = defineMessages({
   en: {
@@ -629,7 +573,6 @@ const messages = defineMessages({
     latestFirst: "Latest change first",
     updated: (at: string, by: string) => `Changed ${at} by ${by}`,
     stale: "Global memory has changed since",
-    behind: "Behind global memory",
     index: (state: string) => `Index ${state}`,
     actionsFor: (key: string) => `Actions for ${key}`,
     action: (action: StateChange) =>
@@ -653,11 +596,6 @@ const messages = defineMessages({
       count === 1
         ? "1 entry is still being indexed."
         : `${count} entries are still being indexed.`,
-    noElement: "No element has changed memory.",
-    element: "Element",
-    changed: "Changed",
-    hidden: "Deleted",
-    lastChange: "Last change",
     filterElements: "Search and filter the elements' memories",
   },
   fr: {
@@ -693,7 +631,6 @@ const messages = defineMessages({
     latestFirst: "Changement le plus récent d'abord",
     updated: (at, by) => `Modifié le ${at} par ${by}`,
     stale: "La mémoire globale a changé depuis",
-    behind: "En retard sur la mémoire globale",
     index: (state) => `Index ${state}`,
     actionsFor: (key) => `Actions pour ${key}`,
     action: (action) =>
@@ -717,11 +654,6 @@ const messages = defineMessages({
       count <= 1
         ? `${count} entrée est encore en cours d'indexation.`
         : `${count} entrées sont encore en cours d'indexation.`,
-    noElement: "Aucun élément n'a changé la mémoire.",
-    element: "Élément",
-    changed: "Modifiées",
-    hidden: "Supprimées",
-    lastChange: "Dernier changement",
     filterElements: "Rechercher et filtrer les mémoires des éléments",
   },
 });

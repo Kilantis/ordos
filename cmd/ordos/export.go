@@ -58,7 +58,7 @@ func exportDefinitions(ctx context.Context, c *client, out io.Writer, p *parser)
 		exported = "version " + strconv.FormatInt(*version, 10)
 	}
 	path[len(path)-1] += ":export"
-	response, err := assetRequest(ctx, c, http.MethodGet, path, nil, nil, 0, "")
+	response, err := c.stream(ctx, http.MethodGet, path, nil, nil, nil, 0)
 	if err != nil {
 		return err
 	}

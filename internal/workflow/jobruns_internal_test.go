@@ -209,7 +209,7 @@ func TestEndJobRun_WorkflowHandover(t *testing.T) {
 	}}})
 	run := f.start(t, "build", "one")
 	f.round(t)
-	f.end(t, run.ID, "one", JobRunSucceeded, Result{Action: "ship", OutputContent: "the tag", OutputKey: "image"})
+	f.end(t, run.ID, "one", JobRunSucceeded, Result{Action: "ship", OutputContent: "the tag"})
 
 	if state := f.run(t, run.ID).Status.State; state != RunSucceeded {
 		t.Fatalf("handover source state = %s, want succeeded", state)
@@ -228,7 +228,7 @@ func TestEndJobRun_WorkflowHandover(t *testing.T) {
 	if destination.Spec.Element != run.Spec.Element {
 		t.Errorf("destination element = %+v, want %+v", destination.Spec.Element, run.Spec.Element)
 	}
-	want := Event{Name: "ship", Content: "the tag", Key: "image", At: f.at,
+	want := Event{Name: "ship", Content: "the tag", At: f.at,
 		Source: EventSource{Kind: "transition", WorkflowID: "build", RunID: run.ID, Step: "compile", StepEntry: 1}}
 	if len(destination.Spec.Events) != 1 || destination.Spec.Events[0] != want {
 		t.Errorf("destination events = %+v, want [%+v]", destination.Spec.Events, want)

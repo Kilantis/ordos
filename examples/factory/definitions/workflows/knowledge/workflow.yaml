@@ -22,8 +22,6 @@ workflow:
   files:
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
-    read:
-      objects: [project, run, input, workflow]
     write:
       knowledge: ["*"]
 steps:
@@ -32,7 +30,7 @@ steps:
 jobs:
   publish:
     commands:
-      - objects: get workflow/assets/ /work/kit -r
+      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: clone && know_guide && know_docs
       - run: for id in $(board.py done); do know_intent "$id" || exit 1; done

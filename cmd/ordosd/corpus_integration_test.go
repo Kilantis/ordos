@@ -79,7 +79,7 @@ driver:
 	if err != nil || content.Text != "kept notes" || content.UpdatedBy != attempt.ID {
 		t.Fatalf("the element's memory: %+v, %v", content, err)
 	}
-	page, err := port.Activity(t.Context(), activity.Filter{RunID: run.ID, Limit: 10})
+	page, err := s.activity.List(t.Context(), activity.Filter{RunID: run.ID, Limit: 10})
 	if err != nil || len(page.Calls) != 1 || page.Calls[0].JobRunID != attempt.ID || page.Calls[0].API != activity.Context {
 		t.Fatalf("the run's calls: %+v, %v", page, err)
 	}

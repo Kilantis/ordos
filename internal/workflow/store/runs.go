@@ -481,6 +481,11 @@ func (s *Store[J]) EndRun(ctx context.Context, id string, state workflow.RunStat
 			// Distinguish a missing run from an already completed run.
 			return s.alreadyEnded(ctx, tx, id)
 		}
+		if s.finalizeRun != nil {
+			if err := s.finalizeRun(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		return s.refreshRunTiming(ctx, tx, id, at)
 	})
 }

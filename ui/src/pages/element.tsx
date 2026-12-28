@@ -33,7 +33,7 @@ import { useTitle } from "../shell/heading";
 import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
-import { Files } from "./files";
+import { ElementFiles } from "./files";
 import { ElementMemory } from "./entries";
 import {
   ElementRunsTab,
@@ -224,13 +224,7 @@ function ElementView({
             <ElementStatisticsTab element={element} detail={detail} />
           )}
           {tab === "files" && (
-            <Files
-              location={{
-                scope: "element",
-                elementType: element.type,
-                elementId: element.id,
-              }}
-            />
+            <ElementFiles element={`${element.type}/${element.id}`} />
           )}
           {tab === "memory" && (
             <ElementMemory element={`${element.type}/${element.id}`} />

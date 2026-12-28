@@ -10,8 +10,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// A job reaches memory and knowledge through its context: the global entries,
-// with the changes of its run's element on top. Its access declares what it
+// A job reaches memory, knowledge and files through its context: the global
+// ones, with the changes of its run's element on top. Its access declares what it
 // reads and writes. A read without the grant is refused; a write without it is
 // recorded in the run's activity and changes nothing.
 
@@ -59,18 +59,18 @@ func (s *Server) refuseJobRead(ctx context.Context, j jobEntries, operation, key
 }
 
 type contextKeyInput struct {
-	jobRunInput
+	JobRunInput
 	EntryKeyInput
 }
 
 type contextListInput struct {
-	jobRunInput
+	JobRunInput
 	EntryFilter
 	PageInput
 }
 
 type contextPutInput struct {
-	jobRunInput
+	JobRunInput
 	EntryKeyInput
 	IfMatch     string `header:"If-Match"`
 	IfNoneMatch string `header:"If-None-Match"`
@@ -78,13 +78,13 @@ type contextPutInput struct {
 }
 
 type contextDeleteInput struct {
-	jobRunInput
+	JobRunInput
 	EntryKeyInput
 	IfMatch string `header:"If-Match"`
 }
 
 type jobSearchInput struct {
-	jobRunInput
+	JobRunInput
 	Body struct {
 		EntrySearch
 		In []corpus.Collection `json:"in,omitempty" enum:"memory,knowledge" doc:"What to search. Omission searches everything the job may read."`
@@ -138,7 +138,7 @@ func (s *Server) mountContext(group huma.API) {
 		})
 		huma.Register(group, huma.Operation{
 			OperationID: "job-read-" + family.noun, Method: http.MethodGet, Path: base + "/{key}", Errors: corpusErrors, Summary: "Read an entry of the " + family.noun + " the job sees",
-		}, func(ctx context.Context, in *contextKeyInput) (*corpusOutput[corpus.Content], error) {
+		}, func(ctx context.Context, in *contextKeyInput) (*corpusOutput[entryContent], error) {
 			key, err := in.decode()
 			if err != nil {
 				return nil, err
@@ -154,7 +154,11 @@ func (s *Server) mountContext(group huma.API) {
 			if err != nil {
 				return nil, s.corpusError(ctx, err)
 			}
-			return corpusBody(content.Entry, http.StatusOK, corpus.Content{Entry: content.ForJob(), Text: content.Text}), nil
+			files, err := s.filesOf(ctx, content.Entry)
+			if err != nil {
+				return nil, err
+			}
+			return corpusBody(content.Entry, http.StatusOK, entryContent{corpus.Content{Entry: content.ForJob(), Text: content.Text}, files}), nil
 		})
 		huma.Register(group, huma.Operation{
 			OperationID: "job-write-" + family.noun, Method: http.MethodPut, Path: base + "/{key}", Errors: corpusErrors, Summary: "Create or replace an entry of " + family.noun,

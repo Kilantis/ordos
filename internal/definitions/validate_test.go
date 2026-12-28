@@ -67,34 +67,10 @@ func TestValidateWorkflow_DurationLimits(t *testing.T) {
 
 func TestValidateWorkflow_ResourcePermissions(t *testing.T) {
 	spec := exampleWorkflow()
-	job := &spec.Steps[0].Jobs[0]
-	job.Spec.Access.Write.Objects = []objects.Scope{objects.Output}
+	spec.Steps[0].Jobs[0].Spec.Access = objects.Access{Read: objects.ReadAccess{Knowledge: []string{"Guides"}}, Write: objects.WriteAccess{Output: true}}
 	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}))
-	if !hasFault(refusal, "steps.build.jobs[0].access", "output") {
-		t.Fatalf("missing output producer restriction: %v", refusal)
-	}
-	job.SetsOutput = true
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err != nil {
-		t.Fatal(err)
-	}
-	job.Spec.Access.Write.Objects = []objects.Scope{}
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err != nil {
-		t.Fatal(err)
-	}
-	job.Spec.Access.Write.Objects = []objects.Scope{objects.Input}
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err == nil {
-		t.Fatal("input write accepted")
-	}
-}
-
-func TestValidateWorkflow_ParallelResourceWriters(t *testing.T) {
-	spec := exampleWorkflow()
-	spec.Steps[0].Jobs[0].Spec.Access.Write.Objects = []objects.Scope{objects.Project, objects.Run}
-	second := spec.Steps[0].Jobs[0]
-	second.Name = "other"
-	spec.Steps[0].Jobs = append(spec.Steps[0].Jobs, second)
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err != nil {
-		t.Fatalf("scope permissions incorrectly reject parallel writers: %v", err)
+	if len(refusal.Faults) != 1 || !hasFault(refusal, "steps.build.jobs[0].access", "Guides") {
+		t.Fatalf("the prefix is not refused alone: %v", refusal)
 	}
 }
 

@@ -11,13 +11,14 @@ jobs:
     image: alpine:3.23
     access:
       read:
-        objects: [input, run]
+        files: false
         knowledge: []
         memory: false
       write:
-        objects: [run, output]
+        scratch: true
+        output: true
     commands:
-    - input: manifest > events.json
-    - objects: put ./events.json run/events.json
-    - output: put ./events.json events.json
-    - output: action ready --body-json '{"summary":"Input manifest captured"}'
+    - run: ordosw input > events.json
+    - scratch: put ./events.json events.json
+    - output: add received --file ./events.json
+    - output: action ready --body-json '{"summary":"Inputs captured"}'

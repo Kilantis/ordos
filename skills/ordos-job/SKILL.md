@@ -1,20 +1,16 @@
 ---
 name: ordos-job
-description: Use ordosw inside an ordos job to read and publish artifacts and use memory and knowledge.
+description: Use ordosw inside an ordos job to read its inputs, exchange files, hand over results and use memory and knowledge.
 ---
 
 # Working in an ordos job
 
-Use `ordosw context` to inspect this job's identity, languages and permissions.
+Use `ordosw context` to inspect this job's identity, languages and access.
 Commands also see `ORDOS_ELEMENT_TYPE`, `ORDOS_ELEMENT_ID`, `ORDOS_RUN_ID`, `ORDOS_WORKFLOW`,
 `ORDOS_STEP`, `ORDOS_JOB` and `ORDOS_ATTEMPT`.
-`project` is shared; `element`, `run` and `workflow` refer only to your
-current identities. `workflow` is kept across all the runs of your workflow,
-and is available only when the job declares it in its access.
-The workdir and its `.ordos/` ETag records disappear after this job. Produce the
-artifacts a later job needs and follow the workflow's publication contract: some
-agents publish objects themselves, while others write local files for job scripts
-to upload. Do not include credentials in published resources.
+The workdir disappears after this job. Produce what a later job needs and follow
+the workflow's instructions: some agents send files themselves, while others
+write local files for job scripts to send. Never include credentials.
 
 ## What goes where
 
@@ -22,9 +18,10 @@ to upload. Do not include credentials in published resources.
 |---|---|
 | Memory | Decisions, verified conclusions, reusable lessons and unresolved blockers that later runs of this element need. |
 | Knowledge | Copies of reference material, each with its source. |
-| `run/` objects | Files the next steps of this run need. |
-| `element/` objects | Files the later runs of this element need. |
-| Output | The step's result: an action, its body and attachments. |
+| Outputs | Results for the later steps of this run: a name, data and files. The step's result job also sets the action. |
+| Scratch | Files the jobs of this run share, such as a build. Other runs cannot read them. The run's activity records access. |
+| Files | Files the later runs of this element need. You see the global files with your element's changes on top; what you write or delete belongs to your element. |
+| Resources | Read-only files published with this run's definitions, such as scripts and schemas. |
 | Element entries | The element's tracking, shown on its page: actions, awaited validations, links. |
 | Variables and secrets | Configuration and credentials from ordos; never publish them. |
 
@@ -49,9 +46,11 @@ update or deletion; reconcile concurrent edits rather than overwriting them.
 ## Good use
 
 - Follow the keys and formats your instructions give.
-- After a `put` assigned to you, check that the artifact is available; listed keys
-  omit the scope prefix. When job scripts handle publication, completion means
-  producing and validating their required local input files.
+- After a `put` or an `output add` assigned to you, check the `outcome` it prints:
+  `unretained` means that the job's access does not grant it and that nothing
+  changed. Say so in your result instead of trying again.
+- When job scripts send the files, completion means producing and validating the
+  local files they need.
 - Replace only the files your instructions ask you to produce, never those of
   another step.
 - Use a stable key for each decision or lesson and update its current conclusion.
@@ -59,40 +58,39 @@ update or deletion; reconcile concurrent edits rather than overwriting them.
   used with people, given by `ordosw context`, unless your instructions say otherwise.
 - Memory and knowledge keys are paths such as `docs/setup`: lowercase letters,
   digits and single hyphens between slashes, at most 200 bytes.
-- An access refusal or a conflict fails the command: read the message and fix
-  the cause. Do not work around it by keeping the file locally.
+- A refused read or a conflict fails the command: read the message and fix the
+  cause. Do not work around it by keeping the file locally.
 - Never publish a secret, in a file or in memory.
 
 ## Find and read
 
 ```sh
-ordosw input manifest
-ordosw input list INPUT_ID/
-ordosw input get INPUT_ID/request.json ./request.json
-ordosw objects list project/
-ordosw objects list run/reports/ --recursive
-ordosw objects get project/conventions.md ./conventions.md
-ordosw objects list workflow/assets/tools/
-ordosw objects get workflow/assets/tools/bin/compile ./compile
-ordosw objects get assets/tools.tar.gz ./tools --extract
-ordosw objects get project/a.yaml run/b.json ./inputs/
-ordosw objects get run/previous.json ./previous.json --ignore-missing
+ordosw input
+ordosw input --last
+ordosw input --step review --name findings
+ordosw input get ID/report.json ./report.json
+ordosw files list
+ordosw files list reports/ --recursive --text audit
+ordosw files get conventions.md ./conventions.md
+ordosw files get a.yaml reports/b.json ./inputs/
+ordosw files get previous.json ./previous.json --ignore-missing
+ordosw scratch get build.tar.gz ./build --extract
+ordosw resources get tools/bin/compile ./compile
 ordosw elements list --search 42
 ```
 
-Use the input manifest to select relevant events and attachments. Inputs are
-immutable. Listing an element does not grant access to its resources.
-`workflow/assets/` holds the files published with this run's definitions
-version: read-only, they do not change under a running job. `assets/` holds
-the shared assets, read-only too, read as they are at the moment you read them.
-The rest of `workflow/` is your workflow's own storage, which later runs read.
-Listings are paginated; continue with `--cursor` when a next cursor is returned.
-Several sources download into one directory under their file names. A missing
-item fails the command unless `--ignore-missing` is given; a permission refusal
+`input` prints a JSON array: the events that started the run, then the outputs
+and actions of its finished steps. Each item has an `id`, a `name`, an `origin`,
+inline `data` and `files`, which `input get` downloads. A retry reads the same
+inputs. Listing an element does not grant access to its files.
+
+Lists are paginated: continue with `--page-token` when `nextPageToken` is
+present. Several keys download into one directory under their file names. A
+missing file fails the command unless `--ignore-missing` is given; a refused read
 always fails.
 
-Object search is by prefix. Memory and knowledge are searched by meaning and by
-words:
+`files list` searches keys and labels. Memory and knowledge are searched by
+meaning and by words:
 
 ```sh
 ordosw search "network constraints"
@@ -106,51 +104,44 @@ Read the excerpts or full entries before relying on them. Cite keys and
 revisions when reporting conclusions. ordos does not fetch sources; your
 workflow retrieves them and publishes changes explicitly.
 
-## Publish
+## Send
 
 ```sh
-ordosw objects put ./report.json run/report.json
-ordosw objects put ./reports run/reports/ --recursive
-ordosw output put ./review.json review.json
-ordosw output action approved --body-json '{"summary":"Review complete"}'
+ordosw output add findings --data-json '{"count": 3}' --file ./report.json
+ordosw output action approved --body-json '{"summary": "Review complete"}'
+ordosw files put ./report.json reports/report.json
+ordosw scratch put ./site site/ --recursive
 ```
 
-A directory put requires `-r` or `--recursive`, sends its files individually and
-never deletes remote extras.
-Only the sole job or `after` can publish output, and its definition must explicitly
-grant `access.write.objects: [output]`. The permission covers both the action and its attachments.
-Output cannot be read. Other jobs share results through an
-explicitly writable run or element scope. Verify required files before reporting
-success; permission to write is not proof that a result was produced.
+`output add` hands one item to the later steps, with its data and files, once
+this job succeeds. `--file` accepts a directory and can be repeated. Only the
+step's sole job, or its `after` job, sets the action, which chooses what runs
+next. Verify the required files before reporting success.
 
-A full download remembers the remote ETag. Put uses that version; without one,
-it creates only if the key is absent. On conflict, retrieve the current content,
-reconcile and retry. Do not merely refresh the ETag and overwrite unseen changes.
-`put --force` is for intentional replacement and still requires write access.
-Partial downloads (`--offset`, `--length`) do not establish an editing baseline.
+A download remembers the version of the file. `put` replaces that version and
+nothing newer; without a download, it only creates the file. On a conflict, get
+the file again, apply your change to that copy and retry. Do not download only
+to overwrite a change you have not read. `--force` replaces whatever is there:
+keep it for files your job generates whole. A partial download (`--offset`,
+`--length`) does not count.
+
+A recursive `put` sends each file on its own and deletes nothing. To mirror a
+directory, use `ordosw scratch sync ./site site/ --delete`: it sends the files
+whose content or mode changed, and deletes those the directory does not have.
+Check it first with `--dry-run`, and choose the prefix carefully.
 
 ```sh
-ordosw objects metadata run/report.json
-ordosw objects metadata run/report.json description="the daily report" stage=final
-ordosw objects metadata run/report.json --remove stage
+ordosw files labels reports/report.json
+ordosw files labels reports/report.json description="The daily report" stage=final
+ordosw files labels reports/report.json --remove stage
 ```
 
-Labels describe a key: `metadata` alone reads them, assignments merge, `--remove`
-drops one and `--replace` sends the whole set. They survive a replacement of
-the bytes, travel with a rename and go with a deletion, and writing one does
-not change the content ETag. A changed metadata set increments the object's
-revision. Write metadata wherever you may write that scope.
+Labels describe a file: without a change the command reads them, `--remove` drops
+one, and `--replace` drops every label it does not set. They stay when the content
+is replaced, and go when the file is deleted.
 
-`ordosw objects sync ./reports run/reports/ --recursive --dry-run` previews additions
-and updates. Sync compares size, mode and timestamps (link targets for symlinks),
-not content checksums. Add `--delete` explicitly to remove remote files absent
-locally. Without it, remote extras remain. Choose the prefix carefully. Local read or upload failures must not lead to deletions; investigate
-failures rather than retrying with force.
-
-Object keys can coexist at `report` and `report/attachments`; they cannot both be materialized
-in an ordinary local directory. Download colliding objects to separate names.
-Symlinks retain their target text, not the content of their target. Do not follow
-links to make an upload work. Archives are ordinary files, not a required form.
+`report` and `report/annex` can both be keys, but not both local paths: download
+them to separate names. Links are sent as links, never followed.
 
 Memory and knowledge entries have a key, a one-line summary and a text:
 
@@ -235,7 +226,7 @@ Variable values are not masked in logs. Never store credentials as variables.
 ## Validate a result
 
 ```sh
-ordosw objects get workflow/assets/schemas/response.yaml ./response.schema.yaml
+ordosw resources get schemas/response.yaml ./response.schema.yaml
 ordosw validate response.json --schema ./response.schema.yaml
 ```
 
@@ -243,8 +234,8 @@ The document and JSON Schema may be JSON or YAML. This command is local and need
 no ordos credentials. Exit 0 means valid; exit 1 includes diagnostics on stderr.
 If validation fails, correct the result and validate again before publishing.
 
-An archive is an ordinary object, not a browsable member directory: use
-`get --extract` to unpack one locally. For mutable
-objects, `put ./directory run/bundle.tar.gz --archive` publishes one archive;
-`put ./directory run/prefix/ -r` publishes independent files. Archive ETags apply
-to the whole bundle. Extraction never follows symbolic links to write files.
+## Archives
+
+`scratch put ./site site.tar.gz --archive` packs a directory into one file, and
+`scratch get site.tar.gz ./site --extract` unpacks it. The version of an archive
+is the one of the whole file. Extraction never writes through a link.

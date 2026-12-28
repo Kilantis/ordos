@@ -3,20 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/corpus/cli"
+	files "code.kilantis.com/ordos/internal/objects/cli"
 )
 
 // runCollection runs ordosw memory and ordosw knowledge.
@@ -26,7 +23,13 @@ func runCollection(ctx context.Context, client *host, collection corpus.Collecti
 		for _, verb := range cli.Commands(true) {
 			fmt.Fprintf(out, "ordosw %s %s %s\n", name, verb, cli.Usage(verb))
 		}
+		if collection == corpus.Knowledge {
+			return runFiles(ctx, client, files.Knowledge, "knowledge files", nil, stdin, out, errs)
+		}
 		return 0
+	}
+	if collection == corpus.Knowledge && args[0] == "files" {
+		return runFiles(ctx, client, files.Knowledge, "knowledge files", args[1:], stdin, out, errs)
 	}
 	flags := flag.NewFlagSet(name+" "+args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -57,7 +60,7 @@ func finishCommand(err error, name, usage string, flags *flag.FlagSet, out, errs
 }
 
 func (h *host) corpusCaller(name string, errs io.Writer) cli.Caller {
-	return cli.Caller{Send: h.sendCorpus, Job: true, Versions: entryVersions{directory: h.versionsDirectory()}, ErrorCode: errorCode, Notices: prefixed{errs, name + ": "}}
+	return cli.Caller{Send: h.sendCorpus, Job: true, Versions: entryVersions{h.versions()}, ErrorCode: errorCode, Notices: prefixed{errs, name + ": "}}
 }
 
 type prefixed struct {
@@ -72,12 +75,16 @@ func (p prefixed) Write(line []byte) (int, error) {
 	return p.out.Write(line)
 }
 
-func (h *host) sendCorpus(ctx context.Context, sent cli.Request) (*http.Response, error) {
-	segments := make([]string, 0, len(sent.Path))
-	for _, segment := range sent.Path {
+func escaped(path []string) string {
+	segments := make([]string, 0, len(path))
+	for _, segment := range path {
 		segments = append(segments, url.PathEscape(segment))
 	}
-	request, err := h.newRequest(ctx, sent.Method, strings.Join(segments, "/"), sent.Query, bytes.NewReader(sent.Body))
+	return strings.Join(segments, "/")
+}
+
+func (h *host) sendCorpus(ctx context.Context, sent cli.Request) (*http.Response, error) {
+	request, err := h.newRequest(ctx, sent.Method, escaped(sent.Path), sent.Query, bytes.NewReader(sent.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -89,34 +96,4 @@ func (h *host) sendCorpus(ctx context.Context, sent cli.Request) (*http.Response
 		request.Header.Set("Content-Type", "application/json")
 	}
 	return h.send(request)
-}
-
-// versionsDirectory holds what this job attempt read. Every command of the
-// attempt shares it.
-func (h *host) versionsDirectory() string {
-	digest := sha256.Sum256([]byte(h.server + "\x00" + h.execution))
-	return filepath.Join(os.TempDir(), "ordosw-"+hex.EncodeToString(digest[:16]))
-}
-
-// entryVersions keeps one file for each entry the job read or wrote.
-type entryVersions struct{ directory string }
-
-func (v entryVersions) path(collection corpus.Collection, key string) string {
-	digest := sha256.Sum256([]byte(string(collection) + "\x00" + key))
-	return filepath.Join(v.directory, hex.EncodeToString(digest[:]))
-}
-
-func (v entryVersions) Load(collection corpus.Collection, key string) (string, error) {
-	etag, err := os.ReadFile(v.path(collection, key))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	return string(etag), err
-}
-
-func (v entryVersions) Save(collection corpus.Collection, key, etag string) error {
-	if err := os.MkdirAll(v.directory, 0700); err != nil {
-		return err
-	}
-	return atomicFile(v.path(collection, key), []byte(etag), 0600)
 }

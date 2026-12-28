@@ -7,67 +7,52 @@ import type { JobAccess } from "./workflow-draft";
 afterEach(cleanup);
 
 function Editor({
-  producer = true,
   initial = {},
   inherited = {},
 }: {
-  producer?: boolean;
   initial?: JobAccess;
   inherited?: JobAccess;
 }) {
   const [access, set] = useState<JobAccess>(initial);
   return (
     <>
-      <JobAccessEditor access={access} inherited={inherited} canOutput={producer} change={set} />
+      <JobAccessEditor access={access} inherited={inherited} change={set} />
       <output aria-label="Saved access">{JSON.stringify(access)}</output>
     </>
   );
 }
 
-test("output requires explicit write access and resetting removes the grant", () => {
-  render(<Editor />);
-  const output = screen.getByLabelText(
-    "Objects write output",
-  ) as HTMLInputElement;
-  expect(output.checked).toBe(false);
-  expect(output.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("Objects write mode"), {
-    target: { value: "custom" },
-  });
-  fireEvent.click(output);
-  expect(screen.getByLabelText("Saved access").textContent).toBe(
-    '{"write":{"objects":["output"]}}',
-  );
-  fireEvent.change(screen.getByLabelText("Objects write mode"), {
-    target: { value: "default" },
-  });
-  expect(screen.getByLabelText("Saved access").textContent).toBe("{}");
-  expect(output.checked).toBe(false);
-});
+const saved = () => screen.getByLabelText("Saved access").textContent;
 
-test("nonproducers cannot select output; invalid imported grants can be removed", () => {
-  const view = render(<Editor producer={false} />);
-  fireEvent.change(screen.getByLabelText("Objects write mode"), {
-    target: { value: "custom" },
-  });
-  expect(screen.queryByLabelText("Objects write output")).toBeNull();
-  view.unmount();
-  render(
-    <Editor producer={false} initial={{ write: { objects: ["output"] } }} />,
-  );
-  expect(screen.getByText("output (not allowed)")).toBeDefined();
-  fireEvent.click(screen.getByLabelText("Objects write output"));
-  expect(screen.getByLabelText("Saved access").textContent).toBe(
-    '{"write":{"objects":[]}}',
-  );
+test("jobs read everything and write nothing until it is allowed", () => {
+  render(<Editor />);
+  const modes = screen
+    .getAllByRole<HTMLSelectElement>("combobox")
+    .filter((mode) => /^(Files|Memory|Temp|Inputs|Outputs)/.test(mode.ariaLabel!))
+    .map((mode) => `${mode.ariaLabel}: ${mode.selectedOptions[0]!.text}`);
+  expect(modes).toEqual([
+    "Files read mode: Inherited / default (allowed)",
+    "Files write mode: Inherited / default (denied)",
+    "Memory read mode: Inherited / default (allowed)",
+    "Memory write mode: Inherited / default (denied)",
+    "Temporary files read mode: Inherited / default (allowed)",
+    "Temporary files write mode: Inherited / default (denied)",
+    "Inputs read mode: Inherited / default (allowed)",
+    "Outputs write mode: Inherited / default (denied)",
+  ]);
+  const output = screen.getByLabelText("Outputs write mode");
+  fireEvent.change(output, { target: { value: "true" } });
+  expect(saved()).toBe('{"write":{"output":true}}');
+  fireEvent.change(output, { target: { value: "default" } });
+  expect(saved()).toBe("{}");
 });
 
 test("on-demand secret access is explicit and preserves resource grants", () => {
-  render(<Editor initial={{ read: { objects: [] }, write: { memory: true } }} />);
+  render(<Editor initial={{ read: { files: false }, write: { memory: true } }} />);
   fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
   fireEvent.change(screen.getByLabelText("Secret 1"), { target: { value: "gitlab-token" } });
   expect(JSON.parse(screen.getByLabelText("Saved access").textContent!)).toEqual({
-    read: { objects: [], secrets: ["gitlab-token"] },
+    read: { files: false, secrets: ["gitlab-token"] },
     write: { memory: true },
   });
   fireEvent.click(screen.getByRole("button", { name: "Remove secret 1" }));

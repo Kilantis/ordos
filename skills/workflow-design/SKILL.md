@@ -62,8 +62,7 @@ workflow when the continuation is a distinct piece of work.
 For example, the coding workflow ends once the pipeline is started; the
 pipeline webhook starts the verification for the same element. The trigger's
 `identifier` must produce that element, for example from the branch name.
-A new run does not see the files of the previous one: pass state through
-`element/` objects and element memory.
+Runs on the same element share its files and memory. Scratch stays with the run.
 
 A webhook only notifies. The job it starts reads the current state from the
 source, such as the pipeline status or the latest comments, rather than relying
@@ -104,13 +103,16 @@ result already contains that information.
 For example, cloning and storing its result stay separate:
 
 ```yaml
+access:
+  write:
+    scratch: true
 commands:
   # Read the script from this run's definitions version.
-  - objects: get workflow/assets/scripts/clone-repos/ ./scripts/clone-repos/ -r
+  - resources: get scripts/clone-repos/ ./scripts/clone-repos/ -r
   # Clone the repositories selected for this job.
   - run: ./scripts/clone-repos/clone-repos.sh --group app
   # Keep the sources for later jobs in this run.
-  - objects: put "$REPOS_DIR" run/repos.tar.gz --archive --force
+  - scratch: put "$REPOS_DIR" repos.tar.gz --archive --force
 ```
 
 Use Python when it makes an action clearer than the available commands, not
@@ -119,9 +121,8 @@ CLI, extend that CLI generically; keep workflow-specific decisions in the
 workflow. A separate tool with its own commands and tests can be written in Go
 and supplied through the job image or assets.
 
-Jobs read the assets of their run's definitions version at `workflow/assets/`,
-with `workflow` in `access.read.objects`, so a run keeps the scripts it started
-with. The job image must provide the interpreters the scripts need.
+Jobs read the assets of their run's definitions version with `ordosw resources`,
+so a run keeps the scripts it started with. The job image must provide the interpreters the scripts need.
 
 Use short YAML comments to explain what each non-obvious block does, or a
 constraint the commands cannot explain. Leave design history and lengthy
@@ -157,7 +158,7 @@ Emit an action when it selects a transition or supplies a meaningful outcome.
 Ordinary successful commands do not need an artificial `completed` action.
 
 Each loop has a `loopLimit`, and one pass too many fails the run. To leave a
-loop cleanly before that, count the passes in an `element/` or `run/` object
+loop early, count the passes in a scratch file
 and emit another action, for example to hand the work to a person.
 
 ## Retries and duplicates
@@ -245,7 +246,7 @@ and blockers that help someone resume, including before a risky or lengthy
 operation. Routine starts and repeated observations need no entry. An entry
 written only at the end is lost when the job fails or times out. Only agents read and
 write memory: they decide what is useful to retain and how to consolidate it.
-Jobs without an agent leave their results in logs, objects and the external
+Jobs without an agent leave their results in logs, outputs and the external
 systems they update; do not add scripts or commands that write these facts into
 memory. An agent can later consult this evidence and record what matters.
 What an agent writes belongs to its element: later runs on it see it, whatever
@@ -255,8 +256,9 @@ than appending a run history; preserve useful content and replace outdated claim
 no memory write. ordos-job skill explains retrieval and safe updates;
 do not duplicate its procedure in every prompt.
 
-Objects carry files: `run/` between the
-steps of a run, `element/` across the runs of an element.
+For files, hand a step's result to the later steps as an output, share a build
+between the jobs of a run in scratch, and keep what the element's later runs need
+in files.
 
 The prompt says what to read, what to record and where, with the key
 conventions; "use the memory when useful" is not enough. Do not go further and
@@ -264,8 +266,7 @@ list every command or every entry: a prompt that scripts each move makes the
 agent less effective at its task. Leave it to judge what is relevant and what
 is important. The agent skill `ordos-job`, published
 in `assets/skills/`, explains the commands. Grant writes in `access.write`, such as
-`memory: true`: they are never granted by default, nor is the `workflow` object
-scope.
+`memory: true` or `output: true`: they are never granted by default.
 
 Keep prompt texts in `prompts/` files. Put what several workflows share in
 project prompts or context rather than copying it into each job.
@@ -288,7 +289,7 @@ deploying and exporting give the same definitions:
 │   ├── steps.yaml        steps, transitions, settings inherited by a step's jobs
 │   ├── jobs/<name>.yaml  the commands and own settings of one job
 │   └── prompts/<name>.md
-└── assets/               read by jobs at workflow/assets/
+└── assets/               read by jobs with ordosw resources
     ├── scripts/
     ├── schemas/
     └── skills/
@@ -298,7 +299,8 @@ Declare each setting once, at the highest level that shares it: the context
 every agent needs in the project; the image, environment, files, access and
 context of a workflow under `workflow:`; what only a step's jobs share on that
 step. A job declares only what is its own. An inherited `env` or `files` entry
-is replaced by name, an access list is replaced whole, and contexts add up.
+is replaced by name, an access list is replaced whole, a write allowed above stays
+allowed, and contexts add up.
 
 `ordos deploy` reads YAML and JSON files outside `assets/` as definitions,
 except dot-files and files under dot-directories. Keep tool sources and tests

@@ -12,6 +12,7 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/objects"
+	objectstore "code.kilantis.com/ordos/internal/objects/store"
 )
 
 func createNamedDraft(t *testing.T, s *server, creation api.DraftCreation) api.DefinitionsDraft {
@@ -25,12 +26,15 @@ func createNamedDraft(t *testing.T, s *server, creation api.DraftCreation) api.D
 
 func putDraftAsset(t *testing.T, s *server, draft api.DefinitionsDraft, key, content string) {
 	t.Helper()
-	rawRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+objectKey(key)+"?allowMissing=true&force=true", "application/octet-stream", []byte(content), http.StatusOK)
+	address := objects.Address{Namespace: draftAssetsNamespace(draft.ID), Key: key}
+	if _, err := s.objects.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, strings.NewReader(content), int64(len(content)), objectstore.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func versionAsset(t *testing.T, s *server, version int64, key string) string {
 	t.Helper()
-	return string(rawRequest(t, s, http.MethodGet, "/api/v1/definitions/versions/"+strconv.FormatInt(version, 10)+"/assets/objects/"+objectKey(key), "", nil, http.StatusOK))
+	return string(rawRequest(t, s, http.MethodGet, "/api/v1/definitions/versions/"+strconv.FormatInt(version, 10)+"/assets/objects/"+key64(key), "", nil, http.StatusOK))
 }
 
 func currentVersion(t *testing.T, s *server) int64 {
@@ -153,7 +157,7 @@ func TestDefinitionsDrafts_StartEmpty(t *testing.T) {
 	if empty.BaseVersion != 0 || len(empty.Definitions.Workflows) != 0 || len(empty.Definitions.Triggers) != 0 {
 		t.Fatalf("empty draft = %+v %+v", empty.DefinitionsDraftSummary, empty.Definitions)
 	}
-	assets := readJSON[objects.Page](t, s, "/api/v1/definitions/drafts/"+empty.ID+"/assets/objects?sort=size")
+	assets := readJSON[objects.Page](t, s, "/api/v1/definitions/drafts/"+empty.ID+"/assets/objects?orderBy=size")
 	if len(assets.Items) != 0 {
 		t.Fatalf("empty draft assets = %+v", assets.Items)
 	}
@@ -167,10 +171,10 @@ func TestDefinitionsDrafts_UpdatePreservesAssetMode(t *testing.T) {
 	putDraftAsset(t, s, first, "build.sh", "#!/bin/sh\n")
 	draftAction(t, s, first, "publish", http.StatusOK)
 	mine, theirs := createDraft(t, s), createDraft(t, s)
-	rawRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+theirs.ID+"/assets/objects/"+objectKey("build.sh")+"?force=true&mode=493", "application/octet-stream", []byte("#!/bin/sh\n"), http.StatusOK)
+	rawRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+theirs.ID+"/assets/objects/"+key64("build.sh")+"?mode=493", "application/octet-stream", []byte("#!/bin/sh\n"), http.StatusOK, anyVersion)
 	draftAction(t, s, theirs, "publish", http.StatusOK)
 	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":rebase", api.DraftRebase{ETag: mine.ETag}, http.StatusOK)
-	assets := readJSON[objects.Page](t, s, "/api/v1/definitions/drafts/"+mine.ID+"/assets/objects?sort=size")
+	assets := readJSON[objects.Page](t, s, "/api/v1/definitions/drafts/"+mine.ID+"/assets/objects?orderBy=size")
 	if len(assets.Items) != 1 || assets.Items[0].Mode != 0o755 {
 		t.Fatalf("updated assets = %+v, want executable build.sh", assets.Items)
 	}

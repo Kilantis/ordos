@@ -31,10 +31,8 @@ workflow:
   files:
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
-    read:
-      objects: [project, element, run, input, workflow]
     write:
-      objects: [run, element, output]
+      output: true
       knowledge: ["*"]
       element: true
       entries: true
@@ -49,7 +47,7 @@ jobs:
   deliver:
     timeout: 30m
     commands:
-      - objects: get workflow/assets/ /work/kit -r
+      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: load_intent
       - run: |

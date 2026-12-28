@@ -19,10 +19,10 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 | `cmd/ordos` | Operator API client. |
 | `cmd/ordosd` | Server entrypoint and composition. |
 | `cmd/ordosw` | Container worker and its HTTP client. |
-| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,access,corpus,activity,selftest,db}` | Domain libraries and their internal implementations. |
+| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,outputs,layers,access,corpus,activity,selftest,db}` | Domain libraries and their internal implementations. |
 | `internal/execution/protocol` | Shared worker/server messages and wire validation, without local I/O. |
 | `internal/{api,definitions,settings,configuration,repository}` | API, declarations, installation readers, runtime settings and cross-domain persistence. |
-| `internal/{workflow,execution,definitions,access,configuration,objects,corpus,elements,selftest}/store/schema`, `internal/activity/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
+| `internal/{workflow,execution,definitions,access,configuration,objects,corpus,elements,selftest}/store/schema`, `internal/{activity,outputs}/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
 | `internal/pages` | The operator interface as the server serves it. Its generated `dist/` bundle is ignored by Git. |
 | `native/corpus` | The Rust search library linked by native builds. |
 | `ui/` | The operator interface: its sources, its tools and its tests. |
@@ -351,7 +351,7 @@ checks recorded filenames and content digests, and applies pending files.
 `Schema(prefix)` and require the same prefix in `New`. Their prefixes apply to
 tables, indexes and migration namespaces. The server passes `ordos_`; this is a Go
 composition choice, not a deployment configuration field. `corpus/store`,
-`activity` and `objects/store` use fixed names, and their `Schema()` takes no prefix.
+`activity`, `outputs` and `objects/store` use fixed names, and their `Schema()` takes no prefix.
 
 1. Add a new ordered file to the owning adapter's `schema/` directory.
 2. Keep previously applied files byte-for-byte unchanged, including comments.

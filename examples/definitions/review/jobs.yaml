@@ -4,13 +4,10 @@ id: review
 jobs:
   review:
     access:
-      read:
-        objects: [input, workflow]
       write:
-        objects: [run]
+        output: true
     commands:
-      - objects: get workflow/assets/skills/ .agents/skills -r
-      - input: manifest > events.json
+      - resources: get skills/ .agents/skills -r
+      - run: ordosw input > events.json
       - run: ls -R .agents/skills > skills.txt
-      - objects: put ./skills.txt run/skills.txt
-      - objects: put ./events.json run/events.json
+      - output: add review --file skills.txt --file events.json

@@ -5,7 +5,6 @@ import { Checkbox, Text } from "../parts/field";
 import "./designer.css";
 import type { WorkflowDraft } from "./workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
-import { canInheritOutput } from "./workflow-draft";
 import { usePromptOrigins, useWorkflowPrompts } from "../prompts/project";
 
 // Workflow execution limits and shared job settings.
@@ -79,7 +78,6 @@ export function WorkflowSettings({
           value={draft.defaults}
           prompts={prompts}
           origins={origins}
-          canOutput={draft.steps.every((step) => canInheritOutput(step, true))}
           change={(defaults) => change({ defaults })}
         />
       </WorkflowSection>

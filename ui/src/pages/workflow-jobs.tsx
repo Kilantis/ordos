@@ -43,17 +43,6 @@ function uses(
   return found;
 }
 
-// Whether the job may write the step's output: the after job, or the only
-// job of a step without one.
-function outputJob(draft: WorkflowDraft, name: string, at?: number): boolean {
-  const step = at === undefined ? undefined : draft.steps[at];
-  if (!step) return false;
-  return (
-    step.after?.name === name ||
-    (!step.after && step.jobs.length === 1 && step.jobs[0].name === name)
-  );
-}
-
 export function JobsPanel({
   draft,
   editable,
@@ -191,7 +180,6 @@ export function JobsPanel({
                   }
                 : {}),
             }}
-            canOutput={outputJob(draft, name, stepIndex)}
             inherited={inheritDefaults(
               defaultsSpec(draft.defaults),
               defaultsSpec(

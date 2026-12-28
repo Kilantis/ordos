@@ -10,8 +10,7 @@ import {
   Upload,
 } from "../../../design-system/src/components/icons";
 import { errorMessage } from "../api/errors";
-import { objectWrite } from "../api/objects";
-import type { ObjectLocation } from "../api/objects";
+import { importFile, type FileSet } from "../api/files";
 import type { DefinitionsDraft } from "../api/api";
 import { Note } from "../parts/note";
 import { useAllowed } from "../shell/permissions";
@@ -19,7 +18,7 @@ import { PageActions } from "../shell/actions";
 import { DefinitionsBar } from "./definitions-bar";
 import {
   DefinitionsTabs,
-  assetsLocation,
+  assetFiles,
   assetsListOperation,
   assetsTarget,
   exportUrl,
@@ -27,7 +26,7 @@ import {
 import { ArchiveImport } from "./archive-import";
 import { useDefinitionsView, versionSearch } from "./definitions-versions";
 import type { VersionParam } from "./definitions-versions";
-import { Objects } from "./files";
+import { FileBrowser } from "./files";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
 // The files published with the definitions shown, common to all their
@@ -104,13 +103,11 @@ export function DefinitionAssets({
         ) : !can(assetsListOperation(target)) ? (
           <Note>{text.noPermission}</Note>
         ) : (
-          <Objects
+          <FileBrowser
             key={JSON.stringify([target, prefix])}
-            location={{ ...assetsLocation(target), prefix }}
-            canWrite={editable}
-            canDelete={editable}
-            canLabel={false}
-            canRename={editable}
+            set={assetFiles(target)}
+            filters={{ prefix }}
+            readOnly={!editable}
             ownUpload={false}
             folderArchive={(folder) => exportUrl(target, { prefix: folder })}
             Folder={({ prefix: folder, children }) => (
@@ -129,10 +126,10 @@ export function DefinitionAssets({
         )}
         {target !== undefined && can(assetsListOperation(target)) && (
           <AssetsActions
-            location={{ ...assetsLocation(target), prefix }}
+            set={assetFiles(target)}
+            prefix={prefix}
             draft={editable && view.draft ? view.draft : undefined}
             archive={exportUrl(target, { prefix })}
-            folder={!!prefix}
           />
         )}
       </section>
@@ -143,17 +140,17 @@ export function DefinitionAssets({
 // Import files, a folder or an archive into the draft's assets, under the
 // folder shown; download the assets shown as an archive.
 function AssetsActions({
-  location,
+  set,
+  prefix = "",
   draft,
   archive,
-  folder,
 }: {
-  location: ObjectLocation;
+  set: FileSet;
+  // The folder shown, or none for every asset.
+  prefix?: string;
   // The draft whose assets can change; none for a published version.
   draft?: DefinitionsDraft;
   archive: string;
-  // A folder is shown, not every asset.
-  folder: boolean;
 }): ReactElement {
   const text = useMessages(messages);
   const files = useRef<HTMLInputElement>(null);
@@ -170,9 +167,8 @@ function AssetsActions({
     let done = 0;
     for (const file of chosen) {
       setState(text.uploading(done, chosen.length));
-      const key =
-        (location.prefix ?? "") + (file.webkitRelativePath || file.name);
-      const result = await objectWrite(location, key, file);
+      const key = prefix + (file.webkitRelativePath || file.name);
+      const result = await importFile(set, key, file);
       if (!result.ok) {
         setFailed(`${key}: ${errorMessage(result.error)}`);
         break;
@@ -180,7 +176,7 @@ function AssetsActions({
       done++;
     }
     setState(text.uploaded(done));
-    await queryClient.invalidateQueries({ queryKey: ["objects"] });
+    await queryClient.invalidateQueries({ queryKey: ["files"] });
   }
   const chosen = (event: ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])];
@@ -228,7 +224,7 @@ function AssetsActions({
           }}
         >
           <Download size={16} />{" "}
-          {folder ? text.downloadFolder : text.downloadAll}
+          {prefix ? text.downloadFolder : text.downloadAll}
         </Button>
         <input
           ref={files}

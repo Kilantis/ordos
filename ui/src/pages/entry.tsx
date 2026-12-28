@@ -18,6 +18,7 @@ import {
   type EntryLocation,
 } from "../api/entries";
 import { errorMessage } from "../api/errors";
+import { knowledgeFiles } from "../api/files";
 import { formatDateTime } from "../format";
 import { AsyncTextDiff } from "../parts/async-text-diff";
 import { EntryLink, EntryMarkdown } from "../parts/markdown";
@@ -29,6 +30,7 @@ import { useApiQuery } from "../shell/queries";
 import { indexStateLabel, stateLabel } from "./entry-card";
 import { EntryEditor } from "./entry-editor";
 import { refreshEntries, useEntryActions } from "./entries";
+import { FileBrowser } from "./files";
 import "./entries.css";
 
 const lists = { memory: "/memories", knowledge: "/knowledge" } as const;
@@ -136,7 +138,10 @@ function Detail({
         <Button
           variant="quiet"
           type="button"
-          onClick={() => void refreshEntries(cache)}
+          onClick={() => {
+            void refreshEntries(cache);
+            void cache.invalidateQueries({ queryKey: ["files"] });
+          }}
         >
           {text.refresh}
         </Button>
@@ -164,6 +169,9 @@ function Detail({
           />
         ) : (
           entry.state !== "hidden" && <Content entry={entry} />
+        )}
+        {!past && location.collection === "knowledge" && (
+          <EntryFiles entryKey={entry.key} />
         )}
         <History location={location} entryKey={entry.key} shown={revision} />
       </section>
@@ -258,6 +266,30 @@ function Content({
       ) : (
         <EntryMarkdown>{entry.content}</EntryMarkdown>
       )}
+    </section>
+  );
+}
+
+// The files that go with a knowledge entry.
+function EntryFiles({ entryKey }: { entryKey: string }): ReactElement {
+  const text = useMessages(messages);
+  const [prefix, setPrefix] = useState<string>();
+  return (
+    <section className="file-browser" aria-label={text.files}>
+      <FileBrowser
+        title={text.files}
+        set={knowledgeFiles(entryKey)}
+        filters={{ prefix }}
+        Folder={({ prefix: folder, children }) => (
+          <button
+            type="button"
+            className="file-name"
+            onClick={() => setPrefix(folder)}
+          >
+            {children}
+          </button>
+        )}
+      />
     </section>
   );
 }
@@ -437,6 +469,7 @@ const messages = defineMessages({
     index: "Search index",
     references: "References",
     content: "Content",
+    files: "Files",
     pastRevision: (revision: number) => `This is revision ${revision}.`,
     readCurrent: "Read the current version",
     compareCurrent: "Compare with the current version",
@@ -474,6 +507,7 @@ const messages = defineMessages({
     index: "Index de recherche",
     references: "Références",
     content: "Contenu",
+    files: "Fichiers",
     pastRevision: (revision) => `Ceci est la révision ${revision}.`,
     readCurrent: "Lire la version actuelle",
     compareCurrent: "Comparer avec la version actuelle",

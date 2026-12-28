@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"code.kilantis.com/ordos/internal/objects/cli"
 )
 
 func TestHost_UploadStallClosesStreamingProducer(t *testing.T) {
@@ -54,8 +56,7 @@ func TestHost_UploadStallClosesStreamingProducer(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	client, _, _ := resourceAddress(host, "output", "object")
-	err := host.finish(client.request(ctx, http.MethodPut, "/content", nil, input, -1, "", true))
+	err := host.finish(host.sendFiles(ctx, cli.Request{Method: http.MethodPut, Path: []string{"files", "key"}, Body: input, Size: -1}))
 	var timeout net.Error
 	if !errors.As(err, &timeout) || !timeout.Timeout() || ctx.Err() != nil {
 		t.Fatalf("upload stall: %v (context %v)", err, ctx.Err())

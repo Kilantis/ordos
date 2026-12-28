@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/objects/store"
@@ -33,15 +34,15 @@ func collect(t *testing.T, s *store.Store) int {
 }
 
 func TestCollectionPinsOpenReadersAndSnapshots(t *testing.T) {
-	s, _, _ := setupFiles(t)
-	address := objects.Address{Namespace: "project", Key: "file"}
-	object := put(t, s, address.Namespace, address.Key, "pinned", objects.Condition{})
+	s, database, _ := setupFiles(t)
+	address := objects.Address{Namespace: "files", Key: "file"}
+	object := put(t, s, address.Namespace, address.Key, "pinned")
 	body, _, err := s.Open(t.Context(), address, object.ETag, objects.Range{Length: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer body.Close()
-	if err := s.Snapshot(t.Context(), "project", "input/copy"); err != nil {
+	if err := snapshot(t, database, s, "files", "input/copy"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete(t.Context(), address, objects.Condition{ETag: object.ETag}); err != nil {
@@ -50,7 +51,7 @@ func TestCollectionPinsOpenReadersAndSnapshots(t *testing.T) {
 	if n := collect(t, s); n != 0 {
 		t.Fatalf("collected referenced blob: %d", n)
 	}
-	if err := s.RemoveNamespace(t.Context(), "input/copy"); err != nil {
+	if err := removeNamespace(t, database, s, "input/copy"); err != nil {
 		t.Fatal(err)
 	}
 	if n := collect(t, s); n != 0 {
@@ -128,7 +129,7 @@ func TestCollectionResumesCrashClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A new Store has no process-local upload or read ownership information.
-	s = store.New(database, files)
+	s = store.New(database, files, activity.New(database))
 	if n := collect(t, s); n != 1 {
 		t.Fatalf("abandoned claim not reclaimed: %d", n)
 	}
@@ -152,7 +153,7 @@ func TestCollectionContinuesAfterUndeletableBlob(t *testing.T) {
 	}
 	defer backend.Close()
 	files := backend.Files()
-	s := store.New(database, files)
+	s := store.New(database, files, activity.New(database))
 	bad, good := "resources/blob/a", "resources/blob/b"
 	for _, key := range []string{bad, good} {
 		if err := files.Write(t.Context(), key, strings.NewReader("x"), 1); err != nil {

@@ -36,7 +36,7 @@ jobs:
   compile:
     image: golang
     commands:
-      - objects: get assets/tools/ tools -r
+      - resources: get tools/ tools -r
       - run: make > build.log
 `,
 	"project/triggers/source.yaml": `type: trigger
@@ -101,7 +101,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 	if string(content) != importedFolder["project/assets/tools/check.sh"] {
 		t.Fatalf("draft asset content = %q", content)
 	}
-	definitionRequest(t, s, http.MethodGet, "/api/v1/assets/objects/"+key64("tools/check.sh"), nil, http.StatusNotFound)
+	definitionRequest(t, s, http.MethodGet, "/api/v1/files/"+key64("tools/check.sh"), nil, http.StatusNotFound)
 	var saved api.DefinitionsDraft
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID, nil, http.StatusOK), &saved); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 	}
 }
 
-// draftEditor may edit drafts but not the shared assets.
+// draftEditor may edit drafts but not the global files.
 type draftEditor struct{ testOperatorAuthenticator }
 
 func (e draftEditor) Identify(ctx context.Context, token, origin string) (access.Caller, error) {
@@ -146,7 +146,7 @@ func TestDefinitionsImport_AssetsGoToTheDraft(t *testing.T) {
 	if !slices.Equal(imported.Assets, []string{"tools/check.sh"}) {
 		t.Fatalf("summary = %+v", imported)
 	}
-	definitionRequest(t, s, http.MethodGet, "/api/v1/assets/objects/"+key64("tools/check.sh"), nil, http.StatusNotFound)
+	definitionRequest(t, s, http.MethodGet, "/api/v1/files/"+key64("tools/check.sh"), nil, http.StatusNotFound)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+key64("tools/check.sh"), nil, http.StatusOK)
 }
 

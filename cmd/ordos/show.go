@@ -151,9 +151,6 @@ func showResult(result *api.Result) string {
 	if result.Output != "" {
 		details = append(details, "output "+result.Output)
 	}
-	if result.HasOutput {
-		details = append(details, "stored output available")
-	}
 	if result.Detail != "" {
 		details = append(details, result.Detail)
 	}
@@ -216,16 +213,9 @@ func writeRunJobs(out io.Writer, page api.JobList, run string) error {
 	return writeNext(out, run, page.Next)
 }
 
-// showEvent displays the event name and inline content or artifact key.
+// showEvent displays the event's name and its inline content.
 func showEvent(event api.Event) string {
-	text := event.Name
-	switch {
-	case event.Content != "":
-		text += " " + event.Content
-	case event.Path != "":
-		text += " input " + event.Path
-	}
-	return text
+	return strings.TrimSpace(event.Name + " " + event.Content)
 }
 
 // showTransition displays a source workflow, step, action and element.

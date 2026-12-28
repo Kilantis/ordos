@@ -27,7 +27,15 @@ const (
 	KnowledgeUpdate Permission = "knowledge.update"
 	KnowledgeDelete Permission = "knowledge.delete"
 
-	// Contexts are the changes elements made to the global memory.
+	// Files are the global files; element layers are contexts. Get covers a
+	// file's labels, Update writing and labelling. Renaming requires Update and
+	// Delete.
+	FilesList   Permission = "files.list"
+	FilesGet    Permission = "files.get"
+	FilesUpdate Permission = "files.update"
+	FilesDelete Permission = "files.delete"
+
+	// Contexts are the changes elements made to the global memory and files.
 	ContextsList   Permission = "contexts.list"
 	ContextsGet    Permission = "contexts.get"
 	ContextsUpdate Permission = "contexts.update"
@@ -83,8 +91,8 @@ const (
 	ElementsList       Permission = "elements.list"
 
 	// RunsGet gates reading a known run: its record, events, captured
-	// workflow, incoming trigger events with their attachments, and its job
-	// executions with their instructions and usage.
+	// workflow, inputs and outputs with their files, and its job executions
+	// with their instructions and usage.
 	RunsGet Permission = "runs.get"
 
 	// RunsJobsLogsGet gates a job's command output, which can disclose
@@ -140,40 +148,13 @@ const (
 	DefinitionsDraftsDelete  Permission = "definitions.drafts.delete"
 	DefinitionsDraftsPublish Permission = "definitions.drafts.publish"
 
-	// Reading an object covers its metadata and retained revisions; updating
-	// it covers its metadata. Renaming requires update and delete in the
-	// same scope.
-	ObjectsSearch Permission = "objects.search"
-	ObjectsGet    Permission = "objects.get"
-
-	ProjectObjectsList   Permission = "project.objects.list"
-	ProjectObjectsGet    Permission = "project.objects.get"
-	ProjectObjectsUpdate Permission = "project.objects.update"
-	ProjectObjectsDelete Permission = "project.objects.delete"
-
-	ElementsObjectsList    Permission = "elements.objects.list"
-	ElementsObjectsGet     Permission = "elements.objects.get"
-	ElementsObjectsUpdate  Permission = "elements.objects.update"
-	ElementsObjectsDelete  Permission = "elements.objects.delete"
-	WorkflowsObjectsList   Permission = "workflows.objects.list"
-	WorkflowsObjectsGet    Permission = "workflows.objects.get"
-	WorkflowsObjectsUpdate Permission = "workflows.objects.update"
-	WorkflowsObjectsDelete Permission = "workflows.objects.delete"
-
-	RunsObjectsList   Permission = "runs.objects.list"
-	RunsObjectsGet    Permission = "runs.objects.get"
-	RunsObjectsUpdate Permission = "runs.objects.update"
-	RunsObjectsDelete Permission = "runs.objects.delete"
-
-	// Activity records reads and writes across objects, knowledge entries and
-	// memories. RunsActivityGet gates listing a run's activity and reading the
+	// Activity records the calls a run's jobs made. RunsActivityGet gates listing a run's activity and reading the
 	// revisions it observed; deleting activity releases versions retained only
 	// by that run.
 	RunsActivityGet    Permission = "runs.activity.get"
 	RunsActivityDelete Permission = "runs.activity.delete"
 
-	// ElementsGet gates reading one element's record, statuses and figures,
-	// the parent resource for its objects sub-resources.
+	// ElementsGet gates reading one element's record, statuses and figures.
 	// Distinct from ElementsList, which finds elements across runs.
 	ElementsGet Permission = "elements.get"
 
@@ -199,15 +180,6 @@ const (
 
 	// TriggersCallsGet permits reading one received trigger call's full details.
 	TriggersCallsGet Permission = "triggers.calls.get"
-
-	// AssetsObjects{List,Get,Update,Delete} gate the asset-scope object
-	// routes nested under /assets/objects, ordos files every job can
-	// read. They are the same grants as the other object scopes, on the
-	// same route shape.
-	AssetsObjectsList   Permission = "assets.objects.list"
-	AssetsObjectsGet    Permission = "assets.objects.get"
-	AssetsObjectsUpdate Permission = "assets.objects.update"
-	AssetsObjectsDelete Permission = "assets.objects.delete"
 
 	// IAMUsersList gates listing user accounts.
 	IAMUsersList Permission = "iam.users.list"
@@ -304,6 +276,7 @@ const (
 var permissions = []Permission{
 	MemoriesList, MemoriesGet, MemoriesUpdate, MemoriesDelete,
 	KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete,
+	FilesList, FilesGet, FilesUpdate, FilesDelete,
 	ContextsList, ContextsGet, ContextsUpdate, ContextsDelete,
 	IndexGet, IndexRebuild,
 	AuditsSecretsGet,
@@ -330,15 +303,9 @@ var permissions = []Permission{
 	DefinitionsDraftsList, DefinitionsDraftsGet,
 	DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete,
 	DefinitionsDraftsPublish,
-	ObjectsSearch, ObjectsGet,
-	ProjectObjectsList, ProjectObjectsGet, ProjectObjectsUpdate, ProjectObjectsDelete,
-	ElementsObjectsList, ElementsObjectsGet, ElementsObjectsUpdate, ElementsObjectsDelete,
-	WorkflowsObjectsList, WorkflowsObjectsGet, WorkflowsObjectsUpdate, WorkflowsObjectsDelete,
-	RunsObjectsList, RunsObjectsGet, RunsObjectsUpdate, RunsObjectsDelete,
 	RunsActivityGet, RunsActivityDelete,
 	TriggersCallsList,
 	TriggersCallsGet,
-	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsDelete,
 	IAMUsersList, IAMUsersGet, IAMUsersCreate, IAMUsersUpdate, IAMUsersResetPassword, IAMUsersDelete,
 	IAMUsersSessionsList, IAMUsersSessionsRevoke,
 	IAMServiceAccountsList, IAMServiceAccountsGet, IAMServiceAccountsCreate, IAMServiceAccountsUpdate, IAMServiceAccountsDelete,

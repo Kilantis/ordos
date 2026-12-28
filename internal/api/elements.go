@@ -206,7 +206,7 @@ func (s *Server) mountElements(group huma.API) {
 	}
 	path := "/elements/{type}/{id}"
 	mount(group, access.ElementsGet, huma.Operation{OperationID: "read-element", Summary: "Read an element",
-		Description: "Its record, figures, active runs and declared counters. It is also the parent resource for its objects, knowledge and memories.",
+		Description: "Its record, figures, active runs and declared counters. The memory and files its runs changed are under /contexts/{type}/{id}.",
 		Method:      http.MethodGet, Path: path, Errors: refusals}, s.readElement)
 	mount(group, access.ElementsUpdate, huma.Operation{OperationID: "update-element", Summary: "Set an element's title or link",
 		Description: "An omitted field is left as it is; empty text clears it. Links accept http and https addresses only.",
@@ -487,7 +487,7 @@ func (s *Server) setJobElementStatus(ctx context.Context, in *jobElementStatusIn
 	return &emptyResponse{}, nil
 }
 
-func (s *Server) listJobEntries(ctx context.Context, _ *jobRunInput) (*entryListOutput, error) {
+func (s *Server) listJobEntries(ctx context.Context, _ *JobRunInput) (*entryListOutput, error) {
 	element, err := s.jobElement(ctx, "access.read.entries", readsEntries)
 	if err != nil {
 		return nil, err
@@ -520,4 +520,20 @@ func (s *Server) deleteJobEntry(ctx context.Context, in *jobEntryKeyInput) (*emp
 		return nil, s.elementsError(ctx, "delete entry", err)
 	}
 	return &emptyResponse{}, nil
+}
+
+func (s *Server) mountJobElements(group huma.API) {
+	huma.Register(group, huma.Operation{
+		OperationID: "job-list-elements", Summary: "List elements",
+		Method: http.MethodGet, Path: "/{jobRun}/elements", Errors: refusals,
+	}, func(ctx context.Context, in *elementsQuery) (*elementsOutput, error) {
+		job, ok := JobOf(ctx)
+		if !ok {
+			return nil, Refuse(Forbidden, "a job is required")
+		}
+		if _, err := s.opts.Jobs.Context(ctx, job.Execution); err != nil {
+			return nil, translateError(ctx, s.opts.Log, "list elements", err)
+		}
+		return s.queryElements(ctx, in)
+	})
 }

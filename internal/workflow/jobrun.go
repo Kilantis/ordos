@@ -66,8 +66,6 @@ type Result struct {
 	Action string
 	// OutputContent is a bounded inline payload, like Event.Content.
 	OutputContent string
-	// OutputKey references an immutable input collection, or is empty.
-	OutputKey string
 	// Element overrides the next run's element. Nil preserves the current one.
 	Element *Element
 	Failure Failure

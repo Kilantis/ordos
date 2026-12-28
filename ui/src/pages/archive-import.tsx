@@ -172,7 +172,7 @@ export function ArchiveImport({
         if (current.ok && current.value)
           rememberDraft(cache, current.value);
         else await cache.invalidateQueries({ queryKey: ["draft", id] });
-        void cache.invalidateQueries({ queryKey: ["objects"] });
+        void cache.invalidateQueries({ queryKey: ["files"] });
         onImported?.();
       }
       setOutcome(result);

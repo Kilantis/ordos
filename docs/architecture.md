@@ -33,7 +33,12 @@ and work that has become eligible without another notification.
 | `workflow/store` | Workflow definitions, snapshots, admission, scheduling state and history in SQL. |
 | `worker` | Local commands, resource transfers, masking and record delivery. |
 | `execution` | Server-side progress and log archival contracts. |
-| `objects` | Scope permissions, object catalog, conditional publication and immutable input snapshots. |
+| `objects` | What a job's access grants, and files: keys, versions, labels and listing. |
+| `objects/store` | The file catalog, element layers, conditional writes and the cleanup of unused content. |
+| `objects/cli` | The file commands `ordos` and `ordosw` share. |
+| `outputs` | The items jobs hand over to the later steps. |
+| `layers` | The elements that changed memory or files. |
+| `activity` | The calls the jobs of a run made, with their outcome and the versions they cite. |
 | `corpus` | Memory and knowledge: their entries, limits and validation, and the engine that embeds them. |
 | `corpus/store` | Entries, element layers, revisions and the views jobs and people read. |
 | `corpus/index` | Full-text index, passages, embeddings and search ranking, beside the entries. |
@@ -78,10 +83,10 @@ HTTP. The container worker uses `execution/protocol` and resource clients withou
 importing the HTTP server package. `definitions` depends on the workflow model,
 while the generic workflow engine does not depend on product definitions.
 
-Within `api`, objects have separate route sets for operators and for jobs over
-shared object operations. Memory and knowledge are two collections of one store.
-Operators address the global entries and each element's layer apart; a job
-reads the global entries with its element's layer on top.
+Memory and knowledge are two collections of one store, and files have their own.
+Within `api`, people and jobs have separate routes over the same operations.
+People address the global entries and files and each element's layer apart; a job
+reads the global ones with its element's layer on top.
 
 The design system, from its own repository, contains presentation components
 and styles shared with ordos-board. Application models, API clients and backend
@@ -109,12 +114,11 @@ cycle stays valid. `ordos-selftest` is the reserved workflow behind
 [installation checks](operations.md#check-the-installation); its run is removed
 after the check, leaving only its report.
 
-Shared assets are objects addressed by key. Operators publish them; jobs read
-the current collection, so replacements, renames and deletions affect subsequent
-reads even in active runs. Files that must remain fixed belong to a definitions
-version. Publication preserves the draft's assets with that version, and jobs
-read their run's version at `workflow/assets/`. Copies retain catalogue rows,
-not duplicate bytes: blobs remain while any reference needs them.
+A job reads files as they are when it reads them, so a change reaches running
+jobs. Files that must remain fixed belong to a definitions version. Publication
+keeps the draft's assets with that version, and jobs read those of their run's
+version. Copies add catalog rows, not duplicate bytes: contents remain while any
+reference needs them.
 
 The server stores a webhook body before making its run available. It then saves
 the run, event and delivery identity in one SQL transaction. If the sender retries
@@ -125,11 +129,11 @@ Hooks computes the delivery key; the server adapter passes it to workflow's
 admission operation. Workflow stores the key-to-run association with the run
 and event. Hooks stores its diagnostic hook call separately.
 
-Every step and retry receives the same run inputs. Results are inputs only for
-a destination run created by a cross-workflow transition. Input reading is
-a default objects permission that a definition can revoke. Commands retrieve
-the manifest and selected attachments through dedicated input endpoints.
-See [run input](objects.md#run-input).
+A job's inputs are the events that started its run, then what the run's finished
+steps produced. They follow from the run's state, so every retry reads the same
+ones. A run created by a cross-workflow transition also receives what the source
+step produced. Reading inputs is granted by default, and a definition can revoke
+it. See [Inputs](files.md#inputs).
 
 ## Runtime and recovery
 
@@ -194,7 +198,7 @@ Most domain stores accept a prefix for tables, indexes and migration namespaces.
 The same prefix must be supplied to a store and its schema. The server uses
 `ordos_`.
 A different prefix selects separate state; it does not rename existing tables.
-`corpus/store`, `activity`, `objects/store` and `repository/hooks` use fixed SQL
+`corpus/store`, `activity`, `outputs`, `objects/store` and `repository/hooks` use fixed SQL
 names and accept no prefix.
 SQLite is the implemented backend; there is no PostgreSQL adapter.
 
@@ -207,7 +211,7 @@ server closes each log after its container ends. While the run is active, its
 logs share a configurable byte budget in SQL; older records are removed first.
 Archiving waits for the run to end and all its logs to close. Concurrent
 archive readers use the same snapshot, and live rows are removed only after
-successful publication. See [execution logs](objects.md#execution-logs).
+successful publication. See [Execution logs](logs.md).
 
 Migrations are checked against their recorded digests. Editing an applied file
 causes startup to refuse the mismatch. [Development](development.md#database-changes)

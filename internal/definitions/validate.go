@@ -36,8 +36,8 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 		available.Variables = append(slices.Clip(available.Variables), slices.Collect(maps.Keys(spec.Defaults.VersionVariables))...)
 	}
 	checkJobSettings(refusal, "workflow", spec.Defaults, available)
-	if err := spec.Defaults.Access.Validate(true); err != nil {
-		refusal.refuse("access", "valid resource scopes", err.Error())
+	if err := spec.Defaults.Access.Validate(); err != nil {
+		refusal.refuse("access", "valid grants", err.Error())
 	}
 	checkPrompts(refusal, "prompts", spec.Prompts)
 	prompts := WorkflowPrompts(available.Prompts, spec.Prompts)
@@ -50,8 +50,8 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 		field := "steps." + shorten(step.Name)
 		checkJobSettings(refusal, field, step.Defaults, available)
 		checkPromptUse(refusal, field, step.Defaults, prompts)
-		if err := step.Defaults.Access.Validate(true); err != nil {
-			refusal.refuse(field+".access", "valid resource scopes", err.Error())
+		if err := step.Defaults.Access.Validate(); err != nil {
+			refusal.refuse(field+".access", "valid grants", err.Error())
 		}
 		jobs := slices.Clone(step.Jobs)
 		if step.Prepare != nil {
@@ -69,8 +69,8 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 				where = field + ".after"
 			}
 			checkJobConfig(refusal, where, job.Spec, available)
-			if err := job.Spec.Access.Validate(job.SetsOutput); err != nil {
-				refusal.refuse(where+".access", "valid resource scopes", err.Error())
+			if err := job.Spec.Access.Validate(); err != nil {
+				refusal.refuse(where+".access", "valid grants", err.Error())
 			}
 			checkJobCeiling(refusal, where+".timeout", job.Timeout, limits)
 			checkJobCompute(refusal, where+".compute", job.Spec.Compute, policy)
@@ -84,8 +84,8 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 		job := ResolvePrompts(spec.Jobs[name].Spec, prompts)
 		checkJobCommands(refusal, where, job)
 		checkJobSettings(refusal, where, job, available)
-		if err := job.Access.Validate(true); err != nil {
-			refusal.refuse(where+".access", "valid resource scopes", err.Error())
+		if err := job.Access.Validate(); err != nil {
+			refusal.refuse(where+".access", "valid grants", err.Error())
 		}
 	}
 	return refusal.err()

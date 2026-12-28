@@ -22,6 +22,7 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/corpus/cli"
+	files "code.kilantis.com/ordos/internal/objects/cli"
 )
 
 // Server address and bearer credential environment variables.
@@ -237,17 +238,22 @@ var commands = []command{
 	{name: "knowledge include", summary: "Show an excluded knowledge entry to jobs again.", usage: "ordos knowledge include <key> (--etag <etag> | --force)", call: corpusCommand(corpus.Knowledge, "include")},
 	{name: "knowledge revisions", summary: "List the changes of a knowledge entry.", usage: "ordos knowledge revisions <key> [--page-size <n>] [--page-token <token>]", call: corpusCommand(corpus.Knowledge, "revisions")},
 	{name: "knowledge reindex", summary: "Index a knowledge entry for search again.", usage: "ordos knowledge reindex <key>", call: corpusCommand(corpus.Knowledge, "reindex")},
-	{name: "contexts list", summary: "List the elements whose runs changed memory.", usage: "ordos contexts list [--element-type <type>] [--element-state open|closed] [--updated-after <time>] [--updated-before <time>] [--order-by key|updated] [--page-size <n>] [--page-token <token>]", call: corpusCall(cli.Caller.ListContexts)},
+	{name: "knowledge files list", summary: "List the files of a knowledge entry.", usage: "ordos knowledge files list <entry> [<prefix>] [--recursive] [--text <text>] [--order-by key|updated|size] [--page-size <n>] [--page-token <token>]", call: filesCommand(files.Knowledge, "list")},
+	{name: "knowledge files get", summary: "Download files of a knowledge entry.", usage: "ordos knowledge files get <entry> <key>... <destination|-> [--recursive | --extract] [--ignore-missing]", call: filesCommand(files.Knowledge, "get")},
+	{name: "knowledge files put", summary: "Add a file to a knowledge entry, or replace the version --etag names.", usage: "ordos knowledge files put <entry> <source|-> <key> [--recursive | --archive] [--etag <etag> | --force]", call: filesCommand(files.Knowledge, "put")},
+	{name: "knowledge files sync", summary: "Send the changed files of a directory to a knowledge entry.", usage: "ordos knowledge files sync <entry> <directory> [<prefix>] [--delete] [--force] [--dry-run]", call: filesCommand(files.Knowledge, "sync")},
+	{name: "knowledge files delete", summary: "Delete a file of a knowledge entry.", usage: "ordos knowledge files delete <entry> <key> [--etag <etag>]", call: filesCommand(files.Knowledge, "delete")},
+	{name: "files list", summary: "List global files, or those an element changed.", usage: "ordos files list [<prefix>] [--element <type/id>] [--recursive] [--text <text>] [--label <name=value>]... [--label-prefix <name=value>]... [--updated-after <time>] [--updated-before <time>] [--order-by key|updated|size] [--page-size <n>] [--page-token <token>]", call: filesCommand(files.Files, "list")},
+	{name: "files get", summary: "Download files.", usage: "ordos files get <key>... <destination|-> [--element <type/id>] [--recursive | --extract] [--ignore-missing]", call: filesCommand(files.Files, "get")},
+	{name: "files put", summary: "Create a file, or replace the version --etag names.", usage: "ordos files put <source|-> <key> [--element <type/id>] [--recursive | --archive] [--etag <etag> | --force]", call: filesCommand(files.Files, "put")},
+	{name: "files sync", summary: "Send the changed files of a directory.", usage: "ordos files sync <directory> [<prefix>] [--element <type/id>] [--delete] [--force] [--dry-run]", call: filesCommand(files.Files, "sync")},
+	{name: "files labels", summary: "Read or change a file's labels.", usage: "ordos files labels <key> [<name=value>...] [--element <type/id>] [--remove <name>]... [--replace]", call: filesCommand(files.Files, "labels")},
+	{name: "files rename", summary: "Move a global file to a free key.", usage: "ordos files rename <key> <new-key> [--etag <etag>]", call: filesCommand(files.Files, "rename")},
+	{name: "files delete", summary: "Delete a file.", usage: "ordos files delete <key> [--element <type/id>] [--etag <etag>]", call: filesCommand(files.Files, "delete")},
+	{name: "contexts list", summary: "List the elements whose runs changed memory or files.", usage: "ordos contexts list [--element-type <type>] [--element-state open|closed] [--updated-after <time>] [--updated-before <time>] [--order-by key|updated] [--page-size <n>] [--page-token <token>]", call: corpusCall(cli.Caller.ListContexts)},
 	{name: "contexts search", summary: "Search what the elements changed in memory.", usage: "ordos contexts search <query> [--element-type <type>] [--element-state open|closed] [--mode hybrid|vector|text] [--prefix <prefix>] [--updated-after <time>] [--updated-before <time>] [--language <code>]... [--limit <n>]", call: corpusCall(cli.Caller.SearchContexts)},
 	{name: "index status", summary: "Read the state of the search index.", usage: "ordos index status [--request <request>]", call: corpusCall(cli.Caller.IndexStatus)},
 	{name: "index rebuild", summary: "Index every memory and knowledge entry again.", usage: "ordos index rebuild", call: corpusCall(cli.Caller.RebuildIndex)},
-	{name: "assets put", summary: "Publish a file as a shared asset.", usage: "ordos assets put <file|-> [--key <key>]", call: assetCommands{}.put},
-	{name: "assets sync", summary: "Publish a directory tree of shared assets.", usage: "ordos assets sync <directory> [--prefix <prefix>] [--replace]", call: assetCommands{}.sync},
-	{name: "assets read", summary: "Read a shared asset's metadata.", usage: "ordos assets read <key>", call: assetCommands{}.read},
-	{name: "assets list", summary: "List shared assets.", usage: "ordos assets list [--prefix <prefix>] [--sort key|size] [--order asc|desc] [--limit <n>] [--cursor <cursor>]", call: assetCommands{}.list},
-	{name: "assets rename", summary: "Move a shared asset to a free key.", usage: "ordos assets rename <key> <new-key>", call: assetCommands{}.rename},
-	{name: "assets delete", summary: "Delete a shared asset.", usage: "ordos assets delete <key>", call: assetCommands{}.delete},
-	{name: "assets download", summary: "Download a shared asset.", usage: "ordos assets download <key> [--output <file|->]", call: assetCommands{}.download},
 
 	{name: "run start", summary: "Start a workflow run for an element, with an optional event.", usage: "ordos run start <workflow> --element <type> --id <id> [--event <name>] [--body <file>]", call: startRun},
 	{name: "run list", summary: "List runs, optionally filtered by workflow, element or state.", usage: "ordos run list [--workflow <id>] [--element <type> --id <id>] [--state <state>] [--limit <n>] [--cursor <cursor>]", call: listRuns},
@@ -281,7 +287,6 @@ var commands = []command{
 }
 
 // find returns the longest matching command prefix and remaining arguments.
-// Match asset subcommands before the shorter workflow commands.
 func find(args []string) (*command, []string) {
 	for _, want := range []int{3, 2, 1} {
 		if len(args) < want {

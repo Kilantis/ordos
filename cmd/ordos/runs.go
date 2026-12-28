@@ -40,7 +40,7 @@ func startRun(ctx context.Context, c *client, out io.Writer, p *parser) error {
 				return fmt.Errorf("reading event body: %w", err)
 			}
 			if len(content) > 64<<10 {
-				return fmt.Errorf("event body exceeds the 64 KiB inline limit; upload larger content as an object and pass its key")
+				return fmt.Errorf("event body exceeds the 64 KiB inline limit; send larger content with ordos files put and name its key")
 			}
 			inputEvent.Content = string(content)
 		}

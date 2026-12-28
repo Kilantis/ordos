@@ -48,11 +48,9 @@ const job = (commands, more = {}) => ({
   ...more,
 });
 
-// Assets are ordinary objects under ordinary path keys, so the seed publishes
-// one file per key rather than packing an archive.
-async function publishAsset(key, text) {
+async function writeFile(key, text) {
   const encoded = Buffer.from(key, "utf8").toString("base64url");
-  const url = `${address}/api/v1/assets/objects/${encoded}?allowMissing=true&force=true`;
+  const url = `${address}/api/v1/files/${encoded}`;
   const answer = await fetch(url, {
     method: "PUT",
     headers: {
@@ -60,12 +58,14 @@ async function publishAsset(key, text) {
       Cookie: cookie,
       "X-CSRF-Token": csrf,
       "Content-Type": "application/octet-stream",
+      "If-None-Match": "*",
     },
     body: text,
   });
-  if (!answer.ok)
+  // A server seeded before already has the file.
+  if (!answer.ok && answer.status !== 412)
     throw new Error(
-      `PUT /assets/objects/${key}: ${answer.status} ${await answer.text()}`,
+      `PUT /files/${key}: ${answer.status} ${await answer.text()}`,
     );
 }
 
@@ -84,7 +84,7 @@ const workflows = {
     ],
     jobs: {
       read: job([
-        "ordosw objects get assets/house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
+        "ordosw files get house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
         {
           agent: "cat",
           input: "stdin",
@@ -97,9 +97,10 @@ const workflows = {
           prompt: "# What to write\n\nOne paragraph, no more.\n",
         },
         '"$HOME"/.bin/ordosw output action analyse',
-      ], { access: { write: { objects: ["output"] } } }),
+      ], { access: { write: { output: true } } }),
       style: job([
         'echo "no style to speak of"',
+        "ordosw output add findings --data-json '{\"style\": \"ok\"}'",
         '"$HOME"/.bin/ordosw tokens --model claude-opus-5 --input 24000 --output 3100 --cached-input 18000 --count cache-write=2400',
       ]),
       tests: job(
@@ -209,11 +210,11 @@ await request("POST", "/auth/login", { id: operator, password }).then(
   },
 );
 
-await publishAsset(
+await writeFile(
   "house-rules/REVIEW.md",
   "# House rules\n\nRead the change before saying anything about it.\n",
 );
-await publishAsset(
+await writeFile(
   "house-rules/CHECKLIST.md",
   "- tests\n- style\n- documentation\n",
 );

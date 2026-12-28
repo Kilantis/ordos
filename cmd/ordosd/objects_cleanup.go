@@ -23,16 +23,16 @@ func (s *server) runObjectCleanup(ctx context.Context) <-chan struct{} {
 	return done
 }
 
-// objectCleanupOnce runs one maintenance sweep over unused objects, unused
+// objectCleanupOnce runs one maintenance sweep over unused files, unused
 // memory and knowledge revisions and cache eviction. A nil store (as in a test
 // server) skips its sweep.
 func (s *server) objectCleanupOnce(ctx context.Context) {
 	if s.objects != nil {
 		removed, err := s.objects.CollectUnused(ctx, 100)
 		if err != nil && ctx.Err() == nil {
-			s.log.Warn("cleaning unused objects failed", "reason", err)
+			s.log.Warn("cleaning unused files failed", "reason", err)
 		} else if removed > 0 {
-			s.log.Info("removed unused objects", "count", removed)
+			s.log.Info("removed unused files", "count", removed)
 		}
 	}
 	if s.corpus != nil {

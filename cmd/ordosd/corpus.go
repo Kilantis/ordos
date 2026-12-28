@@ -21,31 +21,19 @@ func (p *corpusPort) Entries(caller access.Caller) *corpusstore.Store {
 
 func (p *corpusPort) JobEntries(ctx context.Context, job access.Job) (*corpusstore.Store, corpus.JobContext, error) {
 	s := p.server
-	attempt, err := s.workflows.GetJobRun(ctx, job.Execution)
+	attempt, err := s.runningJob(ctx, job)
 	if err != nil {
 		return nil, corpus.JobContext{}, err
-	}
-	if attempt.Status.State.IsTerminal() {
-		return nil, corpus.JobContext{}, errJobEnded
 	}
 	captured, err := (&jobsPort{server: s}).jobContext(ctx, attempt)
 	if err != nil {
 		return nil, corpus.JobContext{}, err
 	}
-	caller := activity.Caller{RunID: captured.RunID, JobRunID: attempt.ID, API: activity.Context}
-	return s.corpus.For(attempt.ID, caller, s.jobLifetimeGuard(attempt.ID)), captured, nil
+	return s.corpus.For(attempt.ID, s.contextCaller(attempt), s.jobLifetimeGuard(attempt.ID)), captured, nil
 }
 
 func (p *corpusPort) MaxEntryBytes(collection corpus.Collection) int {
 	return p.server.corpusLimits().EntryBytes[collection]
-}
-
-func (p *corpusPort) Activity(ctx context.Context, filter activity.Filter) (activity.Page, error) {
-	return p.server.activity.List(ctx, filter)
-}
-
-func (p *corpusPort) ForgetActivity(ctx context.Context, runID string) error {
-	return p.server.activity.Forget(ctx, runID)
 }
 
 var errJobEnded = api.Refuse(api.Forbidden, "the job has ended")

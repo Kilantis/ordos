@@ -130,7 +130,9 @@ func (j Job) CommandCount() int { return len(j.Commands) }
 type Command struct {
 	Run       *string `json:"run,omitempty"`
 	Agent     *string `json:"agent,omitempty"`
-	Objects   *string `json:"objects,omitempty"`
+	Files     *string `json:"files,omitempty"`
+	Scratch   *string `json:"scratch,omitempty"`
+	Resources *string `json:"resources,omitempty"`
 	Output    *string `json:"output,omitempty"`
 	Knowledge *string `json:"knowledge,omitempty"`
 	Memory    *string `json:"memory,omitempty"`
@@ -147,7 +149,8 @@ func (c Command) shell() (string, error) {
 		name  string
 		value *string
 	}{
-		{"run", c.Run}, {"agent", c.Agent}, {"objects", c.Objects},
+		{"run", c.Run}, {"agent", c.Agent},
+		{"files", c.Files}, {"scratch", c.Scratch}, {"resources", c.Resources},
 		{"output", c.Output}, {"knowledge", c.Knowledge}, {"memory", c.Memory},
 		{"secret", c.Secret}, {"variable", c.Variable},
 	} {
@@ -171,7 +174,7 @@ func (c Command) shell() (string, error) {
 		command = "ordosw input " + c.Input
 	}
 	if count != 1 {
-		return "", fmt.Errorf("declare exactly one command: run, agent, objects, input, output, knowledge entries, memory, secret or variable")
+		return "", fmt.Errorf("declare exactly one command: run, agent, files, scratch, resources, input, output, knowledge, memory, secret or variable")
 	}
 	return command, nil
 }

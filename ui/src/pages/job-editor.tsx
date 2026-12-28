@@ -15,13 +15,11 @@ import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 export function JobEditor({
   job,
   write,
-  canOutput,
   inherited = {},
   layers,
   prompts = {},
   origins = {},
 }: {
-  canOutput: boolean;
   inherited?: JobDefaults;
   // The context the job inherits, layer by layer.
   layers?: ContextLayers;
@@ -84,7 +82,6 @@ export function JobEditor({
           <JobAccessEditor
             access={job.access}
             inherited={inherited.access}
-            canOutput={canOutput}
             change={(access) => write({ access })}
           />
         )}

@@ -55,9 +55,9 @@ test("an operator starts a run by hand, and is left on the run they started", as
     await within(breadcrumb).findByText("check/by-hand – ingest"),
     "the element and workflow of the run it started",
   ).toBeDefined();
-  const events = await screen.findByRole("region", { name: "Input events" });
+  const events = await screen.findByRole("region", { name: "Inputs" });
   expect(
-    within(events).getByText("asked"),
+    await within(events).findByText("asked"),
     "the event it carries",
   ).toBeDefined();
 

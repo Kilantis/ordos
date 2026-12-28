@@ -36,8 +36,8 @@ function example() {
             { key: "~/.gitconfig", value: "[user]\n  name = Demo\n" },
           ],
           access: {
-            read: { objects: [] },
-            write: { objects: ["run"], memory: true },
+            read: { files: false },
+            write: { scratch: true, memory: true },
           },
         },
       ],
@@ -67,8 +67,8 @@ test("workflow conversion preserves the complete job contract", () => {
       "~/.gitconfig": "[user]\n  name = Demo\n",
     },
     access: {
-      read: { objects: [] },
-      write: { objects: ["run"], memory: true },
+      read: { files: false },
+      write: { scratch: true, memory: true },
     },
   });
 });
@@ -110,10 +110,10 @@ test("after preserves multiline shell commands literally", () => {
         command: "echo 'hello'\nprintf '%s' '$HOME'\n\n",
       },
     ],
-    access: { write: { objects: [] } },
+    access: { write: { knowledge: [] } },
   };
   const spec = workflowSpec(d);
-  expect(spec.jobs.collect.access?.write?.objects).toEqual([]);
+  expect(spec.jobs.collect.access?.write?.knowledge).toEqual([]);
   expect(workflowSpec(fromWorkflow(spec, d))).toEqual(spec);
   expect(spec.jobs.collect.commands).toEqual(
     d.steps[0].after!.sequence.map((item) => ({
@@ -138,17 +138,17 @@ test("invalid numeric settings and duplicate environment variables cannot silent
   expect(() => workflowSpec(d)).toThrow("Duplicate destination");
 });
 
-test("concurrency limits and access scopes survive import and export", () => {
+test("concurrency limits and knowledge prefixes survive import and export", () => {
   const d = example();
   d.maxConcurrentRuns = "2";
   d.maxConcurrentGroupRuns = "4";
-  d.steps[0].jobs[0].access = { read: { objects: ["assets", "project"] } };
+  d.steps[0].jobs[0].access = { read: { knowledge: ["rules/", "guides/"] } };
   const spec = workflowSpec(d);
   expect(spec.maxConcurrentRuns).toBe(2);
   expect(spec.maxConcurrentGroupRuns).toBe(4);
-  expect(spec.jobs.build.access?.read?.objects).toEqual([
-    "assets",
-    "project",
+  expect(spec.jobs.build.access?.read?.knowledge).toEqual([
+    "rules/",
+    "guides/",
   ]);
   expect(workflowSpec(fromWorkflow(spec, d))).toEqual(spec);
 });
@@ -166,10 +166,10 @@ test("an unnamed transition cannot be exported as an executable definition", () 
   expect(() => workflowSpec(d)).toThrow("named action");
 });
 
-test("access defaults and explicit empty scopes survive JSON import and export", () => {
+test("access defaults and explicit refusals survive JSON import and export", () => {
   for (const access of [
     {},
-    { read: { objects: [], memory: false }, write: { objects: [] } },
+    { read: { knowledge: [], memory: false }, write: { files: false } },
   ]) {
     const draft = blank();
     draft.steps[0].jobs[0].access = access;
@@ -276,8 +276,10 @@ test("removing a last use deletes its job but preserves other references and unu
 test("command shortcuts and agent input modes survive editor round trips", () => {
   const spec = workflowSpec(example());
   spec.jobs.build.commands = [
-    { objects: "get element/sources/ sources --recursive" },
-    { input: "manifest > events.json" },
+    { files: "get sources/ sources --recursive" },
+    { scratch: "put notes.md notes.md" },
+    { resources: "get rules.md rules.md" },
+    { input: "list > inputs.json" },
     { output: "action ready --element intent --id 42 --body result.json" },
     { knowledge: "search architecture" },
     { memory: "list" },
@@ -287,7 +289,7 @@ test("command shortcuts and agent input modes survive editor round trips", () =>
   ];
   spec.jobs.build.access = {
     read: { secrets: ["gitlab-token"], memory: false },
-    write: { objects: ["output"] },
+    write: { output: true, scratch: true },
   };
   expect(workflowSpec(fromWorkflow(spec))).toEqual(spec);
 });

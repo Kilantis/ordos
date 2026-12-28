@@ -147,13 +147,14 @@ export function searchEntries(collection: Collection, filters: EntryFilters) {
   });
 }
 
-export interface ContextFilters {
+export interface ContextFilters
+  extends Pick<EntryFilters, "updatedAfter" | "updatedBefore"> {
   elementType?: string;
   elementState?: "open" | "closed";
 }
 
 export function contextPage(
-  filters: ContextFilters & Pick<EntryFilters, "updatedAfter" | "updatedBefore">,
+  filters: ContextFilters,
   pageToken?: string,
   pageSize?: number,
 ) {

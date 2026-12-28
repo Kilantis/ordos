@@ -38,8 +38,8 @@ func TestSettings_RejectInvalidValues(t *testing.T) {
 		func(s *configuration.Settings) { s.ArtifactMaxMiB = 0 },
 		func(s *configuration.Settings) { s.LogMaxRunMiB = -1 },
 		func(s *configuration.Settings) { s.ArtifactMaxMiB = math.MaxInt64 },
-		func(s *configuration.Settings) { s.ObjectMetadataKiB = 0 },
-		func(s *configuration.Settings) { s.ObjectMetadataKiB = math.MaxInt64 },
+		func(s *configuration.Settings) { s.FileLabelsKiB = 0 },
+		func(s *configuration.Settings) { s.FileLabelsKiB = math.MaxInt64 },
 		func(s *configuration.Settings) { s.Compute.Maximum.CPU = "fast" },
 		func(s *configuration.Settings) {
 			s.Compute.Maximum.Memory = "1Gi"
@@ -54,20 +54,20 @@ func TestSettings_RejectInvalidValues(t *testing.T) {
 	}
 }
 
-func TestObjectMetadataLimitPatch(t *testing.T) {
+func TestFileLabelsLimitPatch(t *testing.T) {
 	current := configuration.Defaults()
-	if current.ObjectLimits().TotalBytes != 8<<10 {
-		t.Fatalf("default label budget: %+v", current.ObjectLimits())
+	if current.MaxFileLabelsBytes() != 8<<10 {
+		t.Fatalf("default label budget: %d", current.MaxFileLabelsBytes())
 	}
 	var patch configuration.Patch
-	if err := json.Unmarshal([]byte(`{"objectMetadataKiB":32}`), &patch); err != nil {
+	if err := json.Unmarshal([]byte(`{"fileLabelsKiB":32}`), &patch); err != nil {
 		t.Fatal(err)
 	}
 	next, err := patch.Apply(current)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.MaxObjectMetadataBytes() != 32<<10 {
+	if next.MaxFileLabelsBytes() != 32<<10 {
 		t.Fatalf("patch: %+v", next)
 	}
 }

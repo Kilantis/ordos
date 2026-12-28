@@ -18,7 +18,7 @@ import (
 func TestCachePortRoundTrip(t *testing.T) {
 	s := definitionServer(t)
 	port := &cachePort{server: s}
-	job := resourceAttempt(t, s, "cache-roundtrip", objects.Access{Read: objects.ReadAccess{Cache: true}, Write: objects.WriteAccess{Cache: true}}, nil, false)
+	job := runningJob(t, s, "cache-roundtrip", objects.Access{Read: objects.ReadAccess{Cache: true}, Write: objects.WriteAccess{Cache: true}})
 	if err := port.OpenCache(t.Context(), job, true); err != nil {
 		t.Fatalf("write authorization: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestCachePortRoundTrip(t *testing.T) {
 func TestCachePortAllowMissing(t *testing.T) {
 	s := definitionServer(t)
 	port := &cachePort{server: s}
-	job := resourceAttempt(t, s, "cache-allow-missing", objects.Access{Write: objects.WriteAccess{Cache: true}}, nil, false)
+	job := runningJob(t, s, "cache-allow-missing", objects.Access{Write: objects.WriteAccess{Cache: true}})
 	if err := port.OpenCache(t.Context(), job, true); err != nil {
 		t.Fatalf("write authorization: %v", err)
 	}
@@ -69,9 +69,9 @@ func TestCachePortMiss(t *testing.T) {
 func TestCachePortPermissions(t *testing.T) {
 	s := definitionServer(t)
 	port := &cachePort{server: s}
-	readOnly := resourceAttempt(t, s, "cache-read-only", objects.Access{Read: objects.ReadAccess{Cache: true}}, nil, false)
-	writeOnly := resourceAttempt(t, s, "cache-write-only", objects.Access{Write: objects.WriteAccess{Cache: true}}, nil, false)
-	neither := resourceAttempt(t, s, "cache-neither", objects.Access{}, nil, false)
+	readOnly := runningJob(t, s, "cache-read-only", objects.Access{Read: objects.ReadAccess{Cache: true}})
+	writeOnly := runningJob(t, s, "cache-write-only", objects.Access{Write: objects.WriteAccess{Cache: true}})
+	neither := runningJob(t, s, "cache-neither", objects.Access{})
 
 	if err := port.OpenCache(t.Context(), readOnly, false); err != nil {
 		t.Fatalf("read-only job denied a read: %v", err)
@@ -96,7 +96,7 @@ func TestCachePortPermissions(t *testing.T) {
 func TestCachePort_TerminalJobIsRefused(t *testing.T) {
 	s := definitionServer(t)
 	port := &cachePort{server: s}
-	job := resourceAttempt(t, s, "cache-terminal", objects.Access{Read: objects.ReadAccess{Cache: true}, Write: objects.WriteAccess{Cache: true}}, nil, false)
+	job := runningJob(t, s, "cache-terminal", objects.Access{Read: objects.ReadAccess{Cache: true}, Write: objects.WriteAccess{Cache: true}})
 	ended := workflow.JobRunSucceeded
 	endedAt := time.Now().UTC()
 	if err := s.workflows.UpdateJobRun(t.Context(), job.Execution, workflow.JobRunRunning, workflow.JobRunUpdate{State: &ended, StateSince: &endedAt, EndedAt: &endedAt}); err != nil {

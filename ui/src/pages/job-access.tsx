@@ -1,6 +1,5 @@
 import { useContext, type ReactElement } from "react";
 import { ReadOnlyContext } from "../parts/read-only";
-import { Checkbox } from "../../../design-system/src/components/Checkbox";
 import { Button } from "../../../design-system/src/components/Button";
 import type { JobAccess } from "./workflow-draft";
 import "./job-access.css";
@@ -11,22 +10,26 @@ type Operation = "read" | "write";
 type ReadGrants = NonNullable<JobAccess["read"]>;
 type WriteGrants = NonNullable<JobAccess["write"]>;
 type Grants = ReadGrants & WriteGrants;
-type Scope = NonNullable<Grants["objects"]>[number];
-const nestedScopes: Scope[] = ["project", "element", "run"];
-// The storage of the job's workflow: offered, never granted by default.
-const workflowScope: Scope = "workflow";
-const objectReads: Scope[] = [...nestedScopes, "input", "assets"];
 const operations = ["read", "write"] as const;
+
+// The resources a job reads or writes as a whole.
+const shared = [
+  { name: "files", grants: operations },
+  { name: "memory", grants: operations },
+  { name: "scratch", grants: operations },
+  { name: "input", grants: ["read"] },
+  { name: "output", grants: ["write"] },
+] as const satisfies { name: keyof Grants; grants: readonly Operation[] }[];
+type Shared = (typeof shared)[number]["name"];
+export type Granted = Shared | "knowledge" | "secrets" | "variables";
 
 export function JobAccessEditor({
   access,
-  canOutput,
   change,
   inherited = {},
 }: {
   access: JobAccess;
   inherited?: JobAccess;
-  canOutput: boolean;
   change: (access: JobAccess) => void;
 }): ReactElement {
   const text = useMessages(messages);
@@ -46,41 +49,33 @@ export function JobAccessEditor({
   return (
     <div className="job-access">
       <p>{text.intro}</p>
+      {shared.map(({ name, grants }) => (
+        <fieldset key={name} className="job-access-resource">
+          <legend>{text.resource(name)}</legend>
+          <p>{text.resourceHint(name)}</p>
+          {grants.map((operation) => (
+            <Grant
+              key={operation}
+              operation={operation}
+              title={text.resource(name)}
+              configured={(access[operation] as Grants | undefined)?.[name]}
+              inherited={
+                (inherited[operation] as Grants | undefined)?.[name] ??
+                operation === "read"
+              }
+              set={(granted) => set(operation, name, granted)}
+            />
+          ))}
+        </fieldset>
+      ))}
       <fieldset className="job-access-resource">
-        <legend>{text.objects}</legend>
-        {operations.map((operation) => (
-          <ObjectScopes
-            key={operation}
-            operation={operation}
-            canOutput={canOutput}
-            configured={access[operation]?.objects}
-            inherited={inherited[operation]?.objects}
-            set={(scopes) => set(operation, "objects", scopes)}
-          />
-        ))}
-        <small>{text.outputHint}</small>
-      </fieldset>
-      <fieldset className="job-access-resource">
-        <legend>{text.memory}</legend>
-        <p>{text.memoryHint}</p>
-        {operations.map((operation) => (
-          <MemoryGrant
-            key={operation}
-            operation={operation}
-            configured={access[operation]?.memory}
-            inherited={inherited[operation]?.memory ?? operation === "read"}
-            set={(granted) => set(operation, "memory", granted)}
-          />
-        ))}
-      </fieldset>
-      <fieldset className="job-access-resource">
-        <legend>{text.knowledge}</legend>
+        <legend>{text.resource("knowledge")}</legend>
         <p>{text.knowledgeHint}</p>
         {operations.map((operation) => (
           <NameList
             key={operation}
             operation={operation}
-            title={text.knowledge}
+            title={text.resource("knowledge")}
             custom={text.chosenPrefixes}
             item={(n) => text.prefix(operation, n)}
             remove={(n) => text.removePrefix(operation, n)}
@@ -96,11 +91,11 @@ export function JobAccessEditor({
       </fieldset>
       {(["secrets", "variables"] as const).map((kind) => (
         <fieldset key={kind} className="job-access-resource">
-          <legend>{kind === "secrets" ? text.secrets : text.variables}</legend>
+          <legend>{text.resource(kind)}</legend>
           <p>{text.retrieval}</p>
           <NameList
             operation="read"
-            title={kind === "secrets" ? text.secrets : text.variables}
+            title={text.resource(kind)}
             custom={text.customNames(kind)}
             item={(n) =>
               `${kind === "secrets" ? text.secret : text.variable} ${n}`
@@ -117,84 +112,16 @@ export function JobAccessEditor({
   );
 }
 
-function ObjectScopes({
+// Writes only add up: what grants one is where it is revoked.
+function Grant({
   operation,
-  canOutput,
+  title,
   configured,
   inherited,
   set,
 }: {
   operation: Operation;
-  canOutput: boolean;
-  configured?: Scope[];
-  inherited?: Scope[];
-  set: (scopes: Scope[] | undefined) => void;
-}): ReactElement {
-  const text = useMessages(messages);
-  const readOnly = useContext(ReadOnlyContext);
-  const allowed =
-    operation === "read"
-      ? [...objectReads, workflowScope]
-      : [
-          ...nestedScopes,
-          workflowScope,
-          ...(canOutput ? ["output" as Scope] : []),
-        ];
-  const defaults = inherited ?? (operation === "read" ? objectReads : []);
-  const effective = configured ?? defaults;
-  const choices = [...new Set([...allowed, ...effective])];
-  return (
-    <div className="job-access-operation">
-      <label className="job-access-mode">
-        <span>{text.operation(operation)}</span>
-        <select
-          aria-label={text.mode(text.objects, operation)}
-          disabled={readOnly}
-          value={configured === undefined ? "default" : "custom"}
-          onChange={(event) =>
-            set(event.target.value === "default" ? undefined : [...defaults])
-          }
-        >
-          <option value="default">{text.inherited}</option>
-          <option value="custom">{text.customScopes}</option>
-        </select>
-      </label>
-      <div
-        className="job-access-scopes"
-        role="group"
-        aria-label={text.scopes(text.objects, operation)}
-      >
-        {choices.map((scope) => (
-          <Checkbox
-            key={scope}
-            aria-label={text.scope(text.objects, operation, scope)}
-            checked={effective.includes(scope)}
-            disabled={readOnly || configured === undefined}
-            onChange={(event) =>
-              set(
-                event.target.checked
-                  ? [...effective, scope]
-                  : effective.filter((one) => one !== scope),
-              )
-            }
-            label={`${scope}${allowed.includes(scope) ? "" : text.notAllowed}`}
-          />
-        ))}
-      </div>
-      {!effective.length && (
-        <span className="job-access-denied">{text.noAccess(operation)}</span>
-      )}
-    </div>
-  );
-}
-
-function MemoryGrant({
-  operation,
-  configured,
-  inherited,
-  set,
-}: {
-  operation: Operation;
+  title: string;
   configured?: boolean;
   inherited: boolean;
   set: (granted: boolean | undefined) => void;
@@ -205,7 +132,7 @@ function MemoryGrant({
     <label className="job-access-mode">
       <span>{text.operation(operation)}</span>
       <select
-        aria-label={text.mode(text.memory, operation)}
+        aria-label={text.mode(title, operation)}
         disabled={readOnly}
         value={
           configured === undefined || (operation === "write" && !configured)
@@ -311,17 +238,34 @@ function NameList({
   );
 }
 
-const messages = defineMessages({
+export const messages = defineMessages({
   en: {
     intro:
-      "Element and run mean this job's element and run. Workflow storage is shared across its runs and needs an explicit grant. workflow/assets/ contains read-only assets from the run's version. Custom scopes replace inherited scopes; an empty selection denies access.",
-    objects: "Objects",
-    memory: "Memory",
-    knowledge: "Knowledge",
+      "Jobs read everything by default, and write what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed.",
+    resource: (name: Granted): string =>
+      ({
+        files: "Files",
+        memory: "Memory",
+        knowledge: "Knowledge",
+        secrets: "Secrets",
+        variables: "Variables",
+        scratch: "Temporary files",
+        input: "Inputs",
+        output: "Outputs",
+      })[name],
+    resourceHint: (name: Shared): string =>
+      ({
+        files:
+          "The global files, with the changes made for the job's element. Writes affect only that element.",
+        memory:
+          "Global memory, with the changes made for the job's element. Writes affect only that element.",
+        scratch: "Files the jobs of the run share.",
+        input: "What started the run, and what its finished steps produced.",
+        output:
+          "What the later steps read. The step's After job, or its only job, also chooses the step's action.",
+      })[name],
     operation: (operation: Operation): string =>
       operation === "read" ? "Read" : "Write",
-    memoryHint:
-      "Jobs read global memory with the changes made for their element. Writes affect only that element. To revoke inherited write access, remove it where it was granted.",
     inheritedGrant: (granted: boolean) =>
       `Inherited / default (${granted ? "allowed" : "denied"})`,
     allowed: "Allowed",
@@ -337,16 +281,7 @@ const messages = defineMessages({
     mode: (title: string, operation: Operation) =>
       `${title} ${operation} mode`,
     inherited: "Inherited / default",
-    customScopes: "Custom scopes",
-    scopes: (title: string, operation: Operation) =>
-      `${title} ${operation} scopes`,
-    scope: (title: string, operation: Operation, scope: string) =>
-      `${title} ${operation} ${scope}`,
-    notAllowed: " (not allowed)",
     noAccess: (operation: Operation) => `No ${operation} access`,
-    outputHint: "Only after, or the sole job without after, can write output.",
-    secrets: "Secrets",
-    variables: "Variables",
     secret: "Secret",
     variable: "Variable",
     retrieval: "Allow retrieval on request. Injected values are also allowed.",
@@ -358,13 +293,31 @@ const messages = defineMessages({
   },
   fr: {
     intro:
-      "Element et run désignent ceux de ce job. Le stockage workflow est partagé entre ses runs et exige une permission explicite. workflow/assets/ contient les assets de la version du run, en lecture seule. Les portées personnalisées remplacent les portées héritées ; une sélection vide refuse l'accès.",
-    objects: "Objets",
-    memory: "Mémoire",
-    knowledge: "Connaissances",
+      "Par défaut, les jobs lisent tout et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée.",
+    resource: (name) =>
+      ({
+        files: "Fichiers",
+        memory: "Mémoire",
+        knowledge: "Connaissances",
+        secrets: "Secrets",
+        variables: "Variables",
+        scratch: "Fichiers temporaires",
+        input: "Entrées",
+        output: "Sorties",
+      })[name],
+    resourceHint: (name) =>
+      ({
+        files:
+          "Les fichiers globaux, avec les changements faits pour l'élément du job. Les écritures ne concernent que cet élément.",
+        memory:
+          "La mémoire globale, avec les changements faits pour l'élément du job. Les écritures ne concernent que cet élément.",
+        scratch: "Les fichiers que les jobs du run partagent.",
+        input:
+          "Ce qui a démarré le run, et ce que ses étapes terminées ont produit.",
+        output:
+          "Ce que lisent les étapes suivantes. Le job Après de l'étape, ou son seul job, choisit aussi l'action de l'étape.",
+      })[name],
     operation: (operation) => (operation === "read" ? "Lecture" : "Écriture"),
-    memoryHint:
-      "Les jobs lisent la mémoire globale avec les changements faits pour leur élément. Les écritures concernent uniquement cet élément. Pour retirer un droit d'écriture hérité, supprimez-le là où il a été accordé.",
     inheritedGrant: (granted) =>
       `Hérité / par défaut (${granted ? "autorisé" : "refusé"})`,
     allowed: "Autorisé",
@@ -381,20 +334,10 @@ const messages = defineMessages({
     mode: (title, operation) =>
       `${title} : mode ${operation === "read" ? "lecture" : "écriture"}`,
     inherited: "Hérité / par défaut",
-    customScopes: "Portées personnalisées",
-    scopes: (title, operation) =>
-      `${title} : portées en ${operation === "read" ? "lecture" : "écriture"}`,
-    scope: (title, operation, scope) =>
-      `${title} : ${operation === "read" ? "lecture" : "écriture"} ${scope}`,
-    notAllowed: " (non autorisée)",
     noAccess: (operation) =>
       operation === "read"
         ? "Aucun accès en lecture"
         : "Aucun accès en écriture",
-    outputHint:
-      "Seul le job « Après » peut écrire la sortie. En son absence, l'étape doit contenir un seul job pour qu'il puisse écrire la sortie.",
-    secrets: "Secrets",
-    variables: "Variables",
     secret: "Secret",
     variable: "Variable",
     retrieval:

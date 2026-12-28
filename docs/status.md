@@ -10,19 +10,19 @@ events and execution results are persisted for continued processing.
 |---|---|
 | Definitions | Parallel drafts with revision checks, directory sync, separate published reads, atomic publication and dependency checks. |
 | Scheduling | Before/jobs/after phases, action transitions, queue priorities, workflow/group run limits, group/element exclusion, independent retries and restart after forced standby. Run and step budgets exclude drained pauses and idle capacity waits. |
-| Inputs | Durable webhook admission, deduplication, aggregation and fixed run inputs read on demand through dedicated commands. |
-| Worker | Typed run/agent commands with attached prompts (stdin or env), logs, actions, outcomes, usage reports and explicit object transfers. |
+| Inputs | Durable webhook admission, deduplication, aggregation, and inputs read on demand: the run's events and what its finished steps produced. |
+| Worker | Typed run/agent commands with attached prompts (stdin or env), logs, actions, outcomes, usage reports and explicit file transfers. |
 | Reporting | Model tariffs with prices captured per report, exact historical costs, run/attempt usage, paginated period/group statistics and filtered element queries. |
-| Debugging | Historical workflow definition per run. The operator objects API lists objects by scope and prefix; reads can select byte ranges. |
+| Debugging | Historical workflow definition per run, its inputs and outputs, and every call its jobs made to files, memory and knowledge, with the versions they used. |
 | Runtime | Docker and Kubernetes, container tracking and recovery after server restart. |
-| Objects | SQLite, disk or S3-compatible blobs, asset publication, conditional object publication, user-editable labels a listing filters on, and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
+| Files | Global files with each element's changes on top, scratch files of a run, files of knowledge entries and definitions, conditional writes, labels a listing filters on, on disk or S3-compatible storage, and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
 | Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, rotating job access JWTs with renewal, and webhook proofs. |
 | Interface | Embedded operator interface: dashboard, runs and attempts, elements, statistics and costs, workflow and trigger editing, assets, settings and access management. |
 | Administration | Runtime settings persisted and editable without restart; encrypted named secrets, per-attempt secret snapshots, encrypted registry credentials for image pulls, audit and live JWT signing-key rotation. Installation writes the first administrator directly to the database. |
 | Diagnosis | Component health probes and an installation check for container execution, resource transfers and logs, available through the API, CLI and interface. |
 
 [Getting started](getting-started.md) runs a first workflow.
-[Operations](operations.md), [workflows](workflows.md) and [objects](objects.md)
+[Operations](operations.md), [workflows](workflows.md) and [files](files.md)
 describe the supported behavior. OpenAPI is generated from the Go API sources.
 
 ## Current limits
@@ -62,10 +62,8 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
   not be removed; a server stopped mid-removal leaves its run to the next
   startup's sweep.
 - **Large reads:** pagination bounds decoded log data but can still scan earlier
-  records. Complete event lists can still grow. Object cleanup uses bounded pages;
-  callers explicitly requesting a complete object-key listing still allocate it.
-  Resource blob cleanup examines up to 100 candidates every five minutes.
-  Reclaiming unreferenced bytes is asynchronous: one million stored objects
+  records. Complete event lists can still grow. The cleanup of file contents examines up to 100 candidates every five minutes.
+  Reclaiming unreferenced bytes is asynchronous: one million stored contents
   take about 35 days for a complete scan at that cadence. Active references and
   transfers remain protected; deletion failures are retried.
 
@@ -79,11 +77,9 @@ beside the API and the hook endpoints; it reads the API and nothing else.
 Additional SQL backends and policies for deleting historical run data remain
 future work.
 
-Assets are objects addressed by key. Retained revisions are readable through
-the global object API. Shared assets change for running jobs at their next read. Files published with
-a definitions version stay fixed for runs using that version and are read at
-`workflow/assets/`. Manual event content is available in the input manifest; it
-does not need a separate payload file to be read by a job.
+Global files change for running jobs at their next read. Files published with a
+definitions version stay fixed for the runs using that version. A replaced
+version of a file is readable only through the activity of a run that used it.
 
 ## Verification
 

@@ -30,7 +30,7 @@ test("the instructions a command was given are read beside that command", async 
     card.querySelectorAll(".command-log__heading code"),
   ).map((one) => one.textContent?.replace(/^\$ /, ""));
   expect(commands, "the commands the step declares").toStrictEqual([
-    "ordosw objects get assets/house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
+    "ordosw files get house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
     "cat",
     "printf '%s\\n' {{prompt}}",
     '"$HOME"/.bin/ordosw output action analyse',

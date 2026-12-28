@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"code.kilantis.com/ordos/internal/objects/cli"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
@@ -171,10 +172,9 @@ func TestHost_BodyIdleTimeout(t *testing.T) {
 	}
 	to.idleTimeout = 50 * time.Millisecond
 
-	client, _, _ := resourceAddress(to, "objects", "run/plan")
-	response, err := client.request(context.Background(), http.MethodGet, "/content", nil, nil, 0, "", false)
+	response, err := to.sendFiles(context.Background(), cli.Request{Method: http.MethodGet, Path: []string{"files", "key"}})
 	if err != nil {
-		t.Fatalf("request resource: %v", err)
+		t.Fatalf("request a file: %v", err)
 	}
 	body := response.Body
 	defer body.Close()

@@ -149,7 +149,7 @@ const fields: {
   },
   {
     group: "storageAndLogs",
-    name: "objectMetadataKiB",
+    name: "fileLabelsKiB",
     label: "objectLabels",
     hint: "objectLabelsHint",
     kind: "count",

@@ -11,7 +11,6 @@ import (
 
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/corpus"
-	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -33,7 +32,7 @@ type Settings struct {
 	Limits             workflow.Limits      `json:"limits"`
 	Compute            compute.Policy       `json:"compute" doc:"Default CPU, memory and disk requests and limits for jobs, and the largest amounts a job may declare."`
 	ArtifactMaxMiB     int64                `json:"artifactMaxMiB" minimum:"1"`
-	ObjectMetadataKiB  int64                `json:"objectMetadataKiB" minimum:"1" doc:"Maximum combined size of object label names and values, in KiB."`
+	FileLabelsKiB      int64                `json:"fileLabelsKiB" minimum:"1" doc:"Maximum combined size of a file's label names and values, in KiB."`
 	LogMaxRunMiB       int64                `json:"logMaxRunMiB" minimum:"1"`
 	UsageMaxAttemptMiB int64                `json:"usageMaxAttemptMiB" minimum:"1" doc:"Maximum retained report and tariff bytes per attempt, in MiB. New reports are refused at the limit; accepted history is preserved."`
 	CacheMaxMiB        int64                `json:"cacheMaxMiB" minimum:"1" doc:"Total job cache size maintenance keeps, in MiB. Oldest archives are evicted first once the total is exceeded."`
@@ -62,7 +61,7 @@ func Defaults() Settings {
 			Starting: workflow.Duration(30 * time.Second),
 		},
 		ArtifactMaxMiB:     64,
-		ObjectMetadataKiB:  8,
+		FileLabelsKiB:      8,
 		LogMaxRunMiB:       64,
 		UsageMaxAttemptMiB: 16,
 		CacheMaxMiB:        10240,
@@ -123,8 +122,8 @@ func (s Settings) Check() error {
 		problem := problems[0]
 		return fmt.Errorf("%w: compute.%s must be %s, got %s", ErrInvalid, problem.Field, problem.Want, problem.Got)
 	}
-	if s.ObjectMetadataKiB <= 0 || s.ObjectMetadataKiB > maxObjectMetadataKiB {
-		return fmt.Errorf("%w: objectMetadataKiB must be between 1 and %d", ErrInvalid, maxObjectMetadataKiB)
+	if s.FileLabelsKiB <= 0 || s.FileLabelsKiB > maxFileLabelsKiB {
+		return fmt.Errorf("%w: fileLabelsKiB must be between 1 and %d", ErrInvalid, maxFileLabelsKiB)
 	}
 	// An empty image selects the built-in default. A reference is checked for
 	// shape only: whether a registry serves it is what running the check answers.
@@ -154,15 +153,12 @@ func (s Settings) WorkflowConfig() workflow.Config {
 }
 
 // Cap labels because validation loads them into memory.
-const maxObjectMetadataKiB = 1024
+const maxFileLabelsKiB = 1024
 
 func (s Settings) MaxArtifactBytes() int64 { return s.ArtifactMaxMiB << 20 }
 
-func (s Settings) MaxObjectMetadataBytes() int64 { return s.ObjectMetadataKiB << 10 }
+func (s Settings) MaxFileLabelsBytes() int64 { return s.FileLabelsKiB << 10 }
 
-func (s Settings) ObjectLimits() objects.MetadataLimits {
-	return objects.MetadataLimits{TotalBytes: int(s.MaxObjectMetadataBytes())}
-}
 func (s Settings) MaxRunLogBytes() int64 { return s.LogMaxRunMiB << 20 }
 func (s Settings) MaxCacheBytes() int64  { return s.CacheMaxMiB << 20 }
 
@@ -182,7 +178,7 @@ type Patch struct {
 	Limits             *LimitsPatch       `json:"limits,omitempty"`
 	Compute            *ComputePatch      `json:"compute,omitempty"`
 	ArtifactMaxMiB     *int64             `json:"artifactMaxMiB,omitempty" minimum:"1"`
-	ObjectMetadataKiB  *int64             `json:"objectMetadataKiB,omitempty" minimum:"1"`
+	FileLabelsKiB      *int64             `json:"fileLabelsKiB,omitempty" minimum:"1"`
 	LogMaxRunMiB       *int64             `json:"logMaxRunMiB,omitempty" minimum:"1"`
 	UsageMaxAttemptMiB *int64             `json:"usageMaxAttemptMiB,omitempty" minimum:"1"`
 	CacheMaxMiB        *int64             `json:"cacheMaxMiB,omitempty" minimum:"1"`
@@ -318,8 +314,8 @@ func (p Patch) Apply(s Settings) (Settings, error) {
 	if p.ArtifactMaxMiB != nil {
 		s.ArtifactMaxMiB = *p.ArtifactMaxMiB
 	}
-	if p.ObjectMetadataKiB != nil {
-		s.ObjectMetadataKiB = *p.ObjectMetadataKiB
+	if p.FileLabelsKiB != nil {
+		s.FileLabelsKiB = *p.FileLabelsKiB
 	}
 	if p.LogMaxRunMiB != nil {
 		s.LogMaxRunMiB = *p.LogMaxRunMiB

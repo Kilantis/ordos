@@ -79,8 +79,8 @@ ordosw entries put proof --section proof --title "Proof: 3/3 scenario(s)" --stat
 
 See the [ordos-job skill](../skills/ordos-job/SKILL.md) for entry and
 counter commands inside a job. To keep proof files
-with the run in ordos too, upload them as run or element objects, or as the
-step's output. See [Objects](objects.md).
+in ordos too, keep them with the element's files, or add them to the run's
+outputs. See [Files, inputs and outputs](files.md).
 
 ## Next
 

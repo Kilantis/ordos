@@ -259,6 +259,11 @@ func (s *Store[J]) UpdateJobRun(ctx context.Context, id string, expectedState wo
 			// Diagnose the failed condition after the protected write.
 			return s.jobRunUpdateConflict(ctx, tx, id)
 		}
+		if u.State != nil && u.State.IsTerminal() && s.finalizeJob != nil {
+			if err := s.finalizeJob(ctx, tx, id, *u.State); err != nil {
+				return err
+			}
+		}
 		if u.StateSince != nil {
 			return s.refreshAttemptTiming(ctx, tx, id, *u.StateSince)
 		}

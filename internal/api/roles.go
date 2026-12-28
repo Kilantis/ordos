@@ -100,8 +100,6 @@ func (s *Server) rolesError(ctx context.Context, err error) error {
 
 func permissionCatalog() []access.PermissionDescriptor {
 	descriptions := map[access.Permission]string{
-		access.ObjectsSearch:          "Search objects across scopes.",
-		access.ObjectsGet:             "Read an object by ID, with its metadata and retained revisions.",
 		access.MemoriesList:           "List global memories.",
 		access.MemoriesGet:            "Read and search global memories, with their revisions.",
 		access.MemoriesUpdate:         "Create, replace, exclude or include global memories.",
@@ -110,17 +108,21 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.KnowledgeGet:           "Read and search knowledge entries, with their revisions.",
 		access.KnowledgeUpdate:        "Create, replace, exclude or include knowledge entries.",
 		access.KnowledgeDelete:        "Delete knowledge entries.",
-		access.ContextsList:           "List the elements that changed memory for themselves, and what they changed.",
-		access.ContextsGet:            "Read and search what elements changed in memory, with its revisions.",
-		access.ContextsUpdate:         "Create, replace, exclude or include an element's memories.",
-		access.ContextsDelete:         "Drop what an element changed in memory.",
+		access.FilesList:              "List global files.",
+		access.FilesGet:               "Read global files and their labels.",
+		access.FilesUpdate:            "Create, replace or label global files. Renaming one also needs files.delete.",
+		access.FilesDelete:            "Delete global files.",
+		access.ContextsList:           "List the elements that changed memory or files for themselves, and what they changed.",
+		access.ContextsGet:            "Read and search what elements changed in memory, and read what they changed in files.",
+		access.ContextsUpdate:         "Create, replace, exclude or include an element's memories, and create, replace or label its files.",
+		access.ContextsDelete:         "Drop what an element changed in memory or files.",
 		access.IndexGet:               "Read the state of the search index.",
 		access.IndexRebuild:           "Compute the search index again, for one entry or for all of them.",
-		access.RunsGet:                "Read a run with its events, workflow, input and job executions.",
+		access.RunsGet:                "Read a run with its events, workflow, inputs, outputs and job executions.",
 		access.RunsStop:               "Stop a run or its current step.",
 		access.RunsPause:              "Pause a run.",
 		access.RunsResume:             "Resume a paused run.",
-		access.RunsActivityGet:        "List the calls a run's jobs made and read the revisions they recorded.",
+		access.RunsActivityGet:        "List the calls a run's jobs made and read the versions they recorded.",
 		access.RunsActivityDelete:     "Delete a run's recorded activity.",
 		access.WorkflowsPause:         "Pause a workflow.",
 		access.WorkflowsResume:        "Resume a paused workflow.",
@@ -141,9 +143,6 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.DefinitionsDraftsGet:   "Read a draft with its assets, its export and the tabs working on it.",
 		access.DefinitionsDraftsUpdate: "Change a draft: save, import, restore, rebase, validate, write its assets " +
 			"and signal work on it.",
-
-		access.AssetsObjectsGet:    "Read an asset object's content and metadata.",
-		access.AssetsObjectsUpdate: "Create or replace an asset object, or change its metadata.",
 
 		access.IAMUsersGet:            "Read a user.",
 		access.IAMUsersList:           "List users.",

@@ -21,11 +21,6 @@
   margin: 0;
   padding: 0;
 }
-.job-objects-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .next {
   margin-top: var(--space-3);
   padding: var(--space-2) var(--space-3);

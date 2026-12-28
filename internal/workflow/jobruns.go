@@ -110,7 +110,7 @@ func (e *Engine[J]) endJobRun(ctx context.Context, id string, state JobRunState,
 	if len(result.OutputContent) > maxEventContent {
 		return &Refusal{Faults: []Fault{{
 			Field: "result.output-content",
-			Want:  fmt.Sprintf("at most %d inline bytes; use an artifact key for larger payloads", maxEventContent),
+			Want:  fmt.Sprintf("at most %d inline bytes; add an output with a file for larger payloads", maxEventContent),
 			Got:   fmt.Sprint(len(result.OutputContent)),
 		}}}
 	}
@@ -369,7 +369,7 @@ func (e *Engine[J]) follow(ctx context.Context, run *Run, spec Spec[J], step Ste
 }
 
 func transitionInput(run Run, step string, output Result, at time.Time) Event {
-	return Event{Name: output.Action, Content: output.OutputContent, Key: output.OutputKey, At: at,
+	return Event{Name: output.Action, Content: output.OutputContent, At: at,
 		Source: EventSource{Kind: "transition", WorkflowID: run.Spec.WorkflowID, RunID: run.ID, Step: step, StepEntry: run.Status.StepEntry}}
 }
 

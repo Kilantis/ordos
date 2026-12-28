@@ -16,9 +16,9 @@ export interface EntryListSearch extends EntryFilters, ContextFilters {
   element?: string;
 }
 
-const text = (value: unknown) =>
+export const textParam = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : undefined;
-const oneOf = <T extends string>(value: unknown, allowed: readonly T[]) =>
+export const oneOf = <T extends string>(value: unknown, allowed: readonly T[]) =>
   allowed.find((one) => one === value);
 
 export function readEntryListSearch(
@@ -27,28 +27,35 @@ export function readEntryListSearch(
 ): EntryListSearch {
   const memory = collection === "memory";
   return {
-    q: text(search.q),
+    q: textParam(search.q),
     mode: oneOf(search.mode, ["text", "vector"]),
-    prefix: text(search.prefix),
-    state: text(search.state),
-    source: memory ? undefined : text(search.source),
-    language: text(search.language),
-    indexState: text(search.indexState),
-    updatedAfter: text(search.updatedAfter),
-    updatedBefore: text(search.updatedBefore),
+    prefix: textParam(search.prefix),
+    state: textParam(search.state),
+    source: memory ? undefined : textParam(search.source),
+    language: textParam(search.language),
+    indexState: textParam(search.indexState),
+    updatedAfter: textParam(search.updatedAfter),
+    updatedBefore: textParam(search.updatedBefore),
     orderBy: oneOf(search.orderBy, ["updated"]),
     view: memory ? oneOf(search.view, ["elements"]) : undefined,
     element: memory ? elementOf(search.element) : undefined,
-    elementType: memory ? text(search.elementType) : undefined,
-    elementState: memory
-      ? oneOf(search.elementState, ["open", "closed"])
-      : undefined,
+    ...(memory ? readContextFilters(search) : {}),
   };
 }
 
+// Dates also filter the entries themselves.
+export const readContextFilters = (
+  search: Record<string, unknown>,
+): ContextFilters => ({
+  elementType: textParam(search.elementType),
+  elementState: oneOf(search.elementState, ["open", "closed"]),
+  updatedAfter: textParam(search.updatedAfter),
+  updatedBefore: textParam(search.updatedBefore),
+});
+
 // An element named type/id.
 export function elementOf(value: unknown): string | undefined {
-  const name = text(value);
+  const name = textParam(value);
   return name && /^[^/]+\/.+$/.test(name) ? name : undefined;
 }
 
@@ -112,9 +119,13 @@ export function entryFields(
   ];
 }
 
-export function contextFields(text: Text): FilterFieldOption[] {
+export const contextFields = (text: Text): FilterFieldOption[] => [
+  ...searchFields(text),
+  ...elementFields(text),
+];
+
+export function elementFields(text: Text): FilterFieldOption[] {
   return [
-    ...searchFields(text),
     { key: "elementType", label: text.elementType, placeholder: "ticket" },
     {
       key: "elementState",

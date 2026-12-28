@@ -31,10 +31,7 @@ workflow:
   files:
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
-    read:
-      objects: [project, element, run, input, workflow]
     write:
-      objects: [run, element]
       memory: true
       element: true
       entries: true
@@ -47,7 +44,7 @@ jobs:
   refine:
     timeout: 25m
     commands:
-      - objects: get workflow/assets/ /work/kit -r
+      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: load_intent && memory.sh entries >/work/context/knowledge.txt && board.py intents >/work/context/intents.txt
       - run: show_intent "Refinement" && ordosw usage --count refinements=1 >/dev/null

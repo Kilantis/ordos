@@ -7,35 +7,15 @@
   margin: 0;
   padding: var(--sienna-space-2) var(--sienna-gutter);
 }
-.file-location {
+.file-browser__head {
   display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.file-location label,
-.file-panel label {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.file-location input,
-.file-location select,
-.file-panel input {
-  min-height: 36px;
-  min-width: 0;
-  max-width: 100%;
-}
-.file-prefix {
-  flex: 1 1 220px;
-}
-.file-toolbar,
-.file-panel-heading {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  margin: 16px 0 8px;
+}
+.file-browser__head h3 {
+  margin: 0;
 }
 .file-breadcrumbs {
   display: flex;
@@ -76,6 +56,10 @@
 .file-table td:nth-child(5) {
   white-space: nowrap;
 }
+.file-table .sub {
+  color: var(--tx-2);
+  font-size: 12px;
+}
 .file-description {
   max-width: 320px;
   overflow-wrap: anywhere;
@@ -94,58 +78,15 @@
 .file-breadcrumbs a:hover {
   text-decoration: underline;
 }
-.file-panel {
-  display: grid;
-  gap: 14px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  min-width: 0;
-  background: var(--surface);
-}
-.file-panel h2,
-.file-panel p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.file-panel h2 {
-  font-size: 16px;
-}
-.file-panel pre {
-  overflow: auto;
-  max-height: 400px;
-  padding: 12px;
-  background: var(--bg);
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .file-empty {
   padding: 28px 12px;
   color: var(--tx-2);
 }
 @media (max-width: 600px) {
-  .file-location > label {
-    flex: 1 1 100%;
-  }
   .file-table th:nth-child(5),
   .file-table td:nth-child(5) {
     display: none;
   }
-  .file-panel {
-    padding: 14px;
-  }
-}
-
-.file-inputs {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-.file-inputs h2,
-.file-inputs h3 {
-  margin: 0;
-  font-size: 16px;
 }
 
 .file-breadcrumbs {
@@ -164,10 +105,6 @@
     padding-inline: 12px;
   }
 }
-
-.file-drop {
-  margin: 16px;
-}
 .file-preview pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -177,9 +114,6 @@
   overflow: auto;
 }
 @media (max-width: 600px) {
-  .file-drop {
-    margin: 12px;
-  }
   .file-table thead {
     display: none;
   }
@@ -207,6 +141,7 @@
     color: var(--tx-3);
   }
   .file-table td:nth-child(3) {
+    margin-right: 12px;
     color: var(--tx-3);
   }
   .file-table td:last-child {

@@ -172,6 +172,11 @@ func (s *Store) Delete(ctx context.Context, view View, key string, condition Con
 		if deleted, err = s.save(ctx, tx, found.own, next, action, ""); err != nil {
 			return err
 		}
+		if view.Collection == corpus.Knowledge && s.removeFiles != nil {
+			if err := s.removeFiles(ctx, tx, key); err != nil {
+				return err
+			}
+		}
 		return s.recordChange(ctx, tx, activity.Delete, current, &deleted)
 	})
 	return deleted, err

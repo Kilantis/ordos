@@ -2,7 +2,10 @@ package api_test
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -138,3 +141,20 @@ func TestCacheNestedKey(t *testing.T) {
 		t.Fatalf("nested cache key: %d %s", response.Code, response.Body)
 	}
 }
+
+// resourceRequest sends raw bytes.
+func resourceRequest(server http.Handler, method, path, token, body string, headers map[string]string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	request.Header.Set("Content-Type", "application/octet-stream")
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
+	answer := httptest.NewRecorder()
+	server.ServeHTTP(answer, request)
+	return answer
+}
+
+func key64(key string) string { return base64.RawURLEncoding.EncodeToString([]byte(key)) }

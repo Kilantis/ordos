@@ -3,7 +3,17 @@
 // revision stays readable as long as the record exists.
 package activity
 
-import "time"
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+var ErrInvalid = errors.New("invalid activity request")
 
 // API is the interface a call went through.
 type API string
@@ -19,6 +29,15 @@ type Resource string
 const (
 	Memory    Resource = "memory"
 	Knowledge Resource = "knowledge"
+	// Files are global files, with an element's changes.
+	Files   Resource = "files"
+	Scratch Resource = "scratch"
+	// Attachments are the files of a knowledge entry.
+	Attachments Resource = "attachments"
+	Input       Resource = "input"
+	Output      Resource = "output"
+	// Definitions are the files published with the workflows.
+	Definitions Resource = "resources"
 )
 
 // Operation names what a call did. Every other operation changes something.
@@ -28,6 +47,7 @@ const (
 	Search = "search"
 	Write  = "write"
 	Delete = "delete"
+	Label  = "label"
 )
 
 type Outcome string
@@ -53,19 +73,42 @@ type Version struct {
 type Call struct {
 	ID        int64    `json:"id"`
 	JobRunID  string   `json:"jobRunId"`
-	API       API      `json:"api"`
-	Resource  Resource `json:"resource"`
-	Operation string   `json:"operation"`
-	Outcome   Outcome  `json:"outcome"`
+	API       API      `json:"api" enum:"context,standard"`
+	Resource  Resource `json:"resource" enum:"memory,knowledge,files,scratch,attachments,input,output,resources"`
+	Operation string   `json:"operation" enum:"read,list,search,write,delete,label"`
+	Outcome   Outcome  `json:"outcome" enum:"retained,unretained,refused" doc:"unretained is a write the job's access does not grant, kept in this record only. refused is any other call it does not grant."`
 	// Element names the element layer the call addressed, as type/id.
 	Element string `json:"element,omitempty"`
 	// Key is the item's key, or the prefix of a listing.
-	Key   string `json:"key,omitempty"`
-	Query string `json:"query,omitempty" doc:"The words of a search."`
-	// Version is what the call read or wrote, Before what a change replaced.
+	Key       string `json:"key,omitempty"`
+	Query     string `json:"query,omitempty" doc:"The words of a search."`
+	Submitted string `json:"submitted,omitempty" doc:"Inline JSON sent with an output, an action or an unretained label change."`
+	// Version is what the call read or wrote, Before what a change replaced:
+	// revisions of an entry or of a file, by the resource.
 	Version *Version  `json:"version,omitempty"`
 	Before  *Version  `json:"before,omitempty"`
 	At      time.Time `json:"at"`
+	// Group is the command the call belongs to, when it makes several.
+	Group *Group `json:"group,omitempty"`
+}
+
+// Group is one command that transfers several files.
+type Group struct {
+	ID        string `json:"id"`
+	Operation string `json:"operation" enum:"get,put,sync"`
+	// Root is the address the command names.
+	Root string `json:"root"`
+	// Count is the number of calls a grouped list stands for.
+	Count int `json:"count,omitempty"`
+}
+
+// Check validates a group a client names.
+func (g Group) Check() error {
+	if raw, err := hex.DecodeString(g.ID); err != nil || len(raw) != 16 || len(g.Root) > 2048 || !utf8.ValidString(g.Root) || strings.ContainsRune(g.Root, 0) ||
+		!slices.Contains([]string{"get", "put", "sync"}, g.Operation) {
+		return fmt.Errorf("invalid transfer group: %w", ErrInvalid)
+	}
+	return nil
 }
 
 // Caller is the job a call is recorded for. The zero Caller is a person, whose
@@ -74,6 +117,8 @@ type Caller struct {
 	RunID    string
 	JobRunID string
 	API      API
+	// Group is set when the request belongs to a longer command.
+	Group *Group
 }
 
 func (c Caller) IsJob() bool { return c.JobRunID != "" }
@@ -91,9 +136,15 @@ type Filter struct {
 	Item    string
 	Key     string
 	// Text matches part of a key or of a search.
-	Text   string
-	Before int64
-	Limit  int
+	Text string
+	// Prefix is the beginning of a key.
+	Prefix string
+	// GroupID selects the calls of one command. Grouped shows each command
+	// once, as its latest call.
+	GroupID string
+	Grouped bool
+	Before  int64
+	Limit   int
 }
 
 type Page struct {

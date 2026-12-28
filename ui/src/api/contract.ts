@@ -117,6 +117,29 @@ export interface BindingView {
   roles: string[];
 }
 
+export interface Call {
+  api: "context" | "standard";
+  at: string;
+  before?: ActivityVersion;
+  element?: string;
+  group?: Group;
+  id: number;
+  jobRunId: string;
+  key?: string;
+  operation: "read" | "list" | "search" | "write" | "delete" | "label";
+  /**
+   * unretained is a write the job's access does not grant, kept in this record only. refused is
+   * any other call it does not grant.
+   */
+  outcome: "retained" | "unretained" | "refused";
+  /** The words of a search. */
+  query?: string;
+  resource: "memory" | "knowledge" | "files" | "scratch" | "attachments" | "input" | "output" | "resources";
+  /** Inline JSON sent with an output, an action or an unretained label change. */
+  submitted?: string;
+  version?: ActivityVersion;
+}
+
 export interface Caller {
   csrf?: string;
   id?: string;
@@ -141,11 +164,11 @@ export interface CLILogin {
 
 export interface Command {
   agent?: string;
+  files?: string;
   /** Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared. */
   input?: string;
   knowledge?: string;
   memory?: string;
-  objects?: string;
   output?: string;
   /**
    * Agent instructions: text, {prompt: name} naming a prompt of the workflow or of the project, or
@@ -156,7 +179,9 @@ export interface Command {
   } | (string | {
     prompt: string;
   })[];
+  resources?: string;
   run?: string;
+  scratch?: string;
   secret?: string;
   variable?: string;
 }
@@ -282,11 +307,13 @@ export interface ConfigurationSyncResult {
 export interface Context {
   elementId: string;
   elementType: string;
-  /** Global memories the element deleted for itself. */
+  /** Files the element created or changed. */
+  files: number;
+  /** Global memories and files the element deleted for itself. */
   hidden: number;
   /** Memories the element created or changed. */
   memories: number;
-  /** Entries whose global memory has changed since the element's. */
+  /** Memories and files whose global version has changed since the element's. */
   stale: number;
   updatedAt: string;
 }
@@ -300,9 +327,44 @@ export interface ContextEntryChange {
   outcome: "retained" | "unretained";
 }
 
+export interface ContextEntryContent {
+  base?: number;
+  collection: string;
+  content: string;
+  createdAt: string;
+  element?: string;
+  etag: string;
+  /** The files of a knowledge entry. */
+  files?: File[];
+  id: string;
+  key: string;
+  /** Omission selects the project's documentation language. */
+  language?: string;
+  /** Omission selects text/markdown. */
+  mediaType?: "text/markdown" | "text/plain";
+  refs?: TextEntryReference[];
+  revision: number;
+  /** The external material a knowledge entry copies. Required for knowledge, refused for memory. */
+  source?: TextEntrySource;
+  stale?: boolean;
+  state: string;
+  summary: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface ContextEntryPage {
   items: TextEntry[];
   nextPageToken?: string;
+}
+
+export interface ContextFileChange {
+  file?: File;
+  /**
+   * unretained means the job's access does not grant this write: it is only recorded in the run's
+   * activity.
+   */
+  outcome: "retained" | "unretained";
 }
 
 export interface ContextPage {
@@ -923,13 +985,12 @@ export interface EntryView {
 
 export interface Event {
   at: string;
-  /** Inline event content, limited to 64 KiB. Payload files are available in the input archive. */
+  /** Inline event content, limited to 64 KiB. The run's input lists the event's files. */
   content?: string;
   /** Event name used for aggregation. */
   name: string;
+  /** The event's ID in the run's input. */
   number: number;
-  /** Relative directory inside the run input archive. */
-  path: string;
   source: EventSource;
 }
 
@@ -1071,6 +1132,54 @@ export interface FieldViolation {
   field: string;
 }
 
+export interface File {
+  base?: string;
+  element?: string;
+  etag: string;
+  id: string;
+  key: string;
+  /** chunked is a large file. hidden marks a global file the element deleted for itself. */
+  kind: "file" | "symlink" | "chunked" | "hidden";
+  labels?: { [key: string]: string };
+  mode: number;
+  revision: number;
+  size: number;
+  stale?: boolean;
+  target?: string;
+  updatedAt: string;
+}
+
+export interface FileLabelsInputBody {
+  /** Every label of the file, by name. */
+  labels: { [key: string]: string };
+}
+
+export interface FileLabelsPatchInputBody {
+  /** Labels to set, by name. The others stay. */
+  labels?: { [key: string]: string };
+  /** Names of the labels to remove. */
+  remove?: string[];
+}
+
+export interface FilePage {
+  items: File[];
+  nextPageToken?: string;
+  /** With a delimiter, the folders under the prefix. */
+  prefixes: string[];
+}
+
+export interface FileRenameInputBody {
+  /** The file's new key, as text. It must be free. */
+  key: string;
+}
+
+export interface Group {
+  count?: number;
+  id: string;
+  operation: "get" | "put" | "sync";
+  root: string;
+}
+
 export interface HealthPage {
   /** One entry for each component of ordos. */
   components: Component[];
@@ -1151,18 +1260,20 @@ export interface IndexStatus {
   state: string;
 }
 
-export interface InputEvent {
+export interface Input {
   at: string;
-  event: string;
-  files: Object[];
+  /** Inline content: its value when it is JSON, a string otherwise. */
+  data?: unknown;
+  /** Files to read with the item's ID. */
+  files: File[];
   id: string;
-  source: EventSource;
-  values: string[];
+  /** The event's, the output's or the action's name. */
+  name: string;
+  origin: Origin;
 }
 
-export interface InputManifest {
-  events: InputEvent[];
-  latest: string;
+export interface InputList {
+  items: Input[];
 }
 
 export interface Job {
@@ -1343,55 +1454,33 @@ export interface ModelPrice {
   prices: { [key: string]: string };
 }
 
-export interface Object {
-  etag: string;
+export interface NewOutput {
+  /** Any JSON value, up to 64 KiB. */
+  data?: unknown;
+  /**
+   * 32 lowercase hexadecimal digits the job chooses. Send the item's files under this ID first.
+   * Adding the same item again changes nothing.
+   */
   id: string;
-  key: string;
+  name: string;
+}
+
+export interface Origin {
+  /** For a hook or entries event: the trigger definition. */
+  endpoint?: string;
+  id?: string;
+  /** The job that produced an output or an action. */
+  job?: string;
+  /** The execution of that job. */
+  jobRun?: string;
   kind: string;
-  metadata?: { [key: string]: string };
-  mode: number;
-  namespace: string;
-  revision: number;
-  size: number;
-  target?: string;
-  updatedAt: string;
-}
-
-export interface ObjectMetadataBody {
-  /** The object's labels, by name. */
-  metadata: { [key: string]: string };
-}
-
-export interface ObjectMetadataPatchBody {
-  /** Labels to set, by name. Labels this field does not name are left alone. */
-  metadata?: { [key: string]: string };
-  /** Labels to drop, by name. Dropping a label the object does not carry changes nothing. */
-  remove?: string[];
-}
-
-export interface ObjectRenameBody {
-  /** The key the object takes, raw. It must be free. */
-  key: string;
-}
-
-export interface ObjectSearchBody {
-  cursor?: string;
-  elementId?: string;
-  elementType?: string;
-  limit?: number;
-  prefix?: string;
-  q?: string;
-  /**
-   * Filter run and input namespaces. With scope assets, search the legacy asset snapshot of an
-   * older run instead of the shared collection. Output filtering by run is not supported.
-   */
-  runId?: string;
-  scope?: "project" | "element" | "run" | "workflow" | "input" | "output" | "assets";
-  /**
-   * Search one workflow's storage. Requires scope workflow or no scope, without runId or element
-   * filters.
-   */
-  workflowId?: string;
+  path?: string;
+  run?: string;
+  step?: string;
+  stepEntry?: number;
+  /** For a hook or entries event: the trigger's name. */
+  trigger?: string;
+  workflow?: string;
 }
 
 export interface Outcome {
@@ -1399,10 +1488,35 @@ export interface Outcome {
   status?: number;
 }
 
-export interface Page {
-  items: Object[];
-  next?: string;
-  prefixes: string[];
+export interface Output {
+  at: string;
+  /** Inline content: its value when it is JSON, a string otherwise. */
+  data?: unknown;
+  /** Files to read with the item's ID. */
+  files: File[];
+  id: string;
+  /** The event's, the output's or the action's name. */
+  name: string;
+  origin: Origin;
+  /**
+   * available is an input of the later steps. pending waits for its job to succeed, and discarded
+   * is what a job that did not succeed left. unretained was added without the job's access
+   * granting it.
+   */
+  state: "available" | "pending" | "discarded" | "unretained";
+}
+
+export interface OutputAdded {
+  outcome: "retained" | "unretained";
+}
+
+export interface OutputList {
+  items: Output[];
+}
+
+export interface PageOfCall {
+  items: Call[];
+  nextPageToken?: string;
 }
 
 export interface Patch {
@@ -1411,6 +1525,7 @@ export interface Patch {
   cacheMaxMiB?: number;
   cleanupTimeout?: string;
   compute?: ComputePatch;
+  fileLabelsKiB?: number;
   indexConcurrency?: number;
   knowledgeEntryKiB?: number;
   languages?: LanguagesPatch;
@@ -1420,7 +1535,6 @@ export interface Patch {
   maxConcurrentJobs?: number;
   maxRetryDelay?: string;
   memoryEntryKiB?: number;
-  objectMetadataKiB?: number;
   priorityInterval?: string;
   selftestImage?: string;
   stopGracePeriod?: string;
@@ -1500,11 +1614,16 @@ export interface ReadAccess {
   cache?: boolean;
   /** Read the entries of the run's element. */
   entries?: boolean;
+  /** Read files: the global files with the changes of the run's element. Omission grants it. */
+  files?: boolean;
+  /** Read what started the run and what its finished steps produced. Omission grants it. */
+  input?: boolean;
   /** Prefixes of the knowledge keys to read, or * for all of them. Omission grants all. */
   knowledge?: string[];
   /** Read memory: the global entries with the changes of the run's element. Omission grants it. */
   memory?: boolean;
-  objects?: string[];
+  /** Read the files the jobs of the run share. Omission grants it. */
+  scratch?: boolean;
   secrets?: string[];
   variables?: string[];
 }
@@ -1568,8 +1687,6 @@ export interface Result {
    * failures.
    */
   failure?: "configuration" | "create" | "start" | "exited" | "worker" | "timeout" | "worker-lost" | "runtime-lost";
-  /** The result references an immutable output collection. */
-  hasOutput?: boolean;
   /** Inline result content. */
   output?: string;
 }
@@ -1650,52 +1767,6 @@ export interface Run {
   usage?: UsageSummary;
   /** The workflow this run executes, and on a single-run read what it has executed so far. */
   workflow: RunWorkflow;
-}
-
-export interface RunActivityEntry {
-  /** The revision a change replaced. */
-  before?: ActivityVersion;
-  /** The element whose layer the call addressed, as type/id. */
-  element?: string;
-  /** The words of a search. */
-  query?: string;
-  /** The revision the call read, found or wrote. */
-  version?: ActivityVersion;
-}
-
-export interface RunActivityItem {
-  at: string;
-  /** Present when resource is memory or knowledge. */
-  entry?: RunActivityEntry;
-  groupCount?: number;
-  groupId?: string;
-  groupOperation?: string;
-  groupRoot?: string;
-  id: number;
-  jobRunId: string;
-  key: string;
-  /** Present when resource is objects. */
-  objects?: RunActivityObject;
-  operation: string;
-  outcome: "retained" | "unretained" | "refused";
-  /** The resource this operation addressed. Object IDs and entry IDs are numbered apart. */
-  resource: "objects" | "memory" | "knowledge";
-}
-
-export interface RunActivityObject {
-  beforeETag?: string;
-  /** Present on a rename: the key the object moved from. */
-  beforeKey?: string;
-  beforeRevision?: number;
-  etag?: string;
-  id: string;
-  namespace: string;
-  revision: number;
-}
-
-export interface RunActivityPage {
-  items: RunActivityItem[];
-  next?: string;
 }
 
 export interface RunEvent {
@@ -1782,11 +1853,6 @@ export interface RunWorkflowStep {
   name: string;
   /** Step-entry identifier for this visit. Numeric differences between entries have no meaning. */
   stepEntry: number;
-}
-
-export interface SearchPage {
-  items: Object[];
-  next?: string;
 }
 
 export interface SecretAudit {
@@ -1890,6 +1956,8 @@ export interface Settings {
    * declare.
    */
   compute: ComputePolicy;
+  /** Maximum combined size of a file's label names and values, in KiB. */
+  fileLabelsKiB: number;
   /** Entries the search index embeds at once. */
   indexConcurrency: number;
   /** Maximum size of a knowledge entry's content, in KiB. */
@@ -1903,8 +1971,6 @@ export interface Settings {
   maxRetryDelay: string;
   /** Maximum size of a memory's content, in KiB. */
   memoryEntryKiB: number;
-  /** Maximum combined size of object label names and values, in KiB. */
-  objectMetadataKiB: number;
   priorityInterval: string;
   /**
    * Container image the installation check runs. Empty uses the built-in default. Like any image
@@ -2077,6 +2143,8 @@ export interface TextEntryDetail {
   createdAt: string;
   element?: string;
   etag: string;
+  /** The files of a knowledge entry. */
+  files?: File[];
   id: string;
   index: IndexStatus;
   key: string;
@@ -2693,11 +2761,16 @@ export interface WriteAccess {
   element?: boolean;
   /** Write and delete the entries of the run's element. */
   entries?: boolean;
+  /** Change files for the run's element. Global files stay as they are. */
+  files?: boolean;
   /** Prefixes of the knowledge keys to change, or * for all of them. */
   knowledge?: string[];
   /** Change memory for the run's element. Global memory stays as it is. */
   memory?: boolean;
-  objects?: string[];
+  /** Add outputs, and set the step's action for the job that may. */
+  output?: boolean;
+  /** Change the files the jobs of the run share. */
+  scratch?: boolean;
 }
 
 /**
@@ -2716,30 +2789,28 @@ export const operationPermissions = {
   "create-service-key": "iam.serviceAccounts.keys.create",
   "create-user": "iam.users.create",
   "current-identity": null,
-  "delete-assets-objects": "assets.objects.delete",
+  "delete-context-files": "contexts.delete",
   "delete-context-memories": "contexts.delete",
   "delete-definitions-draft": "definitions.drafts.delete",
   "delete-draft-assets": "definitions.drafts.update",
   "delete-element-entry": "elements.entries.delete",
-  "delete-elements-objects": "elements.objects.delete",
   "delete-federation": "federations.delete",
+  "delete-files": "files.delete",
   "delete-knowledge": "knowledge.delete",
+  "delete-knowledge-files": "knowledge.delete",
   "delete-memories": "memories.delete",
   "delete-model": "models.delete",
   "delete-principal-bindings": "iam.bindings.update",
-  "delete-project-objects": "project.objects.delete",
   "delete-registry": "registries.delete",
   "delete-role": "iam.roles.delete",
   "delete-role-bindings": "iam.bindings.update",
   "delete-run-activity": "runs.activity.delete",
-  "delete-runs-objects": "runs.objects.delete",
   "delete-secret": "secrets.delete",
   "delete-service": "iam.serviceAccounts.delete",
   "delete-service-key": "iam.serviceAccounts.keys.delete",
   "delete-signing-key": "signingKeys.delete",
   "delete-user": "iam.users.delete",
   "delete-variable": "variables.delete",
-  "delete-workflows-objects": "workflows.objects.delete",
   "delete-workload-key": "workloadKeys.delete",
   "exchange-cli-authorization": null,
   "exchange-service-assertion": null,
@@ -2754,50 +2825,66 @@ export const operationPermissions = {
   "get-service-account": "iam.serviceAccounts.get",
   "get-service-key": "iam.serviceAccounts.get",
   "get-user": "iam.users.get",
-  "head-assets-objects": "assets.objects.get",
+  "head-context-files": "contexts.get",
   "head-draft-assets": "definitions.drafts.get",
-  "head-elements-objects": "elements.objects.get",
-  "head-project-objects": "project.objects.get",
-  "head-runs-objects": "runs.objects.get",
+  "head-files": "files.get",
+  "head-knowledge-files": "knowledge.get",
+  "head-run-input-files": "runs.get",
+  "head-run-output-files": "runs.get",
   "head-version-assets": "definitions.versions.get",
-  "head-workflows-objects": "workflows.objects.get",
   "import-definitions-archive": "definitions.drafts.update",
   "include-context-memories": "contexts.update",
   "include-knowledge": "knowledge.update",
   "include-memories": "memories.update",
   "issue-identity-token": null,
+  "job-add-output": null,
   "job-close-element": null,
   "job-delete-entry": null,
+  "job-delete-files": null,
   "job-delete-knowledge": null,
+  "job-delete-knowledge-files": null,
   "job-delete-memory": null,
-  "job-delete-objects": null,
-  "job-head-input-content": null,
-  "job-head-objects": null,
+  "job-delete-scratch": null,
+  "job-head-files": null,
+  "job-head-input-files": null,
+  "job-head-knowledge-files": null,
+  "job-head-resources": null,
+  "job-head-scratch": null,
   "job-list-elements": null,
   "job-list-entries": null,
+  "job-list-files": null,
   "job-list-knowledge": null,
+  "job-list-knowledge-files": null,
   "job-list-memory": null,
-  "job-list-objects": null,
+  "job-list-resources": null,
+  "job-list-scratch": null,
   "job-open-element": null,
   "job-put-entry": null,
   "job-read-cache": null,
+  "job-read-files": null,
   "job-read-input": null,
-  "job-read-input-content": null,
+  "job-read-input-files": null,
   "job-read-knowledge": null,
+  "job-read-knowledge-files": null,
+  "job-read-labels-of-files": null,
+  "job-read-labels-of-scratch": null,
   "job-read-memory": null,
-  "job-read-objects": null,
-  "job-read-objects-metadata": null,
-  "job-rename-objects": null,
-  "job-replace-objects-metadata": null,
+  "job-read-resources": null,
+  "job-read-scratch": null,
+  "job-replace-labels-of-files": null,
+  "job-replace-labels-of-scratch": null,
   "job-search": null,
   "job-update-element": null,
-  "job-update-objects-metadata": null,
+  "job-update-labels-of-files": null,
+  "job-update-labels-of-scratch": null,
   "job-write-cache": null,
+  "job-write-files": null,
   "job-write-knowledge": null,
+  "job-write-knowledge-files": null,
   "job-write-memory": null,
-  "job-write-objects": null,
-  "job-write-output-content": null,
-  "list-assets-objects": "assets.objects.list",
+  "job-write-output-files": null,
+  "job-write-scratch": null,
+  "list-context-files": "contexts.list",
   "list-context-memories": "contexts.list",
   "list-contexts": "contexts.list",
   "list-definitions-draft-presence": "definitions.drafts.get",
@@ -2810,15 +2897,15 @@ export const operationPermissions = {
   "list-element-entry-history": "elements.entries.list",
   "list-element-runs": "runs.list",
   "list-element-statuses": "elements.get",
-  "list-elements-objects": "elements.objects.list",
   "list-federations": "federations.list",
+  "list-files": "files.list",
   "list-iam-bindings": "iam.bindings.list",
   "list-knowledge": "knowledge.list",
+  "list-knowledge-files": "knowledge.list",
   "list-memories": "memories.list",
   "list-models": "models.list",
   "list-own-sessions": null,
   "list-permissions": null,
-  "list-project-objects": "project.objects.list",
   "list-registries": "registries.list",
   "list-revisions-context-memories": "contexts.get",
   "list-revisions-knowledge": "knowledge.get",
@@ -2828,7 +2915,6 @@ export const operationPermissions = {
   "list-run-job-usage": "runs.get",
   "list-run-jobs": "runs.get",
   "list-runs": "runs.list",
-  "list-runs-objects": "runs.objects.list",
   "list-secret-audit": "audits.secrets.get",
   "list-secrets": "secrets.list",
   "list-service-accounts": "iam.serviceAccounts.list",
@@ -2840,7 +2926,6 @@ export const operationPermissions = {
   "list-users": "iam.users.list",
   "list-variables": "variables.list",
   "list-version-assets": "definitions.versions.get",
-  "list-workflows-objects": "workflows.objects.list",
   "list-workload-keys": "workloadKeys.list",
   "login": null,
   "logout": null,
@@ -2861,10 +2946,9 @@ export const operationPermissions = {
   "query-job-statistics": "statistics.jobs.get",
   "query-run-statistics": "statistics.runs.get",
   "query-usage": "statistics.usage.get",
-  "read-assets-objects": "assets.objects.get",
-  "read-assets-objects-metadata": "assets.objects.get",
   "read-ca": null,
   "read-configuration-files": null,
+  "read-context-files": "contexts.get",
   "read-context-memories": "contexts.get",
   "read-definitions-draft": "definitions.drafts.get",
   "read-definitions-trigger": "definitions.get",
@@ -2873,23 +2957,19 @@ export const operationPermissions = {
   "read-draft-assets": "definitions.drafts.get",
   "read-element": "elements.get",
   "read-element-statistics": "statistics.usage.get",
-  "read-elements-objects": "elements.objects.get",
-  "read-elements-objects-metadata": "elements.objects.get",
   "read-federation": "federations.get",
+  "read-files": "files.get",
   "read-health": null,
   "read-job-context": null,
   "read-job-secret": null,
   "read-job-variable": null,
   "read-knowledge": "knowledge.get",
+  "read-knowledge-files": "knowledge.get",
+  "read-labels-of-context-files": "contexts.get",
+  "read-labels-of-files": "files.get",
   "read-manifest": null,
   "read-memories": "memories.get",
   "read-model": "models.get",
-  "read-object": "objects.get",
-  "read-object-metadata": "objects.get",
-  "read-object-revision": "objects.get",
-  "read-object-revision-metadata": "objects.get",
-  "read-project-objects": "project.objects.get",
-  "read-project-objects-metadata": "project.objects.get",
   "read-project-status": "project.get",
   "read-published-definitions": "definitions.get",
   "read-revision-context-memories": "contexts.get",
@@ -2897,16 +2977,17 @@ export const operationPermissions = {
   "read-revision-memories": "memories.get",
   "read-role": "iam.roles.get",
   "read-run": "runs.get",
-  "read-run-activity-content": "runs.activity.get",
   "read-run-activity-entry": "runs.activity.get",
-  "read-run-activity-metadata": "runs.activity.get",
+  "read-run-activity-file": "runs.activity.get",
+  "read-run-activity-file-labels": "runs.activity.get",
   "read-run-events": "runs.get",
   "read-run-input": "runs.get",
+  "read-run-input-files": "runs.get",
   "read-run-job": "runs.get",
   "read-run-job-log": "runs.jobs.logs.get",
+  "read-run-output-files": "runs.get",
+  "read-run-outputs": "runs.get",
   "read-run-workflow": "runs.get",
-  "read-runs-objects": "runs.objects.get",
-  "read-runs-objects-metadata": "runs.objects.get",
   "read-search-index": "index.get",
   "read-selftest": "project.get",
   "read-service-account-jwks": null,
@@ -2915,8 +2996,6 @@ export const operationPermissions = {
   "read-variable": "variables.get",
   "read-version-assets": "definitions.versions.get",
   "read-worker": null,
-  "read-workflows-objects": "workflows.objects.get",
-  "read-workflows-objects-metadata": "workflows.objects.get",
   "read-workload-discovery": null,
   "read-workload-jwks": null,
   "rebase-definitions-draft": "definitions.drafts.update",
@@ -2926,22 +3005,15 @@ export const operationPermissions = {
   "reindex-context-memories": "index.rebuild",
   "reindex-knowledge": "index.rebuild",
   "reindex-memories": "index.rebuild",
-  "rename-assets-objects": "assets.objects.update",
   "rename-draft-assets": "definitions.drafts.update",
-  "rename-elements-objects": "elements.objects.update",
-  "rename-project-objects": "project.objects.update",
-  "rename-runs-objects": "runs.objects.update",
-  "rename-workflows-objects": "workflows.objects.update",
+  "rename-files": "files.update",
   "renew-job-token": null,
   "renew-session": null,
   "replace-all-iam-bindings": "iam.bindings.update",
-  "replace-assets-objects-metadata": "assets.objects.update",
-  "replace-elements-objects-metadata": "elements.objects.update",
+  "replace-labels-of-context-files": "contexts.update",
+  "replace-labels-of-files": "files.update",
   "replace-principal-bindings": "iam.bindings.update",
-  "replace-project-objects-metadata": "project.objects.update",
   "replace-role-bindings": "iam.bindings.update",
-  "replace-runs-objects-metadata": "runs.objects.update",
-  "replace-workflows-objects-metadata": "workflows.objects.update",
   "report-usage": null,
   "reset-user-password": "iam.users.resetPassword",
   "restore-definitions-version": "definitions.drafts.update",
@@ -2957,7 +3029,6 @@ export const operationPermissions = {
   "search-contexts": "contexts.get",
   "search-knowledge": "knowledge.get",
   "search-memories": "memories.get",
-  "search-objects": "objects.search",
   "send-action": null,
   "send-outcome": null,
   "send-records": null,
@@ -2969,26 +3040,21 @@ export const operationPermissions = {
   "stop-step": "runs.stop",
   "stop-workflow": "workflows.stop",
   "sync-configuration": null,
-  "update-assets-objects-metadata": "assets.objects.update",
   "update-element": "elements.update",
-  "update-elements-objects-metadata": "elements.objects.update",
   "update-federation": "federations.update",
-  "update-project-objects-metadata": "project.objects.update",
-  "update-runs-objects-metadata": "runs.objects.update",
+  "update-labels-of-context-files": "contexts.update",
+  "update-labels-of-files": "files.update",
   "update-service-account": "iam.serviceAccounts.update",
   "update-settings": "settings.update",
   "update-user": "iam.users.update",
-  "update-workflows-objects-metadata": "workflows.objects.update",
   "validate-definitions-draft": "definitions.drafts.update",
-  "write-assets-objects": "assets.objects.update",
+  "write-context-files": "contexts.update",
   "write-context-memories": "contexts.update",
   "write-draft-assets": "definitions.drafts.update",
-  "write-elements-objects": "elements.objects.update",
+  "write-files": "files.update",
   "write-knowledge": "knowledge.update",
+  "write-knowledge-files": "knowledge.update",
   "write-memories": "memories.update",
-  "write-project-objects": "project.objects.update",
-  "write-runs-objects": "runs.objects.update",
-  "write-workflows-objects": "workflows.objects.update",
 } as const;
 
 export type OperationId = keyof typeof operationPermissions;

@@ -8,7 +8,6 @@ import (
 	"flag"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -84,32 +83,6 @@ func jsonResponse(status int, body string) *http.Response {
 		Body:          io.NopCloser(strings.NewReader(body)),
 		ContentLength: int64(len(body)),
 	}
-}
-
-// metaResponse fakes an objects/input HEAD response: headers only, no body,
-// matching internal/api/objects.go's objectMetaOutput (ETag/Content-Length/
-// X-Object-Size/X-Object-Kind/X-Object-Mode/Cache-Control).
-func metaResponse(status int, etag, kind string, size int64, mode uint32) *http.Response {
-	header := http.Header{
-		"Content-Length": {strconv.FormatInt(size, 10)},
-		"X-Object-Size":  {strconv.FormatInt(size, 10)},
-		"X-Object-Kind":  {kind},
-		"X-Object-Mode":  {strconv.FormatUint(uint64(mode), 10)},
-		"Cache-Control":  {"no-store"},
-	}
-	if etag != "" {
-		header.Set("ETag", strconv.Quote(etag))
-	}
-	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(""))}
-}
-
-// contentResponse fakes an objects/input GET response: the same headers as
-// metaResponse plus a body, matching binaryContentResponses' shape.
-func contentResponse(status int, etag, kind, body string, mode uint32) *http.Response {
-	response := metaResponse(status, etag, kind, int64(len(body)), mode)
-	response.Header.Set("Content-Type", "application/octet-stream")
-	response.Body = io.NopCloser(strings.NewReader(body))
-	return response
 }
 
 // serving returns a worker client and its recording transport.

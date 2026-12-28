@@ -14,6 +14,7 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/objects"
+	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	logfiles "code.kilantis.com/ordos/internal/repository/logs"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
@@ -226,17 +227,13 @@ func (c *checker) startRun(ctx context.Context, report *selftest.Report) error {
 	return nil
 }
 
-// publishProbe writes the file the probe job reads into the project
-// collection, where the check run reads it as an ordinary object. It is
-// installation state rather than a trace of one run: writing it again before
-// each check means an operator who edited or removed it does not fail the
-// next one, and removing a finished run leaves it in place for the next.
+// publishProbe writes the global file the probe job reads. Every check writes it
+// again, so someone who edited or removed it does not fail the next one, and
+// removing a finished run leaves it in place.
 func (c *checker) publishProbe(ctx context.Context) error {
 	content := []byte(selftest.ProbeContent)
-	_, err := c.server.objects.Put(ctx,
-		objects.Address{Namespace: "project", Key: selftest.ProbeKey},
-		objects.Object{Kind: objects.File, Mode: 0o644},
-		bytes.NewReader(content), int64(len(content)), objects.Condition{Force: true})
+	_, err := c.server.objects.Put(ctx, objects.Address{Namespace: objects.Files, Key: selftest.ProbeKey},
+		objects.Object{Kind: objects.File, Mode: 0o644}, bytes.NewReader(content), int64(len(content)), objectstore.PutOptions{})
 	return err
 }
 
@@ -498,16 +495,6 @@ func (c *checker) remove(ctx context.Context, report *selftest.Report) {
 		executions = append(executions, attempt.ID)
 	}
 
-	namespaces := []string{"run/" + report.RunID + "/storage", "run/" + report.RunID + "/assets"}
-	for _, attempt := range attempts {
-		namespaces = append(namespaces, "output/"+attempt.ID)
-	}
-	for _, namespace := range namespaces {
-		if err := c.server.objects.RemoveNamespace(ctx, namespace); err != nil {
-			c.failedRemoval(report, "removing stored objects", err)
-			return
-		}
-	}
 	left, err := logfiles.RemoveAttempts(ctx, c.server.launcher.files, executions)
 	if err != nil {
 		c.failedRemoval(report, "removing the stored objects of run "+report.RunID, err)
@@ -521,8 +508,8 @@ func (c *checker) remove(ctx context.Context, report *selftest.Report) {
 		c.server.log.Warn("an installation check left stored objects behind", "check", report.ID, "objects", left)
 		return
 	}
-	if err := c.server.objects.ForgetActivity(ctx, report.RunID); err != nil {
-		c.failedRemoval(report, "removing object activity of run "+report.RunID, err)
+	if err := c.server.activity.Forget(ctx, report.RunID); err != nil {
+		c.failedRemoval(report, "removing the activity of run "+report.RunID, err)
 		return
 	}
 	if err := c.server.executions.DeleteRun(ctx, report.RunID, executions); err != nil {

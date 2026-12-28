@@ -28,6 +28,29 @@ No version has been released yet.
   permissions `memories.*`, `contexts.*`, `knowledge.*` and `index.*`. They
   replace the routes and permissions by scope. Update custom roles.
 - People can create and edit knowledge in the interface and with `ordos`.
+- Files follow the same rule as memory: global files, with each element's changes
+  on top. They replace the `project` and `element` objects, and the shared
+  assets. `ordosw files` and `ordos files` replace `ordosw objects` and
+  `ordos assets`.
+- `ordosw scratch` holds the files the jobs of one run share, instead of the
+  `run` objects. The `workflow` storage no longer exists.
+- `ordosw resources` reads the files published with the run's definitions,
+  instead of the keys under `workflow/assets/`. It needs no grant.
+- `access.read` takes `files`, `input` and `scratch`, and `access.write` takes
+  `files`, `output` and `scratch`, all booleans. They replace `objects`.
+- `ordosw input` prints an array: the events that started the run, then what its
+  finished steps produced. `ordosw input manifest` and `list` no longer exist.
+- `ordosw output add` hands an item, with data and files, to the later steps. Any
+  job with `access.write.output` can use it. It replaces `ordosw output put`.
+- The command shortcuts `files:`, `scratch:` and `resources:` replace `objects:`.
+- Files have labels instead of metadata. The setting `fileLabelsKiB` replaces
+  `objectMetadataKiB`.
+- `sync` compares the content of files instead of their size and date.
+- The API has `/files`, `/contexts/{type}/{id}/files`, `/knowledge/{entry}/files`
+  and `/runs/{run}/outputs`. They replace the routes under `objects`. The
+  permissions `files.*` and `contexts.*` replace `*.objects.*` and `objects.*`,
+  and the `user` role no longer deletes an element's files. Update custom roles.
+- The activity of a run is one list of calls, with an outcome for each.
 - `memoryEntryKiB`, `knowledgeEntryKiB` and `indexConcurrency` replace the
   settings `memoryLimits`, `knowledgeLimits`, `memoryIndexConcurrency` and
   `knowledgeIndexConcurrency`.
@@ -52,10 +75,7 @@ No version has been released yet.
   denied message.
 - Review custom roles before upgrading. A role that could only revoke a
   principal's assignments can now grant roles and replace all assignments
-  with `iam.bindings.update`, subject to the caller's grant limits. A role
-  that could read or label files' metadata can now read or replace their
-  contents (`objects.metadata.get` becomes `objects.get`, and the same for
-  each object scope and for `metadata.update`).
+  with `iam.bindings.update`, subject to the caller's grant limits.
 - Operations on the same data share one permission. Reading a resource covers
   its metadata, export, files and revisions, and changing a draft covers every
   change to it. Custom roles holding a merged permission hold the permission
@@ -65,11 +85,6 @@ No version has been released yet.
     `definitions.drafts.presence.update` become `definitions.drafts.update`;
     `definitions.drafts.revisions.get` and `definitions.drafts.presence.list`
     become `definitions.drafts.get`.
-  - `*.objects.metadata.get` becomes `*.objects.get`, and
-    `*.objects.metadata.update` and `*.objects.rename` become
-    `*.objects.update`; moving an object requires `update` and `delete`.
-    `objects.metadata.get`, `objects.revisions.get` and
-    `objects.revisions.metadata.get` become `objects.get`.
   - `runs.events.get`, `runs.workflow.get`, `runs.input.get`,
     `runs.jobs.list`, `runs.jobs.get` and `runs.jobs.usage.get` become
     `runs.get`; `runs.steps.stop` becomes `runs.stop`; `runs.activity.list`
@@ -85,6 +100,8 @@ No version has been released yet.
 
 ### Added
 
+- A knowledge entry can have files.
+- A run's page shows its inputs and outputs.
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
   variables, prompts or element declarations of a draft and leaves the others.
 

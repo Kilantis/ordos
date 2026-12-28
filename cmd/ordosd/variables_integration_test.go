@@ -165,7 +165,7 @@ func TestVariables_OnDemandReadsAuthorizedNamesOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	job := resourceAttempt(t, s, "variables", objects.Access{Read: objects.ReadAccess{Variables: []string{"on-demand"}}}, nil, false)
+	job := runningJob(t, s, "variables", objects.Access{Read: objects.ReadAccess{Variables: []string{"on-demand"}}})
 	attempt, err := s.engine.GetJobRun(t.Context(), job.Execution)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestVariables_ManifestDeliversFilesAndEnvironmentWithoutMasking(t *testing.
 	if err := s.vault.PutVariable(t.Context(), "region", "eu-west", "operator", true); err != nil {
 		t.Fatal(err)
 	}
-	job := resourceAttempt(t, s, "manifest", objects.Access{}, nil, false)
+	job := runningJob(t, s, "manifest", objects.Access{})
 	attachExecutions(t, s, job.Run)
 	attempt, err := s.engine.GetJobRun(t.Context(), job.Execution)
 	if err != nil {

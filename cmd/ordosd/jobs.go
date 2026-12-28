@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,13 +12,13 @@ import (
 	"slices"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
-	"code.kilantis.com/ordos/internal/objects"
 	logfiles "code.kilantis.com/ordos/internal/repository/logs"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -156,9 +157,19 @@ func (p *jobsPort) SetAction(ctx context.Context, executionID string, action api
 	if err != nil {
 		return err
 	}
-	allowed := jobSetsOutput(definition.Spec, attempt.Spec.StepName, attempt.Spec.JobName)
-	if !slices.Contains(attempt.Spec.Job.Access.ObjectsWrite(allowed), objects.Output) {
-		return api.Refuse(api.Forbidden, "output permission is required to set an action")
+	s := p.server
+	call := activity.Call{Resource: activity.Output, Operation: activity.Write, Key: action.Name}
+	if _, setsAction := placeOf(definition.Spec, attempt); !setsAction || !attempt.Spec.Job.Access.Write.Output {
+		call.Outcome = activity.Refused
+		if err := s.database.Write(ctx, func(tx *sql.Tx) error {
+			if err := s.jobLifetimeGuard(executionID)(ctx, tx); err != nil {
+				return err
+			}
+			return s.activity.Record(ctx, tx, s.contextCaller(attempt), call)
+		}); err != nil {
+			return err
+		}
+		return api.Refuse(api.Forbidden, "only the job that produces the step's result sets its action, with the grant to write outputs")
 	}
 	// An action naming an element part selects a new identity for the successor
 	// run. Without one, the successor keeps the run's stored element unchecked.
@@ -167,32 +178,24 @@ func (p *jobsPort) SetAction(ctx context.Context, executionID string, action api
 			return api.Refuse(api.InvalidArgument, err.Error())
 		}
 	}
-	err = p.server.executions.Log(executionID).RecordAction(ctx, action)
+	submitted, err := json.Marshal(action)
+	if err != nil {
+		return err
+	}
+	call.Submitted = string(submitted)
+	err = s.database.Write(ctx, func(tx *sql.Tx) error {
+		if err := s.jobLifetimeGuard(executionID)(ctx, tx); err != nil {
+			return err
+		}
+		if err := s.executions.Log(executionID).RecordActionTx(ctx, tx, action); err != nil {
+			return err
+		}
+		return s.activity.Record(ctx, tx, s.contextCaller(attempt), call)
+	})
 	if errors.Is(err, execution.ErrActionsClosed) {
 		return api.Refuse(api.Conflict, "actions are closed for this job")
 	}
 	return err
-}
-
-func jobSetsOutput(spec workflow.Spec[definitions.Job], stepName, jobName string) bool {
-	for _, step := range spec.Steps {
-		if step.Name != stepName {
-			continue
-		}
-		jobs := append([]workflow.Job[definitions.Job](nil), step.Jobs...)
-		if step.Prepare != nil {
-			jobs = append(jobs, *step.Prepare)
-		}
-		if step.WrapUpJob != nil {
-			jobs = append(jobs, *step.WrapUpJob)
-		}
-		for _, job := range jobs {
-			if job.Name == jobName {
-				return job.SetsOutput
-			}
-		}
-	}
-	return false
 }
 
 // RecordOutcome records the worker's outcome, accepting only the first report.

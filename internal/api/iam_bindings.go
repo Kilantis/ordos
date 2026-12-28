@@ -215,11 +215,11 @@ func bindingCondition(in bindingConditionInput, canCreate bool) (access.BindingC
 	if in.IfMatch == "" {
 		return access.BindingCondition{}, Refuse(PreconditionRequired, "replacement requires If-Match")
 	}
-	tag, err := objectMatch(in.IfMatch)
+	tag, err := strongETag(in.IfMatch)
 	if err != nil {
 		return access.BindingCondition{}, err
 	}
-	if tag == "" || tag == "*" {
+	if tag == "" {
 		return access.BindingCondition{}, Refuse(InvalidArgument, "If-Match requires a specific version")
 	}
 	return access.BindingCondition{ETag: tag, AllowMissing: in.AllowMissing && canCreate}, nil

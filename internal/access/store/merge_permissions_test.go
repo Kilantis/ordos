@@ -28,7 +28,7 @@ func TestMergedPermissionsMigration(t *testing.T) {
 	migrateThrough(t, database, name, schema, "0005-service-public-id.sql")
 	err = database.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO ordos_auth_custom_roles(name,permissions,created,updated) VALUES
-			('editor','["definitions.workflows.list","definitions.drafts.validate","runs.get","definitions.triggers.get","definitions.drafts.update","project.objects.rename"]',0,0),
+			('editor','["definitions.workflows.list","definitions.drafts.validate","runs.get","definitions.triggers.get","definitions.drafts.update"]',0,0),
 			('assigner','["iam.bindings.principals.get","iam.bindings.roles.update","iam.bindings.replaceAll"]',0,0),
 			('reader','["runs.list","runs.get"]',0,0)`)
 		return err
@@ -38,7 +38,7 @@ func TestMergedPermissionsMigration(t *testing.T) {
 	}
 	migrateThrough(t, database, name, schema, "0006-merge-permissions.sql")
 	want := map[string]string{
-		"editor":   `["definitions.get","definitions.drafts.update","runs.get","project.objects.update"]`,
+		"editor":   `["definitions.get","definitions.drafts.update","runs.get"]`,
 		"assigner": `["iam.bindings.get","iam.bindings.update"]`,
 		"reader":   `["runs.list","runs.get"]`,
 	}

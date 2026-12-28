@@ -138,8 +138,8 @@ elements, and multiple roles grant the union of their permissions.
 
 | Role | Authority |
 |---|---|
-| `viewer` | Read runs, statistics, model prices, logs, stored resources, trigger calls, definitions, assets, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
-| `user` | Viewer access, run creation, definition editing/publication, asset publication, memory and knowledge writing, element and entry editing, entry approval, secret metadata/audit and secret references. |
+| `viewer` | Read runs, statistics, model prices, logs, files, trigger calls, definitions, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
+| `user` | Viewer access, run creation, definition editing/publication, file, memory and knowledge writing, element and entry editing, entry approval, secret metadata/audit and secret references. |
 | `operator` | All supported permissions, including stop, pause, standby and resume. |
 
 The `user` role can change executable workflow definitions and assets.
@@ -158,7 +158,7 @@ wildcard.
 | `elements.entries.list` | Read an element's entries and their history; granted to all built-in roles. |
 | `elements.entries.update`, `elements.entries.delete` | Create, change and delete entries; granted to user and operator. |
 | `elements.entries.approve` | Approve or refuse an open entry awaiting a person, without editing entries; granted to user and operator. A custom role holding viewer access and this permission lets someone validate entries without changing them. |
-| `runs.get` | A run's details, engine events, captured workflow, incoming events, and its job executions with their details and usage. |
+| `runs.get` | A run's details, engine events, captured workflow, inputs, outputs, and its job executions with their details and usage. |
 | `runs.create` | Start a run. |
 | `runs.stop`, `runs.pause`, `runs.resume` | Stop a run or its current step; pause a run; resume it. |
 | `definitions.get` | The published workflows and triggers, together or one by one. |
@@ -167,22 +167,14 @@ wildcard.
 | `definitions.drafts.create/update/delete` | Draft creation, every change to a draft and its discard. `update` covers saving and patching it, importing an archive, restoring a version, rebasing it on the current version, validating it, writing its assets and signalling that a tab works on it. |
 | `definitions.drafts.publish` | Atomic publication. |
 | `workflows.pause/resume/stop` | Pause a workflow, resume it, stop its runs. |
-| `assets.objects.list`, `assets.objects.get` | List shared asset objects by prefix, and read one's content and metadata. |
-| `assets.objects.update` | Publish or replace a shared asset object or its labels, and move one to a free key (moving also requires `assets.objects.delete`). |
-| `assets.objects.delete` | Delete a shared asset object. |
 | `runs.jobs.logs.get` | Job execution output. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
-| `memories.list/get`, `contexts.list/get`, `knowledge.list/get` | List global memories, the memory elements changed, or knowledge; read and search them with their revisions. Granted to all built-in roles. |
-| `memories.update`, `contexts.update`, `knowledge.update` | Create, replace, exclude and include entries; granted to user and operator. |
-| `memories.delete`, `contexts.delete`, `knowledge.delete` | Delete entries; operator only. |
+| `memories.list/get`, `knowledge.list/get`, `files.list/get`, `contexts.list/get` | List and read global memories, knowledge with its files, global files, and the memory and files elements changed. Searches and past revisions included. Granted to all built-in roles. |
+| `memories.update`, `knowledge.update`, `files.update`, `contexts.update` | Create and replace them, exclude and include entries, change a file's labels; granted to user and operator. |
+| `files.delete` | Delete a global file; granted to user and operator. Moving one to another key requires it with `files.update`. |
+| `memories.delete`, `knowledge.delete`, `contexts.delete` | Delete entries, files of a knowledge entry, and what an element changed; operator only. |
 | `index.get`, `index.rebuild` | Read the state of the search index, granted to all built-in roles; compute embeddings again, operator only. |
-| `project.objects.list/get/update/delete` | List project-scope stored objects; read one with its labels; create or replace one or its labels; delete one. Moving an object to a free key requires `update` and `delete`. |
-| `elements.objects.list/get/update/delete` | The same, for element-scope stored objects. |
-| `runs.objects.list/get/update/delete` | The same, for run-scope stored objects. |
-| `workflows.objects.list/get/update/delete` | The same, for a workflow's own stored objects, shared by its runs. Keys under `assets/` are refused there. |
-| `objects.search` | Search current objects across scopes, without requiring each scope's read permission. |
-| `objects.get` | Read an object by ID across scopes, with its metadata and its retained revisions. |
-| `runs.activity.get` | List the calls a run's jobs made to objects, memory and knowledge, and read the contents they observed. |
+| `runs.activity.get` | List the calls a run's jobs made to files, memory and knowledge, and read the contents they observed. |
 | `runs.activity.delete` | Forget the calls recorded for a run; operator only. |
 | `project.get` | Admission state, current execution counts, and the latest installation check report. |
 | `project.standby`, `project.resume`, `project.selftest` | Stop admitting work, resume admitting it, start an installation check. |
@@ -329,23 +321,22 @@ sessions require CSRF and origin checks for mutations, in addition to permission
 
 ## Job tokens
 
-A job token identifies its execution. The server resolves object, knowledge and
-memory permissions from the captured job definition and binds element/run
-scopes to server-owned identities. Tokens do not expose bucket credentials or
-private object addresses.
+A job token identifies its execution. The server resolves what the job may read
+and write from the captured job definition, and its element and run from the
+execution itself, never from the request. Tokens do not expose bucket credentials
+or storage addresses.
 
-Project resources are shared by this project's jobs, subject to their scope
-permissions. Object, knowledge and memory permissions are independent. Reads
-are enabled by default; writes must be declared, including output for the
-selected producer. Explicit empty lists revoke defaults. A job's memory writes
-stay with its element: only people change what every element reads.
-Each project requires its own database and object storage.
+Reads of files, inputs, scratch, memory and knowledge are granted by default, and
+`false` or an empty list revokes them. Writes must be declared. A job's changes to
+memory and files stay with its element: only people change what every element
+reads. Knowledge is the exception, since it has no element layer.
+Each project requires its own database and file storage.
 
 The build/tool cache under `/cache/{key}` uses a separate, flatter check:
-`access.read.cache`/`access.write.cache` are plain booleans, not scopes, and
-the server checks them directly against the job's captured attempt without
-resolving a namespace or consulting the object catalog. See
-[objects.md](objects.md#buildtool-cache).
+`access.read.cache`/`access.write.cache` are plain booleans, which
+the server checks directly against the job's captured attempt without
+consulting the file catalog. See
+[Build and tool cache](files.md#build-and-tool-cache).
 
 Element grants are plain booleans too, and apply only to the element of the
 job's run, which the server takes from the captured attempt, never from the
@@ -356,9 +347,9 @@ the run, workflow and job as their author.
 
 Signature verification uses the configured algorithm; a token cannot select
 another verifier. Unknown or duplicate claims and noncanonical base64url data
-are rejected. Object keys are validated independently of authorization and
-never become local server paths. Assets and input are
-read-only for jobs. Asset management uses operator routes and permissions.
+are rejected. File keys are validated independently of authorization and
+never become local server paths. Inputs and the files published with the
+definitions are read-only for jobs.
 
 ### Route and execution confinement
 
@@ -379,7 +370,7 @@ completion; an outcome or final result settlement closes further changes.
 Logs accept final batches until the stream closes after container exit.
 Previously accepted batch numbers can still be acknowledged after their records
 are pruned or archived; new numbers are refused once closed.
-See [execution logs](objects.md#execution-logs).
+See [Execution logs](logs.md).
 
 Neither token expiry nor completion revokes external credentials previously
 given to the job or terminates a leftover process.

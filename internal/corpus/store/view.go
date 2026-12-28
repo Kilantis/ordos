@@ -178,3 +178,8 @@ func (s *Store) filtered(view View, filter Filter) (condition, error) {
 	}
 	return c, nil
 }
+
+// LayerRows selects one row per memory the elements changed, for a summary of
+// their layers: element, memories, files, hidden, stale and updated_at.
+const LayerRows = "SELECT d.element AS element,d.state<>'hidden' AS memories,0 AS files,d.state='hidden' AS hidden," + stale + " AS stale,d.updated_at AS updated_at" +
+	" FROM " + table + " d WHERE d.collection='memory' AND d.element<>'' AND d.state<>'deleted'"

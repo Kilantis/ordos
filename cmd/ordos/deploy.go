@@ -131,7 +131,7 @@ func deployFolder(ctx context.Context, c *client, out io.Writer, p *parser) erro
 		}
 	}
 	for _, key := range plan.removed {
-		response, err := assetRequest(ctx, c, http.MethodDelete, append(slices.Clone(assetPath), base64.RawURLEncoding.EncodeToString([]byte(key))), url.Values{"force": {"true"}}, nil, -1, "")
+		response, err := c.stream(ctx, http.MethodDelete, append(slices.Clone(assetPath), base64.RawURLEncoding.EncodeToString([]byte(key))), nil, http.Header{"If-Match": {"*"}}, nil, 0)
 		if err != nil {
 			return fmt.Errorf("remove asset %s: %w", key, err)
 		}
@@ -281,9 +281,12 @@ func planAssets(local map[string]string, remote map[string]objects.Object, repla
 // deploymentAssets reads the content and permissions used to compare assets.
 func deploymentAssets(ctx context.Context, c *client, assetPath []string) (map[string]objects.Object, error) {
 	assets := map[string]objects.Object{}
-	query := url.Values{"sort": {"size"}, "limit": {"1000"}}
+	query := url.Values{"pageSize": {"1000"}}
 	for {
-		var page objects.Page
+		var page struct {
+			Items []objects.Object `json:"items"`
+			Next  string           `json:"nextPageToken"`
+		}
 		if err := c.call(ctx, http.MethodGet, assetPath, query, nil, &page); err != nil {
 			return nil, err
 		}
@@ -293,7 +296,7 @@ func deploymentAssets(ctx context.Context, c *client, assetPath []string) (map[s
 		if page.Next == "" {
 			return assets, nil
 		}
-		query.Set("cursor", page.Next)
+		query.Set("pageToken", page.Next)
 	}
 }
 
@@ -309,12 +312,9 @@ func sendAsset(ctx context.Context, c *client, assetPath []string, key, name str
 		return err
 	}
 	address := append(slices.Clone(assetPath), base64.RawURLEncoding.EncodeToString([]byte(key)))
-	query := url.Values{
-		"allowMissing": {"true"},
-		"force":        {"true"},
-		"mode":         {strconv.FormatUint(uint64(0o644|info.Mode().Perm()&0o111), 10)},
-	}
-	response, err := assetRequest(ctx, c, http.MethodPut, address, query, file, info.Size(), "")
+	query := url.Values{"mode": {strconv.FormatUint(uint64(0o644|info.Mode().Perm()&0o111), 10)}}
+	header := http.Header{"If-Match": {"*"}, "Content-Type": {"application/octet-stream"}}
+	response, err := c.stream(ctx, http.MethodPut, address, query, header, file, info.Size())
 	if err != nil {
 		return err
 	}
