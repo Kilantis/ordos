@@ -166,7 +166,7 @@ func (p *editingPort) GetDraft(_ context.Context, id string) (api.DefinitionsDra
 		Definitions: api.Definitions{
 			Workflows: map[string]api.WorkflowSpec{"build": {Steps: []api.WorkflowStep{{Name: "compile"}}}},
 			Triggers:  map[string]definitions.EndpointDeclaration{},
-			Variables: map[string]string{"region": "west"},
+			Variables: map[string]definitions.Variable{"region": definitions.Plain("west")},
 		},
 	}, nil
 }

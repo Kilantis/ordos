@@ -46,6 +46,7 @@ const summary = {
     removed: [],
   },
   variables: { created: [], updated: [], unchanged: [], removed: [] },
+  experiments: { created: ["depth"], updated: [], unchanged: [], removed: [] },
   prompts: { created: [], updated: [], unchanged: [], removed: [] },
   elements: { created: [], updated: [], unchanged: [], removed: [] },
   context: false,
@@ -113,6 +114,7 @@ test("imports the archive into the draft shown and lists every change", async ()
     "Workflows created: build",
     "Workflows unchanged: old",
     "Endpoints updated: source",
+    "Experiments created: depth",
     "Draft assets uploaded: demo/v1/skills/SKILL.md, demo/v1/schema.yaml",
   ]);
   expect(imported).toHaveBeenCalledOnce();
@@ -220,6 +222,7 @@ test("lists only the kinds of change that occurred", () => {
         removed: ["gone"],
       },
       triggers: { created: [], updated: [], unchanged: [], removed: [] },
+      experiments: { created: [], updated: [], unchanged: [], removed: [] },
       assets: [],
       removedAssets: [],
     }),

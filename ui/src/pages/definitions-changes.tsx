@@ -249,6 +249,7 @@ function definitionsOf(value: Definitions): Definitions {
     triggers: value.triggers,
     ...(value.elements ? { elements: value.elements } : {}),
     ...(value.variables ? { variables: value.variables } : {}),
+    ...(value.experiments ? { experiments: value.experiments } : {}),
     ...(value.prompts ? { prompts: value.prompts } : {}),
     ...(value.context !== undefined ? { context: value.context } : {}),
   };

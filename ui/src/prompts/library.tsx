@@ -8,7 +8,12 @@ import { ReadOnlyContext } from "../parts/read-only";
 import { PromptEditor } from "./editor";
 import { OriginTag, type Origin } from "./origin";
 import { characters, PromptPieces } from "./prompt-pieces";
-import { promptFile, promptName, type PromptPiece } from "./pieces";
+import {
+  pieceName,
+  promptFile,
+  promptName,
+  type PromptPiece,
+} from "./pieces";
 import type { PromptUse } from "./usages";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./prompts.css";
@@ -143,7 +148,7 @@ export function PromptLibrary({
                 ...context.pieces,
               ].map((piece, at) => (
                 <span key={at}>
-                  {"prompt" in piece ? piece.prompt : text.textChip}
+                  {"text" in piece ? text.textChip : pieceName(piece)}
                 </span>
               ))}
               {context.pieces.length +
@@ -288,6 +293,8 @@ function PromptDetail({
   const text = useMessages(messages);
   const readOnly = useContext(ReadOnlyContext);
   const editable = !readOnly && change !== undefined;
+  // A variable names this prompt by its value, which a rename does not change.
+  const chosen = uses.some((use) => use.variable !== undefined);
   return (
     <article className="prompt-library__card" aria-label={name}>
       <header className="prompt-library__head">
@@ -299,7 +306,13 @@ function PromptDetail({
         <OriginTag origin={from} />
         {editable && (
           <span className="prompt-library__actions">
-            <Button onClick={rename}>{text.rename}</Button>
+            <Button
+              disabled={chosen}
+              title={chosen ? text.chosen : undefined}
+              onClick={rename}
+            >
+              {text.rename}
+            </Button>
             <Button
               variant="quiet"
               disabled={uses.length > 0}
@@ -359,7 +372,13 @@ function useText(use: PromptUse, text: (typeof messages)["en"]): string {
       : use.what === "file"
         ? text.inFile(use.path ?? "")
         : text.inAgent(use.command ?? 0);
-  return use.workflow ? `${use.workflow} · ${what}` : what;
+  return [
+    use.workflow,
+    what,
+    use.variable !== undefined && text.byVariable(use.variable),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function ContextDetail({
@@ -401,7 +420,7 @@ function ContextDetail({
               ) : (
                 context.inherited.map((piece, at) => (
                   <span key={at} className="prompt-pieces__chip">
-                    {"prompt" in piece ? piece.prompt : text.textChip}
+                    {"text" in piece ? text.textChip : pieceName(piece)}
                   </span>
                 ))
               )}
@@ -526,6 +545,8 @@ const messages = defineMessages({
     rename: "Rename",
     remove: "Delete",
     inUse: "Remove its uses first.",
+    chosen:
+      "A variable chooses this prompt by its name: add a prompt with the new name, then change the variable.",
     readAsItIs: "Project prompt, read as it is by this workflow.",
     override: "Replace in this workflow",
     textOf: (name: string) => `Text of ${name}`,
@@ -539,6 +560,7 @@ const messages = defineMessages({
     inContext: "context",
     inFile: (path: string) => `file ${path}`,
     inAgent: (command: number) => `agent instructions, command ${command}`,
+    byVariable: (name: string) => `chosen by the variable ${name}`,
     keepProject: "Keep the project context",
     inheritedFirst: "Project context, received first:",
     notReceived: "Project context, not received:",
@@ -578,6 +600,8 @@ const messages = defineMessages({
     rename: "Renommer",
     remove: "Supprimer",
     inUse: "Retirez d'abord ses usages.",
+    chosen:
+      "Une variable choisit ce prompt par son nom : ajoutez un prompt avec le nouveau nom, puis changez la variable.",
     readAsItIs: "Prompt du projet, lu tel quel par ce workflow.",
     override: "Remplacer dans ce workflow",
     textOf: (name) => `Texte de ${name}`,
@@ -591,6 +615,7 @@ const messages = defineMessages({
     inContext: "contexte",
     inFile: (path) => `fichier ${path}`,
     inAgent: (command) => `instructions de l'agent, commande ${command}`,
+    byVariable: (name) => `choisi par la variable ${name}`,
     keepProject: "Garder le contexte du projet",
     inheritedFirst: "Contexte du projet, reçu en premier :",
     notReceived: "Contexte du projet, non reçu :",

@@ -37,6 +37,8 @@ type Run struct {
 	EndedAt   time.Time `json:"endedAt,omitzero" doc:"Completion time, omitted for unfinished runs."`
 	StepSince time.Time `json:"stepSince,omitzero" doc:"Current step entry time. Timeouts use the step's active time budget."`
 
+	Arms map[string]string `json:"arms,omitempty" doc:"Arm of each experiment that gave the run values of variables, by experiment."`
+
 	Trial *RunTrial `json:"trial,omitempty" doc:"What the trial runs. Omitted for the run of a published workflow."`
 
 	CameFrom []Transition `json:"cameFrom,omitempty" doc:"Prior cross-workflow transitions, oldest first. Omitted for directly requested runs."`
@@ -169,6 +171,7 @@ func showRun(run workflow.Run) Run {
 		DefinitionsVersion: run.Spec.DefinitionsVersion,
 		Element:            showElement(run.Spec.Subject()),
 		Trial:              showTrial(run.Spec),
+		Arms:               run.Spec.Arms,
 		State:              string(run.Status.State),
 		Step:               run.Status.Step,
 		StepEntry:          run.Status.StepEntry,

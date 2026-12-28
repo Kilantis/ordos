@@ -282,6 +282,7 @@ of the definitions. Each part has a path:
 |---|---|
 | `workflows/<id>/` | A workflow, with its settings, steps, jobs and prompts |
 | `variables/<name>` | A definitions variable |
+| `experiments/<name>` | An experiment, with the weights of its arms |
 | `prompts/<name>` | A project prompt |
 | `context` | The project context |
 | `triggers/<id>` | An endpoint and its triggers |
@@ -291,8 +292,9 @@ of the definitions. Each part has a path:
 The limit applies to what a change affects, not to what was edited:
 
 - A change affects each workflow that would run differently. Changing a project
-  prompt, the context, a variable, an endpoint or a declared resource affects the
-  workflows that use it, even though their own definitions do not change.
+  prompt, the context, a variable, an experiment, an endpoint or a declared
+  resource affects the workflows that use it, even though their own definitions
+  do not change.
 - A changed part that no workflow uses affects its own path.
 - A role limited to `workflows/team/` can therefore edit a shared prompt only
   when every workflow using it is under `workflows/team/`.

@@ -42,8 +42,8 @@ export interface ActivityVersion {
 
 export interface AffectedPath {
   /**
-   * workflows/<id>/, variables/<name>, prompts/<name>, context, triggers/<id>, elements/<type> or
-   * resources/<key>.
+   * workflows/<id>/, variables/<name>, experiments/<name>, prompts/<name>, context, triggers/<id>,
+   * elements/<type> or resources/<key>.
    */
   path: string;
   /** The caller's roles do not let it publish this path. Publication is refused. */
@@ -178,13 +178,17 @@ export interface Command {
   memory?: string;
   output?: string;
   /**
-   * Agent instructions: text, {prompt: name} naming a prompt of the workflow or of the project, or
-   * a list of these, joined in order by a blank line. Not allowed for other commands.
+   * Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these,
+   * joined in order by a blank line. Not allowed for other commands.
    */
   prompt?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   resources?: string;
   run?: string;
@@ -452,15 +456,26 @@ export interface Definitions {
    * workflow, step and job adds its context. It names prompts of the project.
    */
   context?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   /**
    * By element type: the counters its page shows as tiles and the sections of its tracking, each
    * in display order. A counter key keeps one mode across element types.
    */
   elements?: { [key: string]: ElementDeclaration };
+  /**
+   * Experiments by name, each with the weight of its arms: whole numbers from 0, with one above 0.
+   * The first run of an element that uses a variable of an experiment draws an arm by weight, and
+   * the element keeps it while the arm exists. Arms are lowercase letters, digits and single
+   * hyphens.
+   */
+  experiments?: { [key: string]: { [key: string]: number } };
   /**
    * Prompts of the project by name, which every workflow reads with {prompt: name} unless it
    * declares a prompt of the same name. Names and texts follow the rules of a workflow's prompts.
@@ -469,13 +484,17 @@ export interface Definitions {
   prompts?: { [key: string]: string };
   triggers: { [key: string]: EndpointDeclaration };
   /**
-   * Text variables by name, common to every workflow of these definitions. A job can read a
-   * variable with ordosw variable get if it references it in env or files or lists it in
-   * access.read.variables. Names follow the rules of project variables (1 to 200 bytes without
+   * Text variables by name, common to every workflow of these definitions. A variable of an
+   * experiment has one text per arm instead: {experiment: name, arms: {arm: text}}. A job can read
+   * a variable with ordosw variable get if it references it in env, files or a prompt or lists it
+   * in access.read.variables. Names follow the rules of project variables (1 to 200 bytes without
    * surrounding whitespace) and cannot also name a project variable; values are at most 65536
    * bytes of UTF-8 text without NUL. Runs keep the values of the version they started with.
    */
-  variables?: { [key: string]: string };
+  variables?: { [key: string]: string | {
+    arms: { [key: string]: string };
+    experiment: string;
+  } };
   workflows: { [key: string]: WorkflowSpec };
 }
 
@@ -489,9 +508,9 @@ export interface DefinitionsDraft {
    */
   baseVersion: number;
   /**
-   * In listings, the number of workflows, trigger definitions, variables, project prompts and
-   * element declarations the draft adds, changes or removes compared with the version it started
-   * from, the project context counting as one. Omitted for a draft that cannot be read.
+   * In listings, the number of workflows, trigger definitions, variables, experiments, project
+   * prompts and element declarations the draft adds, changes or removes compared with the version
+   * it started from, the project context counting as one. Omitted for a draft that cannot be read.
    */
   changes?: number;
   /** Identity that created the draft, when recorded. */
@@ -523,9 +542,9 @@ export interface DefinitionsDraftSummary {
    */
   baseVersion: number;
   /**
-   * In listings, the number of workflows, trigger definitions, variables, project prompts and
-   * element declarations the draft adds, changes or removes compared with the version it started
-   * from, the project context counting as one. Omitted for a draft that cannot be read.
+   * In listings, the number of workflows, trigger definitions, variables, experiments, project
+   * prompts and element declarations the draft adds, changes or removes compared with the version
+   * it started from, the project context counting as one. Omitted for a draft that cannot be read.
    */
   changes?: number;
   /** Identity that created the draft, when recorded. */
@@ -545,18 +564,27 @@ export interface DefinitionsDraftSummary {
 export interface DefinitionsPatch {
   /** Replaces the context of the project; an empty list removes it. */
   context?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   /** Element type declarations to set by type; null removes one. */
   elements?: { [key: string]: ElementDeclaration | null };
+  /** Experiments to set by name; null removes one. */
+  experiments?: { [key: string]: { [key: string]: number } | null };
   /** Prompts of the project to set by name; null removes one. */
   prompts?: { [key: string]: string | null };
   /** Trigger endpoints to set by name; null removes one. */
   triggers?: { [key: string]: EndpointDeclaration | null };
   /** Text variables to set by name; null removes one. */
-  variables?: { [key: string]: string | null };
+  variables?: { [key: string]: string | {
+    arms: { [key: string]: string };
+    experiment: string;
+  } | null };
   /** Workflows to set by name; null removes one. */
   workflows?: { [key: string]: WorkflowSpec | null };
 }
@@ -577,15 +605,26 @@ export interface DefinitionsVersion {
    * workflow, step and job adds its context. It names prompts of the project.
    */
   context?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   /**
    * By element type: the counters its page shows as tiles and the sections of its tracking, each
    * in display order. A counter key keeps one mode across element types.
    */
   elements?: { [key: string]: ElementDeclaration };
+  /**
+   * Experiments by name, each with the weight of its arms: whole numbers from 0, with one above 0.
+   * The first run of an element that uses a variable of an experiment draws an arm by weight, and
+   * the element keeps it while the arm exists. Arms are lowercase letters, digits and single
+   * hyphens.
+   */
+  experiments?: { [key: string]: { [key: string]: number } };
   /** Key-value pairs supplied with the publication. */
   metadata: { [key: string]: string };
   /** Short name given at publication. */
@@ -600,13 +639,17 @@ export interface DefinitionsVersion {
   publishedAt: string;
   triggers: { [key: string]: EndpointDeclaration };
   /**
-   * Text variables by name, common to every workflow of these definitions. A job can read a
-   * variable with ordosw variable get if it references it in env or files or lists it in
-   * access.read.variables. Names follow the rules of project variables (1 to 200 bytes without
+   * Text variables by name, common to every workflow of these definitions. A variable of an
+   * experiment has one text per arm instead: {experiment: name, arms: {arm: text}}. A job can read
+   * a variable with ordosw variable get if it references it in env, files or a prompt or lists it
+   * in access.read.variables. Names follow the rules of project variables (1 to 200 bytes without
    * surrounding whitespace) and cannot also name a project variable; values are at most 65536
    * bytes of UTF-8 text without NUL. Runs keep the values of the version they started with.
    */
-  variables?: { [key: string]: string };
+  variables?: { [key: string]: string | {
+    arms: { [key: string]: string };
+    experiment: string;
+  } };
   /** Version number, from 1 in publication order. */
   version: number;
   workflows: { [key: string]: WorkflowSpec };
@@ -710,6 +753,8 @@ export interface DraftImport {
   elements: ImportChanges;
   /** ETag of the draft after the import, for its next edit or its publication. */
   etag: string;
+  /** Experiment names by what the import did to them. */
+  experiments: ImportChanges;
   id: string;
   /** Names of the project prompts by what the import did to them. */
   prompts: ImportChanges;
@@ -805,6 +850,8 @@ export interface ElementDeclaration {
 export interface ElementDetail {
   /** Queued, running and paused runs: started ones first, then queued ones, each oldest first. */
   active: ActiveRun[];
+  /** Arm its runs take in each experiment they entered, by experiment. */
+  arms?: { [key: string]: string };
   /** Open entries awaiting a person; zero for a closed element. */
   awaitingPerson: number;
   /** For a closed element: when it closed. */
@@ -1506,6 +1553,11 @@ export interface NewOutput {
 }
 
 export interface NewTrial {
+  /**
+   * Arm to run by experiment. The others take the arm the element already has, or draw one, which
+   * the element does not keep.
+   */
+  arms?: { [key: string]: string };
   /** Starts the trial with the memory and files the element has now. */
   copyContext?: boolean;
   /** Draft to run. */
@@ -1821,6 +1873,8 @@ export interface RoleSummary {
 }
 
 export interface Run {
+  /** Arm of each experiment that gave the run values of variables, by experiment. */
+  arms?: { [key: string]: string };
   /** Prior cross-workflow transitions, oldest first. Omitted for directly requested runs. */
   cameFrom?: Transition[];
   /** Run creation time. */
@@ -2674,12 +2728,16 @@ export interface WorkflowJob {
   compute?: ComputeResources;
   /**
    * Prompt every agent command receives before its own, added after the inherited context: text,
-   * {prompt: name} or a list of these.
+   * {prompt: name}, {prompt: {variable: name}} or a list of these.
    */
   context?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   /** What the job does, in at most 200 characters. Publication requires it. */
   description?: string;
@@ -2690,11 +2748,12 @@ export interface WorkflowJob {
     variable: string;
   } };
   /**
-   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of
-   * text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key
-   * ending with a slash places every resource under it, below the destination; a slash alone
-   * places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure
-   * to place a resource stops the job. Other file write failures produce warnings.
+   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt:
+   * {variable: name}}, a list of text and prompt references joined in order by a blank line, or
+   * {resource: key}. A resource key ending with a slash places every resource under it, below the
+   * destination; a slash alone places them all. Secrets use 0600, resources are read-only and
+   * other files use 0644. Failure to place a resource stops the job. Other file write failures
+   * produce warnings.
    */
   files?: { [key: string]: string | {
     secret: string;
@@ -2703,9 +2762,13 @@ export interface WorkflowJob {
   } | {
     resource: string;
   } | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[] };
   image?: string;
   /** false starts the context from this level's own, without the inherited one. */
@@ -2740,12 +2803,16 @@ export interface WorkflowSpec {
   concurrencyGroup?: string;
   /**
    * Prompt every agent command receives before its own, added after the inherited context: text,
-   * {prompt: name} or a list of these.
+   * {prompt: name}, {prompt: {variable: name}} or a list of these.
    */
   context?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   /**
    * What the workflow does, in at most 200 characters of UTF-8 without NUL. Publication requires
@@ -2759,11 +2826,12 @@ export interface WorkflowSpec {
     variable: string;
   } };
   /**
-   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of
-   * text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key
-   * ending with a slash places every resource under it, below the destination; a slash alone
-   * places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure
-   * to place a resource stops the job. Other file write failures produce warnings.
+   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt:
+   * {variable: name}}, a list of text and prompt references joined in order by a blank line, or
+   * {resource: key}. A resource key ending with a slash places every resource under it, below the
+   * destination; a slash alone places them all. Secrets use 0600, resources are read-only and
+   * other files use 0644. Failure to place a resource stops the job. Other file write failures
+   * produce warnings.
    */
   files?: { [key: string]: string | {
     secret: string;
@@ -2772,9 +2840,13 @@ export interface WorkflowSpec {
   } | {
     resource: string;
   } | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[] };
   image?: string;
   /** false starts the context from this level's own, without the inherited one. */
@@ -2799,8 +2871,8 @@ export interface WorkflowSpec {
   /**
    * Prompt text by name, replacing a prompt of the project of the same name. A name starts with a
    * letter, followed by letters, digits or hyphens, and may end with an extension such as .md.
-   * Commands, contexts and files read one with {prompt: name}. Saved declarations preserve
-   * references; runs retain resolved copies.
+   * Commands, contexts and files read one with {prompt: name} or {prompt: {variable: name}}. Saved
+   * declarations preserve references; runs retain resolved copies.
    */
   prompts?: { [key: string]: string };
   /**
@@ -2843,12 +2915,16 @@ export interface WorkflowStep {
   compute?: ComputeResources;
   /**
    * Prompt every agent command receives before its own, added after the inherited context: text,
-   * {prompt: name} or a list of these.
+   * {prompt: name}, {prompt: {variable: name}} or a list of these.
    */
   context?: string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[];
   /** What the step does, in at most 200 characters. Publication requires it. */
   description?: string;
@@ -2859,11 +2935,12 @@ export interface WorkflowStep {
     variable: string;
   } };
   /**
-   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of
-   * text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key
-   * ending with a slash places every resource under it, below the destination; a slash alone
-   * places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure
-   * to place a resource stops the job. Other file write failures produce warnings.
+   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt:
+   * {variable: name}}, a list of text and prompt references joined in order by a blank line, or
+   * {resource: key}. A resource key ending with a slash places every resource under it, below the
+   * destination; a slash alone places them all. Secrets use 0600, resources are read-only and
+   * other files use 0644. Failure to place a resource stops the job. Other file write failures
+   * produce warnings.
    */
   files?: { [key: string]: string | {
     secret: string;
@@ -2872,9 +2949,13 @@ export interface WorkflowStep {
   } | {
     resource: string;
   } | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   } | (string | {
-    prompt: string;
+    prompt: string | {
+      variable: string;
+    };
   })[] };
   image?: string;
   /** false starts the context from this level's own, without the inherited one. */

@@ -52,6 +52,8 @@ type Record struct {
 	StatusBy        Author
 	StatusNote      string
 	CreatedAt       time.Time
+	// Arms are the arms it drew, by experiment.
+	Arms map[string]string
 }
 
 // StatusChange is one entry of an element's status history.

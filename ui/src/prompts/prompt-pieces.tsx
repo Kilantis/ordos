@@ -14,7 +14,10 @@ import { Checkbox } from "../parts/field";
 import { ReadOnlyContext } from "../parts/read-only";
 import { PromptEditor } from "./editor";
 import { OriginTag, type Origin } from "./origin";
-import type { PromptPiece } from "./pieces";
+import { pieceName, type PromptPiece } from "./pieces";
+import { usePromptVariables } from "./project";
+import { variableValues } from "../pages/definitions-variable-set";
+import type { Variable } from "../pages/definitions-variable-set";
 import {
   currentLocale,
   defineMessages,
@@ -28,9 +31,9 @@ export function characters(text: string): string {
 }
 
 // Agent instructions in pieces, joined in order by a blank line: text, or a
-// prompt of the workflow or of the project chosen by name. Each piece is a
-// row that moves by its handle or its arrows; rich pieces of text are
-// written in the Markdown editor.
+// prompt of the workflow or of the project, chosen by its name or by a
+// variable. Each piece is a row that moves by its handle or its arrows; rich
+// pieces of text are written in the Markdown editor.
 export function PromptPieces({
   label,
   value,
@@ -60,6 +63,10 @@ export function PromptPieces({
   const [dragged, setDragged] = useState<number>();
   const [shown, setShown] = useState<number>();
   const names = Object.keys(prompts).sort((a, b) => a.localeCompare(b));
+  const variables = usePromptVariables();
+  const variableNames = Object.keys(variables).sort((a, b) =>
+    a.localeCompare(b),
+  );
   const replace = (at: number, piece: PromptPiece) =>
     set(value.map((one, index) => (index === at ? piece : one)));
   function move(from: number, to: number): void {
@@ -80,8 +87,12 @@ export function PromptPieces({
         {value.map((piece, at) => {
           const n = at + 1;
           const named = "prompt" in piece;
-          if (!named) texts++;
-          const body = named ? prompts[piece.prompt] : piece.text;
+          if ("text" in piece) texts++;
+          const body = named
+            ? prompts[piece.prompt]
+            : "text" in piece
+              ? piece.text
+              : undefined;
           const known = !named || Object.hasOwn(prompts, piece.prompt);
           return (
             <li
@@ -139,10 +150,32 @@ export function PromptPieces({
                       <OriginTag origin={origins[piece.prompt]} />
                     )}
                   </>
+                ) : "variable" in piece ? (
+                  <>
+                    <span className="prompt-piece__kind">
+                      {text.variableKind}
+                    </span>
+                    <Picker
+                      id={`${id}-variable-${at}`}
+                      className="prompt-piece__name"
+                      aria-label={text.variableOf(label, n)}
+                      disabled={readOnly}
+                      value={piece.variable}
+                      onValueChange={(variable) => replace(at, { variable })}
+                      options={[
+                        ...new Set([...variableNames, piece.variable]),
+                      ].map((name) => ({
+                        value: name,
+                        label: Object.hasOwn(variables, name)
+                          ? name
+                          : text.unknown(name),
+                      }))}
+                    />
+                  </>
                 ) : (
                   <span className="prompt-piece__kind">{text.textKind}</span>
                 )}
-                {known && (
+                {known && !("variable" in piece) && (
                   <span className="prompt-piece__size">
                     {text.size(characters(body ?? ""))}
                   </span>
@@ -197,6 +230,15 @@ export function PromptPieces({
                       ? text.missing
                       : text.chooseHint}
                 </p>
+              ) : "variable" in piece ? (
+                Object.hasOwn(variables, piece.variable) ? (
+                  <PromptChoices
+                    variable={variables[piece.variable]}
+                    prompts={prompts}
+                  />
+                ) : (
+                  <p className="prompt-piece__peek">{text.noVariable}</p>
+                )
               ) : rich ? (
                 <PromptEditor
                   label={texts === 1 ? undefined : text.textOf(label, n)}
@@ -232,6 +274,16 @@ export function PromptPieces({
           >
             {text.addNamed}
           </Button>
+          {variableNames.length > 0 && (
+            <Button
+              type="button"
+              variant="quiet"
+              icon={<Plus size={14} />}
+              onClick={() => set([...value, { variable: variableNames[0] }])}
+            >
+              {text.addVariable}
+            </Button>
+          )}
           <Button
             type="button"
             variant="quiet"
@@ -243,6 +295,37 @@ export function PromptPieces({
         </div>
       )}
     </div>
+  );
+}
+
+// The prompts a variable chooses: one, or one per arm of its experiment.
+function PromptChoices({
+  variable,
+  prompts,
+}: {
+  variable: Variable;
+  prompts: Record<string, string>;
+}): ReactElement {
+  const text = useMessages(messages);
+  return (
+    <ul className="prompt-piece__choices">
+      {typeof variable !== "string" && (
+        <li>{text.experiment(variable.experiment)}</li>
+      )}
+      {variableValues(variable).map(({ arm, value }) => (
+        <li key={arm ?? ""}>
+          {arm !== undefined && <span>{arm}</span>}
+          <code>{value}</code>
+          {Object.hasOwn(prompts, value) ? (
+            <span className="prompt-piece__size">
+              {text.size(characters(prompts[value]))}
+            </span>
+          ) : (
+            <span className="ds-field__error">{text.missing}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -261,7 +344,7 @@ export function ContextSummary({
       <span>{label}</span>
       {pieces.map((piece, at) => (
         <span key={at} className="prompt-pieces__chip">
-          {"prompt" in piece ? piece.prompt : text.textChip(piece.text)}
+          {"text" in piece ? text.textChip(piece.text) : pieceName(piece)}
         </span>
       ))}
     </p>
@@ -340,6 +423,10 @@ const messages = defineMessages({
     namedOf: (label: string, n: number) => `${label} ${n}: named prompt`,
     textOf: (label: string, n: number) => `${label} ${n}: text`,
     textKind: "Text",
+    variableKind: "Chosen by the variable",
+    variableOf: (label: string, n: number) => `${label} ${n}: variable`,
+    noVariable: "The definitions have no variable of this name.",
+    experiment: (name: string) => `One prompt per arm of ${name}:`,
     choose: "Choose a prompt",
     chooseHint: "Choose a prompt of the workflow or of the project.",
     unknown: (name: string) => `${name} (not found)`,
@@ -354,6 +441,7 @@ const messages = defineMessages({
     remove: (label: string, n: number) => `Remove ${label.toLowerCase()} ${n}`,
     none: "Nothing yet.",
     addNamed: "Named prompt",
+    addVariable: "Prompt chosen by a variable",
     addText: "Text",
     textChip: (body: string) =>
       `Text: ${body.length > 40 ? `${body.slice(0, 40)}…` : body || "empty"}`,
@@ -368,6 +456,10 @@ const messages = defineMessages({
     namedOf: (label, n) => `${label} ${n} : prompt nommé`,
     textOf: (label, n) => `${label} ${n} : texte`,
     textKind: "Texte",
+    variableKind: "Choisi par la variable",
+    variableOf: (label, n) => `${label} ${n} : variable`,
+    noVariable: "Les définitions n'ont pas de variable de ce nom.",
+    experiment: (name) => `Un prompt par bras de ${name} :`,
     choose: "Choisir un prompt",
     chooseHint: "Choisissez un prompt du workflow ou du projet.",
     unknown: (name) => `${name} (introuvable)`,
@@ -382,6 +474,7 @@ const messages = defineMessages({
     remove: (label, n) => `Retirer ${label.toLowerCase()} ${n}`,
     none: "Rien pour l'instant.",
     addNamed: "Prompt nommé",
+    addVariable: "Prompt choisi par une variable",
     addText: "Texte",
     textChip: (body) =>
       `Texte : ${body.length > 40 ? `${body.slice(0, 40)}…` : body || "vide"}`,

@@ -15,16 +15,20 @@ import (
 // resources; other parts have no user.
 func sharedDefinitions() definitions.Definitions {
 	defs := definitions.Definitions{
-		Variables: map[string]string{"model": "large", "region": "eu", "unused": "x"},
-		Prompts:   map[string]string{"review": "Review the change.", "house-rules": "Be brief.", "unused": "Nobody reads this."},
-		Context:   definitions.Prompt{{Name: "house-rules"}},
-		Endpoints: map[string]definitions.EndpointDeclaration{"forge": {Triggers: map[string]hooks.Trigger{"push": {When: "true"}}}, "unused": {}},
-		Elements:  map[string]definitions.ElementDeclaration{"issue": {}},
+		Variables: map[string]definitions.Variable{
+			"model": {Experiment: "models", Arms: map[string]string{"a": "large", "b": "small"}}, "region": definitions.Plain("eu"), "unused": definitions.Plain("x"),
+			"prompt": {Experiment: "prompts", Arms: map[string]string{"a": "review", "b": "review-short"}},
+		},
+		Experiments: map[string]definitions.Experiment{"models": {"a": 1, "b": 1}, "prompts": {"a": 1, "b": 0}, "unused": {"a": 1}},
+		Prompts:     map[string]string{"review": "Review the change.", "review-short": "Review.", "house-rules": "Be brief.", "unused": "Nobody reads this."},
+		Context:     definitions.Prompt{{Name: "house-rules"}},
+		Endpoints:   map[string]definitions.EndpointDeclaration{"forge": {Triggers: map[string]hooks.Trigger{"push": {When: "true"}}}, "unused": {}},
+		Elements:    map[string]definitions.ElementDeclaration{"issue": {}},
 	}
 	agent := definitions.Job{
 		Variables:     map[string]string{"MODEL": "model"},
 		ResourceFiles: map[string]string{"~/skills/": "skills/"},
-		Commands:      []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Prompt{{Name: "review"}}}},
+		Commands:      []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Prompt{{Name: "review"}, {Variable: "prompt"}}}},
 	}
 	shell := definitions.Job{Variables: map[string]string{"REGION": "region"}, ResourceFiles: map[string]string{"~/deploy.sh": "bin/deploy.sh"}, Commands: []definitions.Command{{Run: new("deploy")}}}
 	defs.Workflows = map[string]workflow.Spec[definitions.Job]{
@@ -48,7 +52,7 @@ func resolved(defs definitions.Definitions) definitions.Definitions {
 	for id, spec := range copied.Workflows {
 		prompts := definitions.WorkflowPrompts(copied.Prompts, spec.Prompts)
 		job := definitions.Inherit(definitions.Inherit(definitions.Job{Context: copied.Context}, spec.Defaults), spec.Jobs["run"].Spec)
-		spec.Steps = []workflow.Step[definitions.Job]{{Name: "run", Jobs: []workflow.Job[definitions.Job]{{Name: "run", Spec: definitions.ResolvePrompts(job, prompts)}}}}
+		spec.Steps = []workflow.Step[definitions.Job]{{Name: "run", Jobs: []workflow.Job[definitions.Job]{{Name: "run", Spec: definitions.ResolvePrompts(job, prompts, copied.Variables)}}}}
 		copied.Workflows[id] = spec
 	}
 	return copied
@@ -70,19 +74,26 @@ func TestChange_Paths(t *testing.T) {
 		}, want: []string{"workflows/deploy/"}},
 		"a new workflow":          {edit: func(d *definitions.Definitions) { d.Workflows["new"] = workflow.Spec[definitions.Job]{} }, want: []string{"workflows/new/"}},
 		"a removed workflow":      {edit: func(d *definitions.Definitions) { delete(d.Workflows, "deploy") }, want: []string{"workflows/deploy/"}},
-		"a used variable":         {edit: func(d *definitions.Definitions) { d.Variables["model"] = "small" }, want: both},
+		"a used variable":         {edit: func(d *definitions.Definitions) { d.Variables["model"] = definitions.Plain("small") }, want: both},
 		"a removed variable":      {edit: func(d *definitions.Definitions) { delete(d.Variables, "region") }, want: []string{"workflows/deploy/"}},
-		"an unused variable":      {edit: func(d *definitions.Definitions) { d.Variables["unused"] = "y" }, want: []string{"variables/unused"}},
+		"an unused variable":      {edit: func(d *definitions.Definitions) { d.Variables["unused"] = definitions.Plain("y") }, want: []string{"variables/unused"}},
 		"a used prompt":           {edit: func(d *definitions.Definitions) { d.Prompts["review"] = "Look." }, want: both},
 		"an unused prompt":        {edit: func(d *definitions.Definitions) { d.Prompts["unused"] = "y" }, want: []string{"prompts/unused"}},
 		"a prompt of the context": {edit: func(d *definitions.Definitions) { d.Prompts["house-rules"] = "Be long." }, want: both},
 		"the context":             {edit: func(d *definitions.Definitions) { d.Context = definitions.Text("Hello.") }, want: both},
+		"a prompt an arm chooses": {edit: func(d *definitions.Definitions) { d.Prompts["review-short"] = "Look." }, want: both},
+		"weights": {edit: func(d *definitions.Definitions) {
+			d.Experiments["prompts"] = definitions.Experiment{"a": 1, "b": 1}
+		}, want: both},
+		"an unused experiment": {edit: func(d *definitions.Definitions) { delete(d.Experiments, "unused") }, want: []string{"experiments/unused"}},
 		"a trigger": {edit: func(d *definitions.Definitions) {
 			d.Endpoints["forge"] = definitions.EndpointDeclaration{Name: "Forge"}
 		}, want: []string{"workflows/build/"}},
-		"an unused trigger":         {edit: func(d *definitions.Definitions) { delete(d.Endpoints, "unused") }, want: []string{"triggers/unused"}},
-		"an element type":           {edit: func(d *definitions.Definitions) { delete(d.Elements, "issue") }, want: []string{"elements/issue"}},
-		"a used and an unused part": {edit: func(d *definitions.Definitions) { d.Variables["region"], d.Variables["unused"] = "us", "y" }, want: []string{"variables/unused", "workflows/deploy/"}},
+		"an unused trigger": {edit: func(d *definitions.Definitions) { delete(d.Endpoints, "unused") }, want: []string{"triggers/unused"}},
+		"an element type":   {edit: func(d *definitions.Definitions) { delete(d.Elements, "issue") }, want: []string{"elements/issue"}},
+		"a used and an unused part": {edit: func(d *definitions.Definitions) {
+			d.Variables["region"], d.Variables["unused"] = definitions.Plain("us"), definitions.Plain("y")
+		}, want: []string{"variables/unused", "workflows/deploy/"}},
 		"a prompt hidden by the workflow's own": {edit: func(d *definitions.Definitions) {
 			for _, id := range []string{"build", "nightly/clean"} {
 				spec := d.Workflows[id]
@@ -109,9 +120,9 @@ func TestChange_PathsBeyondAPublication(t *testing.T) {
 	base, draft, published, merged := sharedDefinitions(), sharedDefinitions(), sharedDefinitions(), sharedDefinitions()
 	// The draft changed region, a publication changed model and region, and the
 	// draft gave its own region up.
-	draft.Variables["region"] = "us"
-	published.Variables["model"], published.Variables["region"] = "small", "asia"
-	merged.Variables["model"], merged.Variables["region"] = "small", "asia"
+	draft.Variables["region"] = definitions.Plain("us")
+	published.Variables["model"], published.Variables["region"] = definitions.Plain("small"), definitions.Plain("asia")
+	merged.Variables["model"], merged.Variables["region"] = definitions.Plain("small"), definitions.Plain("asia")
 	change := definitions.Change{Before: resolved(draft), After: resolved(merged)}
 	paths, err := change.PathsBeyond(base, resolved(published))
 	if want := []string{"workflows/deploy/"}; err != nil || !slices.Equal(paths, want) {

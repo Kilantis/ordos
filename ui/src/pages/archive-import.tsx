@@ -38,6 +38,7 @@ export function importLines(result: DraftImport): string[] {
     ["workflows", result.workflows],
     ["triggers", result.triggers],
     ["variables", result.variables],
+    ["experiments", result.experiments],
     ["prompts", result.prompts],
     ["elements", result.elements],
   ] as const) {
@@ -255,11 +256,17 @@ type Change = "created" | "updated" | "removed" | "unchanged";
 const messages = defineMessages({
   en: {
     changed: (
-      kind: "workflows" | "triggers" | "variables" | "prompts" | "elements",
+      kind:
+        | "workflows"
+        | "triggers"
+        | "variables"
+        | "experiments"
+        | "prompts"
+        | "elements",
       change: Change,
       names: string,
     ) =>
-      `${{ workflows: "Workflows", triggers: "Endpoints", variables: "Variables", prompts: "Prompts", elements: "Element types" }[kind]} ${change}: ${names}`,
+      `${{ workflows: "Workflows", triggers: "Endpoints", variables: "Variables", experiments: "Experiments", prompts: "Prompts", elements: "Element types" }[kind]} ${change}: ${names}`,
     contextUpdated: "Project context updated.",
     assetsUploaded: (names: string) => `Draft assets uploaded: ${names}`,
     assetsRemoved: (names: string) => `Draft assets removed: ${names}`,
@@ -285,8 +292,8 @@ const messages = defineMessages({
   },
   fr: {
     changed: (kind, change, names) =>
-      kind === "variables"
-        ? `Variables ${
+      kind === "variables" || kind === "experiments"
+        ? `${kind === "variables" ? "Variables" : "Expériences"} ${
             {
               created: "créées",
               updated: "modifiées",

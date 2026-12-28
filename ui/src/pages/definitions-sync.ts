@@ -182,7 +182,12 @@ function changedNames(before: Definitions, after: Definitions): string[] {
     ].sort(),
   );
   const text = messages[currentLanguage()];
-  for (const kind of ["variables", "prompts", "elements"] as const) {
+  for (const kind of [
+    "variables",
+    "experiments",
+    "prompts",
+    "elements",
+  ] as const) {
     const oldValues = before[kind] ?? {};
     const newValues = after[kind] ?? {};
     for (const name of [
@@ -727,8 +732,11 @@ function refusedText(event: DraftEvent, me?: string): string {
 
 const messages = defineMessages({
   en: {
-    projectEntry: (kind: "variables" | "prompts" | "elements", name: string) =>
-      `${kind === "variables" ? "variable" : kind === "prompts" ? "prompt" : "element declaration"} ${name}`,
+    projectEntry: (
+      kind: "variables" | "experiments" | "prompts" | "elements",
+      name: string,
+    ) =>
+      `${{ variables: "variable", experiments: "experiment", prompts: "prompt", elements: "element declaration" }[kind]} ${name}`,
     projectContext: "project context",
     others: (count: number) => `${count} others`,
     changed: (
@@ -786,7 +794,7 @@ const messages = defineMessages({
   },
   fr: {
     projectEntry: (kind, name) =>
-      `${kind === "variables" ? "la variable" : kind === "prompts" ? "le prompt" : "la déclaration d’élément"} ${name}`,
+      `${{ variables: "la variable", experiments: "l'expérience", prompts: "le prompt", elements: "la déclaration d'élément" }[kind]} ${name}`,
     projectContext: "le contexte du projet",
     others: (count) => `${count} autres`,
     changed: (author, mine, names, when) => {

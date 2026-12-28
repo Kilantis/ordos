@@ -74,7 +74,7 @@ func workflowSpec(source api.WorkflowSpec, project api.Definitions) workflow.Spe
 		defaults := definitions.Inherit(definitions.Inherit(definitions.Job{Context: project.Context}, spec.Defaults), converted.Defaults)
 		resolve := func(name string) workflow.Job[definitions.Job] {
 			job := workflowJob(name, source.Jobs[name])
-			job.Spec = definitions.ResolvePrompts(definitions.Inherit(defaults, job.Spec), prompts)
+			job.Spec = definitions.ResolvePrompts(definitions.Inherit(defaults, job.Spec), prompts, project.Variables)
 			return job
 		}
 		for _, job := range step.Jobs {

@@ -34,6 +34,7 @@ import {
   formatCosts,
   formatDateTime,
   formatDuration,
+  formatArms,
   formatElement,
   elapsedSeconds,
 } from "../format";
@@ -294,6 +295,12 @@ function RunDetails({
             <dt>{text.backtracks}</dt>
             <dd>{backtracks}</dd>
           </div>
+          {run.arms && (
+            <div className="run-facts__arms">
+              <dt>{text.arms}</dt>
+              <dd>{formatArms(run.arms)}</dd>
+            </div>
+          )}
         </dl>
         {run.trial && <TrialFacts run={run} trial={run.trial} />}
         {run.result && failureSummary(run.result) && (
@@ -698,6 +705,7 @@ const messages = defineMessages({
     duration: "Duration",
     cost: "Cost",
     backtracks: "Backtracks",
+    arms: "Experiments",
     runError: "Run error",
     error: "Error",
     usageDetails: "Usage details",
@@ -741,6 +749,7 @@ const messages = defineMessages({
     duration: "Durée",
     cost: "Coût",
     backtracks: "Retours en arrière",
+    arms: "Expériences",
     runError: "Erreur du run",
     error: "Erreur",
     usageDetails: "Détails de consommation",

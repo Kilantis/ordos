@@ -72,13 +72,14 @@ flowchart LR
 | Term | Meaning |
 |---|---|
 | Project | One configured server and its declarations, state, and storage |
-| Definitions | Workflows, triggers, element declarations, variables, prompts and context, edited and published together |
+| Definitions | Workflows, triggers, element declarations, variables, experiments, prompts and context, edited and published together |
 | Draft | An editable copy of the published definitions, inactive until explicitly published |
 | Trigger | A webhook endpoint, or a watch on element entries, that starts the workflows subscribed to it |
 | Element | The object being processed, identified by a type and an ID, such as `intent/ord-42` |
 | Workflow | Steps and transitions applied to an element |
 | Run | One execution of a workflow for an element |
 | Trial | A run of a draft, kept apart from the runs of published workflows |
+| Experiment | Choices, called arms, spread over the elements to compare their results |
 | Step | A stage containing jobs and rules for the next stage |
 | Job | Commands executed in a container with scoped resource access |
 | JobRun (attempt) | One execution of a job; each retry creates another JobRun |

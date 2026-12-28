@@ -13,6 +13,16 @@ CREATE TABLE {{prefix}}elements (
     PRIMARY KEY (type, id)
 );
 
+-- The first run draws its arms before opening the element in the same transaction.
+CREATE TABLE {{prefix}}element_arms (
+    type TEXT NOT NULL,
+    id TEXT NOT NULL,
+    experiment TEXT NOT NULL,
+    arm TEXT NOT NULL,
+    PRIMARY KEY (type, id, experiment),
+    FOREIGN KEY (type, id) REFERENCES {{prefix}}elements(type, id) DEFERRABLE INITIALLY DEFERRED
+);
+
 -- Status changes, in insertion order.
 CREATE TABLE {{prefix}}element_statuses (
     type TEXT NOT NULL,

@@ -18,7 +18,7 @@ import (
 // runColumns lists columns in scanRun order.
 const runColumns = "id, workflow, workflow_revision, start_step, element_type, element_id, events, priority, " +
 	"handover_run, handover_step, handover_step_entry, " +
-	"state, step, step_since, step_entry, result, created_at, started_at, ended_at, followed, passes, definitions_version, trial"
+	"state, step, step_since, step_entry, result, created_at, started_at, ended_at, followed, passes, definitions_version, trial, arms"
 
 // CreateRun inserts a queued run with a fixed queue position. StartRun sets its
 // element lock later, so changing a queued run's state cannot acquire a lock.
@@ -26,11 +26,11 @@ const runColumns = "id, workflow, workflow_revision, start_step, element_type, e
 // a separate existence check. Runs created directly have no handover.
 func (s *Store[J]) CreateRun(ctx context.Context, run workflow.Run, definition workflow.Spec[J]) error {
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		return s.insertRun(ctx, tx, run, definition)
+		return s.insertRun(ctx, tx, &run, definition)
 	})
 }
 
-func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, definition workflow.Spec[J]) error {
+func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run *workflow.Run, definition workflow.Spec[J]) error {
 	if source := run.Spec.Handover; source != nil {
 		var blocked bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE id = ? AND (state != 'running' OR NOT ("+s.progressAllowedSQL()+")))", source.RunID).Scan(&blocked); err != nil {
@@ -38,6 +38,12 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 		}
 		if blocked {
 			return workflow.ErrRunMoved
+		}
+	}
+	if s.captureRun != nil {
+		var err error
+		if definition, err = s.captureRun(ctx, tx, run, definition); err != nil {
+			return err
 		}
 	}
 	snapshot, err := writeJSON(definition)
@@ -60,6 +66,13 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 	if err != nil {
 		return fmt.Errorf("writing the run %s: %w", run.ID, err)
 	}
+	arms := "{}"
+	if len(run.Spec.Arms) > 0 {
+		arms, err = writeJSON(run.Spec.Arms)
+		if err != nil {
+			return fmt.Errorf("writing the run %s: %w", run.ID, err)
+		}
+	}
 	trial, err := writeTrial(run.Spec.Trial)
 	if err != nil {
 		return fmt.Errorf("writing the run %s: %w", run.ID, err)
@@ -75,7 +88,7 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 	}
 	_, err = tx.ExecContext(ctx,
 		"INSERT INTO "+s.tables.runs+" ("+runColumns+", effective_arrival, workflow_spec, group_name)"+
-			" VALUES ("+placeholders(26)+")",
+			" VALUES ("+placeholders(27)+")",
 		run.ID, run.Spec.WorkflowID, run.Spec.WorkflowRevision, run.Spec.StartStep,
 		run.Spec.Element.Type, run.Spec.Element.ID, events, run.Spec.Priority,
 		handoverRun, handoverStep, handoverEntry,
@@ -83,7 +96,7 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 		nullableTime(run.Status.StepSince), run.Status.StepEntry, result,
 		formatTime(run.Status.CreationTime),
 		nullableTime(run.Status.StartTime), nullableTime(run.Status.EndTime),
-		followed, passes, nullableVersion(run.Spec.DefinitionsVersion), trial,
+		followed, passes, nullableVersion(run.Spec.DefinitionsVersion), trial, arms,
 		formatTime(policy.Position(run.Status.CreationTime, run.Spec.Priority)), snapshot, group)
 	if db.ConflictOf(err) == db.UniqueConflict && run.Spec.Handover != nil {
 		// A conflicting insert leaves the existing run unchanged.
@@ -662,6 +675,7 @@ type runRow struct {
 	followed, passes                                          string
 	definitionsVersion                                        sql.NullInt64
 	trial                                                     sql.NullString
+	arms                                                      string
 }
 
 // columns returns scan destinations in runColumns order.
@@ -669,7 +683,7 @@ func (r *runRow) columns() []any {
 	return []any{&r.id, &r.workflowID, &r.workflowRevision, &r.startStep, &r.elementType, &r.elementID, &r.events,
 		&r.priority, &r.handoverRun, &r.handoverStep, &r.handoverStepEntry,
 		&r.state, &r.step, &r.stepSince, &r.stepEntry, &r.result, &r.created,
-		&r.started, &r.ended, &r.followed, &r.passes, &r.definitionsVersion, &r.trial}
+		&r.started, &r.ended, &r.followed, &r.passes, &r.definitionsVersion, &r.trial, &r.arms}
 }
 
 // scanRunOfPage reads a run and its pagination row ID.
@@ -734,6 +748,13 @@ func makeRun(row runRow) (workflow.Run, error) {
 		}
 		trial = &read
 	}
+	var arms map[string]string
+	if row.arms != "{}" {
+		arms, err = readJSON[map[string]string](row.arms)
+		if err != nil {
+			return workflow.Run{}, fmt.Errorf("the run %s: %w", row.id, err)
+		}
+	}
 	return workflow.Run{
 		ID: row.id,
 		Spec: workflow.RunSpec{
@@ -746,6 +767,7 @@ func makeRun(row runRow) (workflow.Run, error) {
 			Priority:           row.priority,
 			Handover:           readHandover(row),
 			Trial:              trial,
+			Arms:               arms,
 		},
 		Status: workflow.RunStatus{
 			State:        workflow.RunState(row.state),

@@ -404,25 +404,25 @@ conflict stops it before any request, with an error naming the files. Then:
    version named by `--from`. It takes the `--name` given, or the folder's
    name; the command prints its ID.
 2. The folder's definitions are added to the draft or replace those with the
-   same type and ID, its variables, project prompts and element declarations those with the same
-   name, and the project context it declares replaces the draft's. Prompts
+   same type and ID, its variables, experiments, project prompts and element declarations those
+   with the same name, and the project context it declares replaces the draft's. Prompts
    written as `{file: path}` carry the text of that file.
 3. The command computes the ETag of each asset file and sends, one file per
    request, only those the draft lacks or holds with other content or other
    executable permissions.
 4. It checks the draft and, with `--publish`, publishes it.
 
-It prints each definition, variable, project prompt and element declaration with its change
+It prints each definition, variable, experiment, project prompt and element declaration with its change
 (`created`, `updated`, `unchanged` or `removed`), the project context when it
 is `updated` or `removed`, each asset as `sent`, `unchanged` or `removed`, and
 with `--publish` the number of the version it published.
 
 | Option | Effect |
 |---|---|
-| none | Adds or replaces the folder's definitions, variables, project prompts, element declarations and assets in the draft, keeps the others, and checks the draft without publishing it. |
+| none | Adds or replaces the folder's definitions, variables, experiments, project prompts, element declarations and assets in the draft, keeps the others, and checks the draft without publishing it. |
 | `--name NAME` | Names the new draft; the folder's name by default. |
 | `--from VERSION` | Starts from that published version instead of the current one. |
-| `--replace` | Also removes the definitions, variables, project prompts, element declarations and assets the folder does not hold, and the project context when it declares none. |
+| `--replace` | Also removes the definitions, variables, experiments, project prompts, element declarations and assets the folder does not hold, and the project context when it declares none. |
 | `--publish` | Publishes the draft once checked. A draft that started from an earlier version than the current one, because of `--from` or a publication meanwhile, also needs `--rebase` or `--as-is`. |
 | `--rebase` | With `--publish`, first [brings the draft up to the current version](#parallel-drafts); a conflict stops the command and leaves the draft. |
 | `--as-is` | With `--publish`, publishes the draft as it is: its contents replace the current version's. |
@@ -479,7 +479,7 @@ repeats the checks, makes both collections visible and records them as a new
 and value to it. The command prints the number of the version it recorded.
 
 Sync reads direct regular `.json`, `.yaml` and `.yml` files from one directory,
-containing complete workflow or trigger declarations, variables, or project
+containing complete workflow or trigger declarations, variables, experiments, or project
 prompts, context and element declarations. Each file declares its `type`;
 workflows and triggers also declare their `id`. Missing or unknown types are
 rejected before saving. Use `deploy` for folders with definition fragments or
@@ -487,7 +487,7 @@ assets.
 
 The default adds or replaces the supplied IDs and keeps everything else.
 `--replace` makes all draft definitions match the directory, removing absent
-workflows, triggers, variables, project prompts and element declarations, and
+workflows, triggers, variables, experiments, project prompts and element declarations, and
 clearing the project context when none is supplied. An empty directory with
 `--replace` clears these definitions; it does not remove draft assets.
 One request saves the result; a local parsing error sends no modification.
@@ -550,6 +550,7 @@ ordos trial list --draft DRAFT
 | `--element` with `--id` | Element the jobs are told they work on. Optional with `--replay`, which gives that of the past run. |
 | `--copy-context` | Start with the memory and files this element has now. |
 | `--event`, `--body` | Event the trial receives. |
+| `--arm EXPERIMENT=ARM` | Run in this arm of an [experiment](formats.md#experiments) instead of the element's or a drawn one. Repeat it for several experiments. |
 | `--replay RUN` | Take the inputs of a run of a published workflow. `--visit N` selects one of its visits to a step. |
 | `--mock JOB:N=FILE` | Run this script instead of command N of the job, counted from 1. Repeat it for several commands. |
 
@@ -611,7 +612,7 @@ ordos definitions export --version 3 --output ./project-v3
 `read --version N` prints version N: its workflows and triggers in the form
 `read --published` prints, with its number, date, author and metadata.
 
-`restore N` copies the workflows, triggers, variables, project prompts, context,
+`restore N` copies the workflows, triggers, variables, experiments, project prompts, context,
 element declarations and assets of version N into a new
 draft named "Version N restored", which starts from the current version, or
 into the draft given with `--draft`, and publishes nothing. It replaces the

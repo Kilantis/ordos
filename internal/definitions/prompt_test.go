@@ -202,7 +202,7 @@ func TestResolvePrompts_ContextComesFirstAndAddsUpByLayer(t *testing.T) {
 	spec, project := contextWorkflow()
 	prompts := definitions.WorkflowPrompts(project, spec.Prompts)
 	declared := spec.Jobs["plan-test"].Spec
-	resolved := definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts)
+	resolved := definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts, nil)
 	body, complete := resolved.Commands[0].Prompt.Body()
 	if want := "Say knowledge base.\n\nProve each scenario in Cypress.\n\nPlan the tests."; !complete || body != want {
 		t.Fatalf("agent prompt = %q, want %q", body, want)
@@ -214,7 +214,7 @@ func TestResolvePrompts_ContextComesFirstAndAddsUpByLayer(t *testing.T) {
 		t.Fatalf("prompt file = %q, %v", resolved.Files["AGENTS.md"], resolved.PromptFiles)
 	}
 	declared.InheritContext = new(false)
-	resolved = definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts)
+	resolved = definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts, nil)
 	if body, _ := resolved.Commands[0].Prompt.Body(); body != "Prove each scenario in Cypress.\n\nPlan the tests." {
 		t.Fatalf("inheritContext false kept the inherited context: %q", body)
 	}
@@ -248,10 +248,10 @@ func TestValidateWorkflow_PromptNamesAndReferences(t *testing.T) {
 }
 
 func TestCheckProjectPrompts(t *testing.T) {
-	if err := definitions.CheckProjectPrompts(map[string]string{"rules.md": "Be brief."}, definitions.Prompt{{Name: "rules.md"}, {Text: "Answer in French."}}); err != nil {
+	if err := definitions.CheckProjectPrompts(definitions.Definitions{Prompts: map[string]string{"rules.md": "Be brief."}, Context: definitions.Prompt{{Name: "rules.md"}, {Text: "Answer in French."}}}); err != nil {
 		t.Fatal(err)
 	}
-	refusal := refusalOf(t, definitions.CheckProjectPrompts(map[string]string{"bad name": "x"}, definitions.Prompt{{Name: "absent"}, {Text: " "}}))
+	refusal := refusalOf(t, definitions.CheckProjectPrompts(definitions.Definitions{Prompts: map[string]string{"bad name": "x"}, Context: definitions.Prompt{{Name: "absent"}, {Text: " "}}}))
 	for _, field := range []string{"prompts.bad name", "context[0]", "context[1]"} {
 		if !hasFault(refusal, field, "") {
 			t.Errorf("%s accepted: %v", field, refusal.Faults)

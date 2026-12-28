@@ -28,6 +28,16 @@ export function ProjectChanges({
         after={after.variables ?? {}}
       />
       <NamedChanges
+        title={text.experiments}
+        labels={[
+          text.variablesAdded,
+          text.variablesChanged,
+          text.variablesRemoved,
+        ]}
+        before={before?.experiments ?? {}}
+        after={after.experiments ?? {}}
+      />
+      <NamedChanges
         title={text.prompts}
         labels={[
           text.promptsAdded,
@@ -112,6 +122,7 @@ function NamedChanges({
 const messages = defineMessages({
   en: {
     variables: "Variables",
+    experiments: "Experiments",
     variablesAdded: "Added",
     variablesChanged: "Changed",
     variablesRemoved: "Removed",
@@ -128,6 +139,7 @@ const messages = defineMessages({
   },
   fr: {
     variables: "Variables",
+    experiments: "Expériences",
     variablesAdded: "Ajoutées",
     variablesChanged: "Modifiées",
     variablesRemoved: "Retirées",

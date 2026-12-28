@@ -137,6 +137,7 @@ GET /statistics/usage?groupBy=run&run=r1&run=r2
 GET /statistics/runs?workflow=review&groupBy=day&timeZone=Europe/Paris
 GET /statistics/runs?time=ended&from=2026-09-30T22:00:00Z&groupBy=hour&timeZone=Europe/Paris
 GET /statistics/jobs?workflow=review&groupBy=step
+GET /statistics/runs?groupBy=arm&experiment=review-depth
 ```
 
 `from` is inclusive and `to` exclusive, both RFC3339 timestamps. Omission leaves
@@ -146,9 +147,9 @@ with the same filters, grouping and time zone. Changing the page size is allowed
 
 | Route | Time selection | Additional filters | Grouping |
 |---|---|---|---|
-| `/statistics/usage` | Report acceptance time | `workflow`, `elementType`, `elementId`, `run`, `execution`, `model`, `runState` | `workflow`, `element`, `model`, `day`, `hour`, `step`, `job`, `run` |
-| `/statistics/runs` | Run creation time, or end time with `time=ended` | `workflow`, `elementType`, `elementId`, `run` | `workflow`, `element`, `day`, `hour` |
-| `/statistics/jobs` | Attempt start time | `workflow`, `elementType`, `elementId`, `run`, `execution` | `workflow`, `element`, `day`, `hour`, `step`, `job` |
+| `/statistics/usage` | Report acceptance time | `workflow`, `elementType`, `elementId`, `run`, `execution`, `model`, `runState` | `workflow`, `element`, `model`, `day`, `hour`, `step`, `job`, `run`, `arm` |
+| `/statistics/runs` | Run creation time, or end time with `time=ended` | `workflow`, `elementType`, `elementId`, `run` | `workflow`, `element`, `day`, `hour`, `arm` |
+| `/statistics/jobs` | Attempt start time | `workflow`, `elementType`, `elementId`, `run`, `execution` | `workflow`, `element`, `day`, `hour`, `step`, `job`, `arm` |
 
 `run` and `runState` are repeatable and select any of the given values; a query
 accepts up to 200 run IDs. `runState` selects usage reports whose run is
@@ -161,6 +162,10 @@ answers `INVALID_ARGUMENT` to a filter or grouping its row does not list, and to
 Usage statistics include [trials](workflows.md#trials), which cost as much as other
 runs. Run and job statistics leave them out, unless `run` or the element type
 `trial` selects them.
+
+`groupBy=arm` compares the arms of an [experiment](formats.md#experiments), named
+by `experiment`; neither is accepted without the other. The key is the arm. It
+selects the runs that used this experiment and excludes trials, usage included.
 
 Without `groupBy`, the whole selection forms one group. A group's `key` is its
 grouping value. For elements, it is a JSON-encoded pair such as `["issue","42"]`,

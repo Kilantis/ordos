@@ -250,6 +250,7 @@ export function useDefinitionsView(
         triggers: opened.triggers,
         ...(opened.elements ? { elements: opened.elements } : {}),
         ...(opened.variables ? { variables: opened.variables } : {}),
+        ...(opened.experiments ? { experiments: opened.experiments } : {}),
         ...(opened.prompts ? { prompts: opened.prompts } : {}),
         ...(opened.context !== undefined ? { context: opened.context } : {}),
       },

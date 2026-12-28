@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -282,7 +282,7 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 		}
 	}
 	spec := variableWorkflow("region")
-	variables := map[string]string{"channel": "#builds", "unused": "kept", "on-demand": "declared"}
+	variables := map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "unused": definitions.Plain("kept"), "on-demand": definitions.Plain("declared")}
 	job := spec.Jobs["build"]
 	job.Access.Read.Variables = []string{"on-demand"}
 	job.Env["CHANNEL"] = api.WorkflowValue{Variable: new("channel")}
@@ -298,14 +298,14 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions", nil, http.StatusOK), &published); err != nil {
 		t.Fatal(err)
 	}
-	if !maps.Equal(published.Variables, variables) {
+	if !reflect.DeepEqual(published.Variables, variables) {
 		t.Fatalf("published variables = %v", published.Variables)
 	}
 	var version api.DefinitionsVersion
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/versions/1", nil, http.StatusOK), &version); err != nil {
 		t.Fatal(err)
 	}
-	if !maps.Equal(version.Definitions.Variables, variables) {
+	if !reflect.DeepEqual(version.Definitions.Variables, variables) {
 		t.Fatalf("version 1 variables = %v", version.Definitions.Variables)
 	}
 	definitionRequest(t, s, http.MethodPut, "/api/v1/variables/channel?allowMissing=true", map[string]string{"value": "project"}, http.StatusConflict)
@@ -354,10 +354,10 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 
 	// The run keeps the values of its version.
 	draft = createDraft(t, s)
-	if !maps.Equal(draft.Definitions.Variables, variables) {
+	if !reflect.DeepEqual(draft.Definitions.Variables, variables) {
 		t.Fatalf("a new draft starts with variables %v", draft.Definitions.Variables)
 	}
-	draft.Definitions.Variables = map[string]string{"channel": "#releases", "unused": "kept", "on-demand": "declared"}
+	draft.Definitions.Variables = map[string]definitions.Variable{"channel": definitions.Plain("#releases"), "unused": definitions.Plain("kept"), "on-demand": definitions.Plain("declared")}
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	if got, err := port.ReadVariable(t.Context(), attempt.ID, "channel"); err != nil || got != "#builds" {
@@ -366,7 +366,7 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 
 	// A variable of the definitions cannot take a project variable's name.
 	draft = createDraft(t, s)
-	draft.Definitions.Variables = map[string]string{"other": "shadow"}
+	draft.Definitions.Variables = map[string]definitions.Variable{"other": definitions.Plain("shadow")}
 	draft = saveDraft(t, s, draft)
 	if body := string(definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":publish?etag="+draft.ETag, nil, http.StatusBadRequest)); !strings.Contains(body, "variables.other") {
 		t.Fatalf("clash refusal = %s", body)
@@ -382,6 +382,6 @@ func TestVariables_DefinitionsVariablesNeedNoProjectVariableAccess(t *testing.T)
 	spec := variableWorkflow("channel")
 	draft := createDraft(t, s)
 	draft.Definitions.Workflows["build"] = spec
-	draft.Definitions.Variables = map[string]string{"channel": "#builds"}
+	draft.Definitions.Variables = map[string]definitions.Variable{"channel": definitions.Plain("#builds")}
 	definitionRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID, api.DraftContents{Definitions: draft.Definitions, ETag: draft.ETag}, http.StatusOK)
 }

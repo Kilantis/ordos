@@ -163,6 +163,7 @@ A job execution belongs to exactly one run: naming it under another run answers
   "job": "style",
   "element": {"type": "issue", "id": "42"},
   "copyContext": true,
+  "arms": {"review-depth": "long"},
   "replay": {"run": "b2…"},
   "mocks": [{"job": "style", "command": 2, "run": "echo skipped"}]
 }
@@ -174,6 +175,9 @@ A job execution belongs to exactly one run: naming it under another run answers
   run. Only a run of a published workflow can supply replay inputs.
   `events` and `replay` exclude each other. `events` takes those of
   `POST /runs`.
+- `arms` names the arm to run in some [experiments](formats.md#experiments). In the
+  others, the trial takes the arm the element has, or draws one. It never changes
+  the element's.
 - `replay.stepEntry` selects a visit of the past run to a step, by default its
   last visit to the step tried. A whole workflow refuses it.
 - The answer and the lists add a `trial` field to the run: its draft and revision,
@@ -195,9 +199,9 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `POST /workflows/{workflow}:pause` | Pause a workflow; active jobs finish. | `workflows.pause` |
 | `POST /workflows/{workflow}:resume` | Resume a paused workflow. | `workflows.resume` |
 | `POST /workflows/{workflow}:stop` | Cancel all unfinished runs of the workflow. | `workflows.stop` |
-| `GET /definitions` | Read all published workflows, triggers, variables, project prompts, context and element declarations together. | `definitions.get` |
+| `GET /definitions` | Read all published workflows, triggers, variables, experiments, project prompts, context and element declarations together. | `definitions.get` |
 | `GET /definitions/versions` | Page the [definitions versions](#definitions-versions), most recent first, without their definitions. | `definitions.versions.list` |
-| `GET /definitions/versions/{version}` | Read one version's workflows, triggers, variables, project prompts, context and element declarations, with its number, date, author and metadata. | `definitions.versions.get` |
+| `GET /definitions/versions/{version}` | Read one version's workflows, triggers, variables, experiments, project prompts, context and element declarations, with its number, date, author and metadata. | `definitions.versions.get` |
 | `GET /definitions/versions/{version}:export` | Download the version as a [definitions folder](formats.md#definitions-folders) ZIP archive, `project-v<version>.zip`, with its assets. With `assetsOnly=true`, the archive, `project-v<version>-assets.zip`, holds only the assets, those whose keys start with `prefix` when given; importing it without `replace` changes only those assets. | `definitions.versions.get` |
 | `GET /definitions/versions/{version}/assets/objects` | List the [assets of a version](#definitions-assets), like [files](#files). | `definitions.versions.get` |
 | `HEAD`/`GET /definitions/versions/{version}/assets/objects/{key}` | Read one asset of a version. Versions are read-only. | `definitions.versions.get` |
@@ -211,8 +215,8 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `GET /definitions/drafts/{id}/presence` | List the tabs working on this draft, by identity. | `definitions.drafts.get` |
 | `GET /definitions/drafts/{id}` | Read a draft by ID. | `definitions.drafts.get` |
 | `PUT /definitions/drafts/{id}` | Replace draft contents using the last read `etag`; stale writes return 409. | `definitions.drafts.update` |
-| `PATCH /definitions/drafts/{id}` | Set or remove some workflows, triggers, variables, project prompts or element declarations, by name, and leave the others; see [patching a draft](#patching-a-draft). | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:import?etag=…` | Import a definitions folder archive: upload its assets into the draft's assets, then save its definitions in that draft version. `replace=true` removes the definitions, variables, project prompts, context, element declarations and draft assets absent from the archive. | `definitions.drafts.update` |
+| `PATCH /definitions/drafts/{id}` | Set or remove some workflows, triggers, variables, experiments, project prompts or element declarations, by name, and leave the others; see [patching a draft](#patching-a-draft). | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:import?etag=…` | Import a definitions folder archive: upload its assets into the draft's assets, then save its definitions in that draft version. `replace=true` removes the definitions, variables, experiments, project prompts, context, element declarations and draft assets absent from the archive. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:restore` | Replace the definitions and assets of the draft revision named by `etag` in the body with those of `version`, as a new revision. The draft keeps the version it started from, so publishing it brings `version` back. Nothing is published. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:rebase` | Bring the draft up to the current version; see [rebasing a draft](#rebasing-a-draft). | `definitions.drafts.update` |
 | `GET /definitions/drafts/{id}:export` | Download the draft as a definitions folder ZIP archive, `project-draft.zip`, with its assets; `assetsOnly` and `prefix` narrow it to assets as for a version. | `definitions.drafts.get` |
@@ -257,7 +261,7 @@ version (`baseVersion`), current `revision` and opaque `etag`. `author` and
 draft omits `name`, and clients display its creator instead.
 
 Listings include `changes`: the number of added, changed or removed workflows,
-triggers, variables, project prompts and element declarations, plus one when the context changes.
+triggers, variables, experiments, project prompts and element declarations, plus one when the context changes.
 Assets are excluded. A draft that cannot be read omits the count.
 
 Save requests contain `definitions` and the `etag` read with the edited
@@ -284,7 +288,8 @@ which undoes the changes published since its `baseVersion`.
 `POST /definitions/drafts/{id}:rebase` with `{"etag": "…"}` merges changes
 published since the draft's `baseVersion`:
 
-- Objects merge field by field; jobs, prompts, triggers and variables match by key.
+- Objects merge field by field; jobs, prompts, triggers, variables, experiments and
+  arms match by key.
 - Workflow steps match by name. Other lists, including context, merge as one value.
 - Assets match by file key, comparing content ETags and permissions.
 
@@ -350,8 +355,8 @@ changed leaves the others to whoever changed them.
 #### Patching a draft
 
 `PATCH /definitions/drafts/{id}` takes the `etag` read with the draft and a
-`definitions` object. In its `workflows`, `triggers`, `variables`, `prompts`
-and `elements` maps, an entry sets the definition of that name and a `null`
+`definitions` object. In its `workflows`, `triggers`, `variables`, `experiments`,
+`prompts` and `elements` maps, an entry sets the definition of that name and a `null`
 entry removes it; names absent from the maps are left as they are. `context`,
 when present, replaces the project context; an empty list removes it. The
 change applies to the revision `etag` names: a stale `etag` returns 409 like a
@@ -416,7 +421,7 @@ with [`ordosw resources`](files.md#resources).
 An export is a ZIP archive of a definitions folder: a directory per workflow,
 `workflows/<id>/`, with its settings, steps and jobs in separate files and its
 prompt texts in `prompts/`, a file per trigger, `triggers/<id>.yaml`, the
-variables in `variables.yaml`, the project prompts in `project.yaml` with
+variables and experiments in `variables.yaml`, the project prompts in `project.yaml` with
 their texts in `prompts/`, and the assets under
 `assets/`, symbolic links aside. Importing it into a draft gives back the same
 definitions and assets. Imports and exports use asset permissions of `0644`
@@ -470,7 +475,7 @@ published definitions, the first publication records version 1.
 `publishedAt`, `author`, `name` when the version has one, and `metadata`, and
 `next` while more versions remain.
 `GET /definitions/versions/{version}` answers the same fields plus `workflows`,
-`triggers`, `variables`, `prompts`, `context` and `elements`, in the shape of
+`triggers`, `variables`, `experiments`, `prompts`, `context` and `elements`, in the shape of
 `GET /definitions`. An unknown number returns 404.
 
 The publish request takes an optional JSON body such as

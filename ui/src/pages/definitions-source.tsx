@@ -1,5 +1,5 @@
 // All the definitions shown as one YAML text, one document per workflow,
-// endpoint and the variables, as in a definitions folder. A draft's text can be
+// endpoint, variables file and project file. A draft's text can be
 // edited: saving replaces its definitions with those of the text.
 import { readPromptsYAML } from "./definitions-prompts";
 import {
@@ -22,6 +22,11 @@ import { DefinitionsBar } from "./definitions-bar";
 import { workflowYAML } from "./definitions-diff";
 import { rememberDraft } from "./definitions-sync";
 import { DefinitionsTabBar } from "./definitions-tabs";
+import {
+  readVariables,
+  variableSetOf,
+  variablesYAML,
+} from "./definitions-variable-set";
 import { isTriggerDefinitions } from "./workflow-contract";
 import { applySource } from "./selection-source";
 import { workflowSpec } from "./workflow-contract";
@@ -35,7 +40,7 @@ import {
 } from "../../../design-system/src/i18n";
 import "./definitions-source.css";
 
-// The YAML documents of definitions: workflows, endpoints, variables, then
+// The YAML documents of definitions: workflows, endpoints, variables and experiments, then
 // the project prompts.
 export function definitionsYAML(definitions: Definitions): string {
   const documents = [
@@ -51,8 +56,9 @@ export function definitionsYAML(definitions: Definitions): string {
           definition: definitions.triggers[id],
         }),
       ),
-    ...(Object.keys(definitions.variables ?? {}).length > 0
-      ? [stringify({ type: "variables", variables: definitions.variables })]
+    ...(Object.keys(definitions.variables ?? {}).length > 0 ||
+    Object.keys(definitions.experiments ?? {}).length > 0
+      ? [variablesYAML(variableSetOf(definitions))]
       : []),
     ...(Object.keys(definitions.prompts ?? {}).length > 0 ||
     definitions.context !== undefined ||
@@ -126,22 +132,25 @@ export function readDefinitionsYAML(source: string): Definitions {
       return;
     }
     if (fragment.type === "variables") {
-      for (const key of Object.keys(value))
-        if (!["type", "variables"].includes(key))
-          throw new Error(text.documentError(at, text.unknownField(key)));
-      const variables = (value as { variables?: unknown }).variables ?? {};
-      if (typeof variables !== "object" || Array.isArray(variables))
-        throw new Error(text.documentError(at, text.variables));
-      for (const [name, one] of Object.entries(variables as object))
-        if (typeof one !== "string")
-          throw new Error(text.documentError(at, text.variable(name)));
-      for (const name of Object.keys(variables))
-        if (Object.hasOwn(result.variables ?? {}, name))
-          throw new Error(text.documentError(at, text.twice(name)));
-      result.variables = {
-        ...result.variables,
-        ...(variables as Record<string, string>),
-      };
+      try {
+        const set = readVariables(value);
+        for (const kind of ["variables", "experiments"] as const) {
+          for (const name of Object.keys(set[kind]))
+            if (Object.hasOwn(result[kind] ?? {}, name))
+              throw new Error(text.twice(name));
+        }
+        if (Object.keys(set.variables).length > 0)
+          result.variables = { ...result.variables, ...set.variables };
+        if (Object.keys(set.experiments).length > 0)
+          result.experiments = { ...result.experiments, ...set.experiments };
+      } catch (error) {
+        throw new Error(
+          text.documentError(
+            at,
+            error instanceof Error ? error.message : text.expected,
+          ),
+        );
+      }
       return;
     }
     if (typeof fragment.id !== "string" || fragment.id.trim() === "")
@@ -380,9 +389,9 @@ const messages = defineMessages({
   en: {
     title: "All as YAML",
     intro:
-      "Every workflow, endpoint, the variables and the project prompts of the definitions shown, one YAML document each, as in a definitions folder.",
+      "Every workflow, endpoint, the variables, experiments and project prompts of the definitions shown, one YAML document each, as in a definitions folder.",
     introEdit:
-      "Every workflow, endpoint, the variables and the project prompts of the draft, one YAML document each. Saving replaces the draft's definitions with those of this text; its assets do not change.",
+      "Every workflow, endpoint, the variables, experiments and project prompts of the draft, one YAML document each. Saving replaces the draft's definitions with those of this text; its assets do not change.",
     reading: "Reading the definitions…",
     unsaved: "Unsaved changes",
     saved: "Draft saved.",
@@ -393,18 +402,15 @@ const messages = defineMessages({
       `Document ${at}: ${problem}`,
     expected:
       "expected type: workflow or type: trigger with an id, type: variables or type: project.",
-    unknownField: (key: string) => `Unknown field ${key}.`,
-    variables: "variables must map names to text.",
-    variable: (name: string) => `the variable ${name} must be text.`,
     twice: (id: string) => `${id} is defined twice.`,
     trigger: (id: string) => `the endpoint ${id} is not valid.`,
   },
   fr: {
     title: "Tout en YAML",
     intro:
-      "Tous les workflows, endpoints, variables et prompts du projet des définitions affichées, un document YAML chacun, comme dans un dossier de définitions.",
+      "Tous les workflows, endpoints, variables, expériences et prompts du projet des définitions affichées, un document YAML chacun, comme dans un dossier de définitions.",
     introEdit:
-      "Tous les workflows, endpoints, variables et prompts du projet du brouillon, un document YAML chacun. L'enregistrement remplace les définitions du brouillon par celles de ce texte ; ses assets ne changent pas.",
+      "Tous les workflows, endpoints, variables, expériences et prompts du projet du brouillon, un document YAML chacun. L'enregistrement remplace les définitions du brouillon par celles de ce texte ; ses assets ne changent pas.",
     reading: "Lecture des définitions…",
     unsaved: "Modifications non enregistrées",
     saved: "Brouillon enregistré.",
@@ -414,9 +420,6 @@ const messages = defineMessages({
     documentError: (at, problem) => `Document ${at} : ${problem}`,
     expected:
       "attendu type: workflow ou type: trigger avec un id, type: variables ou type: project.",
-    unknownField: (key) => `Champ inconnu ${key}.`,
-    variables: "variables doit associer des noms à du texte.",
-    variable: (name) => `la variable ${name} doit être du texte.`,
     twice: (id) => `${id} est défini deux fois.`,
     trigger: (id) => `l'endpoint ${id} n'est pas valide.`,
   },

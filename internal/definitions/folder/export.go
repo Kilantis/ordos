@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -226,14 +227,38 @@ func TriggerDocument(id string, body json.RawMessage) ([]byte, error) {
 	return encodeDocument(root)
 }
 
-// VariablesDocument writes the variables of definitions as one variables
-// file, sorted by name.
-func VariablesDocument(variables map[string]string) ([]byte, error) {
-	values := &yaml.Node{Kind: yaml.MappingNode}
-	for _, name := range slices.Sorted(maps.Keys(variables)) {
-		values.Content = append(values.Content, scalar(name), scalar(variables[name]))
+// VariablesDocument writes the variables and the experiments of definitions as
+// one variables file, sorted by name.
+func VariablesDocument(set VariableSet) ([]byte, error) {
+	root := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar(VariablesKind)}}
+	if len(set.Experiments) > 0 {
+		experiments := &yaml.Node{Kind: yaml.MappingNode}
+		for _, name := range slices.Sorted(maps.Keys(set.Experiments)) {
+			weights := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
+			for _, arm := range slices.Sorted(maps.Keys(set.Experiments[name])) {
+				weights.Content = append(weights.Content, scalar(arm), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(set.Experiments[name][arm])})
+			}
+			experiments.Content = append(experiments.Content, scalar(name), weights)
+		}
+		root.Content = append(root.Content, scalar("experiments"), experiments)
 	}
-	root := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar(VariablesKind), scalar("variables"), values}}
+	values := &yaml.Node{Kind: yaml.MappingNode}
+	for _, name := range slices.Sorted(maps.Keys(set.Variables)) {
+		variable := set.Variables[name]
+		if variable.Arms == nil {
+			values.Content = append(values.Content, scalar(name), scalar(variable.Value))
+			continue
+		}
+		arms := &yaml.Node{Kind: yaml.MappingNode}
+		for _, arm := range slices.Sorted(maps.Keys(variable.Arms)) {
+			arms.Content = append(arms.Content, scalar(arm), scalar(variable.Arms[arm]))
+		}
+		values.Content = append(values.Content, scalar(name),
+			&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("experiment"), scalar(variable.Experiment), scalar("arms"), arms}})
+	}
+	if len(values.Content) > 0 {
+		root.Content = append(root.Content, scalar("variables"), values)
+	}
 	return encodeDocument(root)
 }
 

@@ -77,7 +77,7 @@ func TestPrompts_ProjectPromptsTravelWithTheVersion(t *testing.T) {
 	draft = createDraft(t, s)
 	draft.Definitions.Context = definitions.Prompt{{Name: "absent"}}
 	draft = saveDraft(t, s, draft)
-	if body := string(definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":publish?etag="+draft.ETag, nil, http.StatusBadRequest)); !strings.Contains(body, "context[0]") {
+	if body := string(definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":publish?etag="+draft.ETag, nil, http.StatusBadRequest)); !strings.Contains(body, `"field":"context"`) {
 		t.Fatalf("unknown context prompt refusal = %s", body)
 	}
 	var drafts api.DefinitionsDraftList

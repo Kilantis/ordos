@@ -20,6 +20,7 @@ import {
 } from "../api/element-page";
 import {
   elapsedSeconds,
+  formatArms,
   formatDateTime,
   formatDuration,
   formatMoney,
@@ -171,6 +172,7 @@ function ElementView({
             <span>
               {text.lastActivity(formatRelative(detail.lastActivityAt))}
             </span>
+            {detail.arms && <span>{text.arms(formatArms(detail.arms))}</span>}
           </p>
         </div>
         <div className="elp__actions">
@@ -635,6 +637,7 @@ const messages = defineMessages({
     openedAt: (since: string) => `Opened ${since}`,
     closedBy: (since: string, who: string) => `Closed ${since} by ${who}`,
     lastActivity: (since: string) => `Last activity ${since}`,
+    arms: (arms: string) => `Experiments: ${arms}`,
     migration: "ordos",
     awaiting: (count: number) =>
       count === 1
@@ -682,6 +685,7 @@ const messages = defineMessages({
     openedAt: (since) => `Ouvert ${since}`,
     closedBy: (since, who) => `Fermé ${since} par ${who}`,
     lastActivity: (since) => `Dernière activité ${since}`,
+    arms: (arms) => `Expériences : ${arms}`,
     migration: "ordos",
     awaiting: (count) =>
       count <= 1

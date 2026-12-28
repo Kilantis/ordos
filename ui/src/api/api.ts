@@ -1198,11 +1198,42 @@ export async function statistics(
   };
 }
 
+// The runs and the usage of each arm of an experiment, over the interval or
+// the window. Without permission to read usage, `usage` is absent.
+export interface ArmStatistics {
+  runs: StateStatistic[];
+  usage?: UsageGroup[];
+}
+
+export async function armStatistics(
+  experiment: string,
+  window: string,
+  workflow?: string,
+  interval?: StatisticsInterval,
+  includeUsage = true,
+): Promise<ApiResult<ArmStatistics>> {
+  const filters = {
+    from: interval?.from ?? since(window),
+    to: interval?.to ?? new Date().toISOString(),
+    workflow,
+    groupBy: "arm",
+    experiment,
+  };
+  const [runs, usage] = await Promise.all([
+    stateStatistics("/statistics/runs", filters),
+    includeUsage ? usageStatistics(filters) : undefined,
+  ]);
+  if (!runs.ok) return runs;
+  if (usage && !usage.ok) return usage;
+  return { ok: true, value: { runs: runs.value, usage: usage?.value } };
+}
+
 interface StatisticsFilters {
   from: string;
   to: string;
   workflow?: string;
   groupBy?: string;
+  experiment?: string;
 }
 
 async function stateStatistics(

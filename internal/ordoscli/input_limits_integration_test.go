@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/definitions/folder"
 )
 
@@ -55,10 +56,10 @@ func TestAssemblyBoundsProjectFiles(t *testing.T) {
 	for _, kind := range []string{"variables", "prompts"} {
 		t.Run(kind, func(t *testing.T) {
 			directory := t.TempDir()
-			var variables map[string]string
+			var variables folder.VariableSet
 			var project folder.Project
 			if kind == "variables" {
-				variables = map[string]string{"large": oversized}
+				variables.Variables = map[string]definitions.Variable{"large": definitions.Plain(oversized)}
 			} else {
 				project.Prompts = map[string]string{"large": oversized}
 			}

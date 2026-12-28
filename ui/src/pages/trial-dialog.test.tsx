@@ -44,12 +44,24 @@ const draft = {
         ],
         jobs: {
           setup: job("npm ci"),
-          write: job("make", "make test"),
-          send: job("./deploy.sh"),
+          write: {
+            image: "alpine",
+            commands: [{ agent: "make", input: "stdin" }, { run: "make test" }],
+            context: { prompt: { variable: "rules" } },
+          },
+          send: {
+            ...job("./deploy.sh"),
+            context: { prompt: { variable: "channel" } },
+          },
         },
       },
     },
     triggers: {},
+    variables: {
+      rules: { experiment: "tone", arms: { a: "brief", b: "kind" } },
+      channel: { experiment: "place", arms: { a: "builds", b: "ops" } },
+    },
+    experiments: { tone: { a: 50, b: 50 }, place: { a: 1, b: 1 } },
   },
 };
 
@@ -157,6 +169,21 @@ test("a job runs alone with the inputs of a past visit and a replaced command", 
   });
 });
 
+test("an arm is chosen only for the experiments the trial reads", async () => {
+  const { sent } = setup(() =>
+    Response.json({ id: "trial-1" }, { status: 201 }),
+  );
+  await choose("Arm of tone", "b");
+  expect(screen.queryByLabelText("Arm of place")).toBeNull();
+  type("Element", "change/8");
+  await choose("What to run", /send/);
+  expect(screen.queryByLabelText("Arm of tone")).toBeNull();
+  await choose("What to run", /write/);
+  fireEvent.click(start());
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ job: "write", arms: { tone: "b" } });
+});
+
 test("a command the trial does not run is not replaced", async () => {
   const { sent } = setup(() =>
     Response.json({ id: "trial-1" }, { status: 201 }),
@@ -165,7 +192,9 @@ test("a command the trial does not run is not replaced", async () => {
     await screen.findByRole("button", { name: "Replace a command" }),
   );
   await choose("What to run", /send/);
-  const mocks = within(screen.getByRole("region", { name: "Replaced commands" }));
+  const mocks = within(
+    screen.getByRole("region", { name: "Replaced commands" }),
+  );
   expect(mocks.queryByLabelText("Script to run instead")).toBeNull();
   type("Element", "change/8");
   fireEvent.click(start());
@@ -203,4 +232,19 @@ test("a refusal stays in the dialog, and a past run is typed without the right t
     "Reload the draft",
   );
   expect(close).not.toHaveBeenCalled();
+});
+
+test("replacing the only agent removes its experiment from the trial", async () => {
+  const { sent } = setup(() =>
+    Response.json({ id: "trial-1" }, { status: 201 }),
+  );
+  await choose("Arm of tone", "b");
+  fireEvent.click(screen.getByRole("button", { name: "Replace a command" }));
+  await choose("Command", /1. make$/);
+  type("Script to run instead", "true");
+  expect(screen.queryByLabelText("Arm of tone")).toBeNull();
+  type("Element", "change/8");
+  fireEvent.click(start());
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).not.toHaveProperty("arms");
 });

@@ -1,6 +1,6 @@
 // Local workflow editor model; workflow-contract.ts converts it to API definitions.
 import type { PromptPiece } from "../prompts/pieces";
-import { renamePieces } from "../prompts/pieces";
+import { pieceOf, pieceValue, renamePieces } from "../prompts/pieces";
 import type {
   Assignment,
   TriggerSubscription,
@@ -285,14 +285,10 @@ export function jobsByName(draft: WorkflowDraft): Map<string, JobDraft> {
 
 // The pieces of a file whose source is prompts.
 export function filePieces(value: FileValue): PromptPiece[] {
-  if (typeof value === "string") return [{ text: value }];
-  if (Array.isArray(value))
-    return value.map((piece) =>
-      typeof piece === "string"
-        ? { text: piece }
-        : { prompt: piece.prompt },
-    );
-  return "prompt" in value ? [{ prompt: value.prompt }] : [];
+  if (Array.isArray(value)) return value.map(pieceOf);
+  return typeof value === "string" || "prompt" in value
+    ? [pieceOf(value)]
+    : [];
 }
 
 export function renamePrompt(
@@ -360,9 +356,7 @@ export function renamePrompt(
 
 // The API form of a file whose source is prompts.
 export function fileValue(pieces: PromptPiece[]): FileValue {
-  const list = pieces.map((piece) =>
-    "text" in piece ? piece.text : { prompt: piece.prompt },
-  );
+  const list = pieces.map(pieceValue);
   return list.length === 1 && typeof list[0] !== "string" ? list[0] : list;
 }
 

@@ -525,3 +525,36 @@ func TestUsage_SelectsRunStatesAndGroupsByRun(t *testing.T) {
 		t.Fatalf("usage per run: got %v, want %v", got, want)
 	}
 }
+
+func TestStatistics_AttemptsAndUsageByArm(t *testing.T) {
+	f := setup(t)
+	f.runs.SetRunCapture(func(_ context.Context, _ *sql.Tx, run *workflow.Run, spec workflow.Spec[string]) (workflow.Spec[string], error) {
+		if run.ID != "outside" {
+			run.Spec.Arms = map[string]string{"review-depth": run.ID[:1]}
+		}
+		return spec, nil
+	})
+	for i, id := range []string{"a1", "a2", "b1", "outside"} {
+		f.attempt(t, id, "build", id, time.Now().UTC())
+		if err := f.usage.RecordUsage(t.Context(), id+"-job", tokens(byte('a'+i), "model", int64(i+1), 0, 0), true, 16<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := reporting.Query{GroupBy: "arm", Experiment: "review-depth", Limit: 50}
+	jobs, err := f.reports.Statistics(t.Context(), q, true)
+	if err != nil || !maps.Equal(counts(jobs), map[string]int64{"a": 2, "b": 1}) {
+		t.Fatalf("jobs: %+v, %v", jobs, err)
+	}
+	q.Limit = 1
+	q.RunStates = []string{"running"}
+	for i, key := range []string{"a", "b"} {
+		page, err := f.reports.Usage(t.Context(), q)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Key != key || page.Items[0].RunCount != int64(2-i) || page.Items[0].Usage.Tokens != "3" {
+			t.Fatalf("usage for %s: %+v, %v", key, page, err)
+		}
+		q.After = page.Next
+	}
+	if q.After != "" {
+		t.Fatalf("unexpected continuation: %q", q.After)
+	}
+}

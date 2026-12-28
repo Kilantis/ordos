@@ -220,6 +220,7 @@ func TestImportDraft_UploadsAssetsThenSavesDefinitions(t *testing.T) {
 		Workflows:     api.ImportChanges{Created: []string{"build"}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
 		Triggers:      api.ImportChanges{Created: []string{"source"}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
 		Variables:     api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
+		Experiments:   api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
 		Prompts:       api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
 		Elements:      api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
 		Assets:        []string{"demo/v1/schemas/review.yaml", "demo/v1/skills/SKILL.md"},

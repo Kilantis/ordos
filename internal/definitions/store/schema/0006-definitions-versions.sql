@@ -3,6 +3,7 @@
 CREATE TABLE {{prefix}}definitions_versions (
     number INTEGER PRIMARY KEY NOT NULL,
     published_at TEXT NOT NULL,
+    experiments TEXT NOT NULL DEFAULT '{}' CHECK (json_type(experiments) = 'object'),
     author TEXT NOT NULL,
     metadata TEXT NOT NULL DEFAULT '{}'
 );

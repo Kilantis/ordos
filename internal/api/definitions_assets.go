@@ -131,9 +131,9 @@ func (s *Server) exportFolder(ctx context.Context, definitions Definitions, set 
 			return nil, translateError(ctx, s.opts.Log, "write trigger "+id, err)
 		}
 	}
-	if len(definitions.Variables) > 0 {
+	if len(definitions.Variables)+len(definitions.Experiments) > 0 {
 		var err error
-		if files[folder.VariablesFile], err = folder.VariablesDocument(definitions.Variables); err != nil {
+		if files[folder.VariablesFile], err = folder.VariablesDocument(folder.VariableSet{Variables: definitions.Variables, Experiments: definitions.Experiments}); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "write variables", err)
 		}
 	}

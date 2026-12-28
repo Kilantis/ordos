@@ -7,7 +7,7 @@ import {
   useWorkflowPrompts,
   ProjectPromptsContext,
 } from "../prompts/project";
-import type { PromptPiece } from "../prompts/pieces";
+import { pieceName, type PromptPiece } from "../prompts/pieces";
 import {
   emptyJob,
   renamePrompt,
@@ -75,7 +75,7 @@ export function WorkflowPrompts({
                     step.name,
                     (step.defaults?.context ?? [])
                       .map((piece) =>
-                        "prompt" in piece ? piece.prompt : text.textPiece,
+                        "text" in piece ? text.textPiece : pieceName(piece),
                       )
                       .join(", "),
                   ),
@@ -85,7 +85,7 @@ export function WorkflowPrompts({
             </p>
           ) : undefined,
       }}
-      uses={(name) => workflowUses(draft, name)}
+      uses={(name) => workflowUses(draft, name, project.variables)}
       openUse={openUse}
       change={setOwn}
       rename={(name, next) => change(renamePrompt(draft, name, next))}

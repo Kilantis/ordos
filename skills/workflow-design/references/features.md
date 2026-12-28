@@ -97,6 +97,9 @@ command.
 - **Variables and secrets**: project variables, captured per attempt; definitions
   variables, fixed per version; secrets in ordos vault. formats.md,
   Project variables and Definitions variables.
+- **Experiments**: several values of definitions variables, such as a model or a
+  prompt, spread over the elements by weight and compared in the statistics.
+  formats.md, Experiments.
 - **Validation**: `ordosw validate` checks a JSON or YAML document against a JSON
   Schema. formats.md, Validate a job result.
 

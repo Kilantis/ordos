@@ -5,7 +5,11 @@ test("the project prompts and context travel through the YAML of all definitions
   const definitions = {
     workflows: {},
     triggers: {},
-    variables: { channel: "#builds" },
+    variables: {
+      channel: "#builds",
+      tone: { experiment: "tone", arms: { a: "Be brief.", b: "Be kind." } },
+    },
+    experiments: { tone: { a: 50, b: 50 } },
     prompts: { "vocabulary.md": "Say knowledge base.\n" },
     context: [{ prompt: "vocabulary.md" }, "Answer in French."],
   };
@@ -35,13 +39,14 @@ context: Second.
 });
 
 test("repeated project names are refused instead of overwritten", () => {
-  for (const [kind, field] of [
+  for (const [kind, field, value = "first"] of [
     ["variables", "variables"],
+    ["variables", "experiments", "{a: 1}"],
     ["project", "prompts"],
   ])
     expect(() =>
       readDefinitionsYAML(
-        `type: ${kind}\n${field}: {rules: first}\n---\ntype: ${kind}\n${field}: {rules: second}\n`,
+        `type: ${kind}\n${field}: {rules: ${value}}\n---\ntype: ${kind}\n${field}: {rules: ${value}}\n`,
       ),
     ).toThrow("rules is defined twice");
 });

@@ -1,12 +1,14 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "../../../design-system/src/components/Button";
 import { Dialog } from "../../../design-system/src/components/Dialog";
+import { Picker } from "../../../design-system/src/components/Picker";
 import { Checkbox } from "../parts/field";
 import { ReadOnlyContext } from "../parts/read-only";
 import { OriginTag, type Origin } from "./origin";
 import { characters, PromptPieces } from "./prompt-pieces";
-import type { PromptPiece } from "./pieces";
+import { pieceName, pieceVariables, type PromptPiece } from "./pieces";
+import { usePromptVariables } from "./project";
 import {
   currentLocale,
   defineMessages,
@@ -72,6 +74,11 @@ export function AgentContext({
   const links = useContext(PromptLinksContext);
   const readOnly = useContext(ReadOnlyContext);
   const [whole, showWhole] = useState(false);
+  const id = useId();
+  const variables = usePromptVariables();
+  // The arm shown of each experiment that chooses prompts, the first unless
+  // another is picked.
+  const [picked, pick] = useState<Record<string, string>>({});
   // Each layer is received unless a later one starts from its own.
   const stepKeeps = layers.step?.keep ?? true;
   const received = {
@@ -79,16 +86,47 @@ export function AgentContext({
     workflow: keep && stepKeeps,
     step: keep,
   };
-  const pieceText = (piece: PromptPiece) =>
-    "prompt" in piece
-      ? Object.hasOwn(prompts, piece.prompt)
-        ? prompts[piece.prompt]
-        : ""
-      : piece.text;
+  const promptBody = (name: string | undefined) =>
+    name !== undefined && Object.hasOwn(prompts, name) ? prompts[name] : "";
+  const experiments = new Map<string, string[]>();
+  for (const name of pieceVariables([
+    ...(received.project ? layers.project : []),
+    ...(received.workflow ? layers.workflow.pieces : []),
+    ...(received.step ? (layers.step?.pieces ?? []) : []),
+    ...context,
+    ...instructions,
+  ])) {
+    const variable = Object.hasOwn(variables, name)
+      ? variables[name]
+      : undefined;
+    if (typeof variable === "object") {
+      const arms = experiments.get(variable.experiment) ?? [];
+      experiments.set(
+        variable.experiment,
+        [...new Set([...arms, ...Object.keys(variable.arms)])].sort(),
+      );
+    }
+  }
+  // An incomplete draft may lack a value. Never substitute another arm.
+  const selectedArm = (name: string) => {
+    const arms = experiments.get(name) ?? [];
+    return arms.includes(picked[name]) ? picked[name] : arms[0];
+  };
+  const pieceText = (piece: PromptPiece) => {
+    if ("text" in piece) return piece.text;
+    if ("prompt" in piece) return promptBody(piece.prompt);
+    if (!Object.hasOwn(variables, piece.variable)) return "";
+    const variable = variables[piece.variable];
+    return promptBody(
+      typeof variable === "string"
+        ? variable
+        : variable.arms[selectedArm(variable.experiment)],
+    );
+  };
   const chunk = (origin: Origin, piece: PromptPiece, name?: string): Chunk => ({
     origin,
     name,
-    label: "prompt" in piece ? piece.prompt : text.textPiece,
+    label: "text" in piece ? text.textPiece : pieceName(piece),
     text: pieceText(piece),
   });
   const chunks: Chunk[] = [
@@ -139,7 +177,7 @@ export function AgentContext({
         >
           {pieces.map((piece, at) => (
             <li key={at}>
-              <code>{"prompt" in piece ? piece.prompt : text.textPiece}</code>
+              <code>{"text" in piece ? text.textPiece : pieceName(piece)}</code>
               <span>{text.size(characters(pieceText(piece)))}</span>
             </li>
           ))}
@@ -222,6 +260,17 @@ export function AgentContext({
         />
       </div>
       <div className="agent-context__total">
+        {[...experiments].map(([name, arms]) => (
+          <span key={name} className="agent-context__arm">
+            <label htmlFor={`${id}-${name}`}>{text.arm(name)}</label>
+            <Picker
+              id={`${id}-${name}`}
+              value={selectedArm(name) ?? ""}
+              onValueChange={(arm) => pick({ ...picked, [name]: arm })}
+              options={arms.map((arm) => ({ value: arm, label: arm }))}
+            />
+          </span>
+        ))}
         <strong>{text.total(characters(full))}</strong>
         <span className="agent-context__bar" aria-hidden="true">
           <i
@@ -295,6 +344,7 @@ const messages = defineMessages({
     instructions: "Instructions",
     total: (count: string) => `${count} characters in all`,
     limit: (kib: string) => `${kib} KiB of 64 KiB`,
+    arm: (experiment: string) => `Shown for the arm of ${experiment}`,
     whole: "Show the whole prompt",
     wholeTitle: "Whole prompt of the agent",
     wholeHint:
@@ -317,6 +367,7 @@ const messages = defineMessages({
     instructions: "Instructions",
     total: (count) => `${count} caractères au total`,
     limit: (kib) => `${kib} Kio sur 64 Kio`,
+    arm: (experiment) => `Montré pour le bras de ${experiment}`,
     whole: "Voir le prompt complet",
     wholeTitle: "Prompt complet de l'agent",
     wholeHint:

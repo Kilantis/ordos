@@ -13,6 +13,7 @@ import (
 	// Embedded zone data makes timeZone support independent of the host's zoneinfo.
 	_ "time/tzdata"
 
+	"code.kilantis.com/ordos/internal/corpus/entrykey"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -60,8 +61,11 @@ type Query struct {
 	// TimeZone is the IANA zone of day and hour keys; empty means UTC.
 	TimeZone string `json:"timeZone,omitempty"`
 	GroupBy  string `json:"groupBy,omitempty"`
-	After    string `json:"after,omitempty"`
-	Limit    int    `json:"limit"`
+	// Experiment names the one whose arms group the runs; the runs outside it
+	// are left out, and so are trials.
+	Experiment string `json:"experiment,omitempty"`
+	After      string `json:"after,omitempty"`
+	Limit      int    `json:"limit"`
 }
 
 // Check validates the fields every query shares.
@@ -73,9 +77,15 @@ func (q Query) Check() error {
 		return fmt.Errorf("limit must be between 1 and 200")
 	}
 	switch q.GroupBy {
-	case "", "workflow", "element", "model", "day", "hour", "step", "job", "run":
+	case "", "workflow", "element", "model", "day", "hour", "step", "job", "run", "arm":
 	default:
 		return fmt.Errorf("unknown grouping")
+	}
+	if (q.GroupBy == "arm") != (q.Experiment != "") {
+		return fmt.Errorf("arm grouping and an experiment go together")
+	}
+	if q.Experiment != "" && !entrykey.Slug(q.Experiment) {
+		return fmt.Errorf("invalid experiment name")
 	}
 	switch q.Time {
 	case "", "created", "ended":
@@ -121,6 +131,14 @@ func (q Query) CheckUsage() error {
 		return fmt.Errorf("time belongs to run statistics")
 	}
 	return nil
+}
+
+// arm returns the SQL expression of the arm a checked query groups a run by, and
+// the condition that selects the runs of its experiment.
+func (s *Store) arm(q Query, run string) (value, condition string) {
+	// The name is a slug, which needs no escaping.
+	value = "(SELECT json_extract(a.arms,'$.\"" + q.Experiment + "\"') FROM " + s.runs + " a WHERE a.id=" + run + " AND a.trial IS NULL)"
+	return value, " AND " + value + " IS NOT NULL"
 }
 
 func checkRunStates(states []string) error {

@@ -17,7 +17,10 @@ type Definitions struct {
 	Endpoints map[string]EndpointDeclaration
 	// Variables are text values by name, common to every workflow of the
 	// definitions.
-	Variables map[string]string `json:",omitempty"`
+	Variables map[string]Variable `json:",omitempty"`
+	// Experiments split elements between arms, which give some variables
+	// different values.
+	Experiments map[string]Experiment `json:",omitempty"`
 	// Prompts are the prompts of the project, by name, which every
 	// workflow reads unless it declares its own of the same name.
 	Prompts map[string]string `json:",omitempty"`

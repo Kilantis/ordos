@@ -27,9 +27,10 @@ type NewTrial struct {
 	Element     Element `json:"element,omitzero" doc:"Element the jobs are told they work on. Required unless replay gives it. What they keep for their element goes to the trial's own element."`
 	CopyContext bool    `json:"copyContext,omitempty" doc:"Starts the trial with the memory and files the element has now."`
 
-	Events []RunEvent    `json:"events,omitempty" doc:"Events the trial receives as input."`
-	Replay *TrialReplay  `json:"replay,omitempty" doc:"Gives the trial the inputs of a past run instead of events."`
-	Mocks  []CommandMock `json:"mocks,omitempty" doc:"Commands to replace."`
+	Events []RunEvent        `json:"events,omitempty" doc:"Events the trial receives as input."`
+	Replay *TrialReplay      `json:"replay,omitempty" doc:"Gives the trial the inputs of a past run instead of events."`
+	Mocks  []CommandMock     `json:"mocks,omitempty" doc:"Commands to replace."`
+	Arms   map[string]string `json:"arms,omitempty" doc:"Arm to run by experiment. The others take the arm the element already has, or draw one, which the element does not keep."`
 }
 
 // TrialReplay names a past run and, for one step or job, a visit to a step.

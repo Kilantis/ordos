@@ -49,6 +49,7 @@ type Store[J any] struct {
 	validateDefinitions func(context.Context, *sql.Tx) error
 	finalizeJob         func(context.Context, *sql.Tx, string, workflow.JobRunState) error
 	finalizeRun         func(context.Context, *sql.Tx, string) error
+	captureRun          func(context.Context, *sql.Tx, *workflow.Run, workflow.Spec[J]) (workflow.Spec[J], error)
 	initializeRun       func(context.Context, *sql.Tx, string) error
 	definitionsVersion  func(context.Context, *sql.Tx) (int64, error)
 }
@@ -58,6 +59,13 @@ type Store[J any] struct {
 // creation, inside their transaction; an error rolls the write back.
 func (s *Store[J]) SetDefinitionsValidator(validate func(context.Context, *sql.Tx) error) {
 	s.validateDefinitions = validate
+}
+
+// SetRunCapture supplies the definition a new run keeps, from the one it is
+// created with. Configure it before serving requests. It runs before the run is
+// written, inside its admission transaction, and may complete the run.
+func (s *Store[J]) SetRunCapture(capture func(context.Context, *sql.Tx, *workflow.Run, workflow.Spec[J]) (workflow.Spec[J], error)) {
+	s.captureRun = capture
 }
 
 // SetRunInitializer captures external inputs inside the run's admission transaction.

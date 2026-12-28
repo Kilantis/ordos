@@ -30,7 +30,8 @@ type reportQuery struct {
 	RunState    []string  `query:"runState,explode" enum:"queued,running,paused,succeeded,failed,cancelled" doc:"Usage statistics only. Repeatable; selects reports whose run is currently in one of these states."`
 	Execution   string    `query:"execution"`
 	Model       string    `query:"model"`
-	GroupBy     string    `query:"groupBy" enum:"workflow,element,model,day,hour,step,job,run" doc:"Omission aggregates the whole selection. day and hour keys are the local date (YYYY-MM-DD) and hour (YYYY-MM-DDTHH) in timeZone. run is accepted by usage statistics only."`
+	GroupBy     string    `query:"groupBy" enum:"workflow,element,model,day,hour,step,job,run,arm" doc:"Omission aggregates the whole selection. day and hour keys are the local date (YYYY-MM-DD) and hour (YYYY-MM-DDTHH) in timeZone. run is accepted by usage statistics only. arm requires an experiment."`
+	Experiment  string    `query:"experiment" doc:"With groupBy=arm, the experiment whose arms to compare. The runs outside it and trials are left out."`
 	TimeZone    string    `query:"timeZone" default:"UTC" doc:"IANA time zone of day and hour keys, such as Europe/Paris."`
 	Limit       int       `query:"limit" default:"50" minimum:"1" maximum:"200"`
 	Cursor      string    `query:"cursor"`
@@ -39,7 +40,7 @@ type reportQuery struct {
 // query checks the parameters for kind (usage, runs or jobs) and returns the
 // cursor key that binds a continuation to every filter.
 func (in reportQuery) query(kind string) (reporting.Query, string, error) {
-	q := reporting.Query{From: in.From, To: in.To, Workflow: in.Workflow, ElementType: in.ElementType, ElementID: in.ElementID, Runs: in.Run, Execution: in.Execution, Model: in.Model, RunStates: in.RunState, Time: in.Time, TimeZone: in.TimeZone, GroupBy: in.GroupBy, Limit: in.Limit}
+	q := reporting.Query{From: in.From, To: in.To, Workflow: in.Workflow, ElementType: in.ElementType, ElementID: in.ElementID, Runs: in.Run, Execution: in.Execution, Model: in.Model, RunStates: in.RunState, Time: in.Time, TimeZone: in.TimeZone, GroupBy: in.GroupBy, Experiment: in.Experiment, Limit: in.Limit}
 	var err error
 	if kind == "usage" {
 		err = q.CheckUsage()

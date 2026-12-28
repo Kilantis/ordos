@@ -1,13 +1,19 @@
 import { Picker } from "../../../design-system/src/components/Picker";
 import type { ReactElement } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { statistics, windows } from "../api/api";
+import {
+  armStatistics,
+  definitions,
+  statistics,
+  windows,
+} from "../api/api";
 import {
   useWorkflowNames,
   workflowChoice,
   workflowTitle,
 } from "../shell/workflow-names";
 import type {
+  ArmStatistics,
   StateStatistic,
   Statistics as StatisticsData,
   UsageGroup,
@@ -38,11 +44,13 @@ import { readStatisticsInterval } from "./statistics-period";
 export function Statistics({
   window: selectedWindow,
   workflow,
+  experiment,
   from,
   to,
 }: {
   window: string;
   workflow: string;
+  experiment?: string;
   from?: string;
   to?: string;
 }): ReactElement {
@@ -65,15 +73,46 @@ export function Statistics({
     () => statistics(period, workflowFilter, interval, include),
     () => false,
   );
+  const published = useApiQuery(
+    ["definitions"],
+    definitions,
+    () => false,
+    can("read-published-definitions") !== true,
+  );
+  const experiments = [
+    ...new Set([
+      ...Object.keys((published?.ok && published.value.experiments) || {}),
+      ...(experiment ? [experiment] : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
+  const arms = useApiQuery(
+    ["statistics", "arms", experiment, period, workflow, interval, include],
+    () =>
+      armStatistics(
+        experiment!,
+        period,
+        workflowFilter,
+        interval,
+        include.usage,
+      ),
+    () => false,
+    experiment === undefined,
+  );
   // Load workflow names for the filter.
   const names = useWorkflowNames();
   const workflowIds = [...names.keys()];
-  function go(what: { window?: string; workflow?: string }): void {
+  function go(what: {
+    window?: string;
+    workflow?: string;
+    experiment?: string;
+  }): void {
+    const compared = what.experiment ?? experiment;
     void navigate({
       to: "/statistics",
       search: {
         window: what.window ?? period,
         workflow: what.workflow ?? workflow,
+        ...(compared ? { experiment: compared } : {}),
         ...(what.window === undefined || what.window === "custom"
           ? interval
           : undefined),
@@ -120,6 +159,22 @@ export function Statistics({
             ]}
           />
         </div>
+        {experiments.length > 0 && (
+          <div className="fld">
+            <label className="fld__k" htmlFor="statistics-experiment">
+              {text.experiment}
+            </label>
+            <Picker
+              id="statistics-experiment"
+              value={experiment ?? ""}
+              onValueChange={(experiment) => go({ experiment })}
+              options={[
+                { value: "", label: text.noExperiment },
+                ...experiments.map((name) => ({ value: name, label: name })),
+              ]}
+            />
+          </div>
+        )}
       </div>
 
       {interval && (
@@ -129,6 +184,19 @@ export function Statistics({
             new Date(interval.to).toLocaleString(currentLocale()),
           )}
         </Note>
+      )}
+      {experiment !== undefined && (
+        <div className="stats__arms">
+          <Card label={text.armsOf(experiment)} aside={text.armsAside}>
+            {arms === undefined ? (
+              <Note>{text.loading}</Note>
+            ) : arms.ok ? (
+              <ArmTable statistics={arms.value} />
+            ) : (
+              <Note error>{errorMessage(arms.error)}</Note>
+            )}
+          </Card>
+        </div>
       )}
       {answer === undefined && <Note>{text.loading}</Note>}
       {answer !== undefined && !answer.ok && (
@@ -191,22 +259,7 @@ function StatisticsContent({
                         {formatCosts(group.usage.costs)}
                       </td>
                       <td data-label={text.averageCost}>
-                        {group.runCount
-                          ? formatCosts(
-                              Object.fromEntries(
-                                Object.entries(group.usage.costs).map(
-                                  ([currency, cost]) => [
-                                    currency,
-                                    (
-                                      Number(cost) / group.runCount
-                                    ).toLocaleString(currentLocale(), {
-                                      maximumFractionDigits: 6,
-                                    }),
-                                  ],
-                                ),
-                              ),
-                            )
-                          : "—"}
+                        {group.runCount ? averageCosts(group) : "—"}
                         {Number(group.usage.unpricedTokens) > 0 && (
                           <span className="sub"> · {text.partiallyPriced}</span>
                         )}
@@ -375,6 +428,110 @@ function ComparisonTable({
   );
 }
 
+// What the runs of each arm did, cost and counted, on average per run.
+function ArmTable({ statistics }: { statistics: ArmStatistics }): ReactElement {
+  const text = useMessages(messages);
+  const usageOf = new Map(
+    statistics.usage?.map((group) => [group.key, group] as const),
+  );
+  const arms = [
+    ...new Set([...statistics.runs.map((row) => row.key), ...usageOf.keys()]),
+  ].sort((a, b) => a.localeCompare(b));
+  const counters = [
+    ...new Set(
+      statistics.usage?.flatMap((group) => Object.keys(group.usage.counts)),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  if (arms.length === 0)
+    return <p className="stats-empty">{text.noRunsPeriodSentence}</p>;
+  return (
+    <table role="table" className="tbl workflow-comparison">
+      <thead>
+        <tr>
+          <th scope="col">{text.armColumn}</th>
+          <th scope="col" className="r">
+            {text.ranColumn}
+          </th>
+          <th scope="col" className="r">
+            {text.failedColumn}
+          </th>
+          <th scope="col" className="r">
+            {text.medianColumn}
+          </th>
+          {statistics.usage && (
+            <th scope="col" className="r">
+              {text.averageCostColumn}
+            </th>
+          )}
+          {counters.map((counter) => (
+            <th key={counter} scope="col" className="r">
+              {text.counterColumn(counter)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {arms.map((arm) => {
+          const rows = statistics.runs.filter((row) => row.key === arm);
+          const count = countRuns(rows);
+          const failed = countRuns(rows, "failed");
+          const median = groupMedian(rows);
+          const group = usageOf.get(arm);
+          return (
+            <tr key={arm}>
+              <td>{arm}</td>
+              <td className="r" data-label={text.runs}>
+                {count}
+              </td>
+              <td className="r" data-label={text.failed}>
+                {failed}
+                {count > 0 && ` (${formatPercent(failed / count)})`}
+              </td>
+              <td className="r" data-label={text.medianDuration}>
+                {median === undefined ? "—" : formatDuration(median)}
+              </td>
+              {statistics.usage && (
+                <td className="r" data-label={text.averageCost}>
+                  {group?.runCount ? averageCosts(group) : "—"}
+                </td>
+              )}
+              {counters.map((counter) => (
+                <td
+                  key={counter}
+                  className="r"
+                  data-label={text.counterColumn(counter)}
+                >
+                  {group?.runCount && counter in group.usage.counts
+                    ? (
+                        Number(group.usage.counts[counter]) / group.runCount
+                      ).toLocaleString(currentLocale(), {
+                        maximumFractionDigits: 2,
+                      })
+                    : "—"}
+                </td>
+              ))}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+// The cost of a group by currency, over its runs that report usage.
+function averageCosts(group: UsageGroup): string {
+  return formatCosts(
+    Object.fromEntries(
+      Object.entries(group.usage.costs).map(([currency, cost]) => [
+        currency,
+        (Number(cost) / group.runCount).toLocaleString(currentLocale(), {
+          maximumFractionDigits: 6,
+        }),
+      ]),
+    ),
+  );
+}
+
 // The server computes this over individual samples, not over state medians.
 function groupMedian(rows: StateStatistic[]): number | undefined {
   return rows.find((row) => row.groupMedianDurationSeconds !== undefined)
@@ -522,6 +679,13 @@ const messages = defineMessages({
     lastWindow: (window: string) => `Last ${window}`,
     workflow: "Workflow",
     allWorkflows: "All workflows",
+    experiment: "Experiment",
+    noExperiment: "None",
+    armsOf: (experiment: string) => `Arms of ${experiment}`,
+    armsAside: "averages per run, trials excluded",
+    armColumn: "arm",
+    averageCostColumn: "cost per run",
+    counterColumn: (counter: string) => `${counter} per run`,
     loading: "Loading statistics…",
     customPeriod: "Custom period",
     exactInterval: (from: string, to: string) =>
@@ -571,6 +735,13 @@ const messages = defineMessages({
     lastWindow: (window) => frenchWindows[window] ?? window,
     workflow: "Workflow",
     allWorkflows: "Tous les workflows",
+    experiment: "Expérience",
+    noExperiment: "Aucune",
+    armsOf: (experiment) => `Bras de ${experiment}`,
+    armsAside: "moyennes par run, sans les essais",
+    armColumn: "bras",
+    averageCostColumn: "coût par run",
+    counterColumn: (counter) => `${counter} par run`,
     loading: "Chargement des statistiques…",
     customPeriod: "Période personnalisée",
     exactInterval: (from, to) => `Du ${from} (inclus) au ${to} (exclu).`,

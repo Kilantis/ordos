@@ -87,10 +87,7 @@ func (s *Store) CreateDraftFrom(ctx context.Context, edit definitions.DraftEdit,
 			if err != nil {
 				return err
 			}
-			draft.Definitions = definitions.Definitions{Workflows: snapshot.Workflows, Endpoints: make(map[string]definitions.EndpointDeclaration), Variables: snapshot.Variables, Prompts: snapshot.Prompts, Context: snapshot.Context, Elements: snapshot.Elements}
-			for _, endpoint := range snapshot.Endpoints {
-				draft.Definitions.Endpoints[endpoint.ID] = endpoint.Definition
-			}
+			draft.Definitions = snapshot.Definitions()
 		} else {
 			if err := s.versionExists(ctx, tx, start.From); err != nil {
 				return err
@@ -595,9 +592,9 @@ func (s *Store) stageDefinitions(ctx context.Context, tx *sql.Tx, defs definitio
 		refusal.Faults = invalid.Faults
 	}
 	// Runs keep the variables used by their workflow.
-	snapshot := Snapshot{Workflows: make(map[string]workflow.Spec[definitions.Job], len(defs.Workflows)), Variables: defs.Variables, Prompts: defs.Prompts, Context: defs.Context, Elements: defs.Elements, Resources: resources}
+	snapshot := Snapshot{Workflows: make(map[string]workflow.Spec[definitions.Job], len(defs.Workflows)), Variables: defs.Variables, Experiments: defs.Experiments, Prompts: defs.Prompts, Context: defs.Context, Elements: defs.Elements, Resources: resources}
 	for id, spec := range defs.Workflows {
-		snapshot.Workflows[id] = definitions.WithVersionVariables(spec, defs.Variables)
+		snapshot.Workflows[id] = definitions.WithVersionVariables(spec, defs)
 	}
 	for _, id := range slices.Sorted(maps.Keys(defs.Endpoints)) {
 		snapshot.Endpoints = append(snapshot.Endpoints, definitions.HookEndpoint{ID: id, Definition: defs.Endpoints[id]})

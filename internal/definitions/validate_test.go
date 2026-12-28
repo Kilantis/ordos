@@ -153,7 +153,7 @@ func TestValidateWorkflow_VersionVariables(t *testing.T) {
 	spec := exampleWorkflow()
 	spec.Steps[0].Jobs[0].Spec.Variables = map[string]string{"CHANNEL": "channel", "REGION": "region"}
 	spec.Steps[0].Jobs[0].Spec.Access.Read.Variables = []string{"Région du dépôt"}
-	spec = definitions.WithVersionVariables(spec, map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line", "unused": "other"})
+	spec = definitions.WithVersionVariables(spec, definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "Région du dépôt": definitions.Plain("eu-west\nsecond line"), "unused": definitions.Plain("other")}})
 	if len(spec.Defaults.VersionVariables) != 2 || len(spec.Steps[0].Jobs[0].Spec.VersionVariables) != 2 {
 		t.Fatal("the snapshot must capture only referenced variables")
 	}
@@ -165,21 +165,21 @@ func TestValidateWorkflow_VersionVariables(t *testing.T) {
 	if len(refusal.Faults) != 1 || !hasFault(refusal, "steps.build.jobs[0].env.REGION", "available") {
 		t.Fatalf("version variables made ordos list partial: faults = %v", refusal.Faults)
 	}
-	if got := spec.Steps[0].Jobs[0].Spec.VersionVariables["channel"]; got != "#builds" {
+	if got := spec.Steps[0].Jobs[0].Spec.VersionVariables["channel"].Value; got != "#builds" {
 		t.Fatalf("resolved job carries channel = %q", got)
 	}
 }
 
 func TestCheckVersionVariables(t *testing.T) {
-	if err := definitions.CheckVersionVariables(map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line"}, []string{"region"}); err != nil {
+	if err := definitions.CheckVersionVariables(definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "Région du dépôt": definitions.Plain("eu-west\nsecond line")}}, []string{"region"}); err != nil {
 		t.Fatalf("valid variables refused: %v", err)
 	}
-	refusal := refusalOf(t, definitions.CheckVersionVariables(map[string]string{"region": "shadow"}, []string{"region"}))
+	refusal := refusalOf(t, definitions.CheckVersionVariables(definitions.Definitions{Variables: map[string]definitions.Variable{"region": definitions.Plain("shadow")}}, []string{"region"}))
 	if len(refusal.Faults) != 1 || !hasFault(refusal, "variables.region", "no project variable uses") {
 		t.Fatalf("a name shared with a project variable: faults = %v", refusal.Faults)
 	}
 	for name, value := range map[string]string{"": "x", " padded": "x", "nul\x00": "x", "\xff": "x", strings.Repeat("n", 201): "x", "large": strings.Repeat("v", 64<<10+1), "binary": "\x00"} {
-		refusal := refusalOf(t, definitions.CheckVersionVariables(map[string]string{name: value}, nil))
+		refusal := refusalOf(t, definitions.CheckVersionVariables(definitions.Definitions{Variables: map[string]definitions.Variable{name: definitions.Plain(value)}}, nil))
 		if len(refusal.Faults) != 1 || !strings.HasPrefix(refusal.Faults[0].Field, "variables.") {
 			t.Errorf("variable %q: faults = %v, want one variables fault", name, refusal.Faults)
 		}
@@ -191,7 +191,7 @@ func TestValidateWorkflow_VersionVariablesInDefaults(t *testing.T) {
 	spec.Defaults.Variables = map[string]string{"CHANNEL": "channel"}
 	spec.Defaults.VariableFiles = []definitions.VariableFile{{Path: "/tmp/channel", Variable: "channel"}}
 	spec.Defaults.Access.Read.Variables = []string{"channel"}
-	spec = definitions.WithVersionVariables(spec, map[string]string{"channel": "#builds"})
+	spec = definitions.WithVersionVariables(spec, definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds")}})
 	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{}}); err != nil {
 		t.Fatalf("version variables in workflow defaults refused: %v", err)
 	}

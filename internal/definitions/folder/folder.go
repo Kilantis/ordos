@@ -181,6 +181,8 @@ type fragment struct {
 	file     string
 	kind, id string
 	fields   map[string]any
+	// variables are what a variables fragment declares.
+	variables VariableSet
 }
 
 // allowedFields lists the root fields each type accepts besides type and id.
@@ -430,34 +432,77 @@ func ReadProject(files map[string][]byte, read Reader) (Project, error) {
 	return project, nil
 }
 
-// readVariables checks a variables fragment: type variables and a variables
-// object of text values, without id.
+// readVariables checks a variables fragment: type variables, then a variables
+// object, an experiments object or both, without id.
 func readVariables(name string, root map[string]any) (fragment, error) {
 	delete(root, "type")
+	if len(root) == 0 {
+		return fragment{}, errors.New("a variables file declares variables or experiments")
+	}
+	set := newVariableSet()
 	for _, key := range slices.Sorted(maps.Keys(root)) {
-		if key != "variables" {
+		if key != "variables" && key != "experiments" {
 			return fragment{}, fmt.Errorf("unknown field %q in a variables file", key)
 		}
-	}
-	declared, isObject := root["variables"].(map[string]any)
-	if !isObject {
-		return fragment{}, errors.New("a variables file declares a variables object")
-	}
-	for _, variable := range slices.Sorted(maps.Keys(declared)) {
-		if _, isText := declared[variable].(string); !isText {
-			return fragment{}, fmt.Errorf("variable %q must be text; quote its value", variable)
+		declared, isObject := root[key].(map[string]any)
+		if !isObject {
+			return fragment{}, fmt.Errorf("the field %s of a variables file is an object", key)
+		}
+		for _, one := range slices.Sorted(maps.Keys(declared)) {
+			encoded, err := json.Marshal(declared[one])
+			if err != nil {
+				return fragment{}, err
+			}
+			if key == "variables" {
+				var variable definitions.Variable
+				if err := json.Unmarshal(encoded, &variable); err != nil {
+					return fragment{}, fmt.Errorf("variable %q: %w", one, err)
+				}
+				set.Variables[one] = variable
+				continue
+			}
+			var weights map[string]*int
+			if err := json.Unmarshal(encoded, &weights); err != nil || weights == nil {
+				return fragment{}, fmt.Errorf("experiment %q must give a whole number to each arm, such as {a: 80, b: 20}", one)
+			}
+			experiment := make(definitions.Experiment, len(weights))
+			for arm, weight := range weights {
+				if weight == nil {
+					return fragment{}, fmt.Errorf("experiment %q needs a weight for arm %q", one, arm)
+				}
+				experiment[arm] = *weight
+			}
+			set.Experiments[one] = experiment
 		}
 	}
-	return fragment{file: name, kind: VariablesKind, fields: root}, nil
+	return fragment{file: name, kind: VariablesKind, variables: set}, nil
+}
+
+// VariableSet is what the variables files of a folder declare.
+type VariableSet struct {
+	Variables   map[string]definitions.Variable
+	Experiments map[string]definitions.Experiment
+}
+
+func newVariableSet() VariableSet {
+	return VariableSet{Variables: make(map[string]definitions.Variable), Experiments: make(map[string]definitions.Experiment)}
 }
 
 // Variables reads the variables fragments of a definitions folder, merged in path
 // order. A name declared in two places is an error naming both files. The
 // returned error is an *Error listing every problem found.
-func Variables(files map[string][]byte) (map[string]string, error) {
+func Variables(files map[string][]byte) (VariableSet, error) {
 	var problems []string
-	variables := map[string]string{}
+	set := newVariableSet()
 	origins := map[string]string{}
+	first := func(kind, one, name string) bool {
+		if other, seen := origins[kind+"/"+one]; seen {
+			problems = append(problems, fmt.Sprintf("%s %q is declared in %s and %s", kind, one, other, name))
+			return false
+		}
+		origins[kind+"/"+one] = name
+		return true
+	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if !Fragment(name) {
 			continue
@@ -470,20 +515,21 @@ func Variables(files map[string][]byte) (map[string]string, error) {
 		if parsed.kind != VariablesKind {
 			continue
 		}
-		declared := parsed.fields["variables"].(map[string]any)
-		for _, variable := range slices.Sorted(maps.Keys(declared)) {
-			if first, seen := origins[variable]; seen {
-				problems = append(problems, fmt.Sprintf("variable %q is declared in %s and %s", variable, first, name))
-				continue
+		for _, one := range slices.Sorted(maps.Keys(parsed.variables.Variables)) {
+			if first("variable", one, name) {
+				set.Variables[one] = parsed.variables.Variables[one]
 			}
-			origins[variable] = name
-			variables[variable] = declared[variable].(string)
+		}
+		for _, one := range slices.Sorted(maps.Keys(parsed.variables.Experiments)) {
+			if first("experiment", one, name) {
+				set.Experiments[one] = parsed.variables.Experiments[one]
+			}
 		}
 	}
 	if len(problems) > 0 {
-		return nil, &Error{Problems: problems}
+		return VariableSet{}, &Error{Problems: problems}
 	}
-	return variables, nil
+	return set, nil
 }
 
 // assemble merges the fragments of one definition, in path order.

@@ -12,13 +12,14 @@ import (
 
 // Change is an edit of the definitions, whose parts have paths:
 //
-//	workflows/<id>/   workflow, with its steps, jobs and prompts
-//	variables/<name>  variable
-//	prompts/<name>    project prompt
-//	context           project context
-//	triggers/<id>     trigger definition
-//	elements/<type>   element declaration
-//	resources/<key>   resource
+//	workflows/<id>/     workflow, with its steps, jobs and prompts
+//	variables/<name>    variable
+//	experiments/<name>  experiment, with the weights of its arms
+//	prompts/<name>      project prompt
+//	context             project context
+//	triggers/<id>       trigger definition
+//	elements/<type>     element declaration
+//	resources/<key>     resource
 type Change struct {
 	Before, After Definitions
 	// Resources are the keys of the resources the edit creates, replaces or
@@ -152,7 +153,7 @@ func partStates(defs Definitions) (map[string]string, error) {
 		return nil
 	}
 	for id, spec := range defs.Workflows {
-		if err := put(workflowPath(id), WithVersionVariables(spec, nil)); err != nil {
+		if err := put(workflowPath(id), WithVersionVariables(spec, Definitions{})); err != nil {
 			return nil, err
 		}
 	}
@@ -163,6 +164,11 @@ func partStates(defs Definitions) (map[string]string, error) {
 	}
 	for name, value := range defs.Variables {
 		if err := put("variables/"+name, value); err != nil {
+			return nil, err
+		}
+	}
+	for name, experiment := range defs.Experiments {
+		if err := put("experiments/"+name, experiment); err != nil {
 			return nil, err
 		}
 	}
@@ -188,9 +194,7 @@ func partStates(defs Definitions) (map[string]string, error) {
 // those of the project.
 func usedParts(defs Definitions, spec workflow.Spec[Job]) map[string]bool {
 	used := make(map[string]bool)
-	for name := range WorkflowNames(spec, Job.VariableNames) {
-		used["variables/"+name] = true
-	}
+	variables, choosing := WorkflowNames(spec, Job.VariableNames), WorkflowNames(spec, Job.promptVariables)
 	for _, subscription := range spec.Triggers {
 		used["triggers/"+subscription.Endpoint] = true
 	}
@@ -199,6 +203,22 @@ func usedParts(defs Definitions, spec workflow.Spec[Job]) map[string]bool {
 		used["context"] = true
 		for _, name := range defs.Context.Names() {
 			named[name] = true
+		}
+		for _, name := range defs.Context.Variables() {
+			variables[name], choosing[name] = true, true
+		}
+	}
+	for name := range variables {
+		used["variables/"+name] = true
+		if experiment := defs.Variables[name].Experiment; experiment != "" {
+			used["experiments/"+experiment] = true
+		}
+	}
+	for name := range choosing {
+		if variable, declared := defs.Variables[name]; declared {
+			for _, chosen := range variable.values() {
+				named[chosen] = true
+			}
 		}
 	}
 	for name := range named {
@@ -227,13 +247,37 @@ func receivesContext(spec workflow.Spec[Job]) bool {
 	return false
 }
 
+// prompts yields the context, the prompt files and the commands' prompts.
+func (j Job) prompts() iter.Seq[Prompt] {
+	return func(yield func(Prompt) bool) {
+		if !yield(j.Context) {
+			return
+		}
+		for _, prompt := range j.PromptFiles {
+			if !yield(prompt) {
+				return
+			}
+		}
+		for _, command := range j.Commands {
+			if !yield(command.Prompt) {
+				return
+			}
+		}
+	}
+}
+
 func (j Job) promptNames() []string {
-	names := j.Context.Names()
-	for _, prompt := range j.PromptFiles {
+	var names []string
+	for prompt := range j.prompts() {
 		names = append(names, prompt.Names()...)
 	}
-	for _, command := range j.Commands {
-		names = append(names, command.Prompt.Names()...)
+	return names
+}
+
+func (j Job) promptVariables() []string {
+	var names []string
+	for prompt := range j.prompts() {
+		names = append(names, prompt.Variables()...)
 	}
 	return names
 }

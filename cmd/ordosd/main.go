@@ -389,6 +389,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	})
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
+	workflowStore.SetRunCapture(s.captureRunTx)
 	workflowStore.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
 		captured, err := settingsStore.GetTx(ctx, tx)
 		if err != nil {

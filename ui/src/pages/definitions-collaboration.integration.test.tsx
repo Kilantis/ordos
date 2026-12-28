@@ -603,6 +603,42 @@ test("variable edits preserve another editor's changes after a refresh", async (
   });
 });
 
+test("experiment edits preserve the other arms another editor changed", async () => {
+  await draftWith((contents) => {
+    contents.experiments = { depth: { long: 20, short: 80 } };
+    contents.variables = {
+      model: {
+        experiment: "depth",
+        arms: { long: "large", short: "small" },
+      },
+    };
+  });
+  await renderInDraft("/definition-variables");
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: "Weight of arm long of depth" }),
+    { target: { value: "50" } },
+  );
+  await paul.save((contents) => {
+    contents.experiments!.depth.short = 50;
+    contents.variables!.model = {
+      experiment: "depth",
+      arms: { long: "larger", short: "small" },
+    };
+  });
+  await lookAgain();
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await waitFor(async () => {
+    const { definitions: saved } = await serverDraft();
+    expect(saved.experiments).toEqual({ depth: { long: 50, short: 50 } });
+    expect(saved.variables).toEqual({
+      model: {
+        experiment: "depth",
+        arms: { long: "larger", short: "small" },
+      },
+    });
+  });
+});
+
 test("competing variable edits open the conflicts; keeping mine saves mine", async () => {
   await draftWith((contents) => {
     contents.variables = { branch: "main" };

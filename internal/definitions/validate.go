@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/execution/protocol"
@@ -34,8 +33,9 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 	refusal := &Refusal{}
 	checkName(refusal, "name", spec.Name)
 	requireDescription(refusal, "description", spec.Description)
-	if available.Variables != nil && len(spec.Defaults.VersionVariables) > 0 {
-		available.Variables = append(slices.Clip(available.Variables), slices.Collect(maps.Keys(spec.Defaults.VersionVariables))...)
+	variables := spec.Defaults.VersionVariables
+	if available.Variables != nil && len(variables) > 0 {
+		available.Variables = append(slices.Clip(available.Variables), slices.Collect(maps.Keys(variables))...)
 	}
 	checkJobSettings(refusal, "workflow", spec.Defaults, available)
 	if err := spec.Defaults.Access.Validate(); err != nil {
@@ -44,10 +44,10 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 	checkRoles(refusal, "roles", spec.Defaults.Roles)
 	checkPrompts(refusal, "prompts", spec.Prompts)
 	prompts := WorkflowPrompts(available.Prompts, spec.Prompts)
-	checkPromptUse(refusal, "workflow", spec.Defaults, prompts)
+	checkPromptUse(refusal, "workflow", spec.Defaults, prompts, variables)
 	for _, name := range slices.Sorted(maps.Keys(spec.Jobs)) {
 		requireDescription(refusal, "jobs."+shorten(name)+".description", spec.Jobs[name].Description)
-		checkPromptUse(refusal, "jobs."+shorten(name), spec.Jobs[name].Spec, prompts)
+		checkPromptUse(refusal, "jobs."+shorten(name), spec.Jobs[name].Spec, prompts, variables)
 		checkRoles(refusal, "jobs."+shorten(name)+".roles", spec.Jobs[name].Spec.Roles)
 	}
 	used := make(map[string]bool)
@@ -55,7 +55,7 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 		field := "steps." + shorten(step.Name)
 		requireDescription(refusal, field+".description", step.Description)
 		checkJobSettings(refusal, field, step.Defaults, available)
-		checkPromptUse(refusal, field, step.Defaults, prompts)
+		checkPromptUse(refusal, field, step.Defaults, prompts, variables)
 		if err := step.Defaults.Access.Validate(); err != nil {
 			refusal.refuse(field+".access", "valid grants", err.Error())
 		}
@@ -75,6 +75,13 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 				where = field + ".after"
 			}
 			checkJobConfig(refusal, where, job.Spec, available)
+			for index, command := range job.Spec.Commands {
+				if len(command.Prompt.Variables()) > 0 {
+					if err := command.Prompt.checkArms(prompts, variables); err != nil {
+						refusal.refuse(fmt.Sprintf("%s.commands[%d].prompt", where, index), "a valid prompt in every arm", err.Error())
+					}
+				}
+			}
 			if err := job.Spec.Access.Validate(); err != nil {
 				refusal.refuse(where+".access", "valid grants", err.Error())
 			}
@@ -87,7 +94,7 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 			continue
 		}
 		where := "jobs." + shorten(name)
-		job := ResolvePrompts(spec.Jobs[name].Spec, prompts)
+		job := ResolvePrompts(spec.Jobs[name].Spec, prompts, variables)
 		checkJobCommands(refusal, where, job)
 		checkJobSettings(refusal, where, job, available)
 		if err := job.Access.Validate(); err != nil {
@@ -97,21 +104,23 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 	return refusal.err()
 }
 
+const workflowPromptWant = "a prompt of the workflow or of the project"
+
 // checkPromptUse checks the prompts a declaration names: its context, its
 // prompt files and its agent commands' prompts. Resolved jobs carry the same
 // names, so they are reported once, where they are written.
-func checkPromptUse(refusal *Refusal, field string, job Job, prompts map[string]string) {
-	checkPromptReferences(refusal, field+".context", job.Context, prompts)
+func checkPromptUse(refusal *Refusal, field string, job Job, prompts map[string]string, variables map[string]Variable) {
+	checkPromptReferences(refusal, field+".context", workflowPromptWant, job.Context, prompts, variables)
 	for _, path := range slices.Sorted(maps.Keys(job.PromptFiles)) {
 		where := field + ".files." + shorten(path)
 		if len(job.PromptFiles[path]) == 0 {
-			refusal.refuse(where, "text or {prompt: name}", "an empty list")
+			refusal.refuse(where, promptWant, "an empty list")
 		}
-		checkPromptReferences(refusal, where, job.PromptFiles[path], prompts)
+		checkPromptReferences(refusal, where, workflowPromptWant, job.PromptFiles[path], prompts, variables)
 	}
 	for index, command := range job.Commands {
 		if command.Agent != nil {
-			checkPromptReferences(refusal, fmt.Sprintf("%s.commands[%d].prompt", field, index), command.Prompt, prompts)
+			checkPromptReferences(refusal, fmt.Sprintf("%s.commands[%d].prompt", field, index), workflowPromptWant, command.Prompt, prompts, variables)
 		}
 	}
 }
@@ -130,25 +139,6 @@ var runnerTag = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 // maxVersionVariableBytes bounds the value of a definitions variable like a
 // project variable's.
 const maxVersionVariableBytes = 64 << 10
-
-// CheckVersionVariables checks the variables of definitions: names and values
-// follow the rules of project variables, and, when the project's names are
-// known, no name is also a project variable's.
-func CheckVersionVariables(variables map[string]string, projectNames []string) error {
-	refusal := &Refusal{}
-	for _, name := range slices.Sorted(maps.Keys(variables)) {
-		field := "variables." + shorten(name)
-		if name == "" || len(name) > 200 || strings.TrimSpace(name) != name || strings.ContainsRune(name, 0) || !utf8.ValidString(name) {
-			refusal.refuse(field, "a name of 1 to 200 bytes without surrounding whitespace or NUL", quote(name))
-		} else if slices.Contains(projectNames, name) {
-			refusal.refuse(field, "a name no project variable uses", quote(name))
-		}
-		if value := variables[name]; len(value) > maxVersionVariableBytes || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
-			refusal.refuse(field, "UTF-8 text of at most 65536 bytes without NUL", fmt.Sprintf("%d bytes", len(value)))
-		}
-	}
-	return refusal.err()
-}
 
 func checkJobCommands(refusal *Refusal, field string, job Job) {
 	if len(job.Commands) == 0 {

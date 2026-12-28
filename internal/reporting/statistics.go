@@ -55,6 +55,10 @@ func (s *Store) Statistics(ctx context.Context, q Query, attempts bool) (Statist
 	if q.ElementType != workflow.TrialElementType && len(q.Runs) == 0 {
 		where += " AND j.element_type<>'" + workflow.TrialElementType + "'"
 	}
+	arm, inExperiment := s.arm(q, runIDColumn)
+	if q.Experiment != "" {
+		where += inExperiment
+	}
 	if q.Time == "ended" {
 		// Only completed runs have an end time.
 		where += " AND j.ended_at IS NOT NULL"
@@ -84,6 +88,8 @@ func (s *Store) Statistics(ctx context.Context, q Query, attempts bool) (Statist
 			group = "j.step"
 		case "job":
 			group = "j.job"
+		case "arm":
+			group = arm
 		}
 		// Medians average the one or two middle samples; 95th percentiles take
 		// the sample at nearest rank ceil(0.95*samples).

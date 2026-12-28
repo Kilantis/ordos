@@ -27,6 +27,8 @@ func startTrial(ctx context.Context, c *client, out io.Writer, p *parser) error 
 	visit := p.flags.Int("visit", 0, "with --replay, step entry whose inputs to take (default: the last visit to the step tried)")
 	var mocks words
 	p.flags.Var(&mocks, "mock", "replace a command of a job by a script, as `job:number=file`; repeat for several commands")
+	var arms words
+	p.flags.Var(&arms, "arm", "run in this arm of an experiment, as `experiment=arm`; repeat for several experiments")
 	named, err := p.read(1)
 	if err != nil {
 		return err
@@ -54,6 +56,16 @@ func startTrial(ctx context.Context, c *client, out io.Writer, p *parser) error 
 			return err
 		}
 		request.Mocks = append(request.Mocks, mock)
+	}
+	for _, text := range arms {
+		experiment, arm, named := strings.Cut(text, "=")
+		if !named || experiment == "" || arm == "" {
+			return &mistyped{err: fmt.Errorf("--arm %s: write <experiment>=<arm>", text)}
+		}
+		if request.Arms == nil {
+			request.Arms = make(map[string]string)
+		}
+		request.Arms[experiment] = arm
 	}
 	var run api.Run
 	if err := c.call(ctx, http.MethodPost, []string{"trials"}, nil, request, &run); err != nil {

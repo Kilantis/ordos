@@ -89,6 +89,8 @@ type RunSpec struct {
 	Handover *Handover
 	// Trial is set for a run of a draft.
 	Trial *Trial
+	// Arms are the arms the definition was captured in, by experiment.
+	Arms map[string]string
 }
 
 // Subject is the element the jobs are told they work on. A trial's own element

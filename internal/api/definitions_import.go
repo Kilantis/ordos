@@ -35,16 +35,17 @@ const (
 
 // DraftImport reports what an archive import uploaded and how it changed a draft.
 type DraftImport struct {
-	ID        string        `json:"id"`
-	Revision  int64         `json:"revision"`
-	ETag      string        `json:"etag" doc:"ETag of the draft after the import, for its next edit or its publication."`
-	Workflows ImportChanges `json:"workflows"`
-	Triggers  ImportChanges `json:"triggers"`
-	Variables ImportChanges `json:"variables" doc:"Variable names by what the import did to them."`
-	Prompts   ImportChanges `json:"prompts" doc:"Names of the project prompts by what the import did to them."`
-	Context   bool          `json:"context" doc:"Whether the import changed the project context."`
-	Elements  ImportChanges `json:"elements" doc:"Element types by what the import did to their declarations."`
-	Assets    []string      `json:"assets" doc:"Draft asset keys created or replaced, in upload order."`
+	ID          string        `json:"id"`
+	Revision    int64         `json:"revision"`
+	ETag        string        `json:"etag" doc:"ETag of the draft after the import, for its next edit or its publication."`
+	Workflows   ImportChanges `json:"workflows"`
+	Triggers    ImportChanges `json:"triggers"`
+	Variables   ImportChanges `json:"variables" doc:"Variable names by what the import did to them."`
+	Experiments ImportChanges `json:"experiments" doc:"Experiment names by what the import did to them."`
+	Prompts     ImportChanges `json:"prompts" doc:"Names of the project prompts by what the import did to them."`
+	Context     bool          `json:"context" doc:"Whether the import changed the project context."`
+	Elements    ImportChanges `json:"elements" doc:"Element types by what the import did to their declarations."`
+	Assets      []string      `json:"assets" doc:"Draft asset keys created or replaced, in upload order."`
 	// RemovedAssets is filled only when replace was requested.
 	RemovedAssets []string `json:"removedAssets" doc:"Draft asset keys absent from the archive, removed because replace was requested."`
 }
@@ -117,10 +118,11 @@ func (s *Server) importDraft(ctx context.Context, in *importDraftInput) (*draftI
 	workflows, workflowChanges := ApplyImport(draft.Definitions.Workflows, incoming.Workflows, in.Replace)
 	triggers, triggerChanges := ApplyImport(draft.Definitions.Triggers, incoming.Triggers, in.Replace)
 	variables, variableChanges := ApplyImport(draft.Definitions.Variables, incoming.Variables, in.Replace)
+	experiments, experimentChanges := ApplyImport(draft.Definitions.Experiments, incoming.Experiments, in.Replace)
 	prompts, promptChanges := ApplyImport(draft.Definitions.Prompts, incoming.Prompts, in.Replace)
 	projectContext, contextChanged := ApplyContext(draft.Definitions.Context, incoming.Context, in.Replace)
 	declared, elementChanges := ApplyImport(draft.Definitions.Elements, incoming.Elements, in.Replace)
-	merged := Definitions{Workflows: workflows, Triggers: triggers, Variables: variables, Prompts: prompts, Context: projectContext, Elements: declared}
+	merged := Definitions{Workflows: workflows, Triggers: triggers, Variables: variables, Experiments: experiments, Prompts: prompts, Context: projectContext, Elements: declared}
 	if encoded, err := json.Marshal(merged); err != nil {
 		return nil, translateError(ctx, s.opts.Log, "encode imported definitions", err)
 	} else if len(encoded) > maxImportDraftBytes {
@@ -130,8 +132,8 @@ func (s *Server) importDraft(ctx context.Context, in *importDraftInput) (*draftI
 	if err != nil {
 		return nil, err
 	}
-	result := DraftImport{ID: draft.ID, Revision: draft.Revision, ETag: draft.ETag, Workflows: workflowChanges, Triggers: triggerChanges, Variables: variableChanges, Prompts: promptChanges, Context: contextChanged, Elements: elementChanges, Assets: uploaded, RemovedAssets: removed}
-	if !workflowChanges.changed() && !triggerChanges.changed() && !variableChanges.changed() && !promptChanges.changed() && !contextChanged && !elementChanges.changed() {
+	result := DraftImport{ID: draft.ID, Revision: draft.Revision, ETag: draft.ETag, Workflows: workflowChanges, Triggers: triggerChanges, Variables: variableChanges, Experiments: experimentChanges, Prompts: promptChanges, Context: contextChanged, Elements: elementChanges, Assets: uploaded, RemovedAssets: removed}
+	if !workflowChanges.changed() && !triggerChanges.changed() && !variableChanges.changed() && !experimentChanges.changed() && !promptChanges.changed() && !contextChanged && !elementChanges.changed() {
 		return &draftImportOutput{Body: result}, nil
 	}
 	caller, _ := CallerOf(ctx)
@@ -298,7 +300,7 @@ func (s *Server) readImport(ctx context.Context, body io.Reader, size int64) (De
 // it comes from. Context is nil when the folder declares none.
 func DecodeFolder(files map[string][]byte, read folder.Reader) (Definitions, error) {
 	assembled, err := folder.Assemble(files, read)
-	var variables map[string]string
+	var variables folder.VariableSet
 	var project folder.Project
 	if err == nil {
 		variables, err = folder.Variables(files)
@@ -317,7 +319,7 @@ func DecodeFolder(files map[string][]byte, read folder.Reader) (Definitions, err
 	if err != nil {
 		return Definitions{}, err
 	}
-	defs := Definitions{Workflows: map[string]WorkflowSpec{}, Triggers: map[string]definitions.EndpointDeclaration{}, Variables: variables, Prompts: project.Prompts, Elements: project.Elements}
+	defs := Definitions{Workflows: map[string]WorkflowSpec{}, Triggers: map[string]definitions.EndpointDeclaration{}, Variables: variables.Variables, Experiments: variables.Experiments, Prompts: project.Prompts, Elements: project.Elements}
 	var violations []FieldViolation
 	if project.Context != nil {
 		defs.Context = definitions.Prompt{}

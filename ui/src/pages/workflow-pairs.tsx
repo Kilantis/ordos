@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import type { Pair } from "./workflow-draft";
 import { filePieces, fileValue } from "./workflow-draft";
 import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
+import { pieceName } from "../prompts/pieces";
 import { PromptPieces } from "../prompts/prompt-pieces";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
@@ -132,7 +133,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
                   <Fragment key={index}>
                     {index > 0 && <span aria-hidden="true">+</span>}
                     <code>
-                      {"prompt" in piece ? piece.prompt : text.textChip}
+                      {"text" in piece ? text.textChip : pieceName(piece)}
                     </code>
                   </Fragment>
                 ))}

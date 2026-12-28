@@ -88,7 +88,7 @@ func (p *elementsPort) Detail(ctx context.Context, typ, id string) (api.ElementD
 	for i := range summary.Active {
 		p.server.nameHookOrigin(ctx, summary.Active[i].ID, summary.Active[i].Origin)
 	}
-	detail := api.ElementDetail{ElementSummary: summary, StatusChangedAt: record.StatusChangedAt, StatusNote: record.StatusNote,
+	detail := api.ElementDetail{ElementSummary: summary, StatusChangedAt: record.StatusChangedAt, StatusNote: record.StatusNote, Arms: record.Arms,
 		Tokens: figures.Tokens, ComputeSeconds: figures.ComputeSeconds, Counters: []api.Counter{}}
 	by := record.StatusBy
 	detail.StatusBy = &by

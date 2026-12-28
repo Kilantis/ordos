@@ -367,6 +367,53 @@ func TestDeploy_DryRunListsVariables(t *testing.T) {
 	}
 }
 
+func TestDeploy_ExperimentsTravelWithTheirVariables(t *testing.T) {
+	folder := writeFolder(t,
+		"build/workflow.yaml", "type: workflow\nid: build\nworkflow: {}\nsteps: [{name: compile, jobs: [compile]}]\njobs: {compile: {image: golang, commands: [{run: make}]}}\n",
+		"variables.yaml", "type: variables\nexperiments:\n  depth: {short: 80, long: 20}\nvariables:\n  model:\n    experiment: depth\n    arms: {short: small, long: large}\n",
+	)
+	assembled := filepath.Join(t.TempDir(), "assembled")
+	_, output, err := callOrdos(t, []answer{
+		{status: http.StatusOK, body: currentVersion},
+		{status: http.StatusOK, body: `{"version":4,"publishedAt":"2026-10-17T10:00:00Z","author":"ci","metadata":{},"workflows":{},"triggers":{},"variables":{"model":"small"},"experiments":{"depth":{"short":50,"long":50},"gone":{"a":1}}}`},
+		{status: http.StatusOK, body: `{"items":[],"prefixes":[]}`},
+	}, "deploy", folder, "--dry-run", "--replace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]bool{}
+	for _, line := range strings.Split(output, "\n") {
+		rows[strings.Join(strings.Fields(line), " ")] = true
+	}
+	for _, row := range []string{"variable model updated", "experiment depth updated", "experiment gone removed"} {
+		if !rows[row] {
+			t.Errorf("output lacks %q:\n%s", row, output)
+		}
+	}
+
+	if _, _, err := callOrdos(t, nil, "deploy", folder, "--dry-run", "--output", assembled); err != nil {
+		t.Fatal(err)
+	}
+	transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}, {status: 200, body: draftResponse}}, "definitions", "sync", "draft-1", assembled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Definitions struct {
+			Variables, Experiments json.RawMessage
+		}
+	}
+	if err := json.Unmarshal([]byte(transport.bodies[1]), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(saved.Definitions.Experiments), `{"depth":{"long":20,"short":80}}`; got != want {
+		t.Errorf("saved experiments = %s, want %s", got, want)
+	}
+	if got, want := string(saved.Definitions.Variables), `{"model":{"experiment":"depth","arms":{"long":"large","short":"small"}}}`; got != want {
+		t.Errorf("saved variables = %s, want %s", got, want)
+	}
+}
+
 func TestDeploy_ExecutableAssets(t *testing.T) {
 	root := writeFolder(t, "assets/build.sh", "#!/bin/sh\necho build\n")
 	name := filepath.Join(root, "assets", "build.sh")

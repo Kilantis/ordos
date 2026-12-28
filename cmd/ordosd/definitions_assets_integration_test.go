@@ -74,7 +74,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 		Jobs:        map[string]api.WorkflowJob{"build": {Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}}},
 	}
 	draft.Definitions.Workflows["build"] = spec
-	draft.Definitions.Variables = map[string]string{"channel": "#builds", "notes": "first line\nsecond line"}
+	draft.Definitions.Variables = map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "notes": definitions.Plain("first line\nsecond line")}
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 
@@ -167,7 +167,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	if got := after.Definitions.Workflows["build"]; got.Description != spec.Description || len(got.Steps) != 1 {
 		t.Fatalf("imported workflow = %+v", got)
 	}
-	if got := after.Definitions.Variables; got["channel"] != "#builds" || got["notes"] != "first line\nsecond line" {
+	if got := after.Definitions.Variables; got["channel"].Value != "#builds" || got["notes"].Value != "first line\nsecond line" {
 		t.Fatalf("imported variables = %v", got)
 	}
 	if got := rawRequest(t, s, http.MethodGet, draftAssets+"/"+key64("skills/SKILL.md"), "", nil, http.StatusOK); string(got) != "# Skill v1" {

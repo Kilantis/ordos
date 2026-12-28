@@ -465,6 +465,10 @@ Another trial cannot supply them.
 With `copyContext`, the trial copies memory and files at launch. Replay selects
 historical inputs only.
 
+In an [experiment](formats.md#experiments), a trial takes the arm you name, or
+that of the element, or a drawn one. It leaves the element's arm unchanged and
+does not count in the comparison of the arms.
+
 A command can be replaced by a script for one trial. A job tried alone sets the
 action of its step, and the trial ends there: its transitions do not apply.
 

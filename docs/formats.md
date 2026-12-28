@@ -129,7 +129,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `commands` | Nonempty ordered list of shell commands, agent commands or `ordosw` shortcuts. |
 | `timeout` | Job execution limit. Omission uses the project default, then its ceiling. |
 | `env` | Environment destinations, each holding literal text, `{variable: name}` or `{secret: name}`. |
-| `files` | File destinations with the same value syntax, a prompt (`{prompt: name}` or a list of text and `{prompt: name}`) or [resources](#resources-in-files) (`{resource: path}`). Secret files use `0600`, resources are read-only and the others use `0644`. |
+| `files` | File destinations with the same value syntax, a prompt (`{prompt: name}`, `{prompt: {variable: name}}` or a list of these and text) or [resources](#resources-in-files) (`{resource: path}`). Secret files use `0600`, resources are read-only and the others use `0644`. |
 | `context` | Prompt every agent command of the job receives before its own; see [Prompts and context](#prompts-and-context). |
 | `inheritContext` | `false` starts the context from the job's own, without the inherited one. |
 | `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
@@ -221,8 +221,11 @@ optional extension such as `.md`. Names at the same level must produce distinct
 files: `rules` and `rules.md` cannot coexist. Text is UTF-8, at most 64 KiB,
 without NUL.
 
-Wherever a prompt goes, it is text, `{prompt: name}`, or a list of these,
-whose pieces are joined in order, separated by one blank line:
+Wherever a prompt goes, it is text, `{prompt: name}`,
+`{prompt: {variable: name}}`, or a list of these, whose pieces are joined in
+order, separated by one blank line. With a variable, the value of a
+[definitions variable](#definitions-variables) names the prompt, which lets an
+[experiment](#experiments) choose it. These places take a prompt:
 
 - an agent command's `prompt`;
 - `context`, on the project, a workflow, a step or a job;
@@ -484,7 +487,7 @@ commands:
 | `run` | Shell command; mutually exclusive with `agent`. |
 | `agent` | Agent launch command; mutually exclusive with `run`. |
 | `input` | Required for an agent: `stdin` or `env`. Not allowed for `run`. |
-| `prompt` | Agent instructions: text, `{prompt: name}` or a list of these; see [Prompts and context](#prompts-and-context). Joined with the context, 1 to 64 KiB of UTF-8 without NUL. Not allowed for `run`. |
+| `prompt` | Agent instructions: text, `{prompt: name}`, `{prompt: {variable: name}}` or a list of these; see [Prompts and context](#prompts-and-context). Joined with the context, 1 to 64 KiB of UTF-8 without NUL. Not allowed for `run`. |
 
 With `env`, the worker supplies `ORDOS_PROMPT` to that command alone. The unquoted
 `{{prompt}}` marker becomes the quoted shell argument `"$ORDOS_PROMPT"`; using
@@ -763,7 +766,7 @@ intent-delivery/
 | Path | Role |
 |---|---|
 | `assets/…` | An asset of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs receive with `{resource: skills/review/SKILL.md}` in [`files`](#resources-in-files). |
-| A `.yaml`, `.yml` or `.json` file with `type: variables` | Variables of the definitions; see [Definitions variables](#definitions-variables). |
+| A `.yaml`, `.yml` or `.json` file with `type: variables` | Variables and experiments of the definitions; see [Definitions variables](#definitions-variables). |
 | A `.yaml`, `.yml` or `.json` file with `type: project` | Prompts, context and element declarations of the project; see [Prompts and context](#prompts-and-context) and [Element declarations](#element-declarations). |
 | Other `.yaml`, `.yml` or `.json` file | A definition fragment. It must state `type` and `id`; a file without them is an error naming it. |
 | A name starting with `.` | Ignored, for files and directories, including inside `assets/`. |
@@ -819,11 +822,12 @@ saved like a single file, and `check` validates it as a whole. Errors name the
 files involved, for example
 `intent-code/jobs/plan.yaml: job "plan" is also declared in intent-code/jobs/code.yaml`.
 
-Variables files state `type: variables` and a `variables` object, without
-`id`. Several merge into one set; a name declared in two files is an error
-naming both, and every value is text, so quote numbers and booleans. A
-deployment or an import adds or replaces the folder's variables in the draft;
-with replace, it also removes the variables the folder does not declare.
+Variables files state `type: variables`, without `id`, and a `variables`
+object, an `experiments` object or both. Several merge into one set; a name
+declared in two files is an error naming both, and variable values must be text.
+Quote numbers and booleans in values. Leave arm weights unquoted. A deployment or an import adds or replaces the
+folder's variables and experiments in the draft; with replace, it also removes
+those the folder does not declare.
 
 Project files state `type: project`, without `id`, and a `prompts`
 object, a `context`, an `elements` object, or several of these;
@@ -849,8 +853,8 @@ such as `team/review`: its settings and its prompts in
 and the text of each prompt in `prompts/`, under its name, with `.md` when
 the name has no extension, declared as `{file: prompts/<file>}`. A job or
 prompt whose name cannot name such a file stays in `workflow.yaml`. Each
-trigger is a complete definition in `triggers/<id>.yaml`, the variables are
-in `variables.yaml`, the project prompts, context and element declarations
+trigger is a complete definition in `triggers/<id>.yaml`, the variables and
+experiments are in `variables.yaml`, the project prompts, context and element declarations
 in `project.yaml` with the prompt texts in `prompts/`, and the assets under
 `assets/`, symbolic links aside. Deploying or importing it gives back the same definitions and assets.
 
@@ -1060,6 +1064,56 @@ text without NUL. A name cannot belong to both the definitions and the
 project: validation, publication and project-variable creation reject name
 collisions. Referencing a variable of the definitions
 requires no `variables.get` permission. Put credentials in secrets.
+
+### Experiments
+
+An experiment compares two or more choices, its arms, on real work. Each
+element is given one arm, and the variables of the experiment have one value per
+arm:
+
+```yaml
+# variables.yaml
+type: variables
+experiments:
+  review-depth: {short: 80, long: 20}
+variables:
+  review-model:
+    experiment: review-depth
+    arms: {short: small-model, long: large-model}
+  review-prompt:
+    experiment: review-depth
+    arms: {short: review, long: review-in-depth}
+```
+
+Jobs use these variables like the others. A structural difference between arms
+is a test of the variable in a command.
+
+```yaml
+jobs:
+  review:
+    image: my-agent-image
+    env:
+      REVIEW_MODEL: {variable: review-model}
+    commands:
+      - agent: agent-cli --model "$REVIEW_MODEL"
+        input: stdin
+        prompt: {prompt: {variable: review-prompt}}
+```
+
+- `experiments` gives each arm a weight, a whole number from 0 to 1000000. At
+  least one is above 0. Experiments and arms are named with lowercase letters,
+  digits and single hyphens.
+- The first run of an element in a workflow that uses the experiment draws an
+  arm by weight. The element keeps it for all its runs, in every workflow, even
+  when the weights change.
+- An arm of weight 0 is no longer drawn; elements that have it keep it. An element
+  whose arm is removed draws again at its next run.
+- A variable belongs to one experiment and has a value for each of its arms.
+  Publishing refuses a variable that misses an arm, and an arm that names an
+  unknown prompt.
+- A run keeps the arms and values it started with. [Statistics](reporting.md#aggregate-queries)
+  compare the arms.
+- A [trial](workflows.md#trials) can be told which arm to run.
 
 ### Validate a job result
 

@@ -23,12 +23,13 @@ type DraftPatch struct {
 // sets the definition of that name and a null entry removes it; names absent
 // from the map are left as they are.
 type DefinitionsPatch struct {
-	Workflows map[string]*WorkflowSpec                    `json:"workflows,omitempty" doc:"Workflows to set by name; null removes one."`
-	Triggers  map[string]*definitions.EndpointDeclaration `json:"triggers,omitempty" doc:"Trigger endpoints to set by name; null removes one."`
-	Variables map[string]*string                          `json:"variables,omitempty" doc:"Text variables to set by name; null removes one."`
-	Prompts   map[string]*string                          `json:"prompts,omitempty" doc:"Prompts of the project to set by name; null removes one."`
-	Context   *definitions.Prompt                         `json:"context,omitempty" doc:"Replaces the context of the project; an empty list removes it."`
-	Elements  map[string]*definitions.ElementDeclaration  `json:"elements,omitempty" doc:"Element type declarations to set by type; null removes one."`
+	Workflows   map[string]*WorkflowSpec                    `json:"workflows,omitempty" doc:"Workflows to set by name; null removes one."`
+	Triggers    map[string]*definitions.EndpointDeclaration `json:"triggers,omitempty" doc:"Trigger endpoints to set by name; null removes one."`
+	Variables   map[string]*definitions.Variable            `json:"variables,omitempty" doc:"Text variables to set by name; null removes one."`
+	Experiments map[string]*definitions.Experiment          `json:"experiments,omitempty" doc:"Experiments to set by name; null removes one."`
+	Prompts     map[string]*string                          `json:"prompts,omitempty" doc:"Prompts of the project to set by name; null removes one."`
+	Context     *definitions.Prompt                         `json:"context,omitempty" doc:"Replaces the context of the project; an empty list removes it."`
+	Elements    map[string]*definitions.ElementDeclaration  `json:"elements,omitempty" doc:"Element type declarations to set by type; null removes one."`
 }
 
 // A null map value deletes a definition, including entries whose schema is a reference.
@@ -58,7 +59,7 @@ type patchDraftInput struct {
 func (s *Server) mountDraftPatch(group huma.API) {
 	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{
 		OperationID: "patch-definitions-draft", Summary: "Change some draft definitions",
-		Description: "Set or remove the named workflows, triggers, variables, prompts and element declarations, and leave the others as they are. The change applies to the revision read with etag; a stale etag is refused like a save.",
+		Description: "Set or remove the named workflows, triggers, variables, experiments, prompts and element declarations, and leave the others as they are. The change applies to the revision read with etag; a stale etag is refused like a save.",
 		Method:      http.MethodPatch, Path: "/definitions/drafts/{id}", MaxBodyBytes: 16 << 20, SkipValidateBody: true, Errors: refusals,
 	}, s.patchDraft)
 }
@@ -84,6 +85,7 @@ func (s *Server) patchDraft(ctx context.Context, in *patchDraftInput) (*draftOut
 	changed.Workflows = patchEntries(changed.Workflows, patch.Workflows)
 	changed.Triggers = patchEntries(changed.Triggers, patch.Triggers)
 	changed.Variables = patchEntries(changed.Variables, patch.Variables)
+	changed.Experiments = patchEntries(changed.Experiments, patch.Experiments)
 	changed.Prompts = patchEntries(changed.Prompts, patch.Prompts)
 	changed.Elements = patchEntries(changed.Elements, patch.Elements)
 	if patch.Context != nil {

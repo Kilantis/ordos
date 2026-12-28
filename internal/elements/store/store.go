@@ -49,7 +49,7 @@ type Store struct {
 }
 
 type tables struct {
-	elements, statuses, entries, changes, calls string
+	elements, statuses, entries, changes, calls, arms string
 }
 
 // New uses a database migrated with Schema(prefix).
@@ -60,7 +60,7 @@ func New(database *db.Database, prefix string) (*Store, error) {
 	return &Store{database: database, tables: tables{
 		elements: prefix + "elements", statuses: prefix + "element_statuses",
 		entries: prefix + "element_entries", changes: prefix + "element_entry_changes",
-		calls: prefix + "element_trigger_calls",
+		calls: prefix + "element_trigger_calls", arms: prefix + "element_arms",
 	}}, nil
 }
 
@@ -192,7 +192,11 @@ func (s *Store) get(ctx context.Context, tx *sql.Tx, typ, id string) (elements.R
 	if record.CreatedAt, err = parseTime(created); err != nil {
 		return record, err
 	}
-	return record, json.Unmarshal([]byte(author), &record.StatusBy)
+	if err := json.Unmarshal([]byte(author), &record.StatusBy); err != nil {
+		return record, err
+	}
+	record.Arms, err = s.ArmsTx(ctx, tx, typ, id)
+	return record, err
 }
 
 // SetStatus opens or closes an element. Setting its current status changes
@@ -261,6 +265,37 @@ func (s *Store) Describe(ctx context.Context, typ, id string, title, link *strin
 		return nil
 	})
 	return record, err
+}
+
+// ArmsTx returns the arm of each experiment the element drew.
+func (s *Store) ArmsTx(ctx context.Context, tx *sql.Tx, typ, id string) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT experiment, arm FROM "+s.tables.arms+" WHERE type = ? AND id = ?", typ, id)
+	if err != nil {
+		return nil, fmt.Errorf("reading the arms of element %s/%s: %w", typ, id, err)
+	}
+	defer rows.Close()
+	arms := make(map[string]string)
+	for rows.Next() {
+		var experiment, arm string
+		if err := rows.Scan(&experiment, &arm); err != nil {
+			return nil, err
+		}
+		arms[experiment] = arm
+	}
+	return arms, rows.Err()
+}
+
+// KeepArmsTx records the arms the element drew, replacing those of the same
+// experiments.
+func (s *Store) KeepArmsTx(ctx context.Context, tx *sql.Tx, typ, id string, arms map[string]string) error {
+	for experiment, arm := range arms {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO "+s.tables.arms+" (type, id, experiment, arm) VALUES (?, ?, ?, ?)"+
+			" ON CONFLICT (type, id, experiment) DO UPDATE SET arm = excluded.arm WHERE arm <> excluded.arm",
+			typ, id, experiment, arm); err != nil {
+			return fmt.Errorf("recording an arm of element %s/%s: %w", typ, id, err)
+		}
+	}
+	return nil
 }
 
 // Statuses returns an element's status changes, newest first.

@@ -34,6 +34,8 @@ type trialLaunch struct {
 	roles map[string][]access.Assignment
 	// entries are those the draft declares for the element's type.
 	entries []elementstore.DeclaredEntry
+	// arms are those the request chooses.
+	arms map[string]string
 }
 
 type trialLaunchKey struct{}
@@ -57,11 +59,17 @@ func (p *trialsPort) CreateTrial(ctx context.Context, request api.NewTrial, call
 	if err := mockCommands(spec, request.Mocks); err != nil {
 		return workflow.Run{}, err
 	}
-	spec = definitions.WithVersionVariables(spec, draft.Definitions.Variables)
+	if err := definitions.CheckTrialContext(spec, draft.Definitions); err != nil {
+		return workflow.Run{}, err
+	}
+	spec = definitions.WithVersionVariables(spec, draft.Definitions)
 	if err := workflow.CheckDefinitions(map[string]workflow.Spec[definitions.Job]{request.Workflow: spec}, s.operational().Limits); err != nil {
 		return workflow.Run{}, err
 	}
-	launch := trialLaunch{caller: caller, draft: draft.ID, prompts: draft.Definitions.Prompts, roles: make(map[string][]access.Assignment)}
+	if err := checkTrialArms(definitions.Experiments(spec), request.Arms); err != nil {
+		return workflow.Run{}, err
+	}
+	launch := trialLaunch{caller: caller, draft: draft.ID, prompts: draft.Definitions.Prompts, arms: request.Arms, roles: make(map[string][]access.Assignment)}
 	for name, job := range spec.StepJobs() {
 		launch.roles[name] = access.SortAssignments(slices.Concat(spec.Defaults.Roles, spec.Jobs[name].Spec.Roles))
 		job.Spec.Roles = launch.roles[name]
@@ -140,8 +148,9 @@ func trialFault(field, want, got string) error {
 	return &definitions.Refusal{Faults: []definitions.Fault{{Field: field, Want: want, Got: got}}}
 }
 
-// Validate the resources in the same transaction that snapshots them.
-// Uploading a file does not change the draft revision.
+// checkTrialTx applies the checks of a publication to what the trial runs, in
+// the transaction that copies its resources: uploading a file does not change
+// the draft revision. The rest of the draft may be unfinished.
 func (s *server) checkTrialTx(ctx context.Context, tx *sql.Tx, launch trialLaunch, spec workflow.Spec[definitions.Job]) error {
 	secrets, err := s.resolveSecretsTx(ctx, tx)
 	if err != nil {
@@ -151,7 +160,8 @@ func (s *server) checkTrialTx(ctx context.Context, tx *sql.Tx, launch trialLaunc
 	if err != nil {
 		return err
 	}
-	if err := definitions.CheckVersionVariables(spec.Defaults.VersionVariables, configuredNames(variables)); err != nil {
+	used := definitions.Definitions{Variables: spec.Defaults.VersionVariables, Experiments: spec.Defaults.Experiments}
+	if err := definitions.CheckVersionVariables(used, configuredNames(variables)); err != nil {
 		return err
 	}
 	files, err := s.objects.States(ctx, tx, draftAssetsNamespace(launch.draft))

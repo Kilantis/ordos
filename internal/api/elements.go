@@ -44,13 +44,14 @@ type JobElement struct {
 // declared counters.
 type ElementDetail struct {
 	reporting.ElementSummary
-	StatusChangedAt time.Time        `json:"statusChangedAt"`
-	StatusBy        *elements.Author `json:"statusBy,omitempty"`
-	StatusNote      string           `json:"statusNote,omitempty"`
-	ClosedAt        time.Time        `json:"closedAt,omitzero" doc:"For a closed element: when it closed."`
-	Tokens          string           `json:"tokens" doc:"Total of non-overlapping token quantities, as an exact decimal integer."`
-	ComputeSeconds  int64            `json:"computeSeconds" doc:"Sum of the durations of its completed job attempts."`
-	Counters        []Counter        `json:"counters" doc:"Counters its type declares, in declaration order."`
+	StatusChangedAt time.Time         `json:"statusChangedAt"`
+	StatusBy        *elements.Author  `json:"statusBy,omitempty"`
+	StatusNote      string            `json:"statusNote,omitempty"`
+	Arms            map[string]string `json:"arms,omitempty" doc:"Arm its runs take in each experiment they entered, by experiment."`
+	ClosedAt        time.Time         `json:"closedAt,omitzero" doc:"For a closed element: when it closed."`
+	Tokens          string            `json:"tokens" doc:"Total of non-overlapping token quantities, as an exact decimal integer."`
+	ComputeSeconds  int64             `json:"computeSeconds" doc:"Sum of the durations of its completed job attempts."`
+	Counters        []Counter         `json:"counters" doc:"Counters its type declares, in declaration order."`
 }
 
 // Counter is a counter an element type declares, with the element's value.

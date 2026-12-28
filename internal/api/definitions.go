@@ -14,12 +14,13 @@ import (
 
 // Definitions contains workflows, triggers and variables published together.
 type Definitions struct {
-	Workflows map[string]WorkflowSpec                    `json:"workflows"`
-	Triggers  map[string]definitions.EndpointDeclaration `json:"triggers"`
-	Variables map[string]string                          `json:"variables,omitempty" doc:"Text variables by name, common to every workflow of these definitions. A job can read a variable with ordosw variable get if it references it in env or files or lists it in access.read.variables. Names follow the rules of project variables (1 to 200 bytes without surrounding whitespace) and cannot also name a project variable; values are at most 65536 bytes of UTF-8 text without NUL. Runs keep the values of the version they started with."`
-	Prompts   map[string]string                          `json:"prompts,omitempty" doc:"Prompts of the project by name, which every workflow reads with {prompt: name} unless it declares a prompt of the same name. Names and texts follow the rules of a workflow's prompts. Runs keep the prompts of the version they started with."`
-	Context   definitions.Prompt                         `json:"context,omitempty" doc:"Prompt of the project that every agent command receives before its own, after which each workflow, step and job adds its context. It names prompts of the project."`
-	Elements  map[string]definitions.ElementDeclaration  `json:"elements,omitempty" doc:"By element type: the counters its page shows as tiles and the sections of its tracking, each in display order. A counter key keeps one mode across element types."`
+	Workflows   map[string]WorkflowSpec                    `json:"workflows"`
+	Triggers    map[string]definitions.EndpointDeclaration `json:"triggers"`
+	Variables   map[string]definitions.Variable            `json:"variables,omitempty" doc:"Text variables by name, common to every workflow of these definitions. A variable of an experiment has one text per arm instead: {experiment: name, arms: {arm: text}}. A job can read a variable with ordosw variable get if it references it in env, files or a prompt or lists it in access.read.variables. Names follow the rules of project variables (1 to 200 bytes without surrounding whitespace) and cannot also name a project variable; values are at most 65536 bytes of UTF-8 text without NUL. Runs keep the values of the version they started with."`
+	Experiments map[string]definitions.Experiment          `json:"experiments,omitempty" doc:"Experiments by name, each with the weight of its arms: whole numbers from 0, with one above 0. The first run of an element that uses a variable of an experiment draws an arm by weight, and the element keeps it while the arm exists. Arms are lowercase letters, digits and single hyphens."`
+	Prompts     map[string]string                          `json:"prompts,omitempty" doc:"Prompts of the project by name, which every workflow reads with {prompt: name} unless it declares a prompt of the same name. Names and texts follow the rules of a workflow's prompts. Runs keep the prompts of the version they started with."`
+	Context     definitions.Prompt                         `json:"context,omitempty" doc:"Prompt of the project that every agent command receives before its own, after which each workflow, step and job adds its context. It names prompts of the project."`
+	Elements    map[string]definitions.ElementDeclaration  `json:"elements,omitempty" doc:"By element type: the counters its page shows as tiles and the sections of its tracking, each in display order. A counter key keeps one mode across element types."`
 }
 
 // DefinitionsDraft is one revision of a draft: the current revision, or an
@@ -39,7 +40,7 @@ type DefinitionsDraftSummary struct {
 	ETag        string    `json:"etag"`
 	Author      string    `json:"author,omitempty" doc:"Identity that saved this revision. Omitted for revisions saved before authors were recorded."`
 	SavedAt     time.Time `json:"savedAt,omitzero" doc:"Time this revision was saved. Omitted for revisions saved before authors were recorded."`
-	Changes     *int      `json:"changes,omitempty" doc:"In listings, the number of workflows, trigger definitions, variables, project prompts and element declarations the draft adds, changes or removes compared with the version it started from, the project context counting as one. Omitted for a draft that cannot be read."`
+	Changes     *int      `json:"changes,omitempty" doc:"In listings, the number of workflows, trigger definitions, variables, experiments, project prompts and element declarations the draft adds, changes or removes compared with the version it started from, the project context counting as one. Omitted for a draft that cannot be read."`
 }
 
 // DefinitionsDraftList lists the drafts, the most recently saved first.
@@ -145,7 +146,7 @@ type DraftCheck struct {
 
 // AffectedPath is a definition path a publication affects.
 type AffectedPath struct {
-	Path    string `json:"path" doc:"workflows/<id>/, variables/<name>, prompts/<name>, context, triggers/<id>, elements/<type> or resources/<key>."`
+	Path    string `json:"path" doc:"workflows/<id>/, variables/<name>, experiments/<name>, prompts/<name>, context, triggers/<id>, elements/<type> or resources/<key>."`
 	Refused bool   `json:"refused,omitempty" doc:"The caller's roles do not let it publish this path. Publication is refused."`
 }
 

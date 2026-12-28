@@ -499,7 +499,7 @@ func syncDefinitions(ctx context.Context, c *client, out io.Writer, p *parser) e
 		draft.Definitions = map[string]json.RawMessage{}
 	}
 	collections := make(map[string]map[string]json.RawMessage)
-	for _, name := range []string{"workflows", "triggers", "variables", "prompts", "elements"} {
+	for _, name := range []string{"workflows", "triggers", "variables", "experiments", "prompts", "elements"} {
 		collections[name], err = draftCollection(draft, name)
 		if err != nil {
 			return err
@@ -521,22 +521,31 @@ func syncDefinitions(ctx context.Context, c *client, out io.Writer, p *parser) e
 	return putDefinitionsDraft(ctx, c, out, draft)
 }
 
-// readVariablesFile adds the variables of a variables file to variables; a
-// name already read from another file is refused.
-func readVariablesFile(path, name string, body []byte, variables map[string]json.RawMessage, seen map[string]string) error {
+// readVariablesFile adds the variables and experiments of a variables file to
+// their collections; a name already read from another file is refused.
+func readVariablesFile(path, name string, body []byte, collections map[string]map[string]json.RawMessage, seen map[string]string) error {
 	declared, err := folder.Variables(map[string][]byte{name: body})
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	for _, variable := range slices.Sorted(maps.Keys(declared)) {
-		identity := "variables/" + variable
+	if err := addDeclared(path, "variable", declared.Variables, collections["variables"], seen); err != nil {
+		return err
+	}
+	return addDeclared(path, "experiment", declared.Experiments, collections["experiments"], seen)
+}
+
+func addDeclared[T any](path, kind string, declared map[string]T, collection map[string]json.RawMessage, seen map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		identity := kind + "/" + name
 		if previous, exists := seen[identity]; exists {
-			return fmt.Errorf("%s: duplicate variable %q, also found in %s", path, variable, previous)
+			return fmt.Errorf("%s: duplicate %s %q, also found in %s", path, kind, name, previous)
 		}
 		seen[identity] = path
-		if variables[variable], err = json.Marshal(declared[variable]); err != nil {
+		encoded, err := json.Marshal(declared[name])
+		if err != nil {
 			return err
 		}
+		collection[name] = encoded
 	}
 	return nil
 }
@@ -622,7 +631,7 @@ func readDefinitionsDirectory(directory string, collections map[string]map[strin
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		if envelope.Type == folder.VariablesKind {
-			if err := readVariablesFile(path, entry.Name(), body, collections["variables"], seen); err != nil {
+			if err := readVariablesFile(path, entry.Name(), body, collections, seen); err != nil {
 				return nil, err
 			}
 			continue

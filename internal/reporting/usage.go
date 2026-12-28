@@ -235,6 +235,10 @@ func (s *Store) usageSource(q Query) (string, []any) {
 		where += " AND coalesce(json_extract(u.report,'$.tokens.model'),json_extract(u.report,'$.model'))=?"
 		args = append(args, q.Model)
 	}
+	if q.Experiment != "" {
+		_, inExperiment := s.arm(q, "j.run")
+		where += inExperiment
+	}
 	join := ""
 	if len(q.RunStates) > 0 {
 		join = " JOIN " + s.runs + " r ON r.id=j.run"
@@ -245,7 +249,7 @@ func (s *Store) usageSource(q Query) (string, []any) {
 	}
 	return " FROM " + s.usage + " u JOIN " + s.jobs + " j ON j.id=u.job_run" + join + " WHERE " + where, args
 }
-func usageGroup(ctx context.Context, tx *sql.Tx, q Query, source string, args []any) (string, error) {
+func (s *Store) usageGroup(ctx context.Context, tx *sql.Tx, q Query, source string, args []any) (string, error) {
 	switch q.GroupBy {
 	case "workflow":
 		return "j.workflow", nil
@@ -262,6 +266,9 @@ func usageGroup(ctx context.Context, tx *sql.Tx, q Query, source string, args []
 		return "j.job", nil
 	case "run":
 		return "j.run", nil
+	case "arm":
+		arm, _ := s.arm(q, "j.run")
+		return arm, nil
 	default:
 		return "''", nil
 	}
@@ -280,7 +287,7 @@ func (s *Store) Usage(ctx context.Context, q Query) (UsagePage, error) {
 	values := map[string]*accumulation{}
 	runCounts := map[string]int64{}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		group, err := usageGroup(ctx, tx, q, source, args)
+		group, err := s.usageGroup(ctx, tx, q, source, args)
 		if err != nil {
 			return err
 		}

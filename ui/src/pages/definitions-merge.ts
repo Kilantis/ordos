@@ -1,8 +1,8 @@
 // Three-way merge of definitions: the version an edit started from, the
 // local edits ("mine") and the version saved since by someone else
 // ("theirs"). Objects merge field by field; a workflow's steps are matched by
-// name, jobs, prompts, trigger definitions and variables by their key. Every other list
-// is one value.
+// name, jobs, prompts, trigger definitions, variables and experiments by their
+// key. Every other list is one value.
 import type { Definitions } from "../api/api";
 import { sameDefinition } from "./definitions-draft";
 

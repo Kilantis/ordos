@@ -38,12 +38,12 @@ type WorkflowDefaults struct {
 	Image   string                   `json:"image,omitempty"`
 	Workdir string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
 	Env     map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
-	Files   map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
+	Files   map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
 	// RunnerTags replace the inherited list; an empty list clears it.
 	RunnerTags     []string           `json:"runnerTags,omitzero" doc:"Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64 lowercase letters, digits or hyphens each. The runner rejects tags it does not know."`
 	Access         objects.Access     `json:"access,omitzero"`
 	Compute        compute.Resources  `json:"compute,omitzero" doc:"CPU, memory and disk requests and limits as Kubernetes quantities. Each amount declared here replaces the inherited one; project defaults fill amounts left unset."`
-	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name} or a list of these."`
+	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name}, {prompt: {variable: name}} or a list of these."`
 	InheritContext *bool              `json:"inheritContext,omitempty" doc:"false starts the context from this level's own, without the inherited one."`
 }
 
@@ -52,7 +52,7 @@ type WorkflowSpec struct {
 	Description string `json:"description,omitempty" maxLength:"200" doc:"What the workflow does, in at most 200 characters of UTF-8 without NUL. Publication requires it."`
 	WorkflowDefaults
 	Roles                  []access.Assignment    `json:"roles,omitempty" doc:"Roles every job of the workflow has on the standard API, in addition to its own. Publication assigns them to wf:<workflow> with the rights of the person who publishes."`
-	Prompts                map[string]string      `json:"prompts,omitempty" doc:"Prompt text by name, replacing a prompt of the project of the same name. A name starts with a letter, followed by letters, digits or hyphens, and may end with an extension such as .md. Commands, contexts and files read one with {prompt: name}. Saved declarations preserve references; runs retain resolved copies."`
+	Prompts                map[string]string      `json:"prompts,omitempty" doc:"Prompt text by name, replacing a prompt of the project of the same name. A name starts with a letter, followed by letters, digits or hyphens, and may end with an extension such as .md. Commands, contexts and files read one with {prompt: name} or {prompt: {variable: name}}. Saved declarations preserve references; runs retain resolved copies."`
 	MaxConcurrentRuns      int                    `json:"maxConcurrentRuns,omitempty" minimum:"0" doc:"Maximum started, unfinished runs of this workflow across elements. Zero is unlimited; publishing a lower limit does not stop existing runs."`
 	MaxConcurrentGroupRuns int                    `json:"maxConcurrentGroupRuns,omitempty" minimum:"0" doc:"Maximum started, unfinished runs across this concurrency group and all elements. Zero is unlimited; workflows in the same group must declare the same limit."`
 	ConcurrencyGroup       string                 `json:"concurrencyGroup,omitempty"`
@@ -94,11 +94,11 @@ type WorkflowJob struct {
 	Workdir     string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
 	Commands    []definitions.Command    `json:"commands,omitempty"`
 	Env         map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
-	Files       map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
+	Files       map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
 	// RunnerTags replace the inherited list; an empty list clears it.
 	RunnerTags     []string           `json:"runnerTags,omitzero" doc:"Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64 lowercase letters, digits or hyphens each. The runner rejects tags it does not know."`
 	Compute        compute.Resources  `json:"compute,omitzero" doc:"CPU, memory and disk requests and limits as Kubernetes quantities. Each amount declared here replaces the inherited one; project defaults fill amounts left unset."`
-	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name} or a list of these."`
+	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name}, {prompt: {variable: name}} or a list of these."`
 	InheritContext *bool              `json:"inheritContext,omitempty" doc:"false starts the context from this level's own, without the inherited one."`
 }
 

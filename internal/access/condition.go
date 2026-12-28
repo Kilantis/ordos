@@ -126,4 +126,4 @@ func reachesDefinitions(prefix string, paths ...string) bool {
 const workflowPaths = "workflows/"
 
 // definitionPaths begin the paths of the parts of the definitions.
-var definitionPaths = []string{workflowPaths, "variables/", "prompts/", "context", "triggers/", "elements/", "resources/"}
+var definitionPaths = []string{workflowPaths, "variables/", "experiments/", "prompts/", "context", "triggers/", "elements/", "resources/"}

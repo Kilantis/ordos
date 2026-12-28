@@ -51,9 +51,16 @@ type Job struct {
 	// Compute declares the container's CPU, memory and disk requests and limits.
 	// Project defaults fill unset amounts when the job starts.
 	Compute compute.Resources
+	// PromptVariables keeps the names a job reads after prompt expansion.
+	PromptVariables []string `json:",omitempty"`
 	// VersionVariables holds values from the run's published definitions.
 	// These names cannot also refer to project variables.
-	VersionVariables map[string]string `json:",omitempty"`
+	VersionVariables map[string]Variable `json:",omitempty"`
+	// Experiments are those the variables of a workflow belong to, and
+	// PromptChoices the prompts these variables may choose, by name. A workflow's
+	// defaults carry them until a run draws its arms.
+	Experiments   map[string]Experiment `json:",omitempty"`
+	PromptChoices map[string]string     `json:",omitempty"`
 }
 
 type SecretFile struct {
@@ -80,15 +87,20 @@ func (j Job) SecretNames() []string {
 	return slices.Compact(names)
 }
 
-// VariableNames includes injected variables and variables readable on demand.
+// VariableNames includes injected variables, those that choose a prompt and
+// those readable on demand.
 func (j Job) VariableNames() []string {
 	names := make([]string, 0, len(j.Variables)+len(j.VariableFiles))
 	names = append(names, j.Access.Read.Variables...)
+	names = append(names, j.PromptVariables...)
 	for _, name := range j.Variables {
 		names = append(names, name)
 	}
 	for _, file := range j.VariableFiles {
 		names = append(names, file.Variable)
+	}
+	for prompt := range j.prompts() {
+		names = append(names, prompt.Variables()...)
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
@@ -103,51 +115,89 @@ func (j Job) ProjectVariableNames() []string {
 	})
 }
 
-// WithVersionVariables captures only the variables the workflow uses. An
-// unrelated variable must not change its revision or enter a run snapshot.
-func WithVersionVariables(spec workflow.Spec[Job], variables map[string]string) workflow.Spec[Job] {
-	selectValues := func(names iter.Seq[string]) map[string]string {
-		var selected map[string]string
+// WithVersionVariables captures only the variables the workflow uses, with what
+// a run needs to choose between their arms. An unrelated variable must not
+// change its revision or enter a run snapshot.
+func WithVersionVariables(spec workflow.Spec[Job], defs Definitions) workflow.Spec[Job] {
+	selectValues := func(names iter.Seq[string]) map[string]Variable {
+		var selected map[string]Variable
 		for name := range names {
-			if value, ok := variables[name]; ok {
+			if value, ok := defs.Variables[name]; ok {
 				if selected == nil {
-					selected = make(map[string]string)
+					selected = make(map[string]Variable)
 				}
 				selected[name] = value
 			}
 		}
 		return selected
 	}
-	spec.Defaults.VersionVariables = nil
-	if len(variables) > 0 {
+	spec.Defaults.VersionVariables, spec.Defaults.Experiments, spec.Defaults.PromptChoices = nil, nil, nil
+	if len(defs.Variables) > 0 {
 		spec.Defaults.VersionVariables = selectValues(maps.Keys(WorkflowNames(spec, Job.VariableNames)))
 	}
-	capture := func(job *Job) {
+	for _, variable := range spec.Defaults.VersionVariables {
+		if experiment, declared := defs.Experiments[variable.Experiment]; declared && variable.Arms != nil {
+			if spec.Defaults.Experiments == nil {
+				spec.Defaults.Experiments = make(map[string]Experiment)
+			}
+			spec.Defaults.Experiments[variable.Experiment] = experiment
+		}
+	}
+	if len(spec.Defaults.Experiments) > 0 {
+		spec.Defaults.PromptChoices = promptChoices(spec, defs)
+	}
+	return mapStepJobs(spec, func(job Job) Job {
 		job.VersionVariables = nil
 		if len(spec.Defaults.VersionVariables) > 0 {
 			job.VersionVariables = selectValues(slices.Values(job.VariableNames()))
 		}
-	}
+		return job
+	})
+}
+
+// mapStepJobs copies the executable jobs, leaving their declarations untouched.
+func mapStepJobs(spec workflow.Spec[Job], apply func(Job) Job) workflow.Spec[Job] {
 	steps := make([]workflow.Step[Job], len(spec.Steps))
 	for at, step := range spec.Steps {
 		step.Jobs = slices.Clone(step.Jobs)
 		for index := range step.Jobs {
-			capture(&step.Jobs[index].Spec)
+			step.Jobs[index].Spec = apply(step.Jobs[index].Spec)
 		}
 		if step.Prepare != nil {
 			prepare := *step.Prepare
-			capture(&prepare.Spec)
+			prepare.Spec = apply(prepare.Spec)
 			step.Prepare = &prepare
 		}
 		if step.WrapUpJob != nil {
 			wrapUp := *step.WrapUpJob
-			capture(&wrapUp.Spec)
+			wrapUp.Spec = apply(wrapUp.Spec)
 			step.WrapUpJob = &wrapUp
 		}
 		steps[at] = step
 	}
 	spec.Steps = steps
 	return spec
+}
+
+// promptChoices returns the prompts the experiments may choose for a workflow.
+func promptChoices(spec workflow.Spec[Job], defs Definitions) map[string]string {
+	prompts := WorkflowPrompts(defs.Prompts, spec.Prompts)
+	var choices map[string]string
+	for name := range WorkflowNames(spec, Job.promptVariables) {
+		variable := defs.Variables[name]
+		if variable.Arms == nil {
+			continue
+		}
+		for _, chosen := range variable.values() {
+			if text, found := prompts[chosen]; found {
+				if choices == nil {
+					choices = make(map[string]string)
+				}
+				choices[chosen] = text
+			}
+		}
+	}
+	return choices
 }
 
 // CommandCount is the number of command blocks the worker will report.
@@ -165,7 +215,7 @@ type Command struct {
 	Memory    *string `json:"memory,omitempty"`
 	Secret    *string `json:"secret,omitempty"`
 	Variable  *string `json:"variable,omitempty"`
-	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name} naming a prompt of the workflow or of the project, or a list of these, joined in order by a blank line. Not allowed for other commands."`
+	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these, joined in order by a blank line. Not allowed for other commands."`
 	Input     string  `json:"input,omitempty" doc:"Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared."`
 }
 
@@ -250,7 +300,7 @@ func (j Job) ExecutionCommands() ([]string, []protocol.Prompt, error) {
 		if c.Agent != nil {
 			body, complete := c.Prompt.Body()
 			if !complete {
-				return nil, nil, fmt.Errorf("command %d: prompt %q is not resolved", i+1, c.Prompt.Names()[0])
+				return nil, nil, fmt.Errorf("command %d: prompt is not resolved", i+1)
 			}
 			prompts = append(prompts, protocol.Prompt{Command: i, Input: c.Input, Body: body})
 		}

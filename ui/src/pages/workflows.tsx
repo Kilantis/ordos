@@ -527,6 +527,7 @@ export function Workflows({
             value={{
               prompts: shown.prompts ?? {},
               context: piecesOf(shown.context),
+              variables: shown.variables ?? {},
             }}
           >
             <Project

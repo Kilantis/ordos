@@ -291,7 +291,7 @@ var commands = []command{
 	{name: "run resume", summary: "Resume a paused run.", usage: "ordos run resume <run>", call: resumeRun},
 	{name: "run pause", summary: "Pause a run.", usage: "ordos run pause <run>", call: pauseRun},
 	{name: "run forget-history", summary: "Delete a run's recorded file, memory and knowledge activity.", usage: "ordos run forget-history <run>", call: forgetRunHistory},
-	{name: "trial start", summary: "Run a workflow of a draft, one of its steps or one of its jobs. The run and log commands take the ID of a trial.", usage: "ordos trial start <workflow> --draft <draft> [--step <step>] [--job <job>] [--element <type> --id <id>] [--copy-context] [--event <name>] [--body <file>] [--replay <run> [--visit <step-entry>]] [--mock <job>:<number>=<file>]...", call: startTrial},
+	{name: "trial start", summary: "Run a workflow of a draft, one of its steps or one of its jobs. The run and log commands take the ID of a trial.", usage: "ordos trial start <workflow> --draft <draft> [--step <step>] [--job <job>] [--element <type> --id <id>] [--copy-context] [--event <name>] [--body <file>] [--replay <run> [--visit <step-entry>]] [--mock <job>:<number>=<file>]... [--arm <experiment>=<arm>]...", call: startTrial},
 	{name: "trial list", summary: "List trials, optionally filtered by draft, workflow, element or state.", usage: "ordos trial list [--draft <draft>] [--workflow <id>] [--element <type> --id <id>] [--state <state>] [--limit <n>] [--cursor <cursor>]", call: runPages{trials: true}.list},
 	{name: "step stop", summary: "Stop the current step and mark its run as failed.", usage: "ordos step stop <run> <step> [--grace <duration>]", call: stopStep},
 

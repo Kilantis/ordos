@@ -3,9 +3,12 @@ package folder
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"code.kilantis.com/ordos/internal/definitions"
 )
 
 func TestWorkflowDocuments_AssembleBack(t *testing.T) {
@@ -72,8 +75,14 @@ func canonical(t *testing.T, data json.RawMessage) string {
 }
 
 func TestVariablesDocument_ReadsBack(t *testing.T) {
-	variables := map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line", "count": "3"}
-	document, err := VariablesDocument(variables)
+	written := VariableSet{
+		Variables: map[string]definitions.Variable{
+			"channel": definitions.Plain("#builds"), "Région du dépôt": definitions.Plain("eu-west\nsecond line"), "count": definitions.Plain("3"),
+			"model": {Experiment: "models", Arms: map[string]string{"a": "large", "2": "true"}},
+		},
+		Experiments: map[string]definitions.Experiment{"models": {"a": 80, "2": 20}},
+	}
+	document, err := VariablesDocument(written)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,17 +90,12 @@ func TestVariablesDocument_ReadsBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, document)
 	}
-	if len(read) != len(variables) {
-		t.Fatalf("read %v from\n%s", read, document)
+	if !reflect.DeepEqual(read, written) {
+		t.Fatalf("read %v, want %v, from\n%s", read, written, document)
 	}
-	for name, value := range variables {
-		if read[name] != value {
-			t.Errorf("%s = %q, want %q\n%s", name, read[name], value, document)
-		}
-	}
-	definitions, err := Assemble(map[string][]byte{VariablesFile: document}, nil)
-	if err != nil || len(definitions) != 0 {
-		t.Fatalf("assembling a variables file alone: %v, %v", definitions, err)
+	assembled, err := Assemble(map[string][]byte{VariablesFile: document}, nil)
+	if err != nil || len(assembled) != 0 {
+		t.Fatalf("assembling a variables file alone: %v, %v", assembled, err)
 	}
 }
 
@@ -100,14 +104,19 @@ func TestVariables_MergesFilesAndRefusesDuplicates(t *testing.T) {
 		"a.yaml": []byte("type: variables\nvariables:\n  first: one\n"),
 		"b.yaml": []byte("type: variables\nvariables:\n  second: two\n"),
 	})
-	if err != nil || read["first"] != "one" || read["second"] != "two" {
+	if err != nil || read.Variables["first"].Value != "one" || read.Variables["second"].Value != "two" {
 		t.Fatalf("merged %v, %v", read, err)
 	}
 	for name, files := range map[string]map[string][]byte{
-		"declared twice": {"a.yaml": []byte("type: variables\nvariables: {x: one}\n"), "b.yaml": []byte("type: variables\nvariables: {x: two}\n")},
-		"not text":       {"a.yaml": []byte("type: variables\nvariables: {x: 3}\n")},
-		"with an id":     {"a.yaml": []byte("type: variables\nid: x\nvariables: {x: one}\n")},
-		"not an object":  {"a.yaml": []byte("type: variables\nvariables: [x]\n")},
+		"declared twice":              {"a.yaml": []byte("type: variables\nvariables: {x: one}\n"), "b.yaml": []byte("type: variables\nvariables: {x: two}\n")},
+		"experiment declared twice":   {"a.yaml": []byte("type: variables\nexperiments: {x: {a: 1}}\n"), "b.yaml": []byte("type: variables\nexperiments: {x: {a: 1}}\n")},
+		"missing weight":              {"a.yaml": []byte("type: variables\nexperiments: {x: {a: null, b: 1}}\n")},
+		"missing text":                {"a.yaml": []byte("type: variables\nvariables: {v: {experiment: x, arms: {a: null}}}\n")},
+		"weight not a whole number":   {"a.yaml": []byte("type: variables\nexperiments: {x: {a: 0.5}}\n")},
+		"unknown field of a variable": {"a.yaml": []byte("type: variables\nvariables: {x: {experiment: y, arms: {a: one}, weight: 1}}\n")},
+		"not text":                    {"a.yaml": []byte("type: variables\nvariables: {x: 3}\n")},
+		"with an id":                  {"a.yaml": []byte("type: variables\nid: x\nvariables: {x: one}\n")},
+		"not an object":               {"a.yaml": []byte("type: variables\nvariables: [x]\n")},
 	} {
 		if _, err := Variables(files); err == nil {
 			t.Errorf("%s: no error", name)

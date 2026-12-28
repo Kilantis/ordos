@@ -360,7 +360,8 @@
 .run-facts__version a {
   color: var(--sienna-accent);
 }
-.run-facts__id {
+.run-facts__id,
+.run-facts__arms {
   grid-column: 1 / -1;
 }
 .run-facts__id dd {

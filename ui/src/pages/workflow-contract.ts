@@ -1,5 +1,5 @@
 import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
-import { piecesOf, promptValue } from "../prompts/pieces";
+import { piecesOf, promptValue, type NamedPrompt } from "../prompts/pieces";
 import type { JobDefaults } from "../api/workflow-defaults";
 import { declaredDefaults } from "../api/workflow-defaults";
 import { declaredAssignment } from "../api/assignments";
@@ -580,9 +580,17 @@ function named(value: unknown, keys: string[]): boolean {
     typeof entries[0][1] === "string"
   );
 }
-// A prompt piece is text or {prompt: name}.
-function promptPiece(value: unknown): boolean {
-  return typeof value === "string" || named(value, ["prompt"]);
+// A prompt piece is text, {prompt: name} or {prompt: {variable: name}}.
+export function promptPiece(value: unknown): value is string | NamedPrompt {
+  return (
+    typeof value === "string" ||
+    named(value, ["prompt"]) ||
+    (typeof value === "object" &&
+      value !== null &&
+      "prompt" in value &&
+      Object.keys(value).length === 1 &&
+      named(value.prompt, ["variable"]))
+  );
 }
 function shape(value: unknown, schema: Shape, path: string): void {
   if (schema === "prompt" || (schema === "file" && Array.isArray(value))) {
@@ -594,8 +602,8 @@ function shape(value: unknown, schema: Shape, path: string): void {
   }
   if (schema === "file") {
     if (
-      typeof value === "string" ||
-      named(value, ["secret", "variable", "resource", "prompt"])
+      promptPiece(value) ||
+      named(value, ["secret", "variable", "resource"])
     )
       return;
     throw new Error(messages[currentLanguage()].file(path));
@@ -700,9 +708,9 @@ const messages = defineMessages({
     value: (path: string) =>
       `${path} must be a string, {secret: name} or {variable: name}.`,
     file: (path: string) =>
-      `${path} must be text, {secret: name}, {variable: name}, {resource: path} or {prompt: name}.`,
+      `${path} must be text, {secret: name}, {variable: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.`,
     prompt: (path: string) =>
-      `${path} must be text, {prompt: name} or a list of these.`,
+      `${path} must be text, {prompt: name}, {prompt: {variable: name}} or a list of these.`,
     list: (path: string) => `${path} must be a list.`,
     type: (path: string, type: string) => `${path} must be ${type}.`,
     object: (path: string) => `${path} must be an object.`,
@@ -721,9 +729,9 @@ const messages = defineMessages({
     value: (path) =>
       `${path} doit être une chaîne, {secret: name} ou {variable: name}.`,
     file: (path) =>
-      `${path} doit être un texte, {secret: name}, {variable: name}, {resource: path} ou {prompt: name}.`,
+      `${path} doit être un texte, {secret: name}, {variable: name}, {resource: path}, {prompt: name} ou {prompt: {variable: name}}.`,
     prompt: (path) =>
-      `${path} doit être un texte, {prompt: name} ou une liste de ces éléments.`,
+      `${path} doit être un texte, {prompt: name}, {prompt: {variable: name}} ou une liste de ces éléments.`,
     list: (path) => `${path} doit être une liste.`,
     type: (path, type) => `${path} doit être de type ${type}.`,
     object: (path) => `${path} doit être un objet.`,

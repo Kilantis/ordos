@@ -116,7 +116,7 @@ func (s *Store[J]) acceptRun(ctx context.Context, tx *sql.Tx, admission workflow
 			return workflow.Run{}, err
 		}
 	}
-	if err := s.insertRun(ctx, tx, run, admission.Definition); err != nil {
+	if err := s.insertRun(ctx, tx, &run, admission.Definition); err != nil {
 		return workflow.Run{}, err
 	}
 	return run, nil

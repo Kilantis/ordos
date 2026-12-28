@@ -291,17 +291,39 @@ const statistics = createRoute({
   getParentRoute: () => framed,
   path: "/statistics",
   component: () => {
-    const { window: period, workflow, from, to } = statistics.useSearch();
+    const {
+      window: period,
+      workflow,
+      experiment,
+      from,
+      to,
+    } = statistics.useSearch();
     return (
-      <Statistics window={period} workflow={workflow} from={from} to={to} />
+      <Statistics
+        window={period}
+        workflow={workflow}
+        experiment={experiment}
+        from={from}
+        to={to}
+      />
     );
   },
-  // Store the reporting period and workflow filter in the URL.
+  // Store the reporting period, the workflow filter and the experiment whose
+  // arms are compared in the URL.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { window: string; workflow: string; from?: string; to?: string } => ({
+  ): {
+    window: string;
+    workflow: string;
+    experiment?: string;
+    from?: string;
+    to?: string;
+  } => ({
     window: searchValue(search.window),
     workflow: searchValue(search.workflow),
+    ...(searchValue(search.experiment)
+      ? { experiment: searchValue(search.experiment) }
+      : {}),
     ...readStatisticsInterval(search),
   }),
   staticData: {

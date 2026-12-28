@@ -161,31 +161,45 @@ func inheritList(base, override []string) []string {
 
 // ResolvePrompts returns a copy of a resolved job whose agent commands carry
 // its context before their own prompt, and whose prompt files are text, with
-// references resolved from prompts. Unknown references remain for validation,
-// so an incomplete draft can still be saved and edited.
-func ResolvePrompts(job Job, prompts map[string]string) Job {
-	context := job.Context.expand(prompts)
+// references resolved from prompts, through variables for those they choose.
+// Unknown references remain for validation, so an incomplete draft can still be
+// saved and edited.
+func ResolvePrompts(job Job, prompts map[string]string, variables map[string]Variable) Job {
+	// Only agent commands receive context.
+	context := job.Context
+	job.Context = nil
+	expand := func(prompt Prompt) Prompt {
+		for _, name := range prompt.Variables() {
+			if v, ok := variables[name]; ok && v.Arms == nil {
+				job.PromptVariables = append(job.PromptVariables, name)
+			}
+		}
+		return prompt.expand(prompts, variables)
+	}
+	job.PromptVariables = slices.Clone(job.PromptVariables)
 	job.Commands = slices.Clone(job.Commands)
 	for i, command := range job.Commands {
 		if command.Agent != nil {
-			job.Commands[i].Prompt = append(slices.Clone(context), command.Prompt...).expand(prompts)
+			job.Commands[i].Prompt = expand(append(slices.Clone(context), command.Prompt...))
 		}
 	}
-	job.Context = nil
-	if len(job.PromptFiles) == 0 {
-		return job
-	}
+
 	files := maps.Clone(job.Files)
 	job.PromptFiles = maps.Clone(job.PromptFiles)
 	for path, prompt := range job.PromptFiles {
-		if body, complete := prompt.expand(prompts).Body(); complete {
+		expanded := expand(prompt)
+		if body, complete := expanded.Body(); complete {
 			if files == nil {
 				files = make(map[string]string)
 			}
 			files[path] = body
 			delete(job.PromptFiles, path)
+		} else {
+			job.PromptFiles[path] = expanded
 		}
 	}
+	slices.Sort(job.PromptVariables)
+	job.PromptVariables = slices.Compact(job.PromptVariables)
 	job.Files = files
 	if len(job.PromptFiles) == 0 {
 		job.PromptFiles = nil

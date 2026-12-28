@@ -41,7 +41,7 @@ func (l *launcher) attemptValues(id string, job definitions.Job) (authstore.Atte
 	own := make(map[string]string)
 	for _, name := range job.VariableNames() {
 		if value, declared := job.VersionVariables[name]; declared {
-			own[name] = value
+			own[name] = value.Value
 		}
 	}
 	if len(own) > 0 {

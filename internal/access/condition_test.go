@@ -119,6 +119,7 @@ func TestPrefix_FitsPathsOfDefinitions(t *testing.T) {
 		"work":                     true,
 		"context":                  true,
 		"elements/intent":          true,
+		"experiments/review-depth": true,
 		"docs/":                    false,
 		"contextual/":              false,
 		"workflow-definitions/one": false,

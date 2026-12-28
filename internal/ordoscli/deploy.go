@@ -105,14 +105,15 @@ func deployFolder(ctx context.Context, c *client, out io.Writer, p *parser) erro
 	workflows, workflowChanges := api.ApplyImport(draft.Definitions.Workflows, incoming.Workflows, *replace)
 	triggers, triggerChanges := api.ApplyImport(draft.Definitions.Triggers, incoming.Triggers, *replace)
 	variables, variableChanges := api.ApplyImport(draft.Definitions.Variables, incoming.Variables, *replace)
+	experiments, experimentChanges := api.ApplyImport(draft.Definitions.Experiments, incoming.Experiments, *replace)
 	prompts, promptChanges := api.ApplyImport(draft.Definitions.Prompts, incoming.Prompts, *replace)
 	projectContext, contextChanged := api.ApplyContext(draft.Definitions.Context, incoming.Context, *replace)
 	declared, elementChanges := api.ApplyImport(draft.Definitions.Elements, incoming.Elements, *replace)
-	if changed(workflowChanges) || changed(triggerChanges) || changed(variableChanges) || changed(promptChanges) || contextChanged || changed(elementChanges) {
+	if changed(workflowChanges) || changed(triggerChanges) || changed(variableChanges) || changed(experimentChanges) || changed(promptChanges) || contextChanged || changed(elementChanges) {
 		contents := struct {
 			ETag        string          `json:"etag"`
 			Definitions api.Definitions `json:"definitions"`
-		}{draft.ETag, api.Definitions{Workflows: workflows, Triggers: triggers, Variables: variables, Prompts: prompts, Context: projectContext, Elements: declared}}
+		}{draft.ETag, api.Definitions{Workflows: workflows, Triggers: triggers, Variables: variables, Experiments: experiments, Prompts: prompts, Context: projectContext, Elements: declared}}
 		if err := c.call(ctx, http.MethodPut, draftPath(draft.ID), nil, contents, &draft); err != nil {
 			return err
 		}
@@ -138,7 +139,7 @@ func deployFolder(ctx context.Context, c *client, out io.Writer, p *parser) erro
 		}
 		response.Body.Close()
 	}
-	if err := writeChanges(out, definitionChanges{workflowChanges, triggerChanges, variableChanges, promptChanges, elementChanges, contextChange(projectContext, contextChanged)}, plan); err != nil {
+	if err := writeChanges(out, definitionChanges{workflowChanges, triggerChanges, variableChanges, experimentChanges, promptChanges, elementChanges, contextChange(projectContext, contextChanged)}, plan); err != nil {
 		return err
 	}
 	// A rebase may change the roles the draft declares.
@@ -228,6 +229,7 @@ func planDeployment(ctx context.Context, c *client, out io.Writer, incoming api.
 	_, workflowChanges := api.ApplyImport(start.Workflows, incoming.Workflows, replace)
 	_, triggerChanges := api.ApplyImport(start.Triggers, incoming.Triggers, replace)
 	_, variableChanges := api.ApplyImport(start.Variables, incoming.Variables, replace)
+	_, experimentChanges := api.ApplyImport(start.Experiments, incoming.Experiments, replace)
 	_, promptChanges := api.ApplyImport(start.Prompts, incoming.Prompts, replace)
 	projectContext, contextChanged := api.ApplyContext(start.Context, incoming.Context, replace)
 	_, elementChanges := api.ApplyImport(start.Elements, incoming.Elements, replace)
@@ -235,7 +237,7 @@ func planDeployment(ctx context.Context, c *client, out io.Writer, incoming api.
 	if err != nil {
 		return err
 	}
-	if err := writeChanges(out, definitionChanges{workflowChanges, triggerChanges, variableChanges, promptChanges, elementChanges, contextChange(projectContext, contextChanged)}, plan); err != nil {
+	if err := writeChanges(out, definitionChanges{workflowChanges, triggerChanges, variableChanges, experimentChanges, promptChanges, elementChanges, contextChange(projectContext, contextChanged)}, plan); err != nil {
 		return err
 	}
 	if base == 0 {
@@ -443,8 +445,8 @@ func readDefinitionsFolder(root string) (definitionsFolder, error) {
 // definitionChanges are the changes a deployment makes to the definitions;
 // context is updated, removed, or empty when unchanged.
 type definitionChanges struct {
-	workflows, triggers, variables, prompts, elements api.ImportChanges
-	context                                           string
+	workflows, triggers, variables, experiments, prompts, elements api.ImportChanges
+	context                                                        string
 }
 
 func contextChange(context definitions.Prompt, changed bool) string {
@@ -463,7 +465,7 @@ func writeChanges(out io.Writer, changes definitionChanges, assets assetPlan) er
 	for _, collection := range []struct {
 		kind    string
 		changes api.ImportChanges
-	}{{"workflow", changes.workflows}, {"trigger", changes.triggers}, {"variable", changes.variables}, {"prompt", changes.prompts}, {"elements", changes.elements}} {
+	}{{"workflow", changes.workflows}, {"trigger", changes.triggers}, {"variable", changes.variables}, {"experiment", changes.experiments}, {"prompt", changes.prompts}, {"elements", changes.elements}} {
 		for _, change := range []struct {
 			name string
 			ids  []string
@@ -489,7 +491,7 @@ func writeChanges(out io.Writer, changes definitionChanges, assets assetPlan) er
 
 // writeAssembly writes each assembled definition as a complete definition
 // file, then lists the definitions and the assets a deployment would upload.
-func writeAssembly(out io.Writer, directory string, declarations []folder.Definition, variables map[string]string, project folder.Project, assets map[string]string) error {
+func writeAssembly(out io.Writer, directory string, declarations []folder.Definition, variables folder.VariableSet, project folder.Project, assets map[string]string) error {
 	if err := emptyDirectory(directory); err != nil {
 		return err
 	}
@@ -514,11 +516,12 @@ func writeAssembly(out io.Writer, directory string, declarations []folder.Defini
 		outputs[written] = encoded.Bytes()
 		rows = append(rows, []string{definition.Type, definition.ID, strings.Join(definition.Files, ", "), written})
 	}
-	if len(variables) > 0 {
+	if len(variables.Variables)+len(variables.Experiments) > 0 {
 		encoded, err := json.MarshalIndent(struct {
-			Type      string            `json:"type"`
-			Variables map[string]string `json:"variables"`
-		}{folder.VariablesKind, variables}, "", "  ")
+			Type        string                            `json:"type"`
+			Experiments map[string]definitions.Experiment `json:"experiments,omitempty"`
+			Variables   map[string]definitions.Variable   `json:"variables,omitempty"`
+		}{folder.VariablesKind, variables.Experiments, variables.Variables}, "", "  ")
 		if err != nil {
 			return err
 		}

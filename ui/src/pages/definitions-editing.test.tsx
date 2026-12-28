@@ -182,3 +182,50 @@ test("prompt text cannot be changed during a save", async () => {
   await waitFor(() => expect(input.readOnly).toBe(false));
   expect(input.value).toBe("edited");
 });
+
+test("an experiment gives a variable one value per arm", async () => {
+  const { fetch } = open(
+    <DefinitionsVariables version={{ draft: "draft-1" }} />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Add an experiment" }),
+  );
+  const save = screen.getByRole("button", { name: "Save to draft" });
+  expect(save).toHaveProperty("disabled", true);
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  change("Name of experiment 1", "depth");
+  change("Weight of arm b of depth", "150");
+  expect(
+    screen.getByRole("article", { name: "Experiment depth" }).textContent,
+  ).toMatch(/25\s?%.*75\s?%/);
+  fireEvent.click(
+    screen.getByRole("combobox", { name: "What gives variable 1 its value" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("option", { name: "By arm of depth" }),
+  );
+  change("Value of variable 1, arm b", "edited");
+  expect(
+    screen.getByRole("button", { name: "Remove experiment depth" }),
+  ).toHaveProperty("disabled", true);
+
+  // An arm added later has no value until someone gives one.
+  fireEvent.click(screen.getByRole("button", { name: "Add an arm" }));
+  screen.getByText("No value yet.");
+  expect(save).toHaveProperty("disabled", true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove arm c of depth" }),
+  );
+  fireEvent.click(save);
+  const put = () =>
+    fetch.mock.calls.find(([, options]) => options?.method === "PUT")?.[1];
+  await waitFor(() => expect(put()).toBeDefined());
+  const saved = JSON.parse(String(put()?.body));
+  expect(saved.definitions ?? saved).toMatchObject({
+    variables: {
+      channel: { experiment: "depth", arms: { a: "original", b: "edited" } },
+    },
+    experiments: { depth: { a: 50, b: 150 } },
+  });
+});

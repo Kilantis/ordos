@@ -81,7 +81,7 @@ func referenceSchema(name string) *huma.Schema {
 }
 
 // WorkflowFile is the source of a file destination: a WorkflowValue, a prompt,
-// {prompt: name} or a list of text and {prompt: name}, or {resource: key}.
+// text and references to prompts in a list, or {resource: key}.
 type WorkflowFile struct {
 	WorkflowValue
 	Prompt   definitions.Prompt
@@ -125,7 +125,7 @@ func (f *WorkflowFile) UnmarshalJSON(data []byte) error {
 	}
 	var value WorkflowValue
 	if err := json.Unmarshal(data, &value); err != nil {
-		return fmt.Errorf("workflow file must be a string, {secret: name}, {variable: name}, {resource: key}, {prompt: name} or a list of text and {prompt: name}")
+		return fmt.Errorf("workflow file must be a string, {secret: name}, {variable: name}, {resource: key}, {prompt: name}, {prompt: {variable: name}} or a list of text and prompt references")
 	}
 	*f = WorkflowFile{WorkflowValue: value}
 	return nil
@@ -135,8 +135,23 @@ func (WorkflowFile) Schema(registry huma.Registry) *huma.Schema {
 	return &huma.Schema{OneOf: append(WorkflowValue{}.Schema(registry).OneOf, referenceSchema("resource"), promptReference(), promptList())}
 }
 
-// Prompt stands for definitions.Prompt in the API schema: text, {prompt: name}
-// or a list of these.
+// VersionVariable stands for definitions.Variable in the API schema: text, or
+// {experiment, arms}.
+type VersionVariable struct{}
+
+func (VersionVariable) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{OneOf: []*huma.Schema{{Type: "string"}, {
+		Type: "object",
+		Properties: map[string]*huma.Schema{
+			"experiment": {Type: "string"},
+			"arms":       {Type: "object", AdditionalProperties: &huma.Schema{Type: "string"}},
+		},
+		Required: []string{"experiment", "arms"}, AdditionalProperties: false,
+	}}}
+}
+
+// Prompt stands for definitions.Prompt in the API schema: text, {prompt: name},
+// {prompt: {variable: name}} or a list of these.
 type Prompt struct{}
 
 func (Prompt) Schema(huma.Registry) *huma.Schema {
@@ -146,7 +161,7 @@ func (Prompt) Schema(huma.Registry) *huma.Schema {
 func promptReference() *huma.Schema {
 	return &huma.Schema{
 		Type:       "object",
-		Properties: map[string]*huma.Schema{"prompt": {Type: "string", MinLength: new(1)}},
+		Properties: map[string]*huma.Schema{"prompt": {OneOf: []*huma.Schema{{Type: "string", MinLength: new(1)}, referenceSchema("variable")}}},
 		Required:   []string{"prompt"}, AdditionalProperties: false,
 	}
 }

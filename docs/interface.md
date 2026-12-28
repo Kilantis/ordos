@@ -27,8 +27,8 @@ Messages produced by the server, such as field validation details, stay in Engli
 
 ## Definitions
 
-Definitions groups workflows, endpoints, variables, project prompts, context
-and assets. Edits are saved in drafts; publishing records an immutable numbered
+Definitions groups workflows, endpoints, variables, experiments, project prompts,
+context and assets. Edits are saved in drafts; publishing records an immutable numbered
 version. Several drafts can exist at once. The current published version opens
 by default and is read-only.
 
@@ -98,6 +98,7 @@ trial if you have `trials.get` and shows its ID otherwise.
 | **Inputs** | An event you write, or those of a past run. For a step or a job, choose the visit to replay. |
 | **Element** | The element the jobs are told. A past run gives its own when the field is empty. |
 | **Start with the element's memory and files** | Copy what the element has now, instead of starting empty. |
+| **Arm of** an experiment | The arm to run, for each experiment the trial uses. By default, the element's own, or one drawn for the trial. |
 | **Replaced commands** | Scripts to run instead of some commands, such as those that publish or notify. |
 
 A trial has the page of a run. It also says which draft and revision it runs, and
@@ -133,7 +134,7 @@ Each tab keeps the selected draft or version in its address.
 | **Workflows** (`/workflows`) | Workflow names, identifiers, descriptions and change badges. Open one to edit its diagram, jobs, prompts or trigger subscriptions. |
 | **Endpoints** (`/hook-triggers`) | Endpoint settings and triggers. Each trigger has a name, description, condition and element identifier; event, body and delivery key are under **Advanced options**. |
 | **Assets** (`/definition-assets`) | Versioned files; see [Assets](#assets). |
-| **Variables** (`/definition-variables`) | Shared names and values, editable as rows or `type: variables` YAML. |
+| **Variables** (`/definition-variables`) | Shared names and values, and [experiments](#variables-and-experiments), editable as rows or `type: variables` YAML. |
 | **Prompts** (`/definition-prompts`) | Project prompts and context, editable as a library or `type: project` YAML. |
 | **Info** (`/definition-info`) | Draft name, starting version, creator and last revision, or version name, author, publication time and metadata. |
 
@@ -148,8 +149,8 @@ such as `45m0s` for `45m`. Published versions disable editing while allowing
 inspection.
 
 **View all as YAML** (`/definition-source`) shows workflows, endpoints,
-variables and project prompts as YAML documents. Saving replaces the draft's
-definitions, leaving its assets unchanged. Invalid documents are reported by
+variables, experiments and project prompts as YAML documents. Saving replaces the
+draft's definitions, leaving its assets unchanged. Invalid documents are reported by
 number. A concurrent draft change refuses the save rather than overwriting it.
 
 ### Workflows and jobs
@@ -187,7 +188,9 @@ renaming a trigger requires updating its subscriptions before publication.
 The prompt library lists names, export files, sizes and uses, with search,
 **New**, **Rename** and **Delete**. Selecting a prompt opens its Markdown text
 and links to its uses. Deletion is unavailable while it is used. Renaming updates
-references and refuses names that would redirect a use to another prompt.
+references and refuses names that would redirect a use to another prompt. It is
+unavailable for a prompt that the value of a variable names: add a prompt, then
+change the variable.
 
 The project library starts with its context. The workflow library shows its
 own prompts and inherited project prompts; **Replace in this workflow**
@@ -196,11 +199,19 @@ job order, followed by each agent command's own prompt. **Keep the inherited
 context** controls inheritance at each level.
 
 **What the agent receives** shows these layers and links to their editors.
-Pieces are text or named prompts and can be reordered. **Show the whole prompt**
+Pieces are text, named prompts or prompts chosen by a variable, and can be
+reordered. When a variable has a value per arm, choose the arm to preview. **Show the whole prompt**
 previews and copies the resolved text; its size is checked against 64 KiB.
 Prompts are not secrets: definitions retain them, and environment injection
 exposes them to processes in the container. See
 [prompts and context](formats.md#prompts-and-context) for the declaration rules.
+
+### Variables and experiments
+
+**Experiments** lists the arms and weights of each [experiment](formats.md#experiments),
+with the share of new elements each arm receives. A variable has **One value** or
+is set **By arm of** an experiment, with a field per arm. Renaming an arm keeps
+its values. **Compare its arms** opens the statistics of the experiment.
 
 ### Names and identifiers
 
@@ -226,7 +237,7 @@ The workflow, endpoint, variable and project prompt editors merge the
 revision editing started from, local changes and the latest saved draft.
 Different fields combine automatically; conflicting fields open a panel with
 **Keep mine** and **Take theirs**. Steps match by name; jobs, prompts,
-variables and endpoints by key. Other lists, including commands, transitions
+variables, experiments, arms and endpoints by key. Other lists, including commands, transitions
 and contexts, are compared as whole values.
 
 These editors refresh every 30 seconds and when the tab becomes visible.
@@ -284,6 +295,10 @@ displayed figures to Statistics, including custom periods. Changing the workflow
 there preserves those bounds; choosing a rolling window replaces them.
 
 ## Runs and reporting
+
+In **Statistics**, choose an **Experiment** to compare its arms: runs, failure
+rate, median duration, cost and counters. Cost and counter averages use runs
+that reported usage. A run and an element show the arms they have.
 
 Runs text search matches a literal, case-insensitive substring of the run ID,
 workflow ID, element type or element ID. `%` and `_` are ordinary characters.

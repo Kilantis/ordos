@@ -12,13 +12,16 @@ import (
 )
 
 func TestExpandedDefinitionsSizeCountsEscapedPromptText(t *testing.T) {
-	for _, target := range []string{"command", "context", "file"} {
+	for _, target := range []string{"command", "context", "file", "variable"} {
 		t.Run(target, func(t *testing.T) {
 			prompt := definitions.Prompt{{Name: "instructions"}}
 			job := api.WorkflowJob{Commands: []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Text("Review.")}}}
 			spec := api.WorkflowSpec{Steps: make([]api.WorkflowStep, 50)}
 			defs := api.Definitions{Prompts: map[string]string{"instructions": strings.Repeat("<", 64<<10)}}
 			switch target {
+			case "variable":
+				defs.Variables = map[string]definitions.Variable{"choice": definitions.Plain("instructions")}
+				job.Commands[0].Prompt = definitions.Prompt{{Variable: "choice"}}
 			case "command":
 				job.Commands[0].Prompt = prompt
 			case "context":

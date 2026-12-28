@@ -16,18 +16,21 @@ import {
   type EditorHandle,
 } from "./definitions-sync";
 import { DefinitionsTabs } from "./definitions-tabs";
+import { promptPiece } from "./workflow-contract";
 import { useDefinitionsView, versionSearch } from "./definitions-versions";
 import type { VersionParam } from "./definitions-versions";
 import { ReadOnlyContext } from "../parts/read-only";
 import { CONTEXT, PromptLibrary } from "../prompts/library";
 import { projectUses } from "../prompts/usages";
 import {
+  pieceOf,
   piecesOf,
   promptFile,
   promptName,
   promptValue,
   type PromptPiece,
 } from "../prompts/pieces";
+import { ProjectPromptsContext } from "../prompts/project";
 import {
   renameProjectPrompt,
   projectRenameConflicts,
@@ -125,14 +128,7 @@ export function readPromptsYAML(source: string): Omit<Project, "renames"> {
         : [fragment.context]
   ) as unknown[];
   const context = pieces.map((piece): PromptPiece => {
-    if (typeof piece === "string") return { text: piece };
-    if (
-      piece &&
-      typeof piece === "object" &&
-      Object.keys(piece).length === 1 &&
-      typeof (piece as { prompt?: unknown }).prompt === "string"
-    )
-      return { prompt: (piece as { prompt: string }).prompt };
+    if (promptPiece(piece)) return pieceOf(piece);
     throw new Error("context");
   });
   return { prompts: result, context };
@@ -433,65 +429,80 @@ export function DefinitionsPrompts({
             )}
           </div>
         ) : (
-          <ReadOnlyContext.Provider value={!editable || saving}>
-            <PromptLibrary
-              label={text.prompts}
-              origin="project"
-              own={project.prompts}
-              available={project.prompts}
-              origins={Object.fromEntries(
-                Object.keys(project.prompts).map((name) => [
-                  name,
-                  "project" as const,
-                ]),
-              )}
-              directory="prompts/"
-              selected={selected}
-              select={setSelected}
-              context={{
-                title: text.context,
-                hint: text.contextHint,
-                pieces: project.context,
-                set: (context) => edit({ context }),
-                notes: <ContextExceptions workflows={definitions.workflows} />,
-              }}
-              uses={(name) =>
-                projectUses(definitions.workflows, project.context, name)
-              }
-              openUse={(use) =>
-                use.workflow === undefined
-                  ? setSelected(CONTEXT)
-                  : void navigate({
-                      to: "/workflows",
-                      search: {
-                        workflow: use.workflow,
-                        ...versionSearch(version),
-                      },
-                    })
-              }
-              change={(prompts) => edit({ prompts })}
-              nameProblem={(name, next) =>
-                name === undefined
-                  ? undefined
-                  : renameRefusal({
-                      ...project,
-                      renames: [...project.renames, [name, next]],
-                    })
-              }
-              rename={(name, next) =>
-                edit({
-                  prompts: Object.fromEntries(
-                    Object.entries(project.prompts).map(([key, body]) => [
-                      key === name ? next : key,
-                      body,
-                    ]),
+          <ProjectPromptsContext.Provider
+            value={{
+              prompts: project.prompts,
+              context: project.context,
+              variables: definitions.variables ?? {},
+            }}
+          >
+            <ReadOnlyContext.Provider value={!editable || saving}>
+              <PromptLibrary
+                label={text.prompts}
+                origin="project"
+                own={project.prompts}
+                available={project.prompts}
+                origins={Object.fromEntries(
+                  Object.keys(project.prompts).map((name) => [
+                    name,
+                    "project" as const,
+                  ]),
+                )}
+                directory="prompts/"
+                selected={selected}
+                select={setSelected}
+                context={{
+                  title: text.context,
+                  hint: text.contextHint,
+                  pieces: project.context,
+                  set: (context) => edit({ context }),
+                  notes: (
+                    <ContextExceptions workflows={definitions.workflows} />
                   ),
-                  context: renameContext(project.context, name, next),
-                  renames: [...project.renames, [name, next]],
-                })
-              }
-            />
-          </ReadOnlyContext.Provider>
+                }}
+                uses={(name) =>
+                  projectUses(
+                    definitions.workflows,
+                    project.context,
+                    name,
+                    definitions.variables,
+                  )
+                }
+                openUse={(use) =>
+                  use.workflow === undefined
+                    ? setSelected(CONTEXT)
+                    : void navigate({
+                        to: "/workflows",
+                        search: {
+                          workflow: use.workflow,
+                          ...versionSearch(version),
+                        },
+                      })
+                }
+                change={(prompts) => edit({ prompts })}
+                nameProblem={(name, next) =>
+                  name === undefined
+                    ? undefined
+                    : renameRefusal({
+                        ...project,
+                        renames: [...project.renames, [name, next]],
+                      })
+                }
+                rename={(name, next) =>
+                  edit({
+                    prompts: Object.fromEntries(
+                      Object.entries(project.prompts).map(([key, body]) => [
+                        key === name ? next : key,
+                        body,
+                      ]),
+                    ),
+                    context: renameContext(project.context, name, next),
+                    renames: [...project.renames, [name, next]],
+                  })
+                }
+              />
+            </ReadOnlyContext.Provider>
+          </ProjectPromptsContext.Provider>
         )}
       </section>
     </>

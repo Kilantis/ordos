@@ -475,7 +475,7 @@ test("descriptions and resource files survive the editor", () => {
   const files = (value: unknown) => () =>
     checkShape({ commands: [], files: { kit: value } }, "job");
   expect(files({ resource: 1 })).toThrow(
-    "job.files.kit must be text, {secret: name}, {variable: name}, {resource: path} or {prompt: name}.",
+    "job.files.kit must be text, {secret: name}, {variable: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.",
   );
   expect(files({ resource: "a", secret: "b" })).toThrow("job.files.kit");
   expect(() =>

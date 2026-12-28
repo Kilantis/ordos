@@ -271,6 +271,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	})
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
+	store.SetRunCapture(s.captureRunTx)
 	store.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
 		if err := s.checkRunReferencesTx(ctx, tx, runID); err != nil {
 			return err

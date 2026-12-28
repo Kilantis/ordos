@@ -3,6 +3,8 @@ package ordoscli
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -185,6 +187,9 @@ func writeRun(out io.Writer, run api.Run) error {
 			}
 			fields = append(fields, field{"inputs of", inputs})
 		}
+	}
+	for _, experiment := range slices.Sorted(maps.Keys(run.Arms)) {
+		fields = append(fields, field{"arm of " + experiment, run.Arms[experiment]})
 	}
 	for _, event := range run.Events {
 		fields = append(fields, field{"event", showEvent(event)})

@@ -76,14 +76,14 @@ func TestMergeDefinitions_ReportsStepsReorderedDifferently(t *testing.T) {
 }
 
 func TestMergeDefinitions_MergesVariablesByName(t *testing.T) {
-	with := func(variables map[string]string) api.Definitions {
-		definitions := definitionsWith(map[string]api.WorkflowSpec{})
-		definitions.Variables = variables
-		return definitions
+	with := func(variables map[string]definitions.Variable) api.Definitions {
+		defs := definitionsWith(map[string]api.WorkflowSpec{})
+		defs.Variables = variables
+		return defs
 	}
-	base := with(map[string]string{"channel": "#builds", "region": "eu", "old": "x"})
-	mine := with(map[string]string{"channel": "#mine", "region": "eu", "old": "x", "added": "1"})
-	theirs := with(map[string]string{"channel": "#theirs", "region": "us"})
+	base := with(map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "region": definitions.Plain("eu"), "old": definitions.Plain("x")})
+	mine := with(map[string]definitions.Variable{"channel": definitions.Plain("#mine"), "region": definitions.Plain("eu"), "old": definitions.Plain("x"), "added": definitions.Plain("1")})
+	theirs := with(map[string]definitions.Variable{"channel": definitions.Plain("#theirs"), "region": definitions.Plain("us")})
 	merged, conflicts, err := api.MergeDefinitions(base, mine, theirs)
 	if err != nil || len(conflicts) != 1 || api.PathKey(conflicts[0].Path) != `["variables","channel"]` {
 		t.Fatalf("conflicts = %+v, %v", conflicts, err)
@@ -93,12 +93,12 @@ func TestMergeDefinitions_MergesVariablesByName(t *testing.T) {
 		t.Fatalf("merged variables = %v, want %v", merged.Variables, want)
 	}
 	for name, value := range want {
-		if merged.Variables[name] != value {
+		if merged.Variables[name].Value != value {
 			t.Fatalf("merged variables = %v, want %v", merged.Variables, want)
 		}
 	}
 	taken, err := api.TakeTheirs(merged, theirs, conflicts[0])
-	if err != nil || taken.Variables["channel"] != "#theirs" {
+	if err != nil || taken.Variables["channel"].Value != "#theirs" {
 		t.Fatalf("taken = %v, %v", taken.Variables, err)
 	}
 }

@@ -26,6 +26,7 @@ import { Note } from "../parts/note";
 import { stateName } from "../parts/pill";
 import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
+import { inheritDefaults } from "../api/workflow-defaults";
 import { commandText } from "./job";
 import "./trial-dialog.css";
 
@@ -43,6 +44,16 @@ const partValue = (step?: string, job?: string) =>
 function readPart(value: string): { step?: string; job?: string } {
   const [step, job] = JSON.parse(value) as (string | null)[];
   return { ...(step ? { step } : {}), ...(job ? { job } : {}) };
+}
+
+// The names of the variables a part of a workflow reads.
+function readVariables(value: unknown, names: Set<string>): void {
+  if (Array.isArray(value)) for (const one of value) readVariables(one, names);
+  else if (value !== null && typeof value === "object")
+    for (const [key, one] of Object.entries(value)) {
+      if (key === "variable" && typeof one === "string") names.add(one);
+      else readVariables(one, names);
+    }
 }
 
 interface Mock {
@@ -87,6 +98,8 @@ export function TrialDialog({
   const [past, setPast] = useState("");
   const [visit, setVisit] = useState("");
   const [mocks, setMocks] = useState<Mock[]>([]);
+  // The arm chosen by experiment, empty for the element's.
+  const [arms, setArms] = useState<Record<string, string>>({});
   const [error, setError] = useState<ApiError>();
   const [sending, setSending] = useState(false);
   const canList = can("list-runs") === true;
@@ -130,6 +143,48 @@ export function TrialDialog({
       group: job,
     })),
   );
+  // Match the jobs left after selection, inheritance and command mocks.
+  const read = new Set<string>();
+  const defaults = inheritDefaults(
+    { context: draft.definitions.context },
+    spec ?? {},
+  );
+  for (const step of steps) {
+    if (alone.step && step.name !== alone.step) continue;
+    const layer = inheritDefaults(defaults, step);
+    for (const name of stepJobs(step)) {
+      const job = spec?.jobs?.[name];
+      if (!job || !jobs.has(name)) continue;
+      const effective = inheritDefaults(layer, job);
+      readVariables(Object.values(effective.env ?? {}), read);
+      readVariables(Object.values(effective.files ?? {}), read);
+      for (const variable of effective.access?.read?.variables ?? [])
+        read.add(variable);
+      job.commands?.forEach((command, index) => {
+        if (
+          command.agent === undefined ||
+          mocks.some((mock) => mock.at === commandAt(name, index + 1))
+        )
+          return;
+        readVariables([effective.context, command.prompt], read);
+      });
+    }
+  }
+  const experiments = [
+    ...new Set(
+      Object.entries(draft.definitions.variables ?? {}).flatMap(
+        ([name, variable]) =>
+          typeof variable === "object" && read.has(name)
+            ? [variable.experiment]
+            : [],
+      ),
+    ),
+  ].sort();
+  const chosenArms = Object.fromEntries(
+    experiments.flatMap((name) =>
+      Object.hasOwn(arms, name) && arms[name] ? [[name, arms[name]]] : [],
+    ),
+  );
   const replaceable = commands.filter(
     (command) => !mocks.some((mock) => mock.at === command.value),
   );
@@ -144,7 +199,10 @@ export function TrialDialog({
       .find((run) => run.id === past)
       ?.pipeline?.find((step) => step.name === alone.step)?.entries ?? [];
   const dirty =
-    element + name + content + past !== "" || copyContext || mocks.length > 0;
+    element + name + content + past !== "" ||
+    copyContext ||
+    mocks.length > 0 ||
+    Object.keys(chosenArms).length > 0;
   const complete =
     spec !== undefined &&
     (source === "run"
@@ -160,6 +218,7 @@ export function TrialDialog({
       ...alone,
       ...(element.trim() ? { element: parseElement(element.trim()) } : {}),
       ...(copyContext ? { copyContext } : {}),
+      ...(Object.keys(chosenArms).length > 0 ? { arms: chosenArms } : {}),
       ...(source === "run"
         ? {
             replay: {
@@ -352,6 +411,21 @@ export function TrialDialog({
             value={copyContext}
             set={setCopyContext}
           />
+          {experiments.map((name) => (
+            <Choice
+              key={name}
+              label={text.armOf(name)}
+              value={Object.hasOwn(arms, name) ? arms[name] : ""}
+              options={[
+                "",
+                ...Object.keys(
+                  draft.definitions.experiments?.[name] ?? {},
+                ).sort(),
+              ]}
+              optionLabel={(arm) => (arm === "" ? text.elementArm : arm)}
+              set={(arm) => setArms({ ...arms, [name]: arm })}
+            />
+          ))}
           <section className="trial-mocks" aria-label={text.mocks}>
             <h3>{text.mocks}</h3>
             <p>{text.mocksHint}</p>
@@ -504,6 +578,8 @@ const messages = defineMessages({
     copyContext: "Start with the element's memory and files",
     copyContextHint:
       "Copies them as they are now. Without it, the trial starts with an empty context.",
+    armOf: (experiment: string) => `Arm of ${experiment}`,
+    elementArm: "The element's, or a draw",
     mocks: "Replaced commands",
     mocksHint: "Run a script instead of a command, to avoid its effects.",
     addMock: "Replace a command",
@@ -549,6 +625,8 @@ const messages = defineMessages({
     copyContext: "Partir de la mémoire et des fichiers de l'élément",
     copyContextHint:
       "Les copie tels qu'ils sont maintenant. Sinon, l'essai part d'un contexte vide.",
+    armOf: (experiment) => `Bras de ${experiment}`,
+    elementArm: "Celui de l'élément, ou un tirage",
     mocks: "Commandes remplacées",
     mocksHint:
       "Exécuter un script à la place d'une commande, pour éviter ses effets.",

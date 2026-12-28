@@ -124,8 +124,13 @@ No version has been released yet.
   of a past run, and with some commands replaced. Their memory, files and entries
   stay apart. Use **Try** in the definitions, `ordos trial` or `/trials`, with the
   permissions `trials.*`.
+- Experiments give definitions variables one value per arm, spread over the
+  elements by weight. A variable can also choose a prompt, with
+  `{prompt: {variable: name}}`. Runs and elements show their arms, and
+  `groupBy=arm` with `experiment` compares them in the statistics.
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
-  variables, prompts or element declarations of a draft and leaves the others.
+  variables, experiments, prompts or element declarations of a draft and leaves
+  the others.
 
 ### Removed
 

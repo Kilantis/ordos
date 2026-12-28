@@ -56,6 +56,10 @@ func workflowSecretNames(spec workflow.Spec[definitions.Job]) map[string]bool {
 // Validate the inserted snapshot, not a definition read before the transaction:
 // publication and deletion may have completed since that earlier read.
 func (s *server) checkRunReferencesTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	// The draft of a trial is checked when the run captures it.
+	if _, onTrial := ctx.Value(trialLaunchKey{}).(trialLaunch); onTrial {
+		return nil
+	}
 	var data string
 	if err := tx.QueryRowContext(ctx, "SELECT workflow_spec FROM "+workflowTablePrefix+"workflow_runs WHERE id=?", runID).Scan(&data); err != nil {
 		return err
@@ -63,9 +67,6 @@ func (s *server) checkRunReferencesTx(ctx context.Context, tx *sql.Tx, runID str
 	var spec workflow.Spec[definitions.Job]
 	if err := json.Unmarshal([]byte(data), &spec); err != nil {
 		return err
-	}
-	if launch, ok := ctx.Value(trialLaunchKey{}).(trialLaunch); ok {
-		return s.checkTrialTx(ctx, tx, launch, spec)
 	}
 	for _, kind := range []struct {
 		field, want string

@@ -57,7 +57,7 @@ func (p *definitionsPort) ListDrafts(ctx context.Context) (api.DefinitionsDraftL
 			list.Items = append(list.Items, summary)
 			continue
 		}
-		changes := changedDefinitions(base.Workflows, shown.Workflows) + changedDefinitions(base.Triggers, shown.Triggers) + changedDefinitions(base.Variables, shown.Variables) + changedDefinitions(base.Prompts, shown.Prompts) + changedDefinitions(base.Elements, shown.Elements)
+		changes := changedDefinitions(base.Workflows, shown.Workflows) + changedDefinitions(base.Triggers, shown.Triggers) + changedDefinitions(base.Variables, shown.Variables) + changedDefinitions(base.Experiments, shown.Experiments) + changedDefinitions(base.Prompts, shown.Prompts) + changedDefinitions(base.Elements, shown.Elements)
 		before, _ := json.Marshal(base.Context)
 		after, _ := json.Marshal(shown.Context)
 		if string(before) != string(after) {
@@ -121,6 +121,9 @@ func draftDefinitions(ctx context.Context, defs api.Definitions) (definitions.De
 	}
 	if len(defs.Variables) > 0 {
 		converted.Variables = defs.Variables
+	}
+	if len(defs.Experiments) > 0 {
+		converted.Experiments = defs.Experiments
 	}
 	if len(defs.Prompts) > 0 {
 		converted.Prompts = defs.Prompts
@@ -346,10 +349,7 @@ func (p *definitionsPort) GetPublishedDefinitions(ctx context.Context) (api.Defi
 	if err != nil {
 		return api.Definitions{}, err
 	}
-	defs := definitions.Definitions{Workflows: snapshot.Workflows, Endpoints: make(map[string]definitions.EndpointDeclaration), Variables: snapshot.Variables, Prompts: snapshot.Prompts, Context: snapshot.Context, Elements: snapshot.Elements}
-	for _, endpoint := range snapshot.Endpoints {
-		defs.Endpoints[endpoint.ID] = endpoint.Definition
-	}
+	defs := snapshot.Definitions()
 	return definitionsRepresentation(defs)
 }
 
@@ -393,7 +393,7 @@ func draftSummary(draft definitions.Draft) api.DefinitionsDraftSummary {
 }
 
 func definitionsRepresentation(defs definitions.Definitions) (api.Definitions, error) {
-	result := api.Definitions{Workflows: make(map[string]api.WorkflowSpec), Triggers: defs.Endpoints, Variables: defs.Variables, Prompts: defs.Prompts, Context: defs.Context, Elements: defs.Elements}
+	result := api.Definitions{Workflows: make(map[string]api.WorkflowSpec), Triggers: defs.Endpoints, Variables: defs.Variables, Experiments: defs.Experiments, Prompts: defs.Prompts, Context: defs.Context, Elements: defs.Elements}
 	if result.Triggers == nil {
 		result.Triggers = make(map[string]definitions.EndpointDeclaration)
 	}
@@ -409,10 +409,7 @@ func definitionsRepresentation(defs definitions.Definitions) (api.Definitions, e
 }
 
 func (s *server) validateDefinitions(ctx context.Context, tx *sql.Tx, snapshot definitionsstore.Snapshot) error {
-	defs := definitions.Definitions{Workflows: snapshot.Workflows, Endpoints: make(map[string]definitions.EndpointDeclaration), Variables: snapshot.Variables, Prompts: snapshot.Prompts, Context: snapshot.Context, Elements: snapshot.Elements}
-	for _, endpoint := range snapshot.Endpoints {
-		defs.Endpoints[endpoint.ID] = endpoint.Definition
-	}
+	defs := snapshot.Definitions()
 	if err := checkDefinitionsSecretUse(ctx, defs); err != nil {
 		return err
 	}
@@ -429,11 +426,11 @@ func (s *server) validateDefinitions(ctx context.Context, tx *sql.Tx, snapshot d
 	}
 	var faults definitions.Refusal
 	var invalidVariables *definitions.Refusal
-	if errors.As(definitions.CheckVersionVariables(snapshot.Variables, configuredNames(variables)), &invalidVariables) {
+	if errors.As(definitions.CheckVersionVariables(defs, configuredNames(variables)), &invalidVariables) {
 		faults.Faults = append(faults.Faults, invalidVariables.Faults...)
 	}
 	var invalidPrompts *definitions.Refusal
-	if errors.As(definitions.CheckProjectPrompts(snapshot.Prompts, snapshot.Context), &invalidPrompts) {
+	if errors.As(definitions.CheckProjectPrompts(defs), &invalidPrompts) {
 		faults.Faults = append(faults.Faults, invalidPrompts.Faults...)
 	}
 	if err := workflow.CheckDefinitions(snapshot.Workflows, s.operational().Limits); err != nil {
@@ -539,19 +536,35 @@ func checkExpandedDefinitionsSize(defs api.Definitions) error {
 			return len(encoded) - 2 // Exclude the surrounding quotes.
 		}
 		promptSizes := make(map[string]int)
+		promptSize := func(name string) int {
+			length, known := promptSizes[name]
+			if !known {
+				length = encodedTextSize(prompts[name])
+				promptSizes[name] = length
+			}
+			return length
+		}
+		variableSizes := make(map[string]int)
 		size := func(prompt definitions.Prompt) int {
 			total := 0
 			for _, part := range prompt {
-				if part.Name == "" {
+				switch {
+				case part.Variable != "":
+					length, known := variableSizes[part.Variable]
+					if !known {
+						variable := defs.Variables[part.Variable]
+						length = promptSize(variable.Value)
+						for _, choice := range variable.Arms {
+							length = max(length, promptSize(choice))
+						}
+						variableSizes[part.Variable] = length
+					}
+					total += length
+				case part.Name != "":
+					total += promptSize(part.Name)
+				default:
 					total += encodedTextSize(part.Text)
-					continue
 				}
-				length, known := promptSizes[part.Name]
-				if !known {
-					length = encodedTextSize(prompts[part.Name])
-					promptSizes[part.Name] = length
-				}
-				total += length
 			}
 			// Resolved pieces are joined with two newlines. Count their JSON
 			// escapes as well as escaped text in the persisted declaration.

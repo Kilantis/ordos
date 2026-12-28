@@ -358,6 +358,7 @@ func apiConfig() huma.Config {
 	config := huma.DefaultConfig("ordos", Version)
 	config.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaName)
 	config.Components.Schemas.RegisterTypeAlias(reflect.TypeFor[definitions.Prompt](), reflect.TypeFor[Prompt]())
+	config.Components.Schemas.RegisterTypeAlias(reflect.TypeFor[definitions.Variable](), reflect.TypeFor[VersionVariable]())
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"operatorToken": {
 			Type: "http", Scheme: "bearer",

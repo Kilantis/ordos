@@ -52,7 +52,7 @@ func sharedDefinitions(t *testing.T) *server {
 		}
 	}
 	draft := createDraft(t, s)
-	draft.Definitions.Variables = map[string]string{"model": "large", "team-region": "eu", "privileged-region": "eu", "unused": "x"}
+	draft.Definitions.Variables = map[string]definitions.Variable{"model": definitions.Plain("large"), "team-region": definitions.Plain("eu"), "privileged-region": definitions.Plain("eu"), "unused": definitions.Plain("x")}
 	draft.Definitions.Workflows["team/build"] = using("team-region", "team/")
 	draft.Definitions.Workflows["privileged/dreaming"] = using("privileged-region", "privileged/")
 	draft = saveDraft(t, s, draft)
@@ -104,9 +104,9 @@ func TestDefinitionPaths_EditsStayInsideTheCondition(t *testing.T) {
 	if answer := save(http.StatusForbidden, rename("privileged/dreaming")); !strings.Contains(answer, "the change affects workflows/privileged/dreaming/: permission definitions.drafts.update is limited to prefix workflows/team/") {
 		t.Errorf("refusal = %s", answer)
 	}
-	save(http.StatusOK, func(d *api.Definitions) { d.Variables["team-region"] = "us" })
-	save(http.StatusForbidden, func(d *api.Definitions) { d.Variables["model"] = "small" })
-	if answer := save(http.StatusForbidden, func(d *api.Definitions) { d.Variables["unused"] = "y" }); !strings.Contains(answer, "variables/unused") {
+	save(http.StatusOK, func(d *api.Definitions) { d.Variables["team-region"] = definitions.Plain("us") })
+	save(http.StatusForbidden, func(d *api.Definitions) { d.Variables["model"] = definitions.Plain("small") })
+	if answer := save(http.StatusForbidden, func(d *api.Definitions) { d.Variables["unused"] = definitions.Plain("y") }); !strings.Contains(answer, "variables/unused") {
 		t.Errorf("refusal = %s", answer)
 	}
 	save(http.StatusForbidden, func(d *api.Definitions) {
@@ -156,7 +156,7 @@ func TestDefinitionPaths_PublicationComparesWithTheCurrentVersion(t *testing.T) 
 	mine, stale := teamDraft(t, s), teamDraft(t, s)
 
 	// Someone else also changed the draft.
-	mine.Definitions.Variables["privileged-region"] = "us"
+	mine.Definitions.Variables["privileged-region"] = definitions.Plain("us")
 	mine = saveDraft(t, s, mine)
 	putDraftAsset(t, s, mine, "unused.md", "changed")
 	check := decode[api.DraftCheck](t, team(t, s, http.MethodPost, "/"+mine.ID+":validate", nil, http.StatusOK))
@@ -171,7 +171,7 @@ func TestDefinitionPaths_PublicationComparesWithTheCurrentVersion(t *testing.T) 
 	// it is, and so is restoring what it replaced.
 	team(t, s, http.MethodPost, "/"+stale.ID+":publish?etag="+stale.ETag, api.DraftPublication{AsIs: true}, http.StatusForbidden)
 	rebased := decode[api.DefinitionsDraft](t, team(t, s, http.MethodPost, "/"+stale.ID+":rebase", map[string]any{"etag": stale.ETag}, http.StatusOK))
-	if rebased.Definitions.Variables["privileged-region"] != "us" {
+	if rebased.Definitions.Variables["privileged-region"].Value != "us" {
 		t.Errorf("variables after the rebase = %v", rebased.Definitions.Variables)
 	}
 	first := currentVersion(t, s) - 1
@@ -338,5 +338,20 @@ func TestDraftDescriptions_OnlyRequiredForCheckAndPublication(t *testing.T) {
 				t.Errorf("%s missing %s: %s", action, field, answer)
 			}
 		}
+	}
+}
+
+func TestDefinitionPaths_ExperimentWeightsRequireEveryAffectedWorkflow(t *testing.T) {
+	s := sharedDefinitions(t)
+	draft := createDraft(t, s)
+	draft.Definitions.Experiments = map[string]definitions.Experiment{"models": {"a": 1, "b": 0}}
+	draft.Definitions.Variables["model"] = definitions.Variable{Experiment: "models", Arms: map[string]string{"a": "large", "b": "small"}}
+	draft = saveDraft(t, s, draft)
+	draftAction(t, s, draft, "publish", http.StatusOK)
+	edited := teamDraft(t, s)
+	edited.Definitions.Experiments["models"]["b"] = 1
+	answer := team(t, s, http.MethodPut, "/"+edited.ID, api.DraftContents{Definitions: edited.Definitions, ETag: edited.ETag}, http.StatusForbidden)
+	if !strings.Contains(string(answer), "workflows/privileged/dreaming/") {
+		t.Fatalf("shared experiment: %s", answer)
 	}
 }
