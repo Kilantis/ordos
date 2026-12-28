@@ -182,8 +182,7 @@ func (s *Store) Delete(ctx context.Context, view View, key string, condition Con
 	return deleted, err
 }
 
-// SetExcluded takes an entry out of every search and every job's reach, or
-// puts it back.
+// SetExcluded takes an entry out of searches and job contexts, or puts it back.
 func (s *Store) SetExcluded(ctx context.Context, view View, key string, condition Condition, excluded bool) (corpus.Entry, error) {
 	var result corpus.Entry
 	if err := checkTarget(view, key); err != nil {

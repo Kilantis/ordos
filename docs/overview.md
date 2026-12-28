@@ -49,6 +49,7 @@ flowchart LR
   runtime --> job
   worker -- job API --> engine
   worker --> corpus
+  worker -- ordos with job roles --> api
   commands --> worker
   commands -- board API --> board
   engine --- db
@@ -57,12 +58,12 @@ flowchart LR
 
 | Component | Role |
 |---|---|
-| `ordosd` | The server. It serves the operator API, the interface and the hook endpoints, stores definitions and runs in SQLite, schedules jobs and starts their containers. |
-| `ordos` | The operator CLI. It manages definitions, assets, settings and credentials, and starts and inspects runs. |
+| `ordosd` | The server. It serves the operator API, the interface and the hook endpoints, stores definitions and runs in the database, schedules jobs and starts their containers. |
+| `ordos` | The operator CLI. It applies project folders, manages definitions, configuration and credentials, and starts and inspects runs. A job with roles uses it too. |
 | `ordosw` | The worker inside each job container. It runs the job's commands and gives them access to files, knowledge, memory, secrets, inputs and outputs. |
 | Runtime | Docker or Kubernetes. ordosd starts one container per job attempt and watches it. The container downloads `ordosw` from the server at startup. |
 | Hooks | Trigger definitions declare endpoints under `/api/v1/hooks/`. Each request is authenticated by its proof, then mapped to an element and the workflows that subscribe to it. |
-| Object store | Disk or S3 storage for files, the definitions' assets and archived logs. |
+| Object store | Disk or S3 storage for files, the definitions' assets, archived logs and archived conversations. |
 | Knowledge and memory | Searchable text resources. Knowledge holds copies of external material; memories are notes agents keep for later jobs. Both support text, vector and hybrid search. |
 | Interface | The operator web interface, built into ordosd and served beside the API. |
 | ordos-board | A separate tracker of intents and topics with process states. It sends webhooks to ordos hooks, and jobs report back through its API. See [Connecting ordos-board](ordos-board.md). |
@@ -83,6 +84,9 @@ flowchart LR
 | Experiment | Choices, called arms, spread over the elements to compare their results |
 | Step | A stage containing jobs and rules for the next stage |
 | Job | Commands executed in a container with scoped resource access |
+| Context | What a job sees and changes through its element: the global memory and files with the element's changes on top, knowledge, inputs, outputs and scratch files |
+| Role | A list of permissions given to people, service accounts or jobs, everywhere or under a condition |
+| Conversation | What an agent received, thought, did and answered, collected from a job or uploaded |
 | JobRun (attempt) | One execution of a job; each retry creates another JobRun |
 | Resource | A file published with the definitions that jobs can place with `files` or read on demand |
 

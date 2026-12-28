@@ -136,12 +136,12 @@ dependency is not wired in `Options`.
 | `POST /runs/{run}:resume` | Resume a paused run. | `runs.resume` |
 | `DELETE /runs/{run}/activity` | Forget the calls recorded for a run. Files, memory, knowledge and the run itself are untouched. | `runs.activity.delete` |
 | `POST /runs/{run}/steps/{step}:stop` | Stop a step's jobs and suppress retries. | `runs.stop` |
-| `GET /runs/{run}/activity` | List the calls the run's jobs made to files, memory and knowledge. See [Run activity](files.md#run-activity) for the filters. | `runs.activity.get` |
+| `GET /runs/{run}/activity` | List recorded context and standard API calls by the run's jobs. See [Run activity](files.md#run-activity) for the filters. | `runs.activity.get` |
 | `GET /runs/{run}/activity/entries/{id}/revisions/{revision}` | Read a memory or a knowledge entry at a revision the run recorded. | `runs.activity.get` |
 | `GET /runs/{run}/activity/files/{id}/revisions/{revision}` | Read a file at a revision the run recorded. Supports `offset`, `length` and `If-Match`. | `runs.activity.get` |
 | `GET /runs/{run}/activity/files/{id}/revisions/{revision}/labels` | Read the file's attributes and labels at that revision. | `runs.activity.get` |
 | `GET /runs/{run}/jobs` | Page every job execution of the run, flat, in true execution order: loops and re-entries repeat the same step and job name, and each entry carries its own execution ID, step entry, attempt number and usage summary. | `runs.get` |
-| `GET /runs/{run}/jobs/{job}` | Read one job execution's captured instructions and usage summary. Requires the optional Executions dependency. | `runs.get` |
+| `GET /runs/{run}/jobs/{job}` | Read one attempt's instructions, context access and usage summary. `access.read` includes the names available through injection or prompt selection. Requires the optional Executions dependency. | `runs.get` |
 | `GET /runs/{run}/jobs/{job}/logs` | Page job output by record offset. | `runs.jobs.logs.get` |
 | `GET /runs/{run}/jobs/{job}/usage` | Page the raw incremental usage reports in arrival order, which are not the summary embedded in the job execution. | `runs.get` |
 
@@ -539,7 +539,7 @@ have the same routes; read `{family}` as one of these paths:
 | `GET /{family}/{key}` | Read an entry with its text and its state in the search index. The `ETag` header names its version. | `.get` |
 | `PUT /{family}/{key}` | Create or replace an entry; see [Conditional writes](#memory-knowledge-and-files-conditional-writes). For an element, `base` names the global revision the entry now accounts for. | `.update` |
 | `DELETE /{family}/{key}` | Delete an entry. An element whose entry is deleted sees the global one again. | `.delete` |
-| `POST /{family}/{key}:exclude`, `:include` | Take an entry out of every search and every job's reach, or put it back. Rewriting an excluded entry does not include it. | `.update` |
+| `POST /{family}/{key}:exclude`, `:include` | Take an entry out of searches and job contexts, or put it back. Rewriting an excluded entry does not include it. | `.update` |
 | `GET /{family}/{key}/revisions` | List an entry's changes, latest first. | `.get` |
 | `GET /{family}/{key}/revisions/{revision}` | Read an entry as one change left it. A replaced text stays readable while a run's activity cites it. | `.get` |
 | `POST /{family}/{key}:reindex` | Compute an entry's embeddings again. | `index.rebuild` |
@@ -550,8 +550,8 @@ such as `contexts.update`.
 | Route | Purpose | Permission |
 |---|---|---|
 | `POST /memories:search`, `POST /knowledge:search` | Search active entries with `query`, `mode`, `limit` (1–50, default 10) and optional `prefix`, `updatedAfter`, `updatedBefore`, `languages` and `sources`. The result gives the `mode` used and, in `indexingPending`, the count of selected active entries awaiting embeddings. | `memories.get`, `knowledge.get` |
-| `GET /contexts` | List the elements that changed memory or files, with counts of what each one wrote, deleted, and is behind on. Filters: `elementType`, `elementState`, `updatedAfter`, `updatedBefore`. | `contexts.list` |
-| `POST /contexts:search` | Search what every element changed; also filters by `elementType` and `elementState`. | `contexts.get` |
+| `GET /contexts` | List the elements that changed memory or files, with counts of what each one wrote, deleted, and is behind on. Filters: `prefix`, `elementType`, `elementState`, `updatedAfter`, `updatedBefore`. | `contexts.list` |
+| `POST /contexts:search` | Search the memories that elements changed. Also filters by `elementType` and `elementState`. | `contexts.get` |
 | `GET /searchIndex` | Read the state of the index of memory and knowledge. `request` follows one reindex request. | `index.get` |
 | `POST /searchIndex:rebuild` | Compute every embedding again. | `index.rebuild` |
 

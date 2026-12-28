@@ -329,7 +329,8 @@ and these container variables when present:
 - `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_ALL`,
   `LC_CTYPE`, `TZ`, `TERM`.
 - `ORDOS_SERVER`, `ORDOS_EXECUTION`, `ORDOS_TOKEN`, `ORDOS_REFRESH_TOKEN`,
-  `ORDOS_CA_FILE`, `ORDOS_CA_PEM`, `ORDOS_INSECURE`, so commands can invoke `ordosw`.
+  `ORDOS_CA_FILE`, `ORDOS_CA_PEM`, `ORDOS_INSECURE`, so commands can invoke
+  `ordosw` and `ordos`.
 
 Other container variables are excluded. `ORDOS_PROMPT` is supplied only to
 the command that declares an environment prompt. Variables assigned without
@@ -393,20 +394,21 @@ access:
 | `secrets`, `variables`, `parameters` | Names | None | Not writable |
 | `cache` | `true` or `false` | None | None |
 
-An explicit value replaces the default; `false` or `[]` denies all. Writing does
-not imply reading. `read.secrets` lists the secrets available on demand; an
-injection declaration grants its named secret.
+`false` or `[]` denies a read allowed by default. A write allowed in the shared
+settings stays allowed in the job; see [Shared settings](#shared-settings).
+Writing these resources does not imply reading them. `read.secrets` lists the
+secrets available on demand; an injection declaration grants its named secret.
 
 `write.output` lets any job add [outputs](files.md#outputs). Only the step's
 output producer also sets the action with it. The files published with the
 definitions need no grant.
 
-A job that writes files or memory changes them for its element only, and a write
-without the grant is recorded without changing anything. See
+When a job writes files or memory with `ordosw`, only its element sees the
+change. A write without the grant is recorded without changing anything. See
 [Files, inputs and outputs](files.md) and
 [Knowledge and memory](knowledge-and-memory.md#access).
 
-`access.read.cache`/`access.write.cache` grant the job-scoped
+`access.read.cache`/`access.write.cache` grant access to the project's
 [build/tool cache](files.md#build-and-tool-cache).
 
 Three booleans grant access to the run's own element, and default to denied:
@@ -425,10 +427,13 @@ access:
     element: true
 ```
 
-`ordosw context` prints server-captured identity, languages and access declarations.
-Languages are fixed at run creation. Neither editing local context nor listing
-elements grants access to another element or run. Read [files, inputs and outputs](files.md) for
-file commands and [knowledge and memory](operations.md#knowledge-and-memory) for search.
+`ordosw context` prints the identity, languages and context grants of the
+attempt. The names it can read include injected secrets, parameters and
+variables and the variables that select prompts. Values stay out of this
+response. Languages are fixed at run creation. Neither editing local context nor
+listing elements grants access to another element or run. Read
+[files, inputs and outputs](files.md) for file commands and
+[knowledge and memory](operations.md#knowledge-and-memory) for search.
 
 ### Roles of a job
 
@@ -442,6 +447,7 @@ workflow:
     - role: viewer
 jobs:
   consolidate:
+    description: Lists global billing notes.
     image: my-agent-image
     roles:
       - role: user
@@ -982,9 +988,9 @@ alongside used jobs. Incomplete references can be saved in a draft, but must be
 resolved before publication. A run captures the complete workflow revision, so
 later edits cannot change its jobs.
 
-Output authority is determined at each use: after, otherwise the sole ordinary
-job. Reusing a declaration never grants output rights to a before or parallel
-job. Permissions must be valid at every use.
+Any job with `access.write.output` can add items with `ordosw output add`.
+Whether it may also set the action depends on its place in each step. Only
+`after`, or the sole ordinary job when there is no `after`, may set it.
 
 In the form editor and step YAML, removing a job's last reference also
 removes that job declaration. Declarations already unused before the edit are

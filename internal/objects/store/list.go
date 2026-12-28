@@ -224,6 +224,6 @@ func prefixEnd(prefix string) string {
 }
 
 // LayerRows selects one row per file the elements changed, for a summary of
-// their layers: element, memories, files, hidden, stale and updated_at.
-const LayerRows = "SELECT substr(o.namespace,length('element/')+1) AS element,0 AS memories,o.kind<>'hidden' AS files,o.kind='hidden' AS hidden," + stale + " AS stale,o.updated_at AS updated_at" +
+// their layers: element, key, memories, files, hidden, stale and updated_at.
+const LayerRows = "SELECT substr(o.namespace,length('element/')+1) AS element,o.key AS key,0 AS memories,o.kind<>'hidden' AS files,o.kind='hidden' AS hidden," + stale + " AS stale,o.updated_at AS updated_at" +
 	" FROM " + table + " o WHERE o.namespace>='element/' AND o.namespace<'element0'"

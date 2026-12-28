@@ -80,6 +80,17 @@ type ParameterFile struct {
 	Path      string `json:"path" minLength:"1"`
 }
 
+// ContextAccess includes implicit reads from injections, prompt selection
+// and permission to edit the element's entries.
+func (j Job) ContextAccess() objects.Access {
+	granted := j.Access
+	granted.Read.Secrets = j.SecretNames()
+	granted.Read.Parameters = j.ParameterNames()
+	granted.Read.Variables = j.VariableNames()
+	granted.Read.Entries = granted.ReadsEntries()
+	return granted
+}
+
 // SecretNames includes injected secrets and secrets readable on demand.
 func (j Job) SecretNames() []string {
 	names := make([]string, 0, len(j.Secrets)+len(j.SecretFiles))

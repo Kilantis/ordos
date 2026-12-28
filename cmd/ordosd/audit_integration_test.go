@@ -9,7 +9,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/definitions"
@@ -111,6 +114,52 @@ func TestLogs_WrittenToTheStandardOutput(t *testing.T) {
 		}
 		if read.ReceivedAt.IsZero() || read.RunID != run.ID || read.Job != "import" || read.Step != "work" || read.JobRunID != job.attempt.ID || read.Element != run.Spec.Element.String() || !reflect.DeepEqual(read.Record, said[at]) {
 			t.Errorf("line = %+v, want %+v", read, said[at])
+		}
+	}
+}
+
+func TestAudit_TrialContextUsesTemporaryPrincipal(t *testing.T) {
+	s, _ := trialServer(t)
+	draft := editTrialDraft(t, s, func(d *api.Definitions) {
+		spec := d.Workflows["team/build"]
+		spec.Roles = viewers
+		d.Workflows["team/build"] = spec
+	})
+	trial := try(t, s, draft, nil)
+	attachExecutions(t, s, trial.ID)
+	job := trialJob(t, s, trial, "plan", 1, "setup")
+	setSettings(s, func(settings *configuration.Settings) { settings.Audit.Classes = audit.Classes() })
+	signer, err := access.NewSigner(access.HS256, []byte("test-signing-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.launcher.signer, s.launcher.engine = signer, s.engine
+	launch, token, err := s.launcher.compose(t.Context(), job.attempt.ID, job.attempt.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launch.Environment[protocol.ElementTypeVariable] != "ticket" || launch.Environment[protocol.ElementIDVariable] != "one" {
+		t.Fatal("the worker did not receive the trial's subject")
+	}
+	job.token = token
+	job.want(http.StatusOK, "GET", "/memory", "")
+	refresh, err := s.executions.IssueRefresh(t.Context(), job.attempt.ID, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := (&jobsPort{server: s}).RenewToken(t.Context(), job.attempt.ID, refresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.token = renewed.Token
+	job.want(http.StatusOK, "GET", "/memory", "")
+	page := decode[auditPage](t, call(t, s, "operator", "GET", "/api/v1/audit?run="+trial.ID, nil, http.StatusOK))
+	if len(page.Items) != 2 {
+		t.Fatalf("trial context audit: %+v", page.Items)
+	}
+	for _, record := range page.Items {
+		if record.Principal != access.TrialPrincipal(trial.ID, "setup") || record.JobRunID != job.attempt.ID {
+			t.Errorf("trial context audit: %+v", record)
 		}
 	}
 }

@@ -756,7 +756,7 @@ const messages = defineMessages({
       "This federation maps no attribute yet: only its identity can be required. Add attributes on the federations page.",
     userId: "User identifier",
     serviceId: "Service account identifier",
-    mustExist: "Enter an existing account ID without a sa:, fed: or wf: prefix.",
+    mustExist: "Enter an existing account ID without a sa:, fed:, wf: or trial: prefix.",
     thisAssignment: "this role assignment",
     adding: "Adding…",
     cancel: "Cancel",
@@ -814,7 +814,7 @@ const messages = defineMessages({
     userId: "Identifiant de l'utilisateur",
     serviceId: "Identifiant du compte de service",
     mustExist:
-      "Saisissez l'identifiant d'un compte existant, sans préfixe sa:, fed: ou wf:.",
+      "Saisissez l'identifiant d'un compte existant, sans préfixe sa:, fed:, wf: ou trial:.",
     thisAssignment: "cette attribution de rôle",
     adding: "Ajout…",
     cancel: "Annuler",

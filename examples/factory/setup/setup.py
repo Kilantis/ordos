@@ -282,6 +282,8 @@ def bind(client, principal, roles):
 
 def setup_ordos(ordos, board_ca):
     role(ordos, "board-hook", [])
+    # Dreaming updates the memory every intent shares.
+    role(ordos, "memory-keeper", ["memories.list", "memories.get", "memories.update", "memories.delete"])
     federation(ordos, {
         "id": "board", "name": "ordos-board", "issuer": BOARD, "audiences": [ORDOS],
         **({"caBundle": board_ca} if board_ca else {}), "attributes": [{"name": "issuer", "value": "{{iss}}"}],

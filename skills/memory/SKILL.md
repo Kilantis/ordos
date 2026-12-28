@@ -11,10 +11,11 @@ correct or exclude them.
 
 ## What you see and what you change
 
-You see one memory: the global entries, which every element shares, with the
+With `ordosw` you see the global entries, which every element shares, with the
 changes made for your element (intent, topic…) on top. What you write or delete
 belongs to your element. Its later runs see it, whatever their workflow; other
-elements do not. People choose what becomes global.
+elements do not. People or a consolidation job with the appropriate roles
+choose what becomes global.
 
 `ordosw brief` shows whether this job may read and write memory. A write that
 prints `"outcome": "unretained"` appears only in run activity. The job lacks

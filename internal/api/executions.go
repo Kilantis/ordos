@@ -6,6 +6,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/objects"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -16,6 +17,7 @@ type Execution struct {
 	Workflow string                `json:"workflow"`
 	Element  Element               `json:"element"`
 	Image    string                `json:"image"`
+	Access   objects.Access        `json:"access" doc:"Context grants for this attempt, including the names it can read through injection or prompt selection."`
 	Commands []definitions.Command `json:"commands,omitempty"`
 }
 type Executions interface {

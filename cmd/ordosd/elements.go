@@ -275,7 +275,7 @@ func (p *elementsPort) JobElement(ctx context.Context, executionID string) (api.
 	return api.JobElement{
 		Type: attempt.Spec.Element.Type, ID: attempt.Spec.Element.ID,
 		Author:       elements.RunAuthor(attempt.Spec.RunID, attempt.Spec.WorkflowID, attempt.Spec.JobName),
-		ReadEntries:  grants.Read.Entries || grants.Write.Entries,
+		ReadEntries:  grants.ReadsEntries(),
 		WriteEntries: grants.Write.Entries,
 		WriteElement: grants.Write.Element,
 	}, nil

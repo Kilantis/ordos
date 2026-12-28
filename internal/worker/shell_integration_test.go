@@ -5,7 +5,6 @@ package worker
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,23 +116,5 @@ func TestRun_ExitTrapOutputBelongsToLastCommand(t *testing.T) {
 		if record.Type == protocol.OutputRecord && strings.Contains(record.Text, "cleanup") && record.Command != 1 {
 			t.Fatal("exit trap output assigned to the wrong command")
 		}
-	}
-}
-
-func TestRun_ObjectStateSurvivesDirectoryChanges(t *testing.T) {
-	workdir := t.TempDir()
-	t.Chdir(workdir)
-	t.Setenv("ORDOS_OBJECTS_STATE", "/host/untrusted")
-	host := &testHost{}
-	job := testJob(`printf '%s\n' "$ORDOS_OBJECTS_STATE"`, `mkdir child; cd child; printf '%s\n' "$ORDOS_OBJECTS_STATE"`)
-	job.Environment = []string{"ORDOS_OBJECTS_STATE"}
-	var out bytes.Buffer
-	job.Out = &out
-	if err := runFixture(t.Context(), job, host); err != nil {
-		t.Fatal(err)
-	}
-	expected := filepath.Join(workdir, ".ordos", "objects") + "\n"
-	if out.String() != expected+expected {
-		t.Fatalf("object state path changed or inherited host value: %q", out.String())
 	}
 }

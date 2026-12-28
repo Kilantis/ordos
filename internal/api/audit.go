@@ -59,7 +59,11 @@ func callerRecord(caller access.Caller) audit.Record {
 
 // jobRecord starts the record of a job that uses its context.
 func jobRecord(job access.Job) audit.Record {
-	return audit.Record{Principal: access.WorkflowPrincipal(job.Workflow, job.Name), Proof: string(access.ByJobToken), RunID: job.Run, JobRunID: job.Execution}
+	principal := access.WorkflowPrincipal(job.Workflow, job.Name)
+	if job.TrialRoles {
+		principal = access.TrialPrincipal(job.Run, job.Name)
+	}
+	return audit.Record{Principal: principal, Proof: string(access.ByJobToken), RunID: job.Run, JobRunID: job.Execution}
 }
 
 // auditRequest completes the record of an answered request and keeps it.

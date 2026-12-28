@@ -6,9 +6,9 @@ uses their results to choose what happens next. Requests come from the CLI or
 a webhook.
 
 The Go engine handles scheduling and execution. Project declarations supply
-images, commands, resource permissions, secrets, and transitions. Docker and Kubernetes
-are supported runtimes; SQLite stores state, and disk or S3 stores resource contents
-and archived logs.
+images, commands, resource permissions, secrets, and transitions. Docker and
+Kubernetes are supported runtimes. SQLite stores state by default. Disk or S3
+holds files, archived logs and archived conversations.
 
 ## Start here
 

@@ -75,7 +75,7 @@ jobs of the workflow.
 - Parameters, with ~ordosw parameter~: ~board-url~
 - Role ~editor~ under prefix ~docs/billing/~, with ~ordos~: ~knowledge.update~
 
-What you write to memory and files belongs to the element.
+What you write to memory and files through ~ordosw~ belongs to the element.
 If a write returns ~unretained~, the change was not saved.
 `
 	want = strings.ReplaceAll(want, "~", "`")
@@ -138,5 +138,18 @@ func TestBriefKeepsLatestOccurrence(t *testing.T) {
 	got := job.Text()
 	if !strings.Contains(got, "`comment`, an event, 3 times") || strings.Contains(got, "`event-5`") || !strings.Contains(got, "`ordosw output action`") {
 		t.Error(got)
+	}
+}
+
+func TestBriefDescribesEntryAccessAndPrivilegedWrites(t *testing.T) {
+	job := review()
+	job.Spec.Access.Read.Entries = false
+	job.Spec.Access.Write.Entries = true
+	job.Grants = []access.Grant{{Assignment: access.Assignment{Role: "memory-keeper"}, Permissions: []access.Permission{access.MemoriesUpdate}}}
+	text := job.Text()
+	for _, want := range []string{"`ordosw entries`: read, write", "`ordos`: `memories.update`", "through `ordosw` belongs to the element"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("brief lacks %q:\n%s", want, text)
+		}
 	}
 }

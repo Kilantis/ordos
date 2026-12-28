@@ -120,7 +120,7 @@ starts the matching workflow.
 | Develop | `develop` | **develop** codes the intent with Claude Code, writes proof scenarios, runs the tests and the proof (one fix round), pushes `intent/rooms-n`, opens the pull request and files the proof. | ordos, to Review |
 | Review | `review` | A person reads the pull request and the proof. A comment on the intent goes to **intent-comments**, which may change the code; a comment on the pull request goes to **review-comments**. | A person, to Deliver |
 | Deliver | `deliver` | **deliver** merges the pull request (updating it with main first), waits until Rooms runs the merged commit, then publishes the repository guide and the intent to the knowledge. | ordos, to Done |
-| Done | `done` | **dreaming** rereads the intent, its conversation and the pull request review, and consolidates the notes written for it. You choose which ones every intent should know. | — |
+| Done | `done` | **dreaming** rereads the intent, its conversation and the pull request review, and moves what holds beyond it to the memory every intent shares. | — |
 
 A comment can ask ordos to move an intent back: from Intent review to Draft or
 Refinement, and from Review to Draft, Refinement, Intent review or Develop.
@@ -152,9 +152,13 @@ Try it:
    <http://rooms.localhost:8080/api/health> reports the merged commit, the
    intent moves to Done. Dreaming then comments what the factory keeps from
    this intent.
-7. **Share.** In ordos, open **Memories**, then **By element** and the intent.
-   Copy what holds for every intent into a global memory: the agents of the
-   next intents read it.
+7. **Remember.** In ordos, open **Memories**: the global ones hold what
+   Dreaming kept for the next intents, and **By element** shows what each intent
+   noted for itself. Correct, exclude or delete what you disagree with.
+
+Dreaming changes the memory of every intent after reading comments and review
+notes that others wrote. Use this example with trusted contributors, and review
+what a dream changed in its run's **Resources** tab.
 
 ## Where to look
 
@@ -330,3 +334,4 @@ The images stay; `docker compose down -v --rmi all` removes them too.
 | `memory.sh`: knowledge and memory | [Knowledge and memory](../../docs/operations.md#knowledge-and-memory) |
 | Element pages: entries and counters | [Element declarations](../../docs/formats.md#element-declarations) |
 | `deliver` → `dreaming` | [Transitions and loops](../../docs/workflows.md#transitions-and-loops) |
+| `dreaming` writes the shared memory with the role `memory-keeper` | [Consolidating memory](../../docs/knowledge-and-memory.md#consolidating-memory), [Roles of a job](../../docs/formats.md#roles-of-a-job) |

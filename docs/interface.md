@@ -494,11 +494,12 @@ the scratch files of the run while the lifecycle keeps them.
 ## What a job may access
 
 A job's **Resource access** has a line per resource: files, memory, knowledge,
-temporary files (scratch), inputs, outputs, secrets, parameters and variables. Each one is
-inherited, allowed or denied. Knowledge is granted by key prefixes, with `*` for
-every entry. To read a parameter or a variable on demand,
-a job needs its name in the read list or a reference in its environment or files.
-The same access appears on a job execution's page.
+temporary files (scratch), inputs, outputs, secrets, parameters and variables.
+Each one is inherited, allowed or denied. Knowledge is granted by key prefixes,
+with `*` for every entry. To read a parameter or a variable on demand, a job
+needs its name in the read list or a reference in its environment or files. A
+variable that selects a prompt also counts. The attempt's **Context access**
+shows the grants it received, including the cache, element and entry grants.
 
 A job's **Roles** let it use the `ordos` command on the rest of the project. The
 workflow's **Roles of the jobs** apply to all of them. See
@@ -535,12 +536,12 @@ asks for confirmation.
 
 Markdown is rendered without active HTML or automatic image loads.
 
-The **Resources** tab of a run shows the workflow diagram above the calls its jobs
-made to memory, knowledge and files, latest first. Select the run, a visit to a
-step or a job to narrow the list. Its field finds text in keys and searches, and
-filters select a resource, reads or writes, and an outcome. A command that
-transferred several files has one line, which opens to its calls. Calls that were
-refused, and writes that were not retained, say so.
+The **Resources** tab of a run shows the workflow diagram above the calls its
+jobs made to their context and the standard API, latest first. Select the run, a
+visit to a step or a job to narrow the list. Its field finds text in keys and
+searches, and filters select a resource, reads or writes, and an outcome. A
+command that transferred several files has one line, which opens to its calls.
+Calls that were refused, and writes that were not retained, say so.
 
 Open a call to see the content it read or wrote, and compare a change with what
 it replaced. **Version history in this run** lists the versions the run's jobs

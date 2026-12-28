@@ -281,7 +281,7 @@ test("memories can be edited, searched and excluded in the native interface", as
   await page.getByRole("menuitem", { name: "Exclude", exact: true }).click();
   await page
     .getByRole("status")
-    .filter({ hasText: `${key} is excluded` })
+    .filter({ hasText: `${key} is hidden from job contexts` })
     .waitFor();
   await page
     .getByRole("button", { name: "Entry actions", exact: true })

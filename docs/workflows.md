@@ -309,22 +309,22 @@ this happens after all jobs and its `after` job have succeeded. `end: true` cann
 be combined with a destination (`step` or `workflow`), `continue: true`, `emits`,
 or a nonzero `loopLimit`. `end: false` does not supply a destination.
 
-A local transition enters another step without changing the run's inputs.
-Ordinary progression also keeps them unchanged. A transition to another workflow
-creates a successor whose input contains the source result. By default, the
-source ends successfully without running its remaining steps. With
-`continue: true`, the source instead continues at its next declared step, without
-waiting for the successor. Repeating creation after a crash does not duplicate
-the successor. Capacity and concurrency groups still govern when it can start.
+After a local transition or ordinary progression, the next step sees the same
+events and what the finished steps produced. A transition to another workflow
+creates a successor run. By default, the source ends successfully without
+running its remaining steps. With `continue: true`, the source instead continues
+at its next declared step, without waiting for the successor. Repeating creation
+after a crash does not duplicate the successor. Capacity and concurrency groups
+still govern when it can start.
 
 The successor uses the current destination definition, its own priority and
 clock, and the element type or ID selected by the output action when supplied;
-`ordosw output action` refuses a resulting element that is not a slug. Otherwise it
-keeps the source element. It receives one event carrying source provenance and output
-content. `emits` names this event; omission uses the matched action.
-Local transitions do not accept `emits`.
-Other run-scoped files are not inherited; element and project resources can be shared
-across the chain.
+`ordosw output action` refuses a resulting element that is not a slug. Otherwise
+it keeps the source element. It receives one event carrying source provenance
+and output content. `emits` names this event; omission uses the matched action.
+Local transitions do not accept `emits`. The source step's output items and
+their files follow the event in the [inputs](files.md#inputs). Scratch files
+stay with the source run. Runs on the same element share its memory and files.
 
 `loopLimit` counts repetitions after the first traversal. Zero allows one
 traversal, with no repetition. A self-transition at zero therefore enters its

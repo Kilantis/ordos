@@ -457,7 +457,7 @@ const messages = defineMessages({
     actions: "Entry actions",
     hidden:
       "The element's runs deleted this memory for themselves. The global memory is unchanged.",
-    excluded: "Excluded: jobs and searches do not see this entry.",
+    excluded: "This entry is hidden from job contexts and searches.",
     stale:
       "Global memory has changed since the element's runs wrote this version.",
     compareGlobal: "Compare with global memory",
@@ -495,7 +495,7 @@ const messages = defineMessages({
     actions: "Actions de l'entrée",
     hidden:
       "Les runs de l'élément ont supprimé cette mémoire pour eux-mêmes. La mémoire globale est inchangée.",
-    excluded: "Exclue : les jobs et les recherches ne voient pas cette entrée.",
+    excluded: "Cette entrée est masquée dans le contexte des jobs et dans les recherches.",
     stale:
       "La mémoire globale a changé depuis que les runs de l'élément ont écrit cette version.",
     compareGlobal: "Comparer avec la mémoire globale",

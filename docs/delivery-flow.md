@@ -26,7 +26,7 @@ The factory example uses these states:
 | intent-review | The `refine` workflow | `intent-comments`, on each comment in any state | Answers, updates to the intent, or a move back when a comment asks for it |
 | develop | A person, once the intent is right | `develop` | Code on a branch, tests and proof scenarios run, a pull request, the proof filed on the intent. The workflow moves it to review when verification passes. |
 | review | The `develop` workflow | `review-comments`, on each pull request comment | Answers, and code and proof changes when asked |
-| deliver | A person, once the change is accepted | `deliver` | The pull request merged and the deployed version checked; a successor run of `dreaming` consolidates memory |
+| deliver | A person, once the change is accepted | `deliver` | The pull request merged and the deployed version checked; a successor run of `dreaming` moves what the intent taught to global memory |
 | done | The `deliver` workflow | Nothing | Delivered |
 
 People make the decisions that change the outcome: starting refinement,
@@ -47,7 +47,9 @@ those decisions and report in the intent's comments and on the element page.
 | Wait for a person | The run ends. The person's next action, a state change, a comment or an approval, starts a new run. No container waits. |
 | Ask for an approval inside ordos | An element entry with `who: person`. A person approves or refuses it, and an [entries trigger](workflows.md#entries-triggers) starts the workflow that continues. |
 | Show progress | Element counters, sections and entries declared per element type. See [Element declarations](formats.md#element-declarations). |
-| Keep learning | Memory written by jobs, shared by people, and knowledge published from the repository. See [Knowledge and memory](knowledge-and-memory.md). |
+| Keep learning | Memory written by jobs for their element, moved to global memory by people or a consolidation job, and knowledge published from the repository. See [Knowledge and memory](knowledge-and-memory.md). |
+| Try a change before it is live | A trial can replay past inputs. Supply replacements for commands that would affect external systems or use the standard API to make real changes. See [Trials](workflows.md#trials). |
+| Compare prompts or models | An experiment gives each element one of several values, and the statistics compare them. See [Experiments](formats.md#experiments). |
 
 A run that ends waiting for a person keeps nothing in progress. Write what
 the next run needs to the element: files, entries, memories, or the tracker
@@ -62,12 +64,12 @@ workflows and into the tracker and forge configuration. The table says which.
 |---|---|---|
 | People decide | Workflows start only from the states and events you wire. The decisive moves, such as entering develop or deliver, are made by people in the tracker. Merge rights belong to whoever the forge allows. | Your process and tool configuration. Entry approvals are an engine feature. |
 | Act on explicit requests | Trigger `when` expressions filter events, for example on the comment author or a mention. | Expressions are an engine feature; the rule is workflow logic. |
-| Least access | Each job declares its access to files, inputs, outputs, memory and knowledge, element grants, secrets, parameters and variables. Its token is bound to one attempt and expires after 15 minutes unless renewed. A refinement job can read the tracker while only a later job holds the write credential. | Engine. See [Job tokens](security.md#job-tokens). |
+| Least access | Each job declares its access to files, inputs, outputs, memory and knowledge, element grants, secrets, parameters and variables. Roles grant access to the standard API. Changing role assignments at publication requires IAM permission. Its token is bound to one attempt and expires after 15 minutes unless renewed. A refinement job can read the tracker while only a later job holds the write credential. | Engine. See [Job tokens](security.md#job-tokens). |
 | Bounded loops | `loopLimit` caps repetitions of a transition; another return fails the run. What happens next, such as a comment asking a person to take over, is up to the workflow. | Engine, with workflow logic. |
 | One item, one queue | Concurrency group and element exclusion serialize runs on the same item. | Engine. |
 | Checked results | `ordosw validate` checks a job's result against a JSON Schema. Asking the agent to correct an invalid result and validating again is a loop the job writes. Definitions are validated before publication. | Engine command; the retry is workflow logic. See [Validate a job result](formats.md#validate-a-job-result). |
 | Protected secrets | Secrets are encrypted in the database, injected only into jobs that declare them and masked in ordos's logs. Keeping sensitive files out of knowledge is the publishing job's responsibility. | Engine, with workflow logic. See [Named secrets](security.md#named-secrets). |
-| Traceable runs | A run keeps the definitions version that started it, its inputs, step results, logs and usage reports. | Engine. See [Usage and statistics](reporting.md). |
+| Traceable runs | A run keeps the definitions version that started it, its inputs, step results, logs, usage reports and the activity of its jobs. The [conversations](conversations.md) of its agents are kept too when they use the Agent Client Protocol. | Engine. See [Run activity](files.md#run-activity) and [Usage and statistics](reporting.md). |
 
 A job that loses its container can be retried under the configured retry
 policy. A retry starts a new attempt and restarts its commands from the

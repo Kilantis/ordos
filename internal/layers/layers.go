@@ -31,6 +31,8 @@ type Layer struct {
 }
 
 type Query struct {
+	// Prefix sums up only the memories and files whose key starts with it.
+	Prefix string
 	// ElementType keeps the elements of one type. Empty keeps every type but
 	// the one of trials.
 	ElementType   string
@@ -76,6 +78,9 @@ func (s *Store) List(ctx context.Context, query Query) (corpus.Page[Layer], erro
 		}
 		// '0' follows '/', which ends the type.
 		where, args = append(where, "element>=? AND element<?"), append(args, query.ElementType+"/", query.ElementType+"0")
+	}
+	if query.Prefix != "" {
+		where, args = append(where, "substr(key,1,length(?))=?"), append(args, query.Prefix, query.Prefix)
 	}
 	if query.ElementState != "" {
 		where, args = append(where, s.elementState("layer.element")), append(args, query.ElementState)

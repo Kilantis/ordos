@@ -211,8 +211,7 @@ func (c *checker) startRun(ctx context.Context, report *selftest.Report) error {
 	}
 	run, err := c.server.engine.CreateRun(ctx, workflow.RunRequest{
 		WorkflowID: selftest.WorkflowID,
-		// Each check has its own element, so two checks never serialize on
-		// one concurrency key and no check shares element-scoped objects.
+		// A separate element keeps checks from sharing a concurrency key or file changes.
 		Element: workflow.Element{Type: selftest.ElementType, ID: report.ID},
 	})
 	if err != nil {

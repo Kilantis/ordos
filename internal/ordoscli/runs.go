@@ -199,7 +199,7 @@ func resumeRun(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	return writeLine(out, "run "+named[0]+" resumed")
 }
 
-// forgetRunHistory deletes a run's object, knowledge entry and memory activity.
+// forgetRunHistory deletes a run's activity.
 func forgetRunHistory(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	named, err := p.read(1)
 	if err != nil {

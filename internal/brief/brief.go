@@ -69,7 +69,7 @@ func (j Job) Text() string {
 	}
 	line("")
 	if granted := j.Spec.Access.Write; granted.Memory || granted.Files {
-		line("What you write to memory and files belongs to the element.")
+		line("What you write to memory and files through `ordosw` belongs to the element.")
 	}
 	line("If a write returns `unretained`, the change was not saved.")
 	return text.String()
@@ -154,7 +154,7 @@ func (j Job) inputs() []string {
 // grants says what the access and the roles of a job allow, with the command to
 // use for each.
 func (j Job) grants(step workflow.Step[definitions.Job], setsOutput bool) []string {
-	granted := j.Spec.Access
+	granted := j.Spec.ContextAccess()
 	var lines []string
 	add := func(what, command string, allowed ...string) {
 		allowed = slices.DeleteFunc(allowed, func(one string) bool { return one == "" })
@@ -187,9 +187,9 @@ func (j Job) grants(step workflow.Step[definitions.Job], setsOutput bool) []stri
 	add("Element", "ordosw elements", when(granted.Write.Element, "set its title, link and status"))
 	add("Entries of the element", "ordosw entries", when(granted.Read.Entries, "read"), when(granted.Write.Entries, "write"))
 	add("Cache", "ordosw cache", when(granted.Read.Cache, "read"), when(granted.Write.Cache, "write"))
-	add("Secrets", "ordosw secret", listed(j.Spec.SecretNames()))
-	add("Variables", "ordosw variable", listed(j.Spec.VariableNames()))
-	add("Parameters", "ordosw parameter", listed(j.Spec.ParameterNames()))
+	add("Secrets", "ordosw secret", listed(granted.Read.Secrets))
+	add("Variables", "ordosw variable", listed(granted.Read.Variables))
+	add("Parameters", "ordosw parameter", listed(granted.Read.Parameters))
 	for _, grant := range j.Grants[:min(len(j.Grants), maxListed)] {
 		role := "Role " + code(string(grant.Role))
 		if grant.Condition.Prefix != "" {

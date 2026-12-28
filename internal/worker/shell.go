@@ -104,12 +104,7 @@ func (s *jobShell) start(ctx context.Context, job job) error {
 		return err
 	}
 	s.cmd = exec.CommandContext(ctx, "sh", scriptPath)
-	workdir, err := os.Getwd()
-	if err != nil {
-		statusRead.Close()
-		return err
-	}
-	s.cmd.Env = append(commandEnvironment(job.Environment), "ORDOS_OBJECTS_STATE="+filepath.Join(workdir, ".ordos", "objects"))
+	s.cmd.Env = commandEnvironment(job.Environment)
 	// Keep a nil interface so os/exec supplies /dev/null when no input is given.
 	if job.In != nil {
 		s.cmd.Stdin = job.In

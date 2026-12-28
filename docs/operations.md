@@ -715,8 +715,8 @@ archival, and `first` for the earliest retained record offset. Continue with
 ### Inspect files, inputs and outputs
 
 A run's page shows what started the run, what its jobs added for the later steps,
-and in **Resources** every call they made to memory, knowledge and files, with
-the content of each version. See [Run activity](files.md#run-activity).
+and in **Resources** their calls to the context and the standard API, with
+the versions they used. See [Run activity](files.md#run-activity).
 
 The API gives the same: `GET /runs/{run}/input`, `/runs/{run}/outputs` and
 `/runs/{run}/activity`. In a file's address, the key is one base64url
@@ -736,8 +736,8 @@ section is the command reference.
 
 `ordos memory` works on global memory, and with `--element type/id` on what one
 element changed for itself. `ordos knowledge` works on knowledge. Inside a job,
-`ordosw memory` and `ordosw knowledge` work on what the job sees, with the same
-verbs and options.
+`ordosw memory` and `ordosw knowledge` work on the job's context. A job
+with [roles](security.md#job-roles) can also use `ordos` within those roles.
 
 ```sh
 ordos memory list conventions/
@@ -755,9 +755,9 @@ ordos knowledge list --source repository --state active --state excluded
 | `search QUERY` | Searches by meaning and by words; `--mode vector` or `--mode text` uses one of them. |
 | `write KEY` | Creates an entry, or replaces the version read. |
 | `delete KEY` | Deletes an entry. |
-| `exclude KEY`, `include KEY` | Takes an entry out of every search and every job's reach, or puts it back. Not available in jobs. |
-| `revisions KEY` | Lists an entry's changes; `read KEY --revision N` prints one. Not available in jobs. |
-| `reindex KEY` | Computes an entry's embeddings again. Not available in jobs. |
+| `exclude KEY`, `include KEY` | Hides an entry from searches and job contexts, or restores it. Only with `ordos`. |
+| `revisions KEY` | Lists an entry's changes; `read KEY --revision N` prints one. Only with `ordos`. |
+| `reindex KEY` | Computes an entry's embeddings again. Only with `ordos`. |
 
 Lists and searches accept `--updated-after`, `--updated-before` and
 `--language`, and for knowledge `--source`. Searches also accept `--prefix` and
@@ -806,10 +806,11 @@ ordos memory list --element intent/rooms-12
 ordos memory read decisions --element intent/rooms-12 --content
 ```
 
-`contexts list` names the elements that changed memory, with the number of
-entries they wrote (`memories`), of global entries they deleted for themselves
-(`hidden`) and of entries whose global version changed since (`stale`).
-`contexts search` searches what every element changed.
+`contexts list` counts the memories and files each element changed (`memories`
+and `files`), hid (`hidden`) or left behind the global version (`stale`).
+`contexts search` searches the memories those elements changed. Both commands
+omit trials unless you specify `--element-type trial`, and accept `--prefix` to
+consider only the keys that start with it.
 
 With `--element`, `write` accepts `--base N`: the element's entry then accounts
 for revision N of the global one. It stays stale if a newer revision exists.
@@ -903,10 +904,11 @@ second even for explicit `0s`. See [Workflow behavior](workflows.md).
 
 The prefix is `/api/v1`. CLI requests use `Authorization: Bearer <token>`;
 browser sessions use their cookie and CSRF protection. Worker routes under
-`/jobRuns/{jobRun}` use job tokens, which operate ordos only with the
-[roles](security.md#job-roles) their definition declares. Webhooks
-use their configured proof; admission or storage failure returns HTTP 500 so
-the sender can retry, and successful admissions stay deduplicated on retry.
+`/jobRuns/{jobRun}` use job tokens and the job's `access` for context requests.
+The same token grants access to the standard API through the job's
+[roles](security.md#job-roles). Webhooks use their configured proof; admission
+or storage failure returns HTTP 500 so the sender can retry, and successful
+admissions stay deduplicated on retry.
 
 The [API reference](api.md) lists every route with its permission, and
 describes write semantics, errors and pagination. See [security](security.md)

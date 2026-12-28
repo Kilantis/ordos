@@ -68,18 +68,25 @@ test("the closest working directory wins", () => {
 });
 
 test("plain grants accumulate across layers even when the child declares false", () => {
+  const grants = {
+    cache: true, entries: true, element: true, files: true,
+    memory: true, scratch: true, output: true, knowledge: ["docs/"],
+  };
   const base = { access: {
-    read: { cache: true, entries: true, objects: ["project"] },
-    write: { cache: true, entries: true, element: true },
+    read: { cache: true, entries: true, memory: true, knowledge: ["docs/"] },
+    write: grants,
   } };
   const child = { access: {
-    read: { cache: false, entries: false, objects: [] },
-    write: { cache: false, entries: false, element: false },
+    read: { cache: false, entries: false, memory: false, knowledge: [] },
+    write: {
+      cache: false, entries: false, element: false, files: false,
+      memory: false, scratch: false, output: false, knowledge: [],
+    },
   } };
   expect(inheritDefaults(base, child).access).toEqual({
-    read: { cache: true, entries: true, objects: [] },
-    write: { cache: true, entries: true, element: true },
+    read: { cache: true, entries: true, memory: false, knowledge: [] },
+    write: { ...grants, knowledge: [] },
   });
-  expect(child.access.read.cache).toBe(false);
-  expect(base.access.read.objects).toEqual(["project"]);
+  expect(child.access.write.memory).toBe(false);
+  expect(base.access.read.knowledge).toEqual(["docs/"]);
 });

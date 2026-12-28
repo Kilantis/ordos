@@ -253,17 +253,19 @@ Name the required inputs and let it retrieve further details as needed.
 While working, the agent records decisions with their reasons, verified results
 and blockers that help someone resume, including before a risky or lengthy
 operation. Routine starts and repeated observations need no entry. An entry
-written only at the end is lost when the job fails or times out. Only agents read and
-write memory: they decide what is useful to retain and how to consolidate it.
-Jobs without an agent leave their results in logs, outputs and the external
-systems they update; do not add scripts or commands that write these facts into
-memory. An agent can later consult this evidence and record what matters.
-What an agent writes belongs to its element: later runs on it see it, whatever
-their workflow. People share with every element the lessons that hold for all, in
-global memory. Integrate a new fact or correction into an existing entry rather
-than appending a run history; preserve useful content and replace outdated claims. No new information means
-no memory write. ordos-job skill explains retrieval and safe updates;
-do not duplicate its procedure in every prompt.
+written only at the end is lost when the job fails or times out. Let agents
+decide what to remember and how to consolidate it. Jobs without an agent leave
+their results in logs, outputs and the external systems they update; do not add
+scripts or commands that write these facts into memory. An agent can later
+consult this evidence and record what matters. What an agent writes with
+`ordosw memory` belongs to its element: later runs on it see it, whatever their
+workflow. The lessons that hold for every element go to global memory, written
+by people or by a consolidation job with roles for it; do not give that role to
+the jobs that do the work. Integrate a new fact or correction into an existing
+entry rather than appending a run history; preserve useful content and replace
+outdated claims. No new information means no memory write. The ordos-job skill
+explains retrieval and safe updates; do not duplicate its procedure in every
+prompt.
 
 For files, hand a step's result to the later steps as an output, share a build
 between the jobs of a run in scratch, and keep what the element's later runs need
@@ -312,8 +314,8 @@ Declare each setting once, at the highest level that shares it: the context
 every agent needs in the project; the image, environment, files, access and
 context of a workflow under `workflow:`; what only a step's jobs share on that
 step. A job declares only what is its own. An inherited `env` or `files` entry
-is replaced by name, an access list is replaced whole, a write allowed above stays
-allowed, and contexts add up.
+is replaced by name, an access list is replaced whole, a boolean write grant stays
+in effect, and contexts add up.
 
 `ordos apply` reads YAML and JSON files outside `assets/` as documents,
 except dot-files and files under dot-directories. Keep tool sources and tests

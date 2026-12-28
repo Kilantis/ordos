@@ -2,7 +2,7 @@ type: workflow
 id: dreaming
 workflow:
   name: Dreaming
-  description: After a delivery, consolidates what the intent taught. People choose what every intent should know.
+  description: After a delivery, moves what the intent taught to the memory every intent shares.
   concurrencyGroup: dreaming
   maxConcurrentRuns: 1
   reopens: false
@@ -31,19 +31,22 @@ workflow:
     /work/.factory/board-ca.pem: {parameter: ordos-board-ca}
   access:
     write:
-      memory: true
       element: true
       entries: true
 prompts:
   dream: {file: prompts/dream.md}
 steps:
   - name: dream
-    description: Consolidates what the intent taught.
+    description: Consolidates the shared memory.
     jobs: [dream]
 jobs:
   dream:
-    description: Reads the notes and the review, and rewrites the memory of the factory.
+    description: Reads the intent's notes and the review, and updates the shared memory.
     timeout: 12m
+    # Job access stops at the intent's own memory. This role, which the factory's
+    # setup creates, opens the shared one.
+    roles:
+      - role: memory-keeper
     commands:
       - run: . /work/kit/scripts/env.sh
       - run: load_intent
@@ -51,7 +54,8 @@ jobs:
           number=$(forge.py pull-requests "$REPOSITORY" "$BRANCH" | jq -r '[.[] | select(.state == "merged")][0].number // empty')
           if [ -n "$number" ]; then forge.py review-notes "$REPOSITORY" "$number" >/work/context/review-notes.md; else echo "No pull request." >/work/context/review-notes.md; fi
           memory.sh dump /work/context/memories || exit 1
-          ls /work/context/memories
+          memory.sh shared /work/context/shared || exit 1
+          ls /work/context/memories /work/context/shared
       - agent: agent.sh "$MODEL"
         input: stdin
         prompt: {prompt: dream}
@@ -59,7 +63,7 @@ jobs:
           [ -s /work/result/dream.md ] || { echo "The dream wrote no summary." >&2; exit 1; }
           { echo "**What the factory keeps from $INTENT**"; echo; cat /work/result/dream.md; } >/work/result/dream-comment.md
           say /work/result/dream-comment.md
-          memory.sh list >/work/context/memories.txt || exit 1
-          count=$(wc -l </work/context/memories.txt)
+          memory.sh shared /work/context/kept || exit 1
+          count=$(find /work/context/kept -name '*.md' | wc -l)
           track memory learning "Memory consolidated ($count note(s))" "" done "$(tr '\n' ' ' </work/result/dream.md | tr -s ' ' | cut -c1-280 | sed 's/^ *//; s/ *$//')"
           ordosw usage --count dreams=1 >/dev/null || true

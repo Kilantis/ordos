@@ -20,10 +20,10 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 | `internal/ordoscli` | The commands of `ordos`, which the worker also runs in jobs. |
 | `cmd/ordosd` | Server entrypoint and composition. |
 | `cmd/ordosw` | Container worker and its HTTP client. Invoked as `ordos`, it is the API client of the job. |
-| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,outputs,layers,access,corpus,activity,selftest,db}` | Domain libraries and their internal implementations. |
+| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,outputs,layers,access,brief,corpus,activity,audit,conversations,lifecycle,selftest,db}` | Domain libraries and their internal implementations. |
 | `internal/execution/protocol` | Shared worker/server messages and wire validation, without local I/O. |
 | `internal/{api,definitions,settings,configuration,repository}` | API, declarations, installation readers, runtime settings and cross-domain persistence. |
-| `internal/{workflow,execution,definitions,access,configuration,objects,corpus,elements,selftest}/store/schema`, `internal/{activity,outputs}/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
+| `internal/{workflow,execution,definitions,access,configuration,objects,corpus,conversations,elements,selftest}/store/schema`, `internal/{activity,audit,outputs}/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
 | `internal/pages` | The operator interface as the server serves it. Its generated `dist/` bundle is ignored by Git. |
 | `native/corpus` | The Rust search library linked by native builds. |
 | `ui/` | The operator interface: its sources, its tools and its tests. |

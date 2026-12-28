@@ -391,14 +391,16 @@ func query(flags *flag.FlagSet, args []string) (string, error) {
 func (c Caller) ListContexts(ctx context.Context, flags *flag.FlagSet, args []string, out io.Writer) error {
 	command := &command{}
 	elementType, elementState := declareElements(flags)
-	flags.StringVar(&command.updatedAfter, "updated-after", "", "only elements whose memories changed after this time")
-	flags.StringVar(&command.updatedBefore, "updated-before", "", "only elements whose memories last changed before this time")
+	prefix := flags.String("prefix", "", "beginning of the keys to count")
+	flags.StringVar(&command.updatedAfter, "updated-after", "", "only elements whose memory or files last changed after this time")
+	flags.StringVar(&command.updatedBefore, "updated-before", "", "only elements whose memory or files last changed before this time")
 	flags.StringVar(&command.orderBy, "order-by", "", "key, or updated for the latest change first")
 	declarePage(flags, &command.pageSize, &command.pageToken)
 	if err := none(flags, args); err != nil {
 		return err
 	}
 	values := command.filters()
+	set(values, "prefix", *prefix)
 	set(values, "elementType", *elementType)
 	set(values, "elementState", *elementState)
 	set(values, "orderBy", command.orderBy)

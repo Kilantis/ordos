@@ -101,8 +101,10 @@ Adjust instructions one change at a time:
    with `input: acp`, or else the run's logs, show where the agent hesitated,
    improvised, ignored or misread an instruction. Usage reports show what it
    cost.
-4. **Change the right layer**, publish, and compare runs before and after.
-   Runs record their definitions version, so the comparison is exact.
+4. **Change the right layer** and try it on the inputs of a past run with a
+   [trial](workflows.md#trials). Then publish, and compare runs before and after:
+   each records its definitions version. An [experiment](formats.md#experiments)
+   compares two prompts or models over the same period.
 
 | Observation | Change |
 |---|---|
@@ -111,7 +113,7 @@ Adjust instructions one change at a time:
 | It knows what to do but does it badly or differently each time | The skill's body |
 | It skips the relevant skill or opens an irrelevant one | The skill's description |
 | It repeats a mistake already corrected on the same item | Memory |
-| A memory holds for every item | Promote it to `AGENTS.md` or a skill |
+| A memory of one item holds for every item | Move it to global memory, or to `AGENTS.md` or a skill when it is a rule |
 | A rule that must never be broken gets broken | A command, schema or access rule |
 
 ## A shared skill set

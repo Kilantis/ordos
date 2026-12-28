@@ -219,9 +219,11 @@ required permission in `internal/api/`.
 ### Roles and IAM
 
 Accounts may have several roles or none. IAM assignments use an existing user's
-login, `sa:<account>`, a federated principal, `wf:<workflow>` or
-`wf:<workflow>:<job>`. Publishing definitions assigns the [roles of jobs](#job-roles).
-Use bindings to change roles. Account updates change the name or enabled state.
+login, `sa:<account>`, a federated principal, `wf:<workflow>`,
+`wf:<workflow>:<job>` or a temporary [trial principal](#roles-of-a-trial)
+`trial:<run>:<job>`. The prefixes `sa:`, `fed:`, `wf:` and `trial:` are
+reserved. Publishing definitions assigns the [roles of jobs](#job-roles). Use
+bindings to change roles. Account updates change the name or enabled state.
 
 ```sh
 ordos role create release-approver --permission runs.get --permission runs.resume
@@ -419,11 +421,12 @@ and write from the captured job definition, and its element and run from the
 execution itself, never from the request. Tokens do not expose bucket credentials
 or storage addresses.
 
-Reads of files, inputs, scratch, memory and knowledge are granted by default, and
-`false` or an empty list revokes them. Writes must be declared. A job's changes to
-memory and files stay with its element: only people change what every element
-reads. Knowledge is the exception, since it has no element layer.
-Each project requires its own database and file storage.
+Reads of files, inputs, scratch, memory and knowledge are granted by default,
+and `false` or an empty list revokes them. Writes must be declared. Changes to
+memory and files through `ordosw` stay with the element. Knowledge is global. A
+job with [roles](#job-roles) can also use `ordos` to change global memory or
+files if its permissions allow it. Each project requires its own database and
+file storage.
 
 The build/tool cache under `/cache/{key}` uses a separate, flatter check:
 `access.read.cache`/`access.write.cache` are plain booleans, which
@@ -644,10 +647,11 @@ to a class:
 
 A record has the caller written as in a role assignment, how it was
 authenticated, the operation, the path, the HTTP status and the time. The record
-of a job also has its run and job run. When a request changes objects its path
-does not name, such as the run it starts or each secret of a configuration, the
-record lists their paths. The audit omits bodies and read queries. For writes
-it keeps declared query parameters such as `force` and `allowMissing`.
+of a job also has its run and job run; in a trial with its own roles, its caller
+is `trial:<run>:<job>`. When a request changes objects its path does not name,
+such as the run it starts or each secret of a configuration, the record lists
+their paths. The audit omits bodies and read queries. For writes it keeps
+declared query parameters such as `force` and `allowMissing`.
 
 ```sh
 ordos audit list --class refusals
@@ -802,8 +806,8 @@ authors, and the gaps.
 An instruction hidden in an intent, comment or document pushes the agent to
 send code, data or credentials outside.
 
-- ordos gives each job only the secrets, parameters, variables and resource
-  scopes it declares. A job cannot read another job's undeclared secrets.
+- ordos gives each job only the secrets, parameters and variables it declares.
+  Its `access` and its roles determine what else it can reach.
 - ordos does not inspect or filter a job's network traffic. Restrict egress
   with the Docker network or Kubernetes network policies, and route model and
   search calls through a gateway you control if you need one.

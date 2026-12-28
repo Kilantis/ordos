@@ -105,7 +105,7 @@ func TestJob_ShortcutsKeepShellSyntax(t *testing.T) {
 		{Files: new(`get source "$DIR" --recursive`)},
 		{Scratch: new("put build.tar build.tar")},
 		{Resources: new("get skills/ .agents/skills -r")},
-		{Input: "manifest > events.json"},
+		{Input: "--last > events.json"},
 		{Output: new("action ready --body result.json")},
 		{Knowledge: new(`search "design" --limit 5`)},
 		{Memory: new("list decisions/")},
@@ -115,7 +115,7 @@ func TestJob_ShortcutsKeepShellSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`ordosw files get source "$DIR" --recursive`, "ordosw scratch put build.tar build.tar", "ordosw resources get skills/ .agents/skills -r", "ordosw input manifest > events.json", "ordosw output action ready --body result.json", `ordosw knowledge search "design" --limit 5`, "ordosw memory list decisions/", "ordosw secret file token token --mode 0400"}
+	want := []string{`ordosw files get source "$DIR" --recursive`, "ordosw scratch put build.tar build.tar", "ordosw resources get skills/ .agents/skills -r", "ordosw input --last > events.json", "ordosw output action ready --body result.json", `ordosw knowledge search "design" --limit 5`, "ordosw memory list decisions/", "ordosw secret file token token --mode 0400"}
 	if !slices.Equal(commands, want) || len(prompts) != 0 {
 		t.Fatalf("commands=%v prompts=%v", commands, prompts)
 	}

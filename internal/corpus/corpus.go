@@ -22,8 +22,7 @@ type State string
 
 const (
 	Active State = "active"
-	// Excluded keeps an entry out of every search and every job's reach until
-	// a person includes it again. Rewriting it does not include it.
+	// Excluded keeps an entry out of searches and job contexts. Rewriting it does not include it.
 	Excluded State = "excluded"
 	// Hidden is a layer's deletion of a global entry: the element no longer
 	// sees it.

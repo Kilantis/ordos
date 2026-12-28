@@ -389,7 +389,7 @@ func (s *Server) mountEntryFamily(group huma.API, family entryFamily) {
 		name, summary string
 		excluded      bool
 	}{
-		{"exclude", "Take an entry out of every search and every job's reach: ", true},
+		{"exclude", "Take an entry out of searches and job contexts: ", true},
 		{"include", "Put an excluded entry back: ", false},
 	} {
 		mountReaching(group, family.update, (*corpusChangeInput).reach, family.operation(huma.Operation{
@@ -531,6 +531,7 @@ type contextLayer struct {
 }
 
 type layerListInput struct {
+	Prefix        string    `query:"prefix" doc:"Beginning of the keys to count."`
 	ElementType   string    `query:"elementType"`
 	ElementState  string    `query:"elementState" enum:"open,closed"`
 	UpdatedAfter  time.Time `query:"updatedAfter"`
@@ -546,12 +547,12 @@ type contextSearch struct {
 
 func (s *Server) mountContexts(group huma.API) {
 	mountReaching(group, access.ContextsList, func(in *layerListInput) (access.Condition, error) {
-		return access.Condition{ElementType: in.ElementType}, nil
+		return access.Condition{Prefix: in.Prefix, ElementType: in.ElementType}, nil
 	}, huma.Operation{
 		OperationID: "list-contexts", Method: http.MethodGet, Path: "/contexts", Errors: refusals,
 		Summary: "List the elements that changed memory or files for themselves",
 	}, func(ctx context.Context, in *layerListInput) (*bodyOutput[pageOf[contextLayer]], error) {
-		query := layers.Query{ElementType: in.ElementType, ElementState: in.ElementState, UpdatedAfter: in.UpdatedAfter, UpdatedBefore: in.UpdatedBefore, Order: store.Order(in.OrderBy)}
+		query := layers.Query{Prefix: in.Prefix, ElementType: in.ElementType, ElementState: in.ElementState, UpdatedAfter: in.UpdatedAfter, UpdatedBefore: in.UpdatedBefore, Order: store.Order(in.OrderBy)}
 		binding := queryDigest(query)
 		var err error
 		if query.Cursor, err = decodeCursor(in.PageToken, binding); err != nil {

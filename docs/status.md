@@ -13,10 +13,11 @@ events and execution results are persisted for continued processing.
 | Inputs | Durable webhook admission, deduplication, aggregation, and inputs read on demand: the run's events and what its finished steps produced. |
 | Worker | Typed run/agent commands with attached prompts (stdin, env or Agent Client Protocol), logs, conversations of agents, actions, outcomes, usage reports and explicit file transfers. |
 | Reporting | Model tariffs with prices captured per report, exact historical costs, run/attempt usage, paginated period/group statistics and filtered element queries. |
-| Debugging | Historical workflow definition per run, its inputs and outputs, and every call its jobs made to files, memory and knowledge, with the versions they used. |
+| Debugging | Historical workflow definition per run, its inputs and outputs, and job activity with outcomes and the file and text revisions used. |
 | Runtime | Docker and Kubernetes, container tracking and recovery after server restart. |
 | Files | Global files with each element's changes on top, scratch files of a run, files of knowledge entries and definitions, conditional writes, labels a listing filters on, on disk or S3-compatible storage, and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
-| Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, rotating job access JWTs with renewal, and webhook proofs. |
+| Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, roles limited to a prefix or an element type, roles for jobs, rotating job access JWTs with renewal, and webhook proofs. |
+| Retention | Lifecycle rules that delete contexts, runs, logs, conversations, trials, audit records and global entries by age, size or state, with a preview. |
 | Interface | Embedded operator interface: dashboard, runs and attempts, elements, statistics and costs, workflow and trigger editing, assets, settings and access management. |
 | Administration | Runtime settings persisted and editable without restart; encrypted named secrets, per-attempt secret snapshots, encrypted registry credentials for image pulls, an audit of the requests to the API and live JWT signing-key rotation. Audit records and job logs can also go to the server's standard output. Installation writes the first administrator directly to the database. |
 | Diagnosis | Component health probes and an installation check for container execution, resource transfers and logs, available through the API, CLI and interface. |
@@ -29,7 +30,7 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
 
 - **Draft editing:** concurrent saves require the current revision. The interface
   merges independent field edits, but conflicting values require a choice. A
-  draft behind the published version must be updated or explicitly published as is.
+  draft behind the published version must be rebased or explicitly published as is.
 - **Credentials:** job tokens remain visible in runtime metadata, including
   PodSpecs. Renewal credentials are also present in the container environment.
   `api-url` sets the public address; `worker-api-url` can override it for workers. Browser
@@ -75,8 +76,6 @@ Binary distribution belongs to the deployment; TLS is native and enabled by
 default, so a reverse proxy is optional. The production operator web interface
 is built into the binary by `./run.sh build prod` and served at the root,
 beside the API and the hook endpoints; it reads the API and nothing else.
-Additional SQL backends and policies for deleting historical run data remain
-future work.
 
 Global files change for running jobs at their next read. Files published with a
 definitions version stay fixed for the runs using that version. A replaced

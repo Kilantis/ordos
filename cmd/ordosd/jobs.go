@@ -328,7 +328,7 @@ func (p *jobsPort) jobContext(ctx context.Context, attempt workflow.JobRun[defin
 		return corpus.JobContext{}, err
 	}
 	return corpus.JobContext{RunID: attempt.Spec.RunID, Element: subject.String(), Workflow: attempt.Spec.WorkflowID,
-		Languages: languages, Access: attempt.Spec.Job.Access}, nil
+		Languages: languages, Access: attempt.Spec.Job.ContextAccess()}, nil
 }
 
 func (p *jobsPort) Context(ctx context.Context, id string) (corpus.JobContext, error) {

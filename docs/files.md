@@ -49,14 +49,22 @@ global files, with each element's changes on top.
 | Deletes the global `conventions.md` | Nothing | The global version |
 
 Every later run on the element, whatever its workflow, sees the element's
-version. People decide what becomes global, in **Content → Files** or with
-`ordos files`. The **By element** tab, `ordos contexts list` and
-`ordos files list --element ticket/a-1` show what elements changed.
+version. People change global files in **Content → Files** or with
+`ordos files`. A job with [roles](security.md#job-roles) can also use
+`ordos files` within its permissions. The **By element** tab,
+`ordos contexts list` and `ordos files list --element ticket/a-1` show what
+elements changed.
 
-An element's version remembers the global file it started from. It is **behind**
-once the global file changes: the element keeps its version until someone
-replaces or deletes it. Deleting it, as a person, gives the global file back to
-the element.
+An element's version records the global file's ETag as its base. It is
+**behind** when the current global ETag differs. A change to labels alone
+leaves the ETag unchanged. The element keeps its version until someone
+replaces or deletes it. Deleting the local change through `ordos files delete
+--element ticket/a-1 KEY` gives the global file back to the element.
+
+After merging global changes, a client writing through
+`PUT /contexts/{type}/{id}/files/{key}` can pass the global ETag as the `base`
+query parameter, or `none` if there is no global file. Omitting `base` preserves
+the base of an existing local version.
 
 ## Scratch
 
@@ -356,9 +364,9 @@ dropped.
 
 ## Run activity
 
-The activity of a run lists the calls its jobs made to memory, knowledge and
-files, and their requests with [roles](security.md#job-roles), latest first, with
-an outcome for each:
+Run activity tracks calls to memory, knowledge, files, scratch, resources,
+inputs and outputs, plus requests made with [roles](security.md#job-roles).
+Calls appear latest first with their outcome.
 
 | Outcome | Meaning |
 |---|---|
@@ -366,7 +374,10 @@ an outcome for each:
 | `unretained` | A write the job's access does not grant, or a write of knowledge in a trial: it changed nothing |
 | `refused` | A denied read, an action the job cannot set or a request its roles do not permit |
 
-A search is recorded once per entry it found. What people read in the interface
+A memory or knowledge search records each match and each collection with no
+matches. A file search records the list request. Standard API requests that
+fail for reasons other than a permission refusal, such as a missing key or
+a revision conflict, are omitted. What people read in the interface
 is not recorded here. Retrying an identical output records another call and keeps
 one item. The server records a file read before streaming the bytes. A broken
 transfer can therefore leave a read in the activity.
@@ -385,10 +396,11 @@ apply before pagination:
 - `grouped=true` shows a command that made several calls once, with its number of
   calls. `groupId` lists the calls of one command.
 
-The `submitted` field holds the JSON sent with an output, an action or a
-label change the job could not retain. A call names the version it read or
-wrote and, for a change, the version it
-replaced. These versions stay readable as long as the activity exists:
+The `submitted` field holds the JSON sent with an output, an action or a label
+change the job could not retain. A call names the version it read or wrote and,
+for a change, the version it replaced. These versions stay readable as long as
+the activity exists. This includes the text and files of unretained writes, even
+after the target's lifecycle rule has removed its current contents.
 
 | Route under `/api/v1/runs/{run}/activity` | Answer |
 | --- | --- |

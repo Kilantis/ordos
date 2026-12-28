@@ -332,17 +332,10 @@ function ExecutionDetails({
               )}
             </section>
 
-            {job && (
-              <section
-                className="job-permissions"
-                aria-label={text.grantedAccess}
-              >
-                <h2>{text.grantedAccess}</h2>
-                <AccessSummary
-                  access={effectiveAccess(job, execution.trial)}
-                />
-              </section>
-            )}
+            <section className="job-permissions" aria-label={text.grantedAccess}>
+              <h2>{text.grantedAccess}</h2>
+              <AccessSummary access={execution.access} />
+            </section>
           </div>
         )}
         {tab === "resources" && (
@@ -358,51 +351,34 @@ function ExecutionDetails({
   );
 }
 
-function effectiveAccess(job: import("../api/api").WorkflowJob, trial = false) {
-  // The names the job declares, and those its environment and files use.
-  const named = (source: string, declared: string[] = []): string[] => [
-    ...new Set([
-      ...declared,
-      ...[
-        ...Object.values(job.env ?? {}),
-        ...Object.values(job.files ?? {}),
-      ].flatMap((value) =>
-        typeof value === "object" && source in value
-          ? [(value as Record<string, string>)[source]]
-          : [],
-      ),
-    ]),
-  ];
+function AccessSummary({ access }: { access: Execution["access"] }) {
   const read = {
-    files: job.access?.read?.files ?? true,
-    memory: job.access?.read?.memory ?? true,
-    scratch: job.access?.read?.scratch ?? true,
-    input: job.access?.read?.input ?? true,
-    knowledge: job.access?.read?.knowledge ?? ["*"],
-    secrets: named("secret", job.access?.read?.secrets),
-    parameters: named("parameter", job.access?.read?.parameters),
-    variables: named("variable", job.access?.read?.variables),
+    files: access.read?.files ?? true,
+    memory: access.read?.memory ?? true,
+    scratch: access.read?.scratch ?? true,
+    input: access.read?.input ?? true,
+    knowledge: access.read?.knowledge ?? ["*"],
+    secrets: access.read?.secrets ?? [],
+    parameters: access.read?.parameters ?? [],
+    variables: access.read?.variables ?? [],
+    cache: access.read?.cache ?? false,
+    entries: access.read?.entries ?? false,
   };
   const write = {
-    files: job.access?.write?.files ?? false,
-    memory: job.access?.write?.memory ?? false,
-    scratch: job.access?.write?.scratch ?? false,
-    output: job.access?.write?.output ?? false,
-    knowledge: trial ? [] : (job.access?.write?.knowledge ?? []),
+    files: access.write?.files ?? false,
+    memory: access.write?.memory ?? false,
+    scratch: access.write?.scratch ?? false,
+    output: access.write?.output ?? false,
+    knowledge: access.write?.knowledge ?? [],
+    cache: access.write?.cache ?? false,
+    entries: access.write?.entries ?? false,
+    element: access.write?.element ?? false,
   };
-  return { read, write };
-}
-
-function AccessSummary({
-  access,
-}: {
-  access: ReturnType<typeof effectiveAccess>;
-}) {
   const text = useMessages(messages);
   const accessText = useMessages(accessMessages);
   return (
     <div className="job-access-summary">
-      {Object.entries(access).map(([operation, resources]) => (
+      {Object.entries({ read, write }).map(([operation, resources]) => (
         <section key={operation}>
           <h3>{operation === "read" ? text.read : text.write}</h3>
           <dl>
@@ -759,7 +735,7 @@ const messages = defineMessages({
     jobTimeout: "Job timeout",
     projectDefault: "Project default",
     endedResult: "ended",
-    grantedAccess: "Granted access",
+    grantedAccess: "Context access",
     read: "Read",
     write: "Write",
     none: "None",
@@ -819,7 +795,7 @@ const messages = defineMessages({
     jobTimeout: "Délai d'expiration du job",
     projectDefault: "Valeur par défaut d'ordos",
     endedResult: "terminé",
-    grantedAccess: "Accès accordés",
+    grantedAccess: "Accès au contexte",
     read: "Lecture",
     write: "Écriture",
     none: "Aucun",

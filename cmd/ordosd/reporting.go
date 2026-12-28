@@ -62,6 +62,7 @@ func (p *executionsPort) GetExecution(ctx context.Context, id string) (api.Execu
 		Workflow: attempt.Spec.WorkflowID,
 		Element:  api.Element{Type: subject.Type, ID: subject.ID},
 		Image:    attempt.Spec.Job.Image,
+		Access:   attempt.Spec.Job.ContextAccess(),
 		Commands: attempt.Spec.Job.Commands,
 	}
 	result := attempt.Status.Result

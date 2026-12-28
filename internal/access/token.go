@@ -39,6 +39,9 @@ type Job struct {
 	Step string `json:"step"`
 	// Name identifies the job within Step; neither field identifies a job alone.
 	Name string `json:"job"`
+	// TrialRoles identifies a temporary principal in the audit. The standard
+	// API resolves grants independently from the stored attempt and run.
+	TrialRoles bool `json:"trialRoles,omitempty"`
 }
 
 // Signer issues and verifies job tokens using the project's key and algorithm.

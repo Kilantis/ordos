@@ -339,6 +339,7 @@ func TestConditionsBoundRequests(t *testing.T) {
 			{"GET", "files?prefix=docs/a", ""},
 			{"PUT", "files/" + docs, "text"},
 			{"POST", "files/" + docs + ":rename", `{"key":"docs/b"}`},
+			{"GET", "contexts?prefix=docs/", ""},
 			{"GET", "contexts/ticket/one/memories?prefix=docs/", ""},
 			{"GET", "contexts/issue/one/files/" + docs, ""},
 			{"POST", "contexts:search", `{"query":"text","prefix":"docs/"}`},
@@ -363,6 +364,7 @@ func TestConditionsBoundRequests(t *testing.T) {
 			{"GET", "runs", ""},
 		}},
 		{"both limits", access.Condition{Prefix: "docs/", ElementType: "ticket"}, []request{
+			{"GET", "contexts?prefix=docs/&elementType=ticket", ""},
 			{"GET", "contexts/ticket/one/files/" + docs, ""},
 			{"POST", "contexts:search", `{"query":"text","prefix":"docs/","elementType":"ticket"}`},
 		}, []request{

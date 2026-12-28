@@ -86,11 +86,7 @@ func (l *launcher) Start(ctx context.Context, jobRunID string, spec workflow.Job
 	if _, err := l.workerSettings(ctx, jobRunID); err != nil {
 		return err
 	}
-	subject, err := subjectOf(ctx, l.engine, spec)
-	if err != nil {
-		return err
-	}
-	launch, token, err := l.compose(jobRunID, spec, subject)
+	launch, token, err := l.compose(ctx, jobRunID, spec)
 	if err != nil {
 		return err
 	}
@@ -170,7 +166,7 @@ func (l *launcher) stopLaunch(jobRunID string) bool {
 
 // compose resolves the job environment and worker token. The job is told it works
 // on the subject, and its token names the element of the run.
-func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions.Job], subject workflow.Element) (execution.Launch, string, error) {
+func (l *launcher) compose(ctx context.Context, jobRunID string, spec workflow.JobRunSpec[definitions.Job]) (execution.Launch, string, error) {
 	// Job settings and grants come from the captured attempt.
 	captured, err := l.attemptValues(jobRunID, spec.Job)
 	if err != nil {
@@ -180,14 +176,8 @@ func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions
 	if err != nil {
 		return execution.Launch{}, "", fmt.Errorf("building environment for attempt %s: %w", jobRunID, err)
 	}
-	token, err := l.signer.Issue(access.Job{
-		Execution: jobRunID,
-		Run:       spec.RunID,
-		Workflow:  spec.WorkflowID,
-		Element:   spec.Element.String(),
-		Step:      spec.StepName,
-		Name:      spec.JobName,
-	}, time.Now())
+	attempt := workflow.JobRun[definitions.Job]{ID: jobRunID, Spec: spec}
+	token, subject, err := issueJobToken(ctx, l.engine, l.signer, attempt, time.Now())
 	if err != nil {
 		return execution.Launch{}, "", err
 	}

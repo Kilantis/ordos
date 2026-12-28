@@ -1312,6 +1312,11 @@ export interface ExchangeOutputBody {
 }
 
 export interface Execution {
+  /**
+   * Context grants for this attempt, including the names it can read through injection or prompt
+   * selection.
+   */
+  access: Access;
   commands?: Command[];
   element: Element;
   /** When it ended. */
@@ -3312,7 +3317,7 @@ export interface WriteAccess {
   cache?: boolean;
   /** Set the title and link of the run's element, close and reopen it. */
   element?: boolean;
-  /** Write and delete the entries of the run's element. */
+  /** Read, write and delete the entries of the run's element. */
   entries?: boolean;
   /** Change files for the run's element. Global files stay as they are. */
   files?: boolean;

@@ -69,6 +69,18 @@ func standardCaller(job access.Job, group *activity.Group) activity.Caller {
 	return activity.Caller{RunID: job.Run, JobRunID: job.Execution, API: activity.Standard, Group: group}
 }
 
+// issueJobToken uses the same identity at launch and at every renewal.
+func issueJobToken(ctx context.Context, engine *workflow.Engine[definitions.Job], signer *access.Signer, attempt workflow.JobRun[definitions.Job], at time.Time) (string, workflow.Element, error) {
+	subject, ownRoles, err := subjectAndTrialRoles(ctx, engine, attempt.Spec)
+	if err != nil {
+		return "", workflow.Element{}, err
+	}
+	job := jobIdentity(attempt)
+	job.TrialRoles = ownRoles
+	token, err := signer.Issue(job, at)
+	return token, subject, err
+}
+
 func (p *jobsPort) RenewToken(ctx context.Context, executionID, refreshToken string) (protocol.JobToken, error) {
 	at := time.Now().UTC()
 	if err := p.server.executions.RenewRefresh(ctx, executionID, refreshToken, at); err != nil {
@@ -81,7 +93,7 @@ func (p *jobsPort) RenewToken(ctx context.Context, executionID, refreshToken str
 	if err != nil {
 		return protocol.JobToken{}, err
 	}
-	token, err := p.server.launcher.signer.Issue(jobIdentity(attempt), at)
+	token, _, err := issueJobToken(ctx, p.server.engine, p.server.launcher.signer, attempt, at)
 	if err != nil {
 		return protocol.JobToken{}, err
 	}

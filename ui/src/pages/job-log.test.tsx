@@ -28,6 +28,7 @@ const attempt: Execution = {
   number: 1,
   state: "running",
   image: "test",
+  access: {},
   element: { type: "change", id: "1" },
   commands: [{ run: "build" }, { run: "test" }],
 };

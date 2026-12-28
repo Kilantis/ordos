@@ -65,6 +65,18 @@ test("attempt details show its image and exit status", async () => {
   expect(within(card).getByText(/worker-lost/), "how it ended").toBeDefined();
 });
 
+test("attempt details show implicit reads and explicit denials", async () => {
+  const { run, attempts } = await pushAttempts();
+  renderPage(`/runs/${run}/attempts/${attempts[0]}`);
+  fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
+  const access = await screen.findByRole("region", { name: "Context access" });
+  const read = within(access).getByRole("heading", { name: "Read" }).parentElement!;
+  const grant = (name: string) => within(read).getByText(name).nextElementSibling?.textContent;
+  expect(grant("Element entries")).toBe("Allowed");
+  expect(grant("Knowledge")).toBe("None");
+  expect(grant("Build cache")).toBe("None");
+});
+
 test("attempts show the recorded count without per-job controls", async () => {
   const { run, attempts } = await pushAttempts();
   renderPage(`/runs/${run}/attempts/${attempts[0]}`);

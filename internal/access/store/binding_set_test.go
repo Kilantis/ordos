@@ -324,7 +324,9 @@ func TestWorkflowBindingPrincipal(t *testing.T) {
 			t.Errorf("assigning %q: %v", principal, err)
 		}
 	}
-	if err := access.CheckIdentityID("wf:build"); !errors.Is(err, access.ErrInvalidIdentity) {
-		t.Errorf("workflow principal as user: %v", err)
+	for _, id := range []string{"wf:build", "trial:run:job"} {
+		if err := access.CheckIdentityID(id); !errors.Is(err, access.ErrInvalidIdentity) {
+			t.Errorf("accepted reserved principal %q as an account ID: %v", id, err)
+		}
 	}
 }

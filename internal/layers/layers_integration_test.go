@@ -162,6 +162,9 @@ func TestLayersSumUpMemoriesAndFiles(t *testing.T) {
 	if first != want || first.UpdatedAt.IsZero() {
 		t.Errorf("layer: %+v, want %+v", first, want)
 	}
+	if page, err = f.layers.List(t.Context(), layers.Query{Prefix: "p", ElementType: "ticket", Limit: 5}); err != nil || len(page.Items) != 1 || page.Items[0].Files != 1 || page.Items[0].Memories != 0 || page.Items[0].Stale != 1 {
+		t.Errorf("layers of a prefix: %+v %v", page.Items, err)
+	}
 	for name, test := range map[string]struct {
 		query layers.Query
 		want  []string
@@ -171,6 +174,7 @@ func TestLayersSumUpMemoriesAndFiles(t *testing.T) {
 		"closed":         {layers.Query{ElementState: "closed", Limit: 5}, []string{"ticket/two"}},
 		"open tickets":   {layers.Query{ElementType: "ticket", ElementState: "open", Limit: 5}, []string{"ticket/one"}},
 		"changed after":  {layers.Query{UpdatedAfter: first.UpdatedAt, Limit: 5}, []string{"epic/one", "ticket/two"}},
+		"by key":         {layers.Query{Prefix: "pl", Limit: 5}, []string{"epic/one", "ticket/one"}},
 		"changed before": {layers.Query{UpdatedBefore: first.UpdatedAt, Limit: 5}, nil},
 	} {
 		if got := f.names(test.query); !slices.Equal(got, test.want) {

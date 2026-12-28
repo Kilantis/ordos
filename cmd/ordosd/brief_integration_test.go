@@ -4,10 +4,14 @@ package main
 
 import (
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/objects"
@@ -87,5 +91,39 @@ func TestBriefUsesCurrentPermissions(t *testing.T) {
 	got := read()
 	if strings.Contains(got, "`viewer`") || strings.Contains(got, "runs.get") || !strings.Contains(got, "`docs/`") || !strings.Contains(got, "knowledge.update") {
 		t.Errorf("wrong permissions after revocation: %s", got)
+	}
+}
+
+func TestAttemptShowsTheAccessGrantedToItsAgent(t *testing.T) {
+	port := &executionsPort{}
+	s := definitionServer(t, func(o *api.Options) { o.Executions = port })
+	port.server = s
+	if err := s.vault.PutSecret(t.Context(), "tracker", "test-token", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.vault.PutParameter(t.Context(), "server", "example.com", "operator", true); err != nil {
+		t.Fatal(err)
+	}
+	review := declared("review", true)
+	review.Spec.Access.Write.Entries = true
+	review.Spec.Access.Read.Knowledge = []string{}
+	review.Spec.Access.Read.Variables = []string{"region"}
+	review.Spec.Secrets = map[string]string{"TOKEN": "tracker"}
+	review.Spec.ParameterFiles = []definitions.ParameterFile{{Path: "settings", Parameter: "server"}}
+	review.Spec.Commands = []definitions.Command{{Agent: new("review"), Input: "stdin", Prompt: definitions.Prompt{{Variable: "instructions"}}}}
+	review.Spec = definitions.ResolvePrompts(review.Spec, map[string]string{"style": "Check the style."}, map[string]definitions.Variable{"instructions": definitions.Plain("style")})
+	addSteps(t, s, "review", workflow.Step[definitions.Job]{Name: "check", Jobs: []workflow.Job[definitions.Job]{review}})
+	run := startRun(t, s, "review", "one")
+	attachExecutions(t, s, run.ID)
+	job := startJob(t, s, run, "check", 1, "review", review.Spec)
+	attempt := decode[api.Execution](t, call(t, s, "test-operator", "GET", "/api/v1/runs/"+run.ID+"/jobs/"+job.attempt.ID, nil, http.StatusOK))
+	captured := decode[corpus.JobContext](t, job.want(http.StatusOK, "GET", "/context", ""))
+	if !reflect.DeepEqual(captured.Access, attempt.Access) {
+		t.Errorf("job context access = %+v, attempt access = %+v", captured.Access, attempt.Access)
+	}
+	read := attempt.Access.Read
+	if !read.Entries || !attempt.Access.Write.Entries || read.Knowledge == nil || len(read.Knowledge) != 0 ||
+		!slices.Equal(read.Variables, []string{"instructions", "region"}) || !slices.Equal(read.Secrets, []string{"tracker"}) || !slices.Equal(read.Parameters, []string{"server"}) {
+		t.Errorf("attempt access: %+v", attempt.Access)
 	}
 }

@@ -37,6 +37,7 @@ and work that has become eligible without another notification.
 | `objects/store` | The file catalog, element layers, conditional writes and the cleanup of unused content. |
 | `objects/cli` | The file commands `ordos` and `ordosw` share. |
 | `outputs` | The items jobs hand over to the later steps. |
+| `brief` | The text that introduces a job to its agents. |
 | `layers` | The elements that changed memory or files. |
 | `conversations` and `conversations/store` | What agents said and did, their messages in SQL and then in files. |
 | `activity` | The calls the jobs of a run made, with their outcome and the versions they cite. |
@@ -61,6 +62,7 @@ and work that has become eligible without another notification.
 | `access` | Roles, permissions and token verification. |
 | `access/store` | Identities, sessions, encrypted secrets, attempt credentials and signing keys. |
 | `api` | HTTP validation, authorization and public representations. |
+| `ordoscli` | The commands of `ordos`, which jobs with roles also run. |
 | `db` and `blobstore` | SQL transactions/migrations and byte blobs addressed by key. |
 | `repository/hooks` and `repository/logs` | Persist hook call diagnostics and adapt blob storage for log archives. |
 | `cmd/ordosd` | Construction and connections between these domains. |
@@ -88,9 +90,16 @@ importing the HTTP server package. `definitions` depends on the workflow model,
 while the generic workflow engine does not depend on product definitions.
 
 Memory and knowledge are two collections of one store, and files have their own.
-Within `api`, people and jobs have separate routes over the same operations.
-People address the global entries and files and each element's layer apart; a job
-reads the global ones with its element's layer on top.
+Within `api`, the standard API and job context use the same stores. The standard
+API addresses the global entries and files and each element's layer separately.
+The context shows memory and files with the element's changes on top. Knowledge
+is global. In a job, the same binary runs as `ordosw` for context commands and
+as `ordos` for the standard API, with the job's token and roles.
+
+For hybrid search, SQLite FTS5 ranks entries by words. The native ONNX Runtime
+model embeds passages and queries. The Go SQLite driver includes sqlite-vec,
+which compares the query with every matching passage in the database. The index
+combines the two rankings by reciprocal rank fusion.
 
 The design system, from its own repository, contains presentation components
 and styles shared with ordos-board. Application models, API clients and backend
@@ -133,8 +142,8 @@ Hooks computes the delivery key; the server adapter passes it to workflow's
 admission operation. Workflow stores the key-to-run association with the run
 and event. Hooks stores its diagnostic hook call separately.
 
-A job's inputs are the events that started its run, then what the run's finished
-steps produced. They follow from the run's state, so every retry reads the same
+A job's inputs are the events that started its run, then what the earlier steps
+and phases produced. They follow from the run's state, so every retry reads the same
 ones. A run created by a cross-workflow transition also receives what the source
 step produced. Reading inputs is granted by default, and a definition can revoke
 it. See [Inputs](files.md#inputs).
@@ -200,11 +209,12 @@ are insufficient for these guarantees.
 
 Most domain stores accept a prefix for tables, indexes and migration namespaces.
 The same prefix must be supplied to a store and its schema. The server uses
-`ordos_`.
-A different prefix selects separate state; it does not rename existing tables.
-`corpus/store`, `activity`, `outputs`, `objects/store` and `repository/hooks` use fixed SQL
-names and accept no prefix.
-SQLite is the implemented backend; there is no PostgreSQL adapter.
+`ordos_`. A different prefix selects separate state; it does not rename existing
+tables. `corpus/store`, `activity`, `outputs`, `objects/store` and
+`repository/hooks` use fixed SQL names and accept no prefix. SQLite is the
+default database. The database adapter uses the selected `database/sql` driver.
+Selecting squo requires a build that links its driver. There is no PostgreSQL
+adapter.
 
 State is authoritative. Presentation history is recorded after successful
 mutations and can have gaps if its write fails. Scheduling does not depend on

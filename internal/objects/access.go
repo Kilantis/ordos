@@ -34,8 +34,8 @@ type WriteAccess struct {
 	Memory    bool     `json:"memory,omitzero" doc:"Change memory for the run's element. Global memory stays as it is."`
 	Knowledge []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to change, or * for all of them."`
 	Cache     bool     `json:"cache,omitzero"`
-	// Entries grants writing and deleting the entries of the run's element.
-	Entries bool `json:"entries,omitzero" doc:"Write and delete the entries of the run's element."`
+	// Entries also grants the read needed to edit an entry.
+	Entries bool `json:"entries,omitzero" doc:"Read, write and delete the entries of the run's element."`
 	// Element grants setting the title and link of the run's element, and
 	// closing or reopening it.
 	Element bool `json:"element,omitzero" doc:"Set the title and link of the run's element, close and reopen it."`
@@ -51,6 +51,7 @@ func granted(declared *bool) bool { return declared == nil || *declared }
 func (a Access) ReadsFiles() bool   { return granted(a.Read.Files) }
 func (a Access) ReadsInput() bool   { return granted(a.Read.Input) }
 func (a Access) ReadsScratch() bool { return granted(a.Read.Scratch) }
+func (a Access) ReadsEntries() bool { return a.Read.Entries || a.Write.Entries }
 func (a Access) ReadsMemory() bool  { return granted(a.Read.Memory) }
 
 // KnowledgeRead returns the prefixes a job reads, nil when it reads everything.

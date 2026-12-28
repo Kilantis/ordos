@@ -29,7 +29,7 @@ const noun = {
 } as const;
 type Named = keyof typeof noun;
 const named: Named[] = ["secrets", "parameters", "variables"];
-export type Granted = Shared | "knowledge" | Named;
+export type Granted = Shared | "knowledge" | Named | "cache" | "entries" | "element";
 
 export function JobAccessEditor({
   access,
@@ -247,9 +247,12 @@ function NameList({
 export const messages = defineMessages({
   en: {
     intro:
-      "By default, jobs read everything but the secrets, parameters and variables they do not declare, and write only what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed.",
+      "By default, jobs read files, memory, knowledge, inputs and temporary files, and write only what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed; for knowledge, choose other prefixes here.",
     resource: (name: Granted): string =>
       ({
+        cache: "Build cache",
+        entries: "Element entries",
+        element: "Element",
         files: "Files",
         memory: "Memory",
         knowledge: "Knowledge",
@@ -269,7 +272,7 @@ export const messages = defineMessages({
         scratch: "Files the jobs of the run share.",
         input: "What started the run, and what its finished steps produced.",
         output:
-          "What the later steps read. The step's After job, or its only job, also chooses the step's action.",
+          "What the later steps read. The step's After job, or its only job when it has none, also chooses the step's action.",
       })[name],
     operation: (operation: Operation): string =>
       operation === "read" ? "Read" : "Write",
@@ -299,9 +302,12 @@ export const messages = defineMessages({
   },
   fr: {
     intro:
-      "Par défaut, les jobs lisent tout, sauf les secrets, paramètres et variables qu'ils ne déclarent pas, et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée.",
+      "Par défaut, les jobs lisent les fichiers, la mémoire, les connaissances, les entrées et les fichiers temporaires, et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée ; pour les connaissances, choisissez ici d'autres préfixes.",
     resource: (name) =>
       ({
+        cache: "Cache de compilation",
+        entries: "Entrées de l'élément",
+        element: "Élément",
         files: "Fichiers",
         memory: "Mémoire",
         knowledge: "Connaissances",
@@ -322,7 +328,7 @@ export const messages = defineMessages({
         input:
           "Ce qui a démarré le run, et ce que ses étapes terminées ont produit.",
         output:
-          "Ce que lisent les étapes suivantes. Le job Après de l'étape, ou son seul job, choisit aussi l'action de l'étape.",
+          "Ce que lisent les étapes suivantes. Le job Après de l'étape ou, à défaut, son seul job choisit aussi l'action de l'étape.",
       })[name],
     operation: (operation) => (operation === "read" ? "Lecture" : "Écriture"),
     inheritedGrant: (granted) =>

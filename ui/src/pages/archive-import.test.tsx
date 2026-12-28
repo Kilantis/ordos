@@ -143,7 +143,7 @@ test("shows each problem the server found and keeps the page unchanged", async (
   );
   choose(new File(["PK\x03\x04"], "project.zip"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Archive not imported",
+    name: "Nothing was imported",
   });
   expect(
     within(dialog).getByText("Some request fields are invalid."),
@@ -183,7 +183,7 @@ test("reports the assets uploaded before a failure", async () => {
   );
   choose(new File(["PK\x03\x04"], "project.zip"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Archive not imported",
+    name: "Nothing was imported",
   });
   expect(within(dialog).getByRole("listitem").textContent).toBe(
     "assets: uploaded assets: demo/a.md; uploading demo/b.md failed; the draft was not changed",
@@ -195,7 +195,7 @@ test("refuses an archive over the size limit without uploading it", async () => 
   const archive = new File(["PK"], "huge.zip");
   Object.defineProperty(archive, "size", { value: 1024 * 1024 * 1024 + 1 });
   choose(archive);
-  await screen.findByRole("dialog", { name: "Archive not imported" });
+  await screen.findByRole("dialog", { name: "Nothing was imported" });
   expect(
     screen.getByText("The archive exceeds the 1 GiB import limit."),
   ).toBeTruthy();

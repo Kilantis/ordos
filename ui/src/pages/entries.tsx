@@ -579,7 +579,7 @@ const messages = defineMessages({
       ({ exclude: "Exclude", include: "Include", delete: "Delete" })[action],
     done: (action: StateChange, key: string) =>
       ({
-        exclude: `${key} is excluded: jobs and searches no longer see it.`,
+        exclude: `${key} is hidden from job contexts and searches.`,
         include: `${key} is visible again.`,
         delete: `${key} is deleted.`,
       })[action],
@@ -637,7 +637,7 @@ const messages = defineMessages({
       ({ exclude: "Exclure", include: "Inclure", delete: "Supprimer" })[action],
     done: (action, key) =>
       ({
-        exclude: `${key} est exclue : les jobs et les recherches ne la voient plus.`,
+        exclude: `${key} est masquée dans le contexte des jobs et dans les recherches.`,
         include: `${key} est de nouveau visible.`,
         delete: `${key} est supprimée.`,
       })[action],

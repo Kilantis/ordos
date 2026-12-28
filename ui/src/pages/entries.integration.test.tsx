@@ -83,7 +83,7 @@ test("a memory is written, found by its words, excluded and deleted", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Entry actions" }));
   click("menuitem", "Exclude");
   await screen.findByText(
-    "network/outbound is excluded: jobs and searches no longer see it.",
+    "network/outbound is hidden from job contexts and searches.",
   );
   click("button", "History");
   await screen.findByText(/excluded · /);

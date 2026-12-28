@@ -84,9 +84,10 @@ ordosw elements list --search 42
 ```
 
 `input` prints a JSON array: the events that started the run, then the outputs
-and actions of its finished steps. Each item has an `id`, a `name`, an `origin`,
-inline `data` and `files`, which `input get` downloads. A retry reads the same
-inputs. Listing an element does not grant access to its files.
+and actions of earlier steps and the outputs of completed phases in the same
+step. Each item has an `id`, a `name`, an `origin`, inline `data` and `files`,
+which `input get` downloads. A retry reads the same inputs. Listing an element
+does not grant access to its files.
 
 Lists are paginated: continue with `--page-token` when `nextPageToken` is
 present. Several keys download into one directory under their file names. A

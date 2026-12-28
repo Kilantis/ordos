@@ -361,9 +361,19 @@ func onTrial(job access.Job) bool {
 
 // subjectOf returns the element a job is told it works on.
 func subjectOf(ctx context.Context, engine *workflow.Engine[definitions.Job], spec workflow.JobRunSpec[definitions.Job]) (workflow.Element, error) {
+	subject, _, err := subjectAndTrialRoles(ctx, engine, spec)
+	return subject, err
+}
+
+// subjectAndTrialRoles resolves both the element shown to the job and whether the
+// trial assigned it a temporary principal.
+func subjectAndTrialRoles(ctx context.Context, engine *workflow.Engine[definitions.Job], spec workflow.JobRunSpec[definitions.Job]) (workflow.Element, bool, error) {
 	if spec.Element.Type != workflow.TrialElementType {
-		return spec.Element, nil
+		return spec.Element, false, nil
 	}
 	run, err := engine.GetRun(ctx, spec.RunID)
-	return run.Spec.Subject(), err
+	if err != nil {
+		return workflow.Element{}, false, err
+	}
+	return run.Spec.Subject(), run.Spec.Trial != nil && run.Spec.Trial.OwnRoles, nil
 }

@@ -14,8 +14,8 @@ runs those steps as shared workflows on a server, one per project.
 | Attention | An agent waits for its developer's answers. Following several in parallel means picking up each thread again with every reply. | The task is written once. The workflow runs its steps, and people step in at declared points: a state change, a comment, an entry awaiting their approval. |
 | Consistency | Prompts and checks can vary from one developer to the next, even with the same tools. | Every element goes through the same steps and checks. Each project declares its own workflows. |
 | Cost | Model choice and consumption can vary by developer and are not collected in one place. | Jobs report token usage per model. ordos totals it per run, element and period, with the prices in effect at the time. |
-| Learning | Each machine keeps its own history, so a pitfall found once may be found again. | Agents keep notes that the next runs of the same element read. People read them, correct or exclude them, and share what holds for every element. |
-| Access | The agent uses the developer's credentials and network access. A session leaves code behind, but not a record of what was checked or with which model. | Each job attempt runs in its own container with the secrets and resource scopes it declares. The run keeps its definitions version, logs and usage. |
+| Learning | Each machine keeps its own history, so a pitfall found once may be found again. | Agents keep notes that the next runs of the same element read. People can correct or exclude notes. They or a consolidation job can share lessons across elements. |
+| Access | The agent uses the developer's credentials and network access. A session leaves code behind, but not a record of what was checked or with which model. | Each job attempt runs in its own container with its own context grants, roles and declared secrets. The run keeps its definitions version, logs and usage. |
 
 ## What stays on the workstation
 
@@ -37,12 +37,16 @@ serves the developer's agent and the agents in ordos jobs alike. See
 - **Triggers.** Webhooks from a tracker or forge, element entry changes and
   operator requests start runs for an element, such as `intent/rooms-12`. See
   [Workflow behavior](workflows.md).
-- **Scoped jobs.** Each attempt receives a token bound to that execution and
-  only the secrets, parameters and resource scopes it declares. See
+- **Job access.** Each attempt receives a token bound to that execution.
+  Context grants control what jobs can do with `ordosw`. Roles grant access
+  to the standard API through `ordos`. See
   [Security](security.md#job-tokens).
 - **Shared knowledge and memory.** Searchable text that jobs publish and read,
   with revisions and operator controls. See
   [Knowledge and memory](knowledge-and-memory.md).
+- **Trials and experiments.** Run a draft before publishing it, and compare
+  prompts or models over real elements. See [Trials](workflows.md#trials) and
+  [Experiments](formats.md#experiments).
 - **Usage and statistics.** Token and custom counts per run, element and model.
   See [Usage and statistics](reporting.md).
 - **Element tracking.** Counters, sections and entries on each element's page,

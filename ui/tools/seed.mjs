@@ -147,7 +147,7 @@ const workflows = {
       push: job("Pushes the result.", [
         'echo "pushing"',
         'kill -ABRT "$(pidof ordosw)"',
-      ]),
+      ], { access: { read: { knowledge: [] }, write: { entries: true } } }),
     },
   },
   ingest: {

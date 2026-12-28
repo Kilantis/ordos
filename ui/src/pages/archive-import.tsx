@@ -279,7 +279,7 @@ const messages = defineMessages({
     draftChanged:
       "The draft changed during the import: import the archive again.",
     tooLarge: "The archive exceeds the 1 GiB import limit.",
-    notImported: "Archive not imported",
+    notImported: "Nothing was imported",
     imported: "Archive imported",
     empty: "The archive contains no definitions or assets.",
     saved:
@@ -290,7 +290,7 @@ const messages = defineMessages({
       "Project pack (.zip or .tar.gz) or definition files (.yaml, .json)",
     definitionsImported: "Definitions imported",
     filesImported: (count: number) =>
-      `${count} file${count === 1 ? "" : "s"} added to the draft. Publish the draft to apply them.`,
+      `${count} file${count === 1 ? "" : "s"} added to the draft. Publish the draft to apply ${count === 1 ? "it" : "them"}.`,
     mixed: "Choose one pack, or definition files only.",
     failed: "Import failed.",
     close: "Close",
@@ -320,7 +320,7 @@ const messages = defineMessages({
     draftChanged:
       "Le brouillon a changé pendant l'import : importez l'archive à nouveau.",
     tooLarge: "L'archive dépasse la limite d'import de 1 Gio.",
-    notImported: "Archive non importée",
+    notImported: "Rien n'a été importé",
     imported: "Archive importée",
     empty: "L'archive ne contient ni définition ni asset.",
     saved:
@@ -331,7 +331,7 @@ const messages = defineMessages({
       "Pack d'ordos (.zip ou .tar.gz) ou fichiers de définitions (.yaml, .json)",
     definitionsImported: "Définitions importées",
     filesImported: (count) =>
-      `${count <= 1 ? `${count} fichier ajouté` : `${count} fichiers ajoutés`} au brouillon. Publiez le brouillon pour les appliquer.`,
+      `${count <= 1 ? `${count} fichier ajouté` : `${count} fichiers ajoutés`} au brouillon. Publiez le brouillon pour ${count <= 1 ? "l'" : "les "}appliquer.`,
     mixed:
       "Choisissez un seul pack, ou seulement des fichiers de définitions.",
     failed: "L'import a échoué.",
