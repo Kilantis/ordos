@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -105,6 +106,9 @@ type Jobs interface {
 	RenewToken(ctx context.Context, executionID, refreshToken string) (protocol.JobToken, error)
 	// Manifest returns job instructions and records the worker's first contact.
 	Manifest(ctx context.Context, executionID string) (protocol.Job, error)
+	// Resources returns a function that writes the archive of the resources the
+	// job declares.
+	Resources(ctx context.Context, executionID string) (func(io.Writer) error, error)
 	// AcceptRecords validates against the stored attempt, records worker contact
 	// and stores the batch idempotently. Terminal attempts may send late logs
 	// until confirmed container completion closes their log.

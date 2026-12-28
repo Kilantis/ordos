@@ -29,6 +29,7 @@ workflow:
     GIT_AUTHOR_EMAIL: factory@rooms.localhost
     MODEL: {variable: model-review}
   files:
+    /work/kit/: {resource: /}
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
     write:
@@ -40,14 +41,15 @@ prompts:
   fix: {file: prompts/fix.md}
 steps:
   - name: answer
+    description: Answers the newest comment of the pull request.
     jobs: [answer]
 jobs:
   answer:
+    description: Answers, and changes the code and its proof when the comment asks for it.
     timeout: 50m
     compute:
       limits: {cpu: "4", memory: 6Gi}
     commands:
-      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: ordosw input get "$(ordosw input --last | jq -r .[0].id)/payload" /work/context/event.json && NUMBER=$(jq -r .issue.number /work/context/event.json) && export NUMBER
       - run: load_intent && show_intent "$(board.py state-name "$(jq -r .state /work/context/intent.json)")" && ordosw usage --count review-comments=1 >/dev/null

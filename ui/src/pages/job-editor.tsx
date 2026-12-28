@@ -1,6 +1,8 @@
 import { WorkflowSection } from "./workflow-section";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Text } from "../parts/field";
+import { DescriptionField } from "./description-field";
+import { ReadOnlyContext } from "../parts/read-only";
 import { RunnerTags } from "./runner-tags";
 import { ComputeEditor } from "./compute";
 import { JobPrompt } from "../prompts/job-prompt";
@@ -35,6 +37,7 @@ export function JobEditor({
   write: (what: Partial<JobDraft>) => void;
 }) {
   const text = useMessages(messages);
+  const readOnly = useContext(ReadOnlyContext);
   const [section, setSection] = useState("instructions");
   return (
     <>
@@ -74,6 +77,12 @@ export function JobEditor({
               width="medium"
               value={job.name}
               set={(name) => write({ name })}
+            />
+            <DescriptionField
+              value={job.description}
+              set={
+                readOnly ? undefined : (description) => write({ description })
+              }
             />
             <Text
               label={text.image}
@@ -146,7 +155,7 @@ export function JobEditor({
               keyed={text.filePath}
               prompts={prompts}
               origins={origins}
-              multiline
+              fileDestinations
             />
           </div>
         )}

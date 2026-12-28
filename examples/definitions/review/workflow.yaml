@@ -9,4 +9,5 @@ workflow:
       trigger: push
 steps:
   - name: review
+    description: Reports what the run received.
     jobs: [review]

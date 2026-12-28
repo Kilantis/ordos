@@ -8,6 +8,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
+	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -41,8 +42,8 @@ func (p *workflowDefinitionsPort) WorkflowChanges(ctx context.Context, revisions
 	return p.server.definitionsStore.WorkflowChanges(ctx, revisions)
 }
 
-func (p *workflowDefinitionsPort) validate(spec workflow.Spec[definitions.Job], secrets, variables, prompts map[string]string) error {
-	available := definitions.Available{Secrets: configuredNames(secrets), Variables: configuredNames(variables), Prompts: prompts}
+func (p *workflowDefinitionsPort) validate(spec workflow.Spec[definitions.Job], secrets, variables map[string]string, published definitionsstore.Snapshot) error {
+	available := definitions.Available{Secrets: configuredNames(secrets), Variables: configuredNames(variables), Resources: published.Resources, Prompts: published.Prompts}
 	operational := p.server.operational()
 	return definitions.ValidateWorkflow(spec, operational.Limits, operational.Compute, available)
 }
@@ -69,7 +70,7 @@ func workflowSpec(source api.WorkflowSpec, project api.Definitions) workflow.Spe
 	}
 	prompts := definitions.WorkflowPrompts(project.Prompts, spec.Prompts)
 	for _, step := range source.Steps {
-		converted := workflow.Step[definitions.Job]{Defaults: workflowDefaults(step.WorkflowDefaults), Name: step.Name, Timeout: step.Timeout, Jobs: make([]workflow.Job[definitions.Job], 0, len(step.Jobs))}
+		converted := workflow.Step[definitions.Job]{Defaults: workflowDefaults(step.WorkflowDefaults), Name: step.Name, Description: step.Description, Timeout: step.Timeout, Jobs: make([]workflow.Job[definitions.Job], 0, len(step.Jobs))}
 		defaults := definitions.Inherit(definitions.Inherit(definitions.Job{Context: project.Context}, spec.Defaults), converted.Defaults)
 		resolve := func(name string) workflow.Job[definitions.Job] {
 			job := workflowJob(name, source.Jobs[name])
@@ -105,14 +106,20 @@ func workflowJob(name string, job api.WorkflowJob) workflow.Job[definitions.Job]
 	config.Env, config.Secrets, config.Variables = valueSources(job.Env)
 	values := make(map[string]api.WorkflowValue, len(job.Files))
 	for destination, file := range job.Files {
-		if file.Prompt == nil {
+		switch {
+		case file.Resource != nil:
+			if config.ResourceFiles == nil {
+				config.ResourceFiles = make(map[string]string)
+			}
+			config.ResourceFiles[destination] = *file.Resource
+		case file.Prompt != nil:
+			if config.PromptFiles == nil {
+				config.PromptFiles = make(map[string]definitions.Prompt)
+			}
+			config.PromptFiles[destination] = file.Prompt
+		default:
 			values[destination] = file.WorkflowValue
-			continue
 		}
-		if config.PromptFiles == nil {
-			config.PromptFiles = make(map[string]definitions.Prompt)
-		}
-		config.PromptFiles[destination] = file.Prompt
 	}
 	var secrets, variables map[string]string
 	config.Files, secrets, variables = valueSources(values)
@@ -122,7 +129,7 @@ func workflowJob(name string, job api.WorkflowJob) workflow.Job[definitions.Job]
 	for _, path := range slices.Sorted(maps.Keys(variables)) {
 		config.VariableFiles = append(config.VariableFiles, definitions.VariableFile{Path: path, Variable: variables[path]})
 	}
-	return workflow.Job[definitions.Job]{Name: name, Timeout: job.Timeout, Spec: config}
+	return workflow.Job[definitions.Job]{Name: name, Description: job.Description, Timeout: job.Timeout, Spec: config}
 }
 
 // Keep stored job fields unchanged; only the public declaration format changes.
@@ -165,7 +172,7 @@ func workflowRepresentation(source workflow.Workflow[definitions.Job]) (api.Work
 		if err != nil {
 			return api.WorkflowDefinition{}, api.Refusef(api.Conflict, "workflow %s step %s: %v", source.ID, step.Name, err)
 		}
-		converted := api.WorkflowStep{WorkflowDefaults: defaults, Name: step.Name, Timeout: step.Timeout, Jobs: make([]string, 0, len(step.Jobs)), Transitions: []api.WorkflowTransition{}}
+		converted := api.WorkflowStep{WorkflowDefaults: defaults, Name: step.Name, Description: step.Description, Timeout: step.Timeout, Jobs: make([]string, 0, len(step.Jobs)), Transitions: []api.WorkflowTransition{}}
 		for _, job := range step.Jobs {
 			converted.Jobs = append(converted.Jobs, job.Name)
 		}
@@ -206,8 +213,8 @@ func workflowJobRepresentation(job workflow.Job[definitions.Job]) (api.WorkflowJ
 		return api.WorkflowJob{}, fmt.Errorf("files: %w", err)
 	}
 	var files map[string]api.WorkflowFile
-	if len(values)+len(job.Spec.PromptFiles) > 0 {
-		files = make(map[string]api.WorkflowFile, len(values)+len(job.Spec.PromptFiles))
+	if size := len(values) + len(job.Spec.PromptFiles) + len(job.Spec.ResourceFiles); size > 0 {
+		files = make(map[string]api.WorkflowFile, size)
 	}
 	for destination, value := range values {
 		files[destination] = api.WorkflowFile{WorkflowValue: value}
@@ -218,7 +225,13 @@ func workflowJobRepresentation(job workflow.Job[definitions.Job]) (api.WorkflowJ
 		}
 		files[destination] = api.WorkflowFile{Prompt: prompt}
 	}
-	return api.WorkflowJob{Timeout: job.Timeout, Image: job.Spec.Image, Workdir: job.Spec.Workdir, Commands: job.Spec.Commands,
+	for destination, resource := range job.Spec.ResourceFiles {
+		if _, exists := files[destination]; exists {
+			return api.WorkflowJob{}, fmt.Errorf("files: stored destination %q has multiple sources", destination)
+		}
+		files[destination] = api.WorkflowFile{Resource: new(resource)}
+	}
+	return api.WorkflowJob{Description: job.Description, Timeout: job.Timeout, Image: job.Spec.Image, Workdir: job.Spec.Workdir, Commands: job.Spec.Commands,
 		Env: env, Files: files, RunnerTags: job.Spec.RunnerTags, Access: job.Spec.Access, Roles: job.Spec.Roles, Compute: job.Spec.Compute,
 		Context: job.Spec.Context, InheritContext: job.Spec.InheritContext}, nil
 }

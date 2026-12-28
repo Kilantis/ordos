@@ -84,8 +84,9 @@ command.
   (`ordosw files`). files.md, Files.
 - **Scratch**: files the jobs of one run share (`ordosw scratch`). files.md,
   Scratch.
-- **Resources**: the assets of the definitions version, fixed for a run
-  (`ordosw resources`). files.md, Resources.
+- **Resources**: the assets of the definitions version, fixed for a run, placed
+  before a job's commands (`{resource: path}` in `files`) or read on demand
+  (`ordosw resources`). formats.md, Resources in files.
 - **Cache**: `ordosw cache pull` and `push` keep build and tool caches between
   jobs. files.md, Build and tool cache.
 - **Memory**: global notes with the changes for the run's element on top. Jobs

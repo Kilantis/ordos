@@ -2,6 +2,8 @@ package definitions
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 
@@ -36,6 +38,9 @@ type Job struct {
 	// Variables maps environment variables to configured variable names.
 	Variables     map[string]string
 	VariableFiles []VariableFile
+	// ResourceFiles maps destinations to resources of the definitions, which
+	// protocol.ResourcePrefix reads.
+	ResourceFiles map[string]string `json:",omitempty"`
 	Access        objects.Access
 	// Roles are what the job holds on the standard API. A workflow's defaults
 	// carry the roles of all its jobs; a job's own do not include them.
@@ -98,27 +103,45 @@ func (j Job) ProjectVariableNames() []string {
 	})
 }
 
-// WithVersionVariables returns spec with the variables of its definitions in
-// its defaults and every resolved job, replacing any it carried.
+// WithVersionVariables captures only the variables the workflow uses. An
+// unrelated variable must not change its revision or enter a run snapshot.
 func WithVersionVariables(spec workflow.Spec[Job], variables map[string]string) workflow.Spec[Job] {
-	if len(variables) == 0 {
-		variables = nil
+	selectValues := func(names iter.Seq[string]) map[string]string {
+		var selected map[string]string
+		for name := range names {
+			if value, ok := variables[name]; ok {
+				if selected == nil {
+					selected = make(map[string]string)
+				}
+				selected[name] = value
+			}
+		}
+		return selected
 	}
-	spec.Defaults.VersionVariables = variables
+	spec.Defaults.VersionVariables = nil
+	if len(variables) > 0 {
+		spec.Defaults.VersionVariables = selectValues(maps.Keys(WorkflowNames(spec, Job.VariableNames)))
+	}
+	capture := func(job *Job) {
+		job.VersionVariables = nil
+		if len(spec.Defaults.VersionVariables) > 0 {
+			job.VersionVariables = selectValues(slices.Values(job.VariableNames()))
+		}
+	}
 	steps := make([]workflow.Step[Job], len(spec.Steps))
 	for at, step := range spec.Steps {
 		step.Jobs = slices.Clone(step.Jobs)
 		for index := range step.Jobs {
-			step.Jobs[index].Spec.VersionVariables = variables
+			capture(&step.Jobs[index].Spec)
 		}
 		if step.Prepare != nil {
 			prepare := *step.Prepare
-			prepare.Spec.VersionVariables = variables
+			capture(&prepare.Spec)
 			step.Prepare = &prepare
 		}
 		if step.WrapUpJob != nil {
 			wrapUp := *step.WrapUpJob
-			wrapUp.Spec.VersionVariables = variables
+			capture(&wrapUp.Spec)
 			step.WrapUpJob = &wrapUp
 		}
 		steps[at] = step

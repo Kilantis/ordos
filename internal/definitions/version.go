@@ -39,6 +39,12 @@ type Publication struct {
 	// AsIs publishes a draft that started from an earlier version without
 	// updating it: its contents replace the current version's.
 	AsIs bool
+	PublicationChecks
+}
+
+// PublicationChecks are what publishing and checking a draft ask of the caller.
+type PublicationChecks struct {
+	Allow AllowPaths
 	// Roles gives workflows and jobs the roles their definitions declare. Nil
 	// leaves the bindings as they are.
 	Roles SettleRoles

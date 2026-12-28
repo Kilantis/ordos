@@ -4,14 +4,17 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -158,13 +161,31 @@ func createDraft(t *testing.T, s *server) api.DefinitionsDraft {
 	}
 	return draft
 }
+
+// saveDraft adds the descriptions publication requires where a test has none.
 func saveDraft(t *testing.T, s *server, draft api.DefinitionsDraft) api.DefinitionsDraft {
 	t.Helper()
+	for id, spec := range draft.Definitions.Workflows {
+		draft.Definitions.Workflows[id] = withDescriptions(spec)
+	}
 	data := definitionRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID, api.DraftContents{Definitions: draft.Definitions, ETag: draft.ETag}, http.StatusOK)
 	if err := json.Unmarshal(data, &draft); err != nil {
 		t.Fatal(err)
 	}
 	return draft
+}
+
+func withDescriptions(spec api.WorkflowSpec) api.WorkflowSpec {
+	spec.Description = cmp.Or(spec.Description, "Workflow of a test.")
+	spec.Steps, spec.Jobs = slices.Clone(spec.Steps), maps.Clone(spec.Jobs)
+	for at := range spec.Steps {
+		spec.Steps[at].Description = cmp.Or(spec.Steps[at].Description, "Step of a test.")
+	}
+	for name, job := range spec.Jobs {
+		job.Description = cmp.Or(job.Description, "Job of a test.")
+		spec.Jobs[name] = job
+	}
+	return spec
 }
 
 // draftAction validates or publishes a draft. Only publication takes the ETag:

@@ -166,7 +166,7 @@ func TestVersions_FailedPublicationsRecordNone(t *testing.T) {
 	if _, err := defs.PublishDraft(t.Context(), draft.ID, draft.Revision-1, definitions.Publication{At: time.Now()}); !errors.Is(err, definitions.ErrDraftChanged) {
 		t.Fatalf("stale publication: %v", err)
 	}
-	if err := defs.CheckDraft(t.Context(), draft.ID, nil); err != nil {
+	if err := defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{}); err != nil {
 		t.Fatal(err)
 	}
 	draft.Definitions.Workflows["release"] = draftWorkflow("missing")

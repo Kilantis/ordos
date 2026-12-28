@@ -38,7 +38,7 @@ type WorkflowDefaults struct {
 	Image   string                   `json:"image,omitempty"`
 	Workdir string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
 	Env     map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
-	Files   map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name} or a list of text and {prompt: name} joined in order by a blank line. Secrets use 0600, other files 0644; write failures warn and continue."`
+	Files   map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
 	// RunnerTags replace the inherited list; an empty list clears it.
 	RunnerTags     []string           `json:"runnerTags,omitzero" doc:"Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64 lowercase letters, digits or hyphens each. The runner rejects tags it does not know."`
 	Access         objects.Access     `json:"access,omitzero"`
@@ -49,7 +49,7 @@ type WorkflowDefaults struct {
 
 type WorkflowSpec struct {
 	Name        string `json:"name,omitempty" maxLength:"100" doc:"Display name shown instead of the workflow ID: at most 100 characters, without control characters or leading or trailing spaces. Omit for none."`
-	Description string `json:"description,omitempty" maxLength:"200" doc:"Short text saying what the workflow does, shown in the list of workflows: at most 200 characters of UTF-8 without NUL. Omit for none."`
+	Description string `json:"description,omitempty" maxLength:"200" doc:"What the workflow does, in at most 200 characters of UTF-8 without NUL. Publication requires it."`
 	WorkflowDefaults
 	Roles                  []access.Assignment    `json:"roles,omitempty" doc:"Roles every job of the workflow has on the standard API, in addition to its own. Publication assigns them to wf:<workflow> with the rights of the person who publishes."`
 	Prompts                map[string]string      `json:"prompts,omitempty" doc:"Prompt text by name, replacing a prompt of the project of the same name. A name starts with a letter, followed by letters, digits or hyphens, and may end with an extension such as .md. Commands, contexts and files read one with {prompt: name}. Saved declarations preserve references; runs retain resolved copies."`
@@ -77,6 +77,7 @@ type TriggerSubscription struct {
 type WorkflowStep struct {
 	WorkflowDefaults
 	Name        string               `json:"name" minLength:"1"`
+	Description string               `json:"description,omitempty" maxLength:"200" doc:"What the step does, in at most 200 characters. Publication requires it."`
 	Jobs        []string             `json:"jobs,omitempty"`
 	Before      string               `json:"before,omitempty" doc:"Runs before the main jobs; they start only after it succeeds."`
 	After       string               `json:"after,omitempty" doc:"Runs after all main jobs succeed; supplies the step result."`
@@ -85,14 +86,15 @@ type WorkflowStep struct {
 }
 
 type WorkflowJob struct {
-	Access   objects.Access           `json:"access,omitempty"`
-	Roles    []access.Assignment      `json:"roles,omitempty" doc:"Roles the job has on the standard API, in addition to those of its workflow. Publication assigns them to wf:<workflow>:<job> with the rights of the person who publishes."`
-	Timeout  workflow.Duration        `json:"timeout,omitempty"`
-	Image    string                   `json:"image,omitempty"`
-	Workdir  string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
-	Commands []definitions.Command    `json:"commands,omitempty"`
-	Env      map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
-	Files    map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name} or a list of text and {prompt: name} joined in order by a blank line. Secrets use 0600, other files 0644; write failures warn and continue."`
+	Description string                   `json:"description,omitempty" maxLength:"200" doc:"What the job does, in at most 200 characters. Publication requires it."`
+	Access      objects.Access           `json:"access,omitempty"`
+	Roles       []access.Assignment      `json:"roles,omitempty" doc:"Roles the job has on the standard API, in addition to those of its workflow. Publication assigns them to wf:<workflow>:<job> with the rights of the person who publishes."`
+	Timeout     workflow.Duration        `json:"timeout,omitempty"`
+	Image       string                   `json:"image,omitempty"`
+	Workdir     string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
+	Commands    []definitions.Command    `json:"commands,omitempty"`
+	Env         map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
+	Files       map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, a list of text and {prompt: name} joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
 	// RunnerTags replace the inherited list; an empty list clears it.
 	RunnerTags     []string           `json:"runnerTags,omitzero" doc:"Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64 lowercase letters, digits or hyphens each. The runner rejects tags it does not know."`
 	Compute        compute.Resources  `json:"compute,omitzero" doc:"CPU, memory and disk requests and limits as Kubernetes quantities. Each amount declared here replaces the inherited one; project defaults fill amounts left unset."`

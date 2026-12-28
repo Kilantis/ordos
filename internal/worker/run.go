@@ -21,7 +21,7 @@ import (
 const signalledStatus = 1
 
 // Run executes commands in order, streams log records and stops at the first
-// failed command or cancellation. Resources are transferred explicitly by commands.
+// failed command or cancellation.
 //
 // Manifest validation errors are returned. Host.ReportOutcome receives either
 // the command exit status or a worker failure, so the server can distinguish them.
@@ -66,6 +66,10 @@ func Run(ctx context.Context, manifest protocol.Job, streams IO, host Host) erro
 			job.Name, protocol.MaxBatchBytes, size, Redacted)
 	}
 	log.addRecord(opening)
+	if err := placeResources(ctx, job, host); err != nil {
+		log.endInFailure(err)
+		return nil
+	}
 	var fileWarnings []string
 	written := make(map[string]bool)
 	writeFile := func(path, value string, mode os.FileMode) error {

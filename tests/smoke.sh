@@ -802,7 +802,11 @@ saveDeclarationsDraft() {
 	# Kubernetes pods run as a non-root user; /tmp is writable for it in BusyBox.
 	local workdir=""
 	[ "$driver" = kubernetes ] && workdir=/tmp
-	jq -s --arg workdir "$workdir" 'map({key: .id, value: (.workflow + {jobs: .jobs} + (if $workdir == "" then {} else {workdir: $workdir} end))}) | from_entries' "$work/definitions/"*.workflow.json >"$work/workflows.json"
+	# Publication requires the descriptions.
+	jq -s --arg workdir "$workdir" 'map({key: .id, value: (.workflow + {jobs: .jobs} + (if $workdir == "" then {} else {workdir: $workdir} end)
+		| .description = "Smoke workflow."
+		| .steps |= map(.description = "Step \(.name).")
+		| .jobs |= with_entries(.value.description = "Job \(.key)."))}) | from_entries' "$work/definitions/"*.workflow.json >"$work/workflows.json"
 	jq --slurpfile workflows "$work/workflows.json" --slurpfile hook "$work/definitions/hook.json" '
 		{etag: .etag, definitions: (.definitions |
 		  .workflows += $workflows[0] |
@@ -813,6 +817,13 @@ saveDeclarationsDraft() {
 	printf '%s' "$response" | jq -e --arg id "$draftID" '.id == $id and (.definitions | type == "object")' >/dev/null ||
 		fail "draft save failed" "response: $response"
 	draftETag="$(printf '%s' "$response" | jq -er '.etag')" || fail "draft save returned no etag" "response: $response"
+	[ "$scenario" = path ] || return 0
+	local code
+	code="$(printf '%s' "$projectID" | requestAPI PUT "/api/v1/definitions/drafts/$draftID/assets/objects/$(printf kit/marker | base64 | tr -d =)" \
+		-H 'If-None-Match: *' -H 'Content-Type: application/octet-stream' --data-binary @- -o /dev/null -w '%{http_code}')" ||
+		fail "resource upload failed"
+	# 412: the draft started from a version that already has it.
+	[ "$code" = 201 ] || [ "$code" = 412 ] || fail "resource upload failed: HTTP $code"
 }
 
 # Publish related workflows and endpoints together. A later call starts from
@@ -861,8 +872,9 @@ writePathWorkflow() {
 	    {name: "second", jobs: ["finish"]}
 	  ]},
 	  jobs: {
-	    decide: { image: $image, commands: ([
+	    decide: { image: $image, files: {"kit/": {resource: "kit/"}}, commands: ([
 	        "echo first-" + $id,
+	        "test \"$(cat kit/marker)\" = " + $id,
 	        "ordosw files get tools/bundle.tar.gz tools --extract",
 	        "test \"$(cat tools/marker)\" = " + $id,
 	        "ordosw files get tools/marker direct && test \"$(cat direct)\" = " + $id,

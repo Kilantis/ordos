@@ -281,8 +281,17 @@ discarded or unretained items.
 ## Resources
 
 Resources are the files published with the definitions, such as skills, scripts
-and schemas. A job reads those of its run's version, whatever is published
-later.
+and schemas. A job uses those of its run's version, whatever is published
+later. Declare the ones it needs in its
+[`files`](formats.md#resources-in-files): they are placed, read-only, before its
+commands.
+
+```yaml
+files:
+  .agents/skills/: {resource: skills/}
+```
+
+A command can also read any resource on demand:
 
 ```sh
 ordosw resources list skills/

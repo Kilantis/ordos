@@ -8,11 +8,10 @@ import (
 // Spec defines a workflow's scheduling policy, steps, and transitions.
 type Spec[J any] struct {
 	// Name is an optional display name. The engine does not interpret it:
-	// runs, transitions and groups refer to the workflow by its ID. Omitting
-	// it when empty keeps the stored form of workflows declared without one.
+	// runs, transitions and groups refer to the workflow by its ID.
 	Name string `json:",omitempty"`
-	// Description is optional free text shown with the workflow; the engine
-	// does not interpret it either.
+	// Description says what the workflow does; the engine does not interpret
+	// it, nor those of the steps and jobs.
 	Description string `json:",omitempty"`
 	// Defaults and Prompts preserve declarations; Steps carry resolved jobs.
 	Defaults J
@@ -61,9 +60,10 @@ type TriggerSubscription struct {
 
 // Step groups concurrent jobs. All must succeed before the run can advance.
 type Step[J any] struct {
-	Defaults J
-	Name     string
-	Jobs     []Job[J]
+	Defaults    J
+	Name        string
+	Description string `json:",omitempty"`
+	Jobs        []Job[J]
 	// Prepare runs before Jobs. Its failure prevents the remaining jobs.
 	Prepare *Job[J]
 	// WrapUpJob runs only after Prepare and all Jobs succeed.
@@ -78,8 +78,9 @@ type Step[J any] struct {
 // Job defines scheduling policy for a step's job. Spec is opaque to the engine
 // and is interpreted by the runtime.
 type Job[J any] struct {
-	Name    string
-	Timeout Duration
+	Name        string
+	Description string `json:",omitempty"`
+	Timeout     Duration
 	// SetsOutput captures the result producer. The definition API derives it
 	// from after or the sole ordinary job; persisted runs keep their selection.
 	// Without an output job, success follows normal step order.

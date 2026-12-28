@@ -106,6 +106,26 @@ func (s *Store) TakeKeys(ctx context.Context, tx *sql.Tx, source, destination st
 	return nil
 }
 
+// States lists the objects of a namespace by key, each with a state that changes
+// with its content, kind or mode.
+func (s *Store) States(ctx context.Context, tx *sql.Tx, namespace string) (map[string]objects.FileState, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT key, kind, mode, etag FROM "+table+" WHERE namespace = ?", namespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	states := make(map[string]objects.FileState)
+	for rows.Next() {
+		var key string
+		var state objects.FileState
+		if err := rows.Scan(&key, &state.Kind, &state.Mode, &state.ETag); err != nil {
+			return nil, err
+		}
+		states[key] = state
+	}
+	return states, rows.Err()
+}
+
 func (s *Store) checkCopy(ctx context.Context, tx *sql.Tx, source, destination string) error {
 	for _, namespace := range []string{source, destination} {
 		if _, err := objects.Key(namespace); err != nil {

@@ -38,12 +38,15 @@ func (l *launcher) attemptValues(id string, job definitions.Job) (authstore.Atte
 			return authstore.AttemptValues{}, err
 		}
 	}
-	if len(job.VersionVariables) > 0 {
-		captured.Variables = maps.Clone(captured.Variables)
-		if captured.Variables == nil {
-			captured.Variables = make(map[string]string, len(job.VersionVariables))
+	own := make(map[string]string)
+	for _, name := range job.VariableNames() {
+		if value, declared := job.VersionVariables[name]; declared {
+			own[name] = value
 		}
-		maps.Copy(captured.Variables, job.VersionVariables)
+	}
+	if len(own) > 0 {
+		maps.Copy(own, captured.Variables)
+		captured.Variables = own
 	}
 	return captured, nil
 }

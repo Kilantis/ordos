@@ -16,7 +16,7 @@ import (
 func TestDefinitionsExport_WritesTheCurrentVersionAsAFolder(t *testing.T) {
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
-	for name, content := range map[string]string{"workflows/build/workflow.yaml": "type: workflow\nid: build\nworkflow: {}\n", "workflows/build/jobs/check.yaml": "type: workflow\nid: build\njobs: {}\n", "assets/skills/SKILL.md": "# Skill"} {
+	for name, content := range map[string]string{"workflows/team/build/workflow.yaml": "type: workflow\nid: team/build\nworkflow: {}\n", "workflows/team/build/jobs/workflow.yaml": "type: workflow\nid: team/build\njobs: {}\n", "workflows/build/workflow.yaml": "type: workflow\nid: build\nworkflow: {}\n", "workflows/build/jobs/check.yaml": "type: workflow\nid: build\njobs: {}\n", "assets/skills/SKILL.md": "# Skill"} {
 		file, err := writer.Create(name)
 		if err != nil {
 			t.Fatal(err)
@@ -42,7 +42,7 @@ func TestDefinitionsExport_WritesTheCurrentVersionAsAFolder(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(directory, "assets", "skills", "SKILL.md")); err != nil || string(data) != "# Skill" {
 		t.Fatalf("asset = %q, %v", data, err)
 	}
-	if !strings.Contains(output, "version 4 written to "+directory+": 1 workflows, 0 triggers, 0 project prompts, 1 assets") {
+	if !strings.Contains(output, "version 4 written to "+directory+": 2 workflows, 0 triggers, 0 project prompts, 1 assets") {
 		t.Fatalf("output = %s", output)
 	}
 	if _, _, err := callOrdos(t, nil, "definitions", "export", "--output", directory); err == nil || !strings.Contains(err.Error(), "not empty") {

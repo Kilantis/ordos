@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { fireEvent, render, screen, cleanup } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import { Pairs } from "./workflow-pairs";
 import type { Pair } from "./workflow-draft";
 
@@ -18,7 +24,7 @@ test("a file row can change source and retain multiline literal content", () => 
           keyed="File path"
           value={files}
           set={setFiles}
-          multiline
+          fileDestinations
         />
         <output>{JSON.stringify(files)}</output>
       </>
@@ -44,4 +50,33 @@ test("a file row can change source and retain multiline literal content", () => 
   expect(JSON.parse(screen.getByRole("status").textContent!)).toEqual([
     { key: "~/.gitconfig", value: { variable: "git-config" } },
   ]);
+});
+
+test("only files can come from the resources of the definitions", () => {
+  const set = vi.fn();
+  render(
+    <>
+      <Pairs
+        label="Files"
+        keyed="File path"
+        value={[{ key: "kit/", value: "" }]}
+        set={set}
+        fileDestinations
+      />
+      <Pairs
+        label="Environment"
+        keyed="Name"
+        value={[{ key: "KIT", value: "" }]}
+        set={vi.fn()}
+      />
+    </>,
+  );
+  fireEvent.change(screen.getByLabelText("Files 1 Source"), {
+    target: { value: "resource" },
+  });
+  expect(set).toHaveBeenLastCalledWith([
+    { key: "kit/", value: { resource: "" } },
+  ]);
+  const sources = screen.getByLabelText("Environment 1 Source");
+  expect(within(sources).queryByRole("option", { name: "Resource" })).toBeNull();
 });

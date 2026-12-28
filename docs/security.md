@@ -234,12 +234,14 @@ An assignment can limit its role to some keys or to one type of element:
 ```sh
 ordos iam-binding add alice@example.com --role user --prefix docs/billing/
 ordos iam-binding add alice@example.com --role viewer --element-type intent
+ordos iam-binding add alice@example.com --role workflow-editor --prefix workflows/team/
 ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
 ```
 
 | Limit | Applies to |
 |---|---|
 | `prefix`: beginning of the key or path | `memories.*`, `knowledge.*`, `files.*`, `contexts.*` |
+| `prefix`: beginning of the [definition path](#definition-paths) | `definitions.drafts.create`, `.update`, `.delete`, `.publish` |
 | `elementType`: type of the element | `contexts.*` |
 
 - With both limits, a request must satisfy both. For example, a role with
@@ -249,8 +251,7 @@ ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
   lowercase slugs separated by slashes. File paths also allow spaces and
   uppercase letters. Element types are lowercase slugs of up to 20 characters.
 - A limited role gives nothing outside those permissions: `user` limited to
-  `docs/` neither starts runs nor edits definitions. Assign another role for
-  the rest.
+  `docs/` does not start runs. Assign another role for the rest.
 - A new limited assignment must grant at least one permission. If a
   later change to a custom role leaves none, the assignment stays in place
   and grants nothing until the role changes again. You can still remove it.
@@ -268,6 +269,44 @@ ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
 - Use `add` and `remove` to change one assignment. Repeat its exact limits
   when removing it. `update` replaces all assignments for the principal.
 - `ordos permission list` shows what can limit each permission.
+
+### Definition paths
+
+Creating, editing, deleting and publishing drafts can be limited to some parts
+of the definitions. Each part has a path:
+
+| Path | Part |
+|---|---|
+| `workflows/<id>/` | A workflow, with its settings, steps, jobs and prompts |
+| `variables/<name>` | A definitions variable |
+| `prompts/<name>` | A project prompt |
+| `context` | The project context |
+| `triggers/<id>` | An endpoint and its triggers |
+| `elements/<type>` | An element declaration |
+| `resources/<key>` | A resource |
+
+The limit applies to what a change affects, not to what was edited:
+
+- A change affects each workflow that would run differently. Changing a project
+  prompt, the context, a variable, an endpoint or a declared resource affects the
+  workflows that use it, even though their own definitions do not change.
+- A changed part that no workflow uses affects its own path.
+- A role limited to `workflows/team/` can therefore edit a shared prompt only
+  when every workflow using it is under `workflows/team/`.
+- Publishing checks the whole draft, including what others changed in it.
+- Validating a draft lists the affected paths and marks those the caller may not
+  publish.
+
+Reading definitions has no limit by path. Someone who edits part of them also
+needs a role that reads definitions everywhere, such as `viewer`, and the
+permissions `secrets.use` and `variables.get` when any workflow of the draft
+uses secrets or project variables. To create the custom role of the example above:
+
+```sh
+ordos role create workflow-editor --permission definitions.drafts.create \
+  --permission definitions.drafts.update --permission definitions.drafts.delete \
+  --permission definitions.drafts.publish
+```
 
 ### Incoming federation
 
@@ -483,8 +522,8 @@ grants value access and permits references in executable definitions;
 `variables.update` grants creation and replacement, and `variables.delete`
 grants deletion. Operators have all four permissions; users and viewers have
 `variables.list` and `variables.get` only. A worker receives only its
-injected variables, those named in `access.read.variables` and the variables
-of its run's definitions. Those are part of each published version: whoever
+injected variables and those named in `access.read.variables`. This includes
+variables from the definitions. Each version keeps their values. Anyone who
 can read the definitions can read them, and referencing them needs no
 `variables.get`.
 

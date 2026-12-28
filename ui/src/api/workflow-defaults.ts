@@ -3,8 +3,8 @@ import { declaredCompute, inheritCompute } from "./compute";
 
 export type WorkflowValue = NonNullable<WorkflowJob["env"]>[string];
 
-// A file's source: a WorkflowValue, {prompt: name} or a list of text and
-// {prompt: name}.
+// A file's source: a WorkflowValue, {resource: path}, {prompt: name} or a list
+// of text and {prompt: name}.
 export type FileValue = NonNullable<WorkflowJob["files"]>[string];
 
 export type JobDefaults = Pick<

@@ -49,7 +49,7 @@ import { DefinitionId, FixedValue } from "../parts/definition-label";
 import {
   idFixedText,
   idProblem,
-  isNewId,
+  isDefinitionId,
   nameProblem,
   savedName,
 } from "./definition-names";
@@ -63,7 +63,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
-import { maxDescriptionChars } from "./workflow-info";
+import { maxDescriptionChars } from "./description-field";
 import "./hook-triggers.css";
 
 export type TriggerDefinitions = Record<string, EndpointSpec>;
@@ -681,9 +681,9 @@ export function TriggerEndpointsEditor({
                 if (
                   !Object.hasOwn(hooks, id) &&
                   !published(id) &&
-                  !isNewId(id)
+                  !isDefinitionId("trigger", id)
                 )
-                  throw new Error(`${id}: ${idProblem(id, false)}`);
+                  throw new Error(`${id}: ${idProblem("trigger", id, false)}`);
               change(next.hooks);
               if (next.active !== active) setActive(next.active);
             }}
@@ -1178,14 +1178,17 @@ function EndpointIdField({
     setShown(id);
     setTyped(id);
   }
-  const problem = idProblem(typed, taken(typed));
+  const problem = idProblem("trigger", typed, taken(typed));
   return (
     <Text
       label={text.endpointId}
       value={typed}
       set={(next) => {
         setTyped(next);
-        if (next !== id && idProblem(next, taken(next)) === undefined)
+        if (
+          next !== id &&
+          idProblem("trigger", next, taken(next)) === undefined
+        )
           rename(next);
       }}
       hint={text.idHint}
@@ -1294,7 +1297,7 @@ const messages = defineMessages({
     name: "Name",
     nameHint: "Shown instead of the identifier; at most 100 characters.",
     idHint:
-      "Workflows subscribe through this identifier. Lowercase letters, digits and hyphens, starting with a letter; it cannot change after the first publication.",
+      "Workflows subscribe through this identifier. Lowercase letters, digits and hyphens; it cannot change after the first publication.",
     pathHint:
       "Address the external tool sends its requests to, under /api/v1/hooks/, for example /api/v1/hooks/board.",
     requestVerification: "Request verification",
@@ -1406,7 +1409,7 @@ const messages = defineMessages({
     nameHint:
       "Affiché à la place de l'identifiant ; 100 caractères au plus.",
     idHint:
-      "Les workflows s'abonnent par cet identifiant. Lettres minuscules, chiffres et tirets, en commençant par une lettre ; il ne change plus après la première publication.",
+      "Les workflows s'abonnent par cet identifiant. Lettres minuscules, chiffres et tirets ; il ne change plus après la première publication.",
     pathHint:
       "Adresse où l'outil externe envoie ses requêtes, sous /api/v1/hooks/, par exemple /api/v1/hooks/board.",
     requestVerification: "Vérification des requêtes",

@@ -3,6 +3,7 @@ package worker
 import (
 	"crypto/rand"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,10 @@ import (
 // parent directories are created with mode 0700, owned by the job user, so a
 // created directory never widens access to what it holds.
 func WriteFile(path, value string, mode os.FileMode) error {
+	return writeFile(path, strings.NewReader(value), mode)
+}
+
+func writeFile(path string, content io.Reader, mode os.FileMode) error {
 	if mode&^0o777 != 0 {
 		return fmt.Errorf("mode must contain only permission bits")
 	}
@@ -59,7 +64,7 @@ func WriteFile(path, value string, mode os.FileMode) error {
 		_ = file.Close()
 		return err
 	}
-	_, err = file.WriteString(value)
+	_, err = io.Copy(file, content)
 	closeErr := file.Close()
 	if err != nil {
 		return err

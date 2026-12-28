@@ -45,6 +45,8 @@ export interface WorkflowDraft {
 export interface StepDraft {
   defaults?: JobDefaultsDraft;
   name: string;
+  // What the step does, in free text.
+  description?: string;
   timeout: string;
   // Runs before ordinary jobs.
   before?: JobDraft;
@@ -99,6 +101,8 @@ export interface JobDraft {
   missing?: boolean;
   sequence: JobInstruction[];
   name: string;
+  // What the job does, in free text.
+  description?: string;
   image: string;
   // Empty uses the image's working directory.
   workdir: string;
@@ -164,6 +168,7 @@ export function blank(): WorkflowDraft {
 export function emptyStep(step: string): StepDraft {
   return {
     name: step,
+    description: "",
     timeout: "",
     jobs: [emptyJob(step === "" ? "" : step)],
   };
@@ -172,6 +177,7 @@ export function emptyStep(step: string): StepDraft {
 export function emptyJob(name: string): JobDraft {
   return {
     name,
+    description: "",
     image: "",
     workdir: "",
     sequence: [],

@@ -200,7 +200,7 @@ test("a late validation cannot replace a newer publication preview", async () =>
   });
   const validate = vi.fn()
     .mockReturnValueOnce(first)
-    .mockReturnValueOnce(Response.json({ roleChanges: [] }));
+    .mockReturnValueOnce(Response.json({ affected: [], roleChanges: [] }));
   setup(unused, undefined, undefined, validate);
   const open = await enabledButton("Publish draft");
   fireEvent.click(open);
@@ -216,6 +216,7 @@ test("a late validation cannot replace a newer publication preview", async () =>
 test("publication lists the roles jobs gain and lose", async () => {
   setup(unused, undefined, undefined, () =>
     Response.json({
+      affected: [],
       roleChanges: [
         {
           principal: "wf:build",
@@ -249,9 +250,38 @@ test("publication lists the roles jobs gain and lose", async () => {
   expect((publish as HTMLButtonElement).disabled).toBe(false);
 });
 
+test("publication lists the affected paths and stops at a refused one", async () => {
+  setup(unused, undefined, undefined, () =>
+    Response.json({
+      affected: [
+        { path: "workflows/team/build/" },
+        { path: "prompts/house-rules", refused: true },
+      ],
+      roleChanges: [],
+    }),
+  );
+  fireEvent.click(await enabledButton("Publish draft"));
+  const paths = within(
+    await screen.findByRole("region", { name: "Affected paths" }),
+  );
+  expect(
+    paths.getAllByRole("listitem").map((one) => one.textContent),
+  ).toEqual(["workflows/team/build/", "prompts/house-rules"]);
+  expect(
+    paths.getByText(
+      "Your roles do not cover prompts/house-rules, so you cannot publish the draft.",
+    ),
+  ).toBeTruthy();
+  const publish = within(screen.getByRole("dialog")).getByRole("button", {
+    name: "Publish draft",
+  });
+  expect((publish as HTMLButtonElement).disabled).toBe(true);
+});
+
 test("a role change the publisher may not make prevents the publication", async () => {
   setup(unused, undefined, undefined, () =>
     Response.json({
+      affected: [],
       roleChanges: [
         {
           principal: "wf:build:run",

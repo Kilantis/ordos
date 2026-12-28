@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/activity"
@@ -80,15 +81,39 @@ func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.File
 		session.Files, session.Namespace = s.objects.Bind(binding), knowledgeNamespace(set.Entry)
 		return session, s.database.Read(ctx, func(tx *sql.Tx) error { return exists(ctx, tx) })
 	case api.DraftFiles:
-		if _, err := s.definitionsStore.GetDraft(ctx, set.Draft); err != nil {
+		draft, err := s.definitionsStore.GetDraft(ctx, set.Draft)
+		if err != nil {
 			return session, err
 		}
 		// Publishing or discarding the draft removes its files in the
 		// transaction that removes it.
 		session.Files = s.objects.Bind(objectstore.Binding{Guard: allGuards(running, func(ctx context.Context, tx *sql.Tx) error {
-			return s.definitionsStore.DraftExistsTx(ctx, tx, set.Draft)
+			return s.definitionsStore.CheckDraftRevisionTx(ctx, tx, set.Draft, draft.Revision)
 		})})
 		session.Namespace = draftAssetsNamespace(set.Draft)
+		allow := allowPaths(caller, access.DefinitionsDraftsUpdate)
+		if set.Import != nil {
+			if set.Import.ETag != strconv.FormatInt(draft.Revision, 10) {
+				return session, draft.Changed()
+			}
+			after, err := draftDefinitions(ctx, set.Import.Definitions)
+			if err != nil {
+				return session, err
+			}
+			if allow != nil {
+				session.AllowResources = func(keys ...string) error {
+					paths, err := (definitions.Change{Before: draft.Definitions, After: after, Resources: keys}).Paths()
+					if err != nil {
+						return err
+					}
+					return allow(paths)
+				}
+			}
+		} else if allow != nil {
+			session.AllowResources = func(keys ...string) error {
+				return allow(definitions.ResourcePaths(draft.Definitions, keys))
+			}
+		}
 	case api.VersionFiles:
 		session.Namespace = versionAssetsNamespace(set.Version)
 		_, err := s.definitionsStore.GetVersionSummary(ctx, set.Version)
@@ -231,13 +256,14 @@ func (s *server) entryGuard(view corpusstore.View, key string) func(context.Cont
 }
 
 func (p *filesPort) OfKnowledge(ctx context.Context, key string) ([]objects.Object, error) {
-	return p.server.listFiles(ctx, knowledgeNamespace(key))
+	return p.server.listFiles(ctx, knowledgeNamespace(key), "")
 }
 
-// listFiles returns every file of a namespace, without recording a call.
-func (s *server) listFiles(ctx context.Context, namespace string) ([]objects.Object, error) {
+// listFiles returns every file of a namespace under a prefix, without recording
+// a call.
+func (s *server) listFiles(ctx context.Context, namespace, prefix string) ([]objects.Object, error) {
 	files := []objects.Object{}
-	options := objects.ListOptions{Limit: 1000}
+	options := objects.ListOptions{Prefix: prefix, Limit: 1000}
 	for {
 		page, err := s.objects.List(ctx, namespace, options)
 		if err != nil {

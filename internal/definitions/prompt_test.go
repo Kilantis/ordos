@@ -189,10 +189,11 @@ func contextWorkflow() (workflow.Spec[definitions.Job], map[string]string) {
 	job := definitions.Job{Image: "agent", Context: definitions.Prompt{{Name: "cypress.md"}}, PromptFiles: map[string]definitions.Prompt{"AGENTS.md": {{Name: "vocabulary"}, {Text: "Answer in French."}}},
 		Commands: []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Text("Plan the tests.")}, {Run: new("true")}}}
 	spec := workflow.Spec[definitions.Job]{
-		Defaults: definitions.Job{Context: definitions.Prompt{{Name: "vocabulary"}}},
-		Prompts:  map[string]string{"cypress.md": "Prove each scenario in Cypress."},
-		Steps:    []workflow.Step[definitions.Job]{{Name: "plan", Jobs: []workflow.Job[definitions.Job]{{Name: "plan-test", Spec: job}}}},
-		Jobs:     map[string]workflow.Job[definitions.Job]{"plan-test": {Name: "plan-test", Spec: job}},
+		Description: "Tests a change.",
+		Defaults:    definitions.Job{Context: definitions.Prompt{{Name: "vocabulary"}}},
+		Prompts:     map[string]string{"cypress.md": "Prove each scenario in Cypress."},
+		Steps:       []workflow.Step[definitions.Job]{{Name: "plan", Description: "Chooses the tests.", Jobs: []workflow.Job[definitions.Job]{{Name: "plan-test", Spec: job}}}},
+		Jobs:        map[string]workflow.Job[definitions.Job]{"plan-test": {Name: "plan-test", Description: "Lists the scenarios.", Spec: job}},
 	}
 	return spec, prompts
 }

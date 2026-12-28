@@ -58,6 +58,18 @@ No version has been released yet.
   separate directories. The `knowledge` and `memory` sections of `config.yaml`
   no longer exist. A database created before this change refuses to start;
   delete it and start again.
+- Workflow IDs can have several parts, such as `team/review`. Every ID uses
+  lowercase letters, digits and single hyphens; an ID published with another
+  syntax must change before the next publication.
+- Every workflow, step and job needs a `description`. Check and publication
+  refuse a missing one.
+- The permissions that create, edit, delete and publish drafts can be limited to
+  a prefix of the definition paths, such as `workflows/team/`. The limit covers
+  every workflow a change affects. Validating a draft lists the affected paths.
+- `files` accepts `{resource: path}`: ordos places files published with the
+  definitions, read-only, before the job's commands.
+- A job reads a definitions variable with `ordosw variable get` only when it
+  references it or lists it in `access.read.variables`.
 - `database` can select squo, in a server built with its driver.
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
   library uses ONNX Runtime 1.31.0.

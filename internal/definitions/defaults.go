@@ -32,8 +32,9 @@ func Inherit(base, job Job) Job {
 	result.Files = mergeMap(base.Files, job.Files)
 	jobPrompts := promptPaths(job.PromptFiles)
 	promptFiles := mergeMap(promptPaths(base.PromptFiles), jobPrompts)
-	overrideSources([]map[string]string{jobSecrets, jobVariables, job.Files, jobPrompts},
-		[]map[string]string{secretFiles, variableFiles, result.Files, promptFiles})
+	result.ResourceFiles = mergeMap(base.ResourceFiles, job.ResourceFiles)
+	overrideSources([]map[string]string{jobSecrets, jobVariables, job.Files, jobPrompts, job.ResourceFiles},
+		[]map[string]string{secretFiles, variableFiles, result.Files, promptFiles, result.ResourceFiles})
 	result.PromptFiles = nil
 	for path := range promptFiles {
 		if result.PromptFiles == nil {

@@ -29,6 +29,7 @@ workflow:
     OPENROUTER_API_KEY: {secret: openrouter-api-key}
     MODEL: {variable: model-refine}
   files:
+    /work/kit/: {resource: /}
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
     write:
@@ -39,12 +40,13 @@ prompts:
   refine: {file: prompts/refine.md}
 steps:
   - name: refine
+    description: Turns the intent into a specification.
     jobs: [refine]
 jobs:
   refine:
+    description: Writes the specification and asks the questions that remain.
     timeout: 25m
     commands:
-      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: load_intent && memory.sh entries >/work/context/knowledge.txt && board.py intents >/work/context/intents.txt
       - run: show_intent "Refinement" && ordosw usage --count refinements=1 >/dev/null

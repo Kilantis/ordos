@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,10 +62,18 @@ func TestBatch_SequentialNumbersAndAttempt(t *testing.T) {
 
 // retryingHost rejects initial requests and records attempts and accepted batches.
 type retryingHost struct {
+	noResources
 	mu          sync.Mutex
 	rejectCount int
 	requests    []protocol.Batch
 	accepted    []protocol.Batch
+}
+
+// noResources stands for a job that declares none.
+type noResources struct{}
+
+func (noResources) Resources(context.Context) (io.ReadCloser, error) {
+	return nil, errors.New("this job declares no resource")
 }
 
 func (h *retryingHost) ReportOutcome(context.Context, protocol.Outcome) error { return nil }
@@ -119,6 +128,7 @@ func sameRecord(a, b protocol.Record) bool {
 // cancelFirstLogHost blocks the first batch until cancellation, then accepts calls made
 // with a live context to exercise final delivery after shutdown.
 type cancelFirstLogHost struct {
+	noResources
 	requestStarted chan struct{}
 
 	mu           sync.Mutex
@@ -285,6 +295,7 @@ func TestBatch_HostOutagePreservesLog(t *testing.T) {
 
 // backoffHost records request times and rejects enough requests to measure backoff.
 type backoffHost struct {
+	noResources
 	mu             sync.Mutex
 	requestTimes   []time.Time
 	sampleCount    int
@@ -385,6 +396,7 @@ const linesOnEachStream = 4000
 
 // delayedHost delays acknowledgements to expose overlapping requests and their order.
 type delayedHost struct {
+	noResources
 	// delay leaves a window for another request to overlap the first.
 	delay time.Duration
 

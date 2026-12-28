@@ -40,7 +40,8 @@ async function request(method, path, body) {
   return read;
 }
 
-const job = (commands, more = {}) => ({
+const job = (description, commands, more = {}) => ({
+  description,
   image,
   commands: commands.map((command) =>
     typeof command === "string" ? { run: command } : command,
@@ -71,19 +72,29 @@ async function writeFile(key, text) {
 
 const workflows = {
   review: {
+    description: "Reads a change, analyses it and writes a report.",
     concurrencyGroup: "review",
     triggers: [{ endpoint: "forge", trigger: "opened" }],
     steps: [
       {
         name: "triage",
+        description: "Decides whether the change needs an analysis.",
         jobs: ["read"],
         transitions: [{ on: "analyse", step: "analyse" }],
       },
-      { name: "analyse", jobs: ["style", "tests"] },
-      { name: "report", jobs: ["write"] },
+      {
+        name: "analyse",
+        description: "Checks the style and the tests.",
+        jobs: ["style", "tests"],
+      },
+      {
+        name: "report",
+        description: "Writes up the findings.",
+        jobs: ["write"],
+      },
     ],
     jobs: {
-      read: job([
+      read: job("Reads the change and the house rules.", [
         "ordosw files get house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
         {
           agent: "cat",
@@ -98,12 +109,13 @@ const workflows = {
         },
         '"$HOME"/.bin/ordosw output action analyse',
       ], { access: { write: { output: true } } }),
-      style: job([
+      style: job("Looks for style problems.", [
         'echo "no style to speak of"',
         "ordosw output add findings --data-json '{\"style\": \"ok\"}'",
         '"$HOME"/.bin/ordosw tokens --model claude-opus-5 --input 24000 --output 3100 --cached-input 18000 --count cache-write=2400',
       ]),
       tests: job(
+        "Runs the tests.",
         [
           'echo "the tests are green"',
           'test -n "$MODEL_KEY"',
@@ -111,27 +123,47 @@ const workflows = {
         ],
         { env: { MODEL_KEY: { secret: "model-key" } } },
       ),
-      write: job(['echo "written up"']),
+      write: job("Writes the report.", ['echo "written up"']),
     },
   },
   release: {
+    description: "Builds a tagged version and publishes it.",
     triggers: [{ endpoint: "forge", trigger: "tagged" }],
     steps: [
-      { name: "build", jobs: ["compile"] },
-      { name: "publish", jobs: ["push"] },
+      {
+        name: "build",
+        description: "Builds the version.",
+        jobs: ["compile"],
+      },
+      {
+        name: "publish",
+        description: "Publishes the version.",
+        jobs: ["push"],
+      },
     ],
     jobs: {
-      compile: job(['echo "built"']),
+      compile: job("Compiles the sources.", ['echo "built"']),
       // A worker crash exercises technical retries; a command exit does not.
-      push: job(['echo "pushing"', 'kill -ABRT "$(pidof ordosw)"']),
+      push: job("Pushes the result.", [
+        'echo "pushing"',
+        'kill -ABRT "$(pidof ordosw)"',
+      ]),
     },
   },
   ingest: {
+    description: "Reads the feed.",
     image: "busybox:latest",
     env: { LEVEL: "workflow", PROJECT: "test" },
     prompts: { feed: "Read the feed using the shared instructions." },
-    steps: [{ name: "read", env: { LEVEL: "step" }, jobs: ["fetch"] }],
-    jobs: { fetch: job([
+    steps: [
+      {
+        name: "read",
+        description: "Reads the feed once.",
+        env: { LEVEL: "step" },
+        jobs: ["fetch"],
+      },
+    ],
+    jobs: { fetch: job("Reads the feed with the shared instructions.", [
       'echo "read the feed"',
       'test "$LEVEL" = step && test "$PROJECT" = test && test "$LOCAL" = job',
       { agent: "cat", input: "stdin", prompt: { prompt: "feed" } },

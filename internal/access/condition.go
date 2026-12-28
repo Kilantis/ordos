@@ -21,7 +21,7 @@ const maxConditionPrefix = 1024
 // limit, and several fields all apply. A request describes what it reaches the
 // same way: reading one key reaches that key, listing reaches its prefix.
 type Condition struct {
-	Prefix      string `json:"prefix,omitempty" doc:"Beginning of the keys or paths the role applies to."`
+	Prefix      string `json:"prefix,omitempty" doc:"Beginning of the keys, file paths or definition paths the role applies to."`
 	ElementType string `json:"elementType,omitempty" doc:"Type of the elements the role applies to."`
 }
 
@@ -66,7 +66,8 @@ func (p Permission) ConditionFields() []ConditionField {
 	switch p {
 	case MemoriesList, MemoriesGet, MemoriesUpdate, MemoriesDelete,
 		KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete,
-		FilesList, FilesGet, FilesUpdate, FilesDelete:
+		FilesList, FilesGet, FilesUpdate, FilesDelete,
+		DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete, DefinitionsDraftsPublish:
 		return []ConditionField{ByPrefix}
 	case ContextsList, ContextsGet, ContextsUpdate, ContextsDelete:
 		return []ConditionField{ByPrefix, ByElementType}
@@ -105,6 +106,13 @@ func (p Permission) accepts(c Condition) bool {
 	case MemoriesList, MemoriesGet, MemoriesUpdate, MemoriesDelete,
 		KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete:
 		return entrykey.Prefix(c.Prefix)
+	case DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete, DefinitionsDraftsPublish:
+		return slices.ContainsFunc(definitionPaths, func(path string) bool {
+			return strings.HasPrefix(path, c.Prefix) || strings.HasSuffix(path, "/") && strings.HasPrefix(c.Prefix, path)
+		})
 	}
 	return slices.Contains(fields, ByPrefix)
 }
+
+// definitionPaths begin the paths of the parts of the definitions.
+var definitionPaths = []string{"workflows/", "variables/", "prompts/", "context", "triggers/", "elements/", "resources/"}

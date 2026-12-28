@@ -1,13 +1,10 @@
 import type { ReactElement } from "react";
 import { FixedValue } from "../parts/definition-label";
-import { Text, TextArea } from "../parts/field";
+import { Text } from "../parts/field";
 import { nameProblem } from "./definition-names";
+import { DescriptionField } from "./description-field";
 import type { WorkflowDraft } from "./workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
-
-// The server refuses a longer description: it stays short enough to read in
-// the list of workflows.
-export const maxDescriptionChars = 200;
 
 // The general fields of a workflow, at the head of its diagram: its name,
 // identifier and description. Without `edit`, the fields are disabled;
@@ -23,8 +20,6 @@ export function WorkflowInfo({
   identity: { fixed: boolean; problem?: string };
 }): ReactElement {
   const text = useMessages(messages);
-  const description = draft.description ?? "";
-  const length = [...description].length;
   return (
     <section className="wl-form-section wl-info" aria-label={text.general}>
       <fieldset className="wl-section-fields" disabled={!edit}>
@@ -50,19 +45,9 @@ export function WorkflowInfo({
             />
           )}
         </div>
-        <TextArea
-          label={text.description}
-          width="long"
-          rows={2}
-          value={description}
-          set={(next) => edit?.({ description: next })}
-          maxLength={maxDescriptionChars}
-          hint={edit && `${length}/${maxDescriptionChars}`}
-          error={
-            edit && length > maxDescriptionChars
-              ? text.descriptionTooLong
-              : undefined
-          }
+        <DescriptionField
+          value={draft.description}
+          set={edit && ((description) => edit({ description }))}
         />
       </fieldset>
     </section>
@@ -74,16 +59,14 @@ const messages = defineMessages({
     general: "General",
     name: "Name",
     identifier: "Identifier",
-    identifierHint: "Lowercase letters, digits and hyphens.",
-    description: "Description",
-    descriptionTooLong: `At most ${maxDescriptionChars} characters.`,
+    identifierHint:
+      "Lowercase letters, digits and hyphens, in parts separated by /, such as team/review.",
   },
   fr: {
     general: "Général",
     name: "Nom",
     identifier: "Identifiant",
-    identifierHint: "Minuscules, chiffres et tirets.",
-    description: "Description",
-    descriptionTooLong: `${maxDescriptionChars} caractères au plus.`,
+    identifierHint:
+      "Minuscules, chiffres et tirets, en parties séparées par /, comme equipe/revue.",
   },
 });

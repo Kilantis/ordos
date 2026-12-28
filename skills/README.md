@@ -39,9 +39,10 @@ working on ordos, and workflows can give them to agents that change software.
 
 Put the skills under `assets/skills/` in a
 [definitions folder](../docs/formats.md#definitions-folders) and publish it with
-[`ordos deploy`](../docs/operations.md#deploy-a-definitions-folder). A job copies
-those of its run's version into its workdir:
+[`ordos deploy`](../docs/operations.md#deploy-a-definitions-folder). A workflow,
+a step or a job declares them to receive those of the run's version:
 
-```sh
-ordosw resources get skills/ .agents/skills -r
+```yaml
+files:
+  .agents/skills/: {resource: skills/}
 ```

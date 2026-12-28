@@ -162,7 +162,7 @@ func TestOnlyAdmittedPayloadsAreCatalogued(t *testing.T) {
 		if (err == nil) != tc.accepted {
 			t.Fatalf("%s: %v", tc.key, err)
 		}
-		files, err := s.listFiles(t.Context(), payloadNamespace([]byte(tc.body)))
+		files, err := s.listFiles(t.Context(), payloadNamespace([]byte(tc.body)), "")
 		if err != nil || (len(files) == 1) != tc.kept {
 			t.Errorf("%s: files=%v, error=%v", tc.body, files, err)
 		}

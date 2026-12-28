@@ -182,7 +182,7 @@ func (s *server) withFiles(ctx context.Context, items []inputItem) ([]api.Input,
 		item.Files = []objects.Object{}
 		if item.namespace != "" {
 			var err error
-			if item.Files, err = s.listFiles(ctx, item.namespace); err != nil {
+			if item.Files, err = s.listFiles(ctx, item.namespace, ""); err != nil {
 				return nil, err
 			}
 		}

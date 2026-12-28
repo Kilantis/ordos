@@ -50,38 +50,7 @@ func workflowUsesSecret(spec workflow.Spec[definitions.Job], key string) bool {
 }
 
 func workflowSecretNames(spec workflow.Spec[definitions.Job]) map[string]bool {
-	return workflowNames(spec, definitions.Job.SecretNames)
-}
-
-// workflowNames collects the names one kind of reference uses across every
-// layer, including jobs no step runs: a saved definition keeps them.
-func workflowNames(spec workflow.Spec[definitions.Job], names func(definitions.Job) []string) map[string]bool {
-	used := make(map[string]bool)
-	add := func(job definitions.Job) {
-		for _, name := range names(job) {
-			if name != "" {
-				used[name] = true
-			}
-		}
-	}
-	add(spec.Defaults)
-	for _, job := range spec.Jobs {
-		add(job.Spec)
-	}
-	for _, step := range spec.Steps {
-		add(step.Defaults)
-		jobs := append([]workflow.Job[definitions.Job](nil), step.Jobs...)
-		if step.Prepare != nil {
-			jobs = append(jobs, *step.Prepare)
-		}
-		if step.WrapUpJob != nil {
-			jobs = append(jobs, *step.WrapUpJob)
-		}
-		for _, job := range jobs {
-			add(job.Spec)
-		}
-	}
-	return used
+	return definitions.WorkflowNames(spec, definitions.Job.SecretNames)
 }
 
 // Validate the inserted snapshot, not a definition read before the transaction:

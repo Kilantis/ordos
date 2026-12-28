@@ -668,6 +668,9 @@
   width: 100%;
   min-width: 0;
 }
+.wl-head__title {
+  min-width: 0;
+}
 .wl-head h2 {
   margin: 0;
   font-size: var(--sienna-text-title);

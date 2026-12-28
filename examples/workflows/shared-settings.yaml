@@ -2,6 +2,7 @@ type: workflow
 id: shared-settings
 
 workflow:
+  description: Shows the settings that steps and jobs inherit.
   image: busybox:latest
   env:
     PROJECT: demo
@@ -12,17 +13,20 @@ workflow:
 
 steps:
 - name: first
+  description: Runs the job with the first setting.
   env:
     REVIEW: first
   jobs: [inspect]
 
 - name: second
+  description: Runs the same job with the second setting.
   env:
     REVIEW: second
   jobs: [inspect]
 
 jobs:
   inspect:
+    description: Prints the settings and the prompt it receives.
     commands:
     - run: printf '%s / %s\n' "$PROJECT" "$REVIEW"
     - agent: cat

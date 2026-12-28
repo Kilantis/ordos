@@ -33,6 +33,7 @@ workflow:
     MODEL_COMMENTS: {variable: model-comments}
     MODEL_CODE: {variable: model-code}
   files:
+    /work/kit/: {resource: /}
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
     write:
@@ -44,14 +45,15 @@ prompts:
   fix: {file: prompts/fix.md}
 steps:
   - name: answer
+    description: Answers the newest comment of the intent.
     jobs: [answer]
 jobs:
   answer:
+    description: Answers, and changes the code or moves the intent when the comment asks for it.
     timeout: 50m
     compute:
       limits: {cpu: "4", memory: 6Gi}
     commands:
-      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: board.py human-pending intent "$INTENT" || { echo "The newest comment is the factory's own; nothing to answer."; exit 0; }
       - run: load_intent && memory.sh entries >/work/context/knowledge.txt

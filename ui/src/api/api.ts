@@ -65,6 +65,7 @@ import { clearCsrfToken, get, setCsrfToken, mutate } from "./http";
 export type { ApiError, FieldViolation, ApiResult } from "./http";
 import type { ApiError } from "./http";
 export type {
+  AffectedPath,
   Assignment,
   Attempt,
   Attribute,

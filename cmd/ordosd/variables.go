@@ -24,7 +24,7 @@ func workflowUsesVariable(spec workflow.Spec[definitions.Job], name string) bool
 // workflowVariableNames lists the project variables a workflow uses: the
 // variables of its definitions are not project variables.
 func workflowVariableNames(spec workflow.Spec[definitions.Job]) map[string]bool {
-	names := workflowNames(spec, definitions.Job.VariableNames)
+	names := definitions.WorkflowNames(spec, definitions.Job.VariableNames)
 	for name := range spec.Defaults.VersionVariables {
 		delete(names, name)
 	}

@@ -56,7 +56,7 @@ type patchDraftInput struct {
 }
 
 func (s *Server) mountDraftPatch(group huma.API) {
-	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{
+	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{
 		OperationID: "patch-definitions-draft", Summary: "Change some draft definitions",
 		Description: "Set or remove the named workflows, triggers, variables, prompts and element declarations, and leave the others as they are. The change applies to the revision read with etag; a stale etag is refused like a save.",
 		Method:      http.MethodPatch, Path: "/definitions/drafts/{id}", MaxBodyBytes: 16 << 20, SkipValidateBody: true, Errors: refusals,

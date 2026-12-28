@@ -94,7 +94,7 @@ export function DefaultsEditor({
         keyed={text.filePath}
         prompts={prompts}
         origins={origins}
-        multiline
+        fileDestinations
       />
       <JobAccessEditor
         access={defaults.access}

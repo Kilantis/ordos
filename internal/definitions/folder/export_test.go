@@ -9,7 +9,7 @@ import (
 )
 
 func TestWorkflowDocuments_AssembleBack(t *testing.T) {
-	body := json.RawMessage(`{"name":"Delivery","description":"Codes the ticket.\nThen reviews it.","image":"busybox","steps":[{"name":"build","jobs":["build","check"]}],"jobs":{"build":{"commands":[{"run":"echo \"$ORDOS_WORKFLOW_ASSETS\"\nls"}]},"check":{"commands":[{"run":"true"}]},".odd":{"commands":[{"run":"true"}]}},"prompts":{"plan":"Plan: 1\n","notes.txt":"Short.","bad/name":"Kept inline."}}`)
+	body := json.RawMessage(`{"name":"Delivery","description":"Codes the ticket.\nThen reviews it.","image":"busybox","steps":[{"name":"build","jobs":["build","check"]}],"jobs":{"build":{"commands":[{"run":"echo \"$HOME\"\nls"}]},"check":{"commands":[{"run":"true"}]},".odd":{"commands":[{"run":"true"}]}},"prompts":{"plan":"Plan: 1\n","notes.txt":"Short.","bad/name":"Kept inline."}}`)
 	documents, err := WorkflowDocuments("delivery", body)
 	if err != nil {
 		t.Fatal(err)
@@ -51,19 +51,24 @@ func TestWorkflowDocuments_AssembleBack(t *testing.T) {
 		if kind == "trigger" {
 			want = json.RawMessage(`{"path":"/api/v1/hooks/gitlab","verification":{"kind":"none"}}`)
 		}
-		var a, b any
-		if err := json.Unmarshal(got, &a); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(want, &b); err != nil {
-			t.Fatal(err)
-		}
-		ga, _ := json.Marshal(a)
-		gb, _ := json.Marshal(b)
-		if string(ga) != string(gb) {
-			t.Errorf("%s: got %s, want %s\nfile:\n%s", kind, ga, gb, workflow)
+		if canonical(t, got) != canonical(t, want) {
+			t.Errorf("%s: got %s, want %s\nfile:\n%s", kind, got, want, workflow)
 		}
 	}
+}
+
+// canonical writes JSON with sorted keys, to compare values.
+func canonical(t *testing.T, data json.RawMessage) string {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		t.Fatal(err)
+	}
+	sorted, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(sorted)
 }
 
 func TestVariablesDocument_ReadsBack(t *testing.T) {
@@ -139,8 +144,41 @@ func TestProjectDocuments_ReadBack(t *testing.T) {
 	}
 }
 
+func TestWorkflowDocuments_NestWorkflowsByID(t *testing.T) {
+	body := json.RawMessage(`{"description":"Reviews a change.","steps":[{"name":"read","description":"Reads it.","jobs":["read"]}],"jobs":{"read":{"description":"Reads it.","files":{"kit/":{"resource":"kit/"}},"commands":[{"run":"true"}]}}}`)
+	files := map[string][]byte{}
+	for _, id := range []string{"team", "team/review", "team/review/fast"} {
+		documents, err := WorkflowDocuments(id, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range documents {
+			if _, taken := files[name]; taken {
+				t.Fatalf("%s is written by two workflows", name)
+			}
+			files[name] = data
+		}
+	}
+	if files["workflows/team/review/jobs/read.yaml"] == nil {
+		t.Fatalf("team/review is not in its own directory: %v", slices.Sorted(maps.Keys(files)))
+	}
+	read, err := Assemble(files, MapReader(files))
+	if err != nil || len(read) != 3 {
+		t.Fatalf("read back %d definitions, %v", len(read), err)
+	}
+	for _, one := range read {
+		got, err := one.Body("workflow")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if canonical(t, got) != canonical(t, body) {
+			t.Errorf("%s = %s, want %s", one.ID, got, body)
+		}
+	}
+}
+
 func TestExportRejectsUnsafeIdentifiers(t *testing.T) {
-	for _, id := range []string{"", ".", "..", "../../outside", `..\outside`, "bad\x00name"} {
+	for _, id := range []string{"", ".", "..", "../../outside", `..\outside`, "bad\x00name", "team//review", "team/jobs"} {
 		if _, err := WorkflowDocuments(id, json.RawMessage(`{"steps":[]}`)); err == nil {
 			t.Errorf("workflow ID %q accepted", id)
 		}

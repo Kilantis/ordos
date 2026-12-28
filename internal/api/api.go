@@ -270,19 +270,10 @@ func mount[I, O any](to huma.API, want access.Permission, op huma.Operation, han
 }
 
 // mountReaching registers an operator route whose permission may be held under
-// a condition. reach describes what a request touches: the guard admits callers
-// holding the permission on some resource, then one of their roles must cover it.
+// a condition. reach describes what a request touches, which one of the caller's
+// roles must cover.
 func mountReaching[I, O any](to huma.API, want access.Permission, reach func(*I) (access.Condition, error), op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
-	if op.Metadata == nil {
-		op.Metadata = map[string]any{}
-	}
-	op.Metadata[permissionKey] = want
-	if op.Extensions == nil {
-		op.Extensions = map[string]any{}
-	}
-	op.Extensions["x-ordos-permission"] = want
-	op.Errors = append(op.Errors, http.StatusForbidden)
-	huma.Register(to, op, func(ctx context.Context, in *I) (*O, error) {
+	mountHolding(to, want, op, func(ctx context.Context, in *I) (*O, error) {
 		touched, err := reach(in)
 		if err != nil {
 			return nil, err
@@ -292,6 +283,22 @@ func mountReaching[I, O any](to huma.API, want access.Permission, reach func(*I)
 		}
 		return handle(ctx, in)
 	})
+}
+
+// mountHolding registers an operator route the guard opens to callers holding
+// the permission on some resource. handle must refuse those whose roles do not
+// cover what the request reaches.
+func mountHolding[I, O any](to huma.API, want access.Permission, op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
+	if op.Metadata == nil {
+		op.Metadata = map[string]any{}
+	}
+	op.Metadata[permissionKey] = want
+	if op.Extensions == nil {
+		op.Extensions = map[string]any{}
+	}
+	op.Extensions["x-ordos-permission"] = want
+	op.Errors = append(op.Errors, http.StatusForbidden)
+	huma.Register(to, op, handle)
 }
 
 // allow refuses a request that reaches more than its caller's roles grant.

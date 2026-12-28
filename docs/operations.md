@@ -429,7 +429,7 @@ with `--publish` the number of the version it published.
 | `--version-name NAME` | With `--publish`, gives the published [definitions version](#definitions-versions) a short name of at most 24 characters. |
 | `--meta KEY=VALUE` | With `--publish`, records this metadata with the published [definitions version](#definitions-versions); repeat it for several keys. Invalid metadata stops the command before any request. |
 | `--dry-run` | Reads the server without changing anything and prints what the deployment would change, compared with the version it would start from. |
-| `--dry-run --output DIR` | Assembles locally and contacts no server. Writes one complete definition file per definition, `workflow.<id>.json` or `trigger.<id>.json`, its variables in `variables.json` and project prompts and context in `project.json`, in `DIR`, which must be empty or absent, and lists the assets with their sizes. `ordos definitions sync` accepts these files. |
+| `--dry-run --output DIR` | Assembles locally and contacts no server. Writes one complete definition file per definition, `workflow.<id>.json` or `trigger.<id>.json` (slashes become dots in filenames), its variables in `variables.json` and project prompts and context in `project.json`, in `DIR`, which must be empty or absent, and lists the assets with their sizes. `ordos definitions sync` accepts these files. |
 
 Each exported definition must fit the 1 MiB definition file limit, including
 JSON formatting. If one exceeds it, the dry run fails before writing any files.
@@ -437,8 +437,8 @@ Deploy the source folder directly or reduce the definition size.
 
 Only publication or `ordos definitions delete` removes a draft.
 
-Publication makes the draft's assets those of the new version; a job reads
-those of its run's version with `ordosw resources`.
+Publication makes the draft's assets those of the new version; a job uses
+those of its run's version.
 
 If a step fails, the draft keeps what was done before it: correct the folder
 and deploy again to create a new draft from the selected published version.

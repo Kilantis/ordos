@@ -15,6 +15,7 @@ import (
 
 func inheritedWorkflow() api.WorkflowSpec {
 	return api.WorkflowSpec{
+		Description: "Reads a change twice.",
 		WorkflowDefaults: api.WorkflowDefaults{
 			Image: "base", Env: map[string]api.WorkflowValue{"BASE": {Literal: "yes"}, "LEVEL": {Literal: "workflow"}, "TOKEN": {Secret: new("base-token")}},
 			Files:  map[string]api.WorkflowFile{"~/token": {WorkflowValue: api.WorkflowValue{Secret: new("base-token")}}, "~/.gitconfig": {WorkflowValue: api.WorkflowValue{Literal: "[user]\n  name = Demo\n"}}},
@@ -22,11 +23,12 @@ func inheritedWorkflow() api.WorkflowSpec {
 		},
 		Prompts: map[string]string{"review": "Read the change carefully."},
 		Steps: []api.WorkflowStep{
-			{Name: "first", Before: "shared", Jobs: []string{"shared"}, After: "shared", WorkflowDefaults: api.WorkflowDefaults{Image: "first", Env: map[string]api.WorkflowValue{"LEVEL": {Literal: "step"}}, Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{}}}}},
-			{Name: "second", Jobs: []string{"shared"}, WorkflowDefaults: api.WorkflowDefaults{Image: "second"}},
+			{Name: "first", Description: "Reads it once.", Before: "shared", Jobs: []string{"shared"}, After: "shared", WorkflowDefaults: api.WorkflowDefaults{Image: "first", Env: map[string]api.WorkflowValue{"LEVEL": {Literal: "step"}}, Access: objects.Access{Read: objects.ReadAccess{Knowledge: []string{}}}}},
+			{Name: "second", Description: "Reads it again.", Jobs: []string{"shared"}, WorkflowDefaults: api.WorkflowDefaults{Image: "second"}},
 		},
 		Jobs: map[string]api.WorkflowJob{"shared": {
-			Env: map[string]api.WorkflowValue{"LEVEL": {Literal: "job"}}, Files: map[string]api.WorkflowFile{"~/token": {WorkflowValue: api.WorkflowValue{Secret: new("job-token")}}},
+			Description: "Reads the change.",
+			Env:         map[string]api.WorkflowValue{"LEVEL": {Literal: "job"}}, Files: map[string]api.WorkflowFile{"~/token": {WorkflowValue: api.WorkflowValue{Secret: new("job-token")}}},
 			Commands: []definitions.Command{{Agent: new("cat"), Input: "stdin", Prompt: definitions.Prompt{{Name: "review"}}}},
 		}},
 	}

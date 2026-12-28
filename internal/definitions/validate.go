@@ -19,19 +19,21 @@ import (
 type Available struct {
 	Secrets   []string
 	Variables []string
+	// Resources are the keys of the files published with the definitions.
+	Resources []string
 	// Prompts are the prompts of the project, by name; a workflow's own
 	// replace those of the same name.
 	Prompts map[string]string
 }
 
-// ValidateWorkflow checks the display name and description, executable job configuration and
+// ValidateWorkflow checks the display name, descriptions, executable job configuration and
 // resource permissions.
 // Executed jobs must fit ordos compute policy once its defaults apply.
 // The workflow engine separately validates scheduling rules and references.
 func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy compute.Policy, available Available) error {
 	refusal := &Refusal{}
 	checkName(refusal, "name", spec.Name)
-	checkDescription(refusal, "description", spec.Description)
+	requireDescription(refusal, "description", spec.Description)
 	if available.Variables != nil && len(spec.Defaults.VersionVariables) > 0 {
 		available.Variables = append(slices.Clip(available.Variables), slices.Collect(maps.Keys(spec.Defaults.VersionVariables))...)
 	}
@@ -44,12 +46,14 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 	prompts := WorkflowPrompts(available.Prompts, spec.Prompts)
 	checkPromptUse(refusal, "workflow", spec.Defaults, prompts)
 	for _, name := range slices.Sorted(maps.Keys(spec.Jobs)) {
+		requireDescription(refusal, "jobs."+shorten(name)+".description", spec.Jobs[name].Description)
 		checkPromptUse(refusal, "jobs."+shorten(name), spec.Jobs[name].Spec, prompts)
 		checkRoles(refusal, "jobs."+shorten(name)+".roles", spec.Jobs[name].Spec.Roles)
 	}
 	used := make(map[string]bool)
 	for _, step := range spec.Steps {
 		field := "steps." + shorten(step.Name)
+		requireDescription(refusal, field+".description", step.Description)
 		checkJobSettings(refusal, field, step.Defaults, available)
 		checkPromptUse(refusal, field, step.Defaults, prompts)
 		if err := step.Defaults.Access.Validate(); err != nil {
@@ -261,6 +265,26 @@ func checkJobFiles(refusal *Refusal, field string, job Job, available Available)
 	for _, path := range slices.Sorted(maps.Keys(job.PromptFiles)) {
 		checkPath(path)
 	}
+	for _, path := range slices.Sorted(maps.Keys(job.ResourceFiles)) {
+		where, resource := checkPath(path), job.ResourceFiles[path]
+		if _, several := protocol.ResourcePrefix(resource); strings.HasSuffix(path, "/") && !several {
+			refusal.refuse(where, "a file path for one resource, or a resource prefix ending with a slash", quote(resource))
+		}
+		if !available.hasResource(resource) {
+			refusal.refuse(where, "a resource of the definitions, or a prefix with a trailing slash that holds some", quote(resource))
+		}
+	}
+}
+
+func (a Available) hasResource(resource string) bool {
+	if a.Resources == nil {
+		return resource != ""
+	}
+	prefix, several := protocol.ResourcePrefix(resource)
+	if !several {
+		return slices.Contains(a.Resources, resource)
+	}
+	return slices.ContainsFunc(a.Resources, func(key string) bool { return strings.HasPrefix(key, prefix) })
 }
 
 // checkJobCompute checks an executed job's resources with the project defaults

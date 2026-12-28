@@ -30,6 +30,8 @@ type testHost struct {
 	batches  []protocol.Batch
 	accepted []protocol.Batch
 	outcomes []protocol.Outcome
+	// resources are the archives successive calls answer.
+	resources [][]byte
 	// batchesBeforeOutcome checks outcome ordering relative to log delivery.
 	batchesBeforeOutcome int
 	// Log returns logErr after failLogAfter successful calls.
@@ -39,6 +41,17 @@ type testHost struct {
 	outageDuration time.Duration
 	outageStarted  time.Time
 	recoveredAt    time.Time
+}
+
+func (h *testHost) Resources(context.Context) (io.ReadCloser, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.resources) == 0 {
+		return nil, errors.New("the archive is unavailable")
+	}
+	archive := h.resources[0]
+	h.resources = h.resources[1:]
+	return io.NopCloser(bytes.NewReader(archive)), nil
 }
 
 // ReportOutcome records the outcome and the number of preceding log requests.

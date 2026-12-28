@@ -33,7 +33,7 @@ func TestValidateWorkflow_JobConfiguration(t *testing.T) {
 }
 
 func exampleWorkflow() workflow.Spec[definitions.Job] {
-	return workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "build", Jobs: []workflow.Job[definitions.Job]{{
+	return workflow.Spec[definitions.Job]{Description: "Builds the project.", Steps: []workflow.Step[definitions.Job]{{Name: "build", Description: "Compiles.", Jobs: []workflow.Job[definitions.Job]{{
 		Name: "compile", Spec: definitions.Job{Image: "golang", Commands: []definitions.Command{{Run: new("make")}}},
 	}}}}}
 }
@@ -150,9 +150,13 @@ func TestValidateWorkflow_RunnerTagsAreSlugs(t *testing.T) {
 }
 
 func TestValidateWorkflow_VersionVariables(t *testing.T) {
-	spec := definitions.WithVersionVariables(exampleWorkflow(), map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line"})
+	spec := exampleWorkflow()
 	spec.Steps[0].Jobs[0].Spec.Variables = map[string]string{"CHANNEL": "channel", "REGION": "region"}
 	spec.Steps[0].Jobs[0].Spec.Access.Read.Variables = []string{"Région du dépôt"}
+	spec = definitions.WithVersionVariables(spec, map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line", "unused": "other"})
+	if len(spec.Defaults.VersionVariables) != 2 || len(spec.Steps[0].Jobs[0].Spec.VersionVariables) != 2 {
+		t.Fatal("the snapshot must capture only referenced variables")
+	}
 	available := definitions.Available{Variables: []string{"region"}}
 	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, available); err != nil {
 		t.Fatalf("version and project variables refused: %v", err)
@@ -183,10 +187,11 @@ func TestCheckVersionVariables(t *testing.T) {
 }
 
 func TestValidateWorkflow_VersionVariablesInDefaults(t *testing.T) {
-	spec := definitions.WithVersionVariables(exampleWorkflow(), map[string]string{"channel": "#builds"})
+	spec := exampleWorkflow()
 	spec.Defaults.Variables = map[string]string{"CHANNEL": "channel"}
 	spec.Defaults.VariableFiles = []definitions.VariableFile{{Path: "/tmp/channel", Variable: "channel"}}
 	spec.Defaults.Access.Read.Variables = []string{"channel"}
+	spec = definitions.WithVersionVariables(spec, map[string]string{"channel": "#builds"})
 	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{}}); err != nil {
 		t.Fatalf("version variables in workflow defaults refused: %v", err)
 	}

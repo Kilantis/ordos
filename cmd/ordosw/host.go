@@ -139,6 +139,19 @@ func (h *host) Manifest(ctx context.Context) (protocol.Job, error) {
 	return job, nil
 }
 
+// Resources opens the archive of the job's resources.
+func (h *host) Resources(ctx context.Context) (io.ReadCloser, error) {
+	request, err := h.newRequest(ctx, http.MethodGet, "manifest/resources", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := h.send(request)
+	if err != nil {
+		return nil, err
+	}
+	return response.Body, nil
+}
+
 // Log uploads a batch of job output.
 func (h *host) Log(ctx context.Context, batch protocol.Batch) error {
 	return h.finish(h.sendJSON(ctx, "records", batch))

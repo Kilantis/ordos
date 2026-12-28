@@ -71,8 +71,8 @@ on the event alone.
 Pausing a run to wait for someone is waiting too: a paused run keeps its place
 in its concurrency group. End the run instead.
 
-ordos has no scheduled trigger and a job cannot start a run. When a
-source cannot call ordos, a small poller outside it calls the API.
+ordos has no scheduled trigger. When a source cannot call ordos, a small
+poller outside it calls the API.
 
 ## Keep commands readable
 
@@ -106,9 +106,9 @@ For example, cloning and storing its result stay separate:
 access:
   write:
     scratch: true
+files:
+  ./scripts/clone-repos/: {resource: scripts/clone-repos/}
 commands:
-  # Read the script from this run's definitions version.
-  - resources: get scripts/clone-repos/ ./scripts/clone-repos/ -r
   # Clone the repositories selected for this job.
   - run: ./scripts/clone-repos/clone-repos.sh --group app
   # Keep the sources for later jobs in this run.
@@ -121,16 +121,22 @@ CLI, extend that CLI generically; keep workflow-specific decisions in the
 workflow. A separate tool with its own commands and tests can be written in Go
 and supplied through the job image or assets.
 
-Jobs read the assets of their run's definitions version with `ordosw resources`,
-so a run keeps the scripts it started with. The job image must provide the interpreters the scripts need.
+Declare the assets a job needs in its `files`, as `{resource: path}`: they are
+placed before its commands, read-only, from the run's definitions version, so a
+run keeps the scripts it started with. `{resource: /}` on the workflow gives
+them all to every job. The job image must provide the interpreters the scripts need.
 
 Use short YAML comments to explain what each non-obvious block does, or a
 constraint the commands cannot explain. Leave design history and lengthy
 justifications out of job comments. Comments exist only in
 the repository: ordos stores the definitions, not the files, so an export
 or an edit in the interface loses them. Keep the repository as the source and
-bring interface edits back into it. Workflows and individual triggers also have a
-`description`, shown in the interface.
+bring interface edits back into it.
+
+Every workflow, step and job has a `description` of at most 200 characters, and
+publication requires it. Say in the team's words what the work is for and what it
+leaves, not which commands run: agents read it to understand their place in the
+run.
 
 ## Names
 
@@ -144,6 +150,9 @@ work, so that someone reading a run understands it without the definitions:
 
 Avoid abbreviations, numbered names such as `step-2` and terms invented for the
 occasion. IDs stay lowercase slugs; `name` holds the text the interface shows.
+Group the workflows of a team or of a level of trust under a common first part,
+such as `privileged/dreaming`: a role can then cover `workflows/privileged/`
+alone.
 
 ## Outcomes and failures
 
@@ -289,7 +298,7 @@ deploying and exporting give the same definitions:
 │   ├── steps.yaml        steps, transitions, settings inherited by a step's jobs
 │   ├── jobs/<name>.yaml  the commands and own settings of one job
 │   └── prompts/<name>.md
-└── assets/               read by jobs with ordosw resources
+└── assets/               placed in jobs with {resource: path}
     ├── scripts/
     ├── schemas/
     └── skills/

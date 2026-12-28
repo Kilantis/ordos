@@ -1,13 +1,16 @@
 type: workflow
 id: resource-access
-workflow: {}
+workflow:
+  description: Shows what a job may read and write.
 
 steps:
 - name: report
+  description: Keeps the events and passes them on.
   jobs: [report]
 
 jobs:
   report:
+    description: Adds the events as an output and sets the action ready.
     image: alpine:3.23
     access:
       read:

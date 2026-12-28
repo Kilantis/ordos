@@ -103,6 +103,7 @@ export function TextArea({
   rows = 7,
   width,
   error,
+  required,
   maxLength,
 }: FieldProps & {
   value: string;
@@ -111,11 +112,19 @@ export function TextArea({
   rows?: number;
   // Shown under the field, which is then marked invalid.
   error?: string;
+  required?: boolean;
   maxLength?: number;
 }): ReactElement {
   const id = useId();
   return (
-    <Field id={id} label={label} hint={hint} error={error} width={width}>
+    <Field
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      required={required}
+      width={width}
+    >
       {(control) => (
         <textarea
           {...control}

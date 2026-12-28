@@ -20,17 +20,19 @@ workflow:
     REPOSITORY: {variable: repository}
     FORGE_TOKEN: {secret: gitea-token}
   files:
+    /work/kit/: {resource: /}
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
     write:
       knowledge: ["*"]
 steps:
   - name: publish
+    description: Publishes the knowledge of the repository.
     jobs: [publish]
 jobs:
   publish:
+    description: Publishes the guide, the docs and every delivered intent.
     commands:
-      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: clone && know_guide && know_docs
       - run: for id in $(board.py done); do know_intent "$id" || exit 1; done

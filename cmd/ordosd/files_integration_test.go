@@ -56,9 +56,14 @@ type contextJob struct {
 // startAttempt records a running job of a run, without a container.
 func startAttempt(t *testing.T, s *server, run workflow.Run, step string, entry int, name string, granted objects.Access) contextJob {
 	t.Helper()
+	return startJob(t, s, run, step, entry, name, definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: granted})
+}
+
+func startJob(t *testing.T, s *server, run workflow.Run, step string, entry int, name string, job definitions.Job) contextJob {
+	t.Helper()
 	attempt := workflow.JobRun[definitions.Job]{ID: fmt.Sprintf("%s-%s-%d", run.ID, name, entry), Spec: workflow.JobRunSpec[definitions.Job]{
 		RunID: run.ID, WorkflowID: run.Spec.WorkflowID, StepName: step, StepEntry: entry, JobName: name, Attempt: 1, Element: run.Spec.Element, Events: run.Spec.Events,
-		Job: definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: granted},
+		Job: job,
 	}, Status: workflow.JobRunStatus{State: workflow.JobRunRunning, StateSince: time.Now().UTC()}}
 	if err := s.workflows.CreateJobRuns(t.Context(), []workflow.JobRun[definitions.Job]{attempt}); err != nil {
 		t.Fatal(err)
@@ -240,7 +245,7 @@ func TestJobReachesTheFilesOfGrantedKnowledge(t *testing.T) {
 	}
 	rawRequest(t, s, http.MethodDelete, "/api/v1/knowledge/"+key64("guides/deploy"), "", nil, http.StatusOK, anyVersion)
 	rawRequest(t, s, http.MethodGet, file, "", nil, http.StatusNotFound)
-	if files, err := s.listFiles(t.Context(), knowledgeNamespace("guides/deploy")); err != nil || len(files) != 0 {
+	if files, err := s.listFiles(t.Context(), knowledgeNamespace("guides/deploy"), ""); err != nil || len(files) != 0 {
 		t.Errorf("a deleted entry keeps %+v, %v", files, err)
 	}
 }
@@ -401,7 +406,7 @@ func TestAttemptEndReleasesIncompleteOutputs(t *testing.T) {
 	job := startAttempt(t, s, startRun(t, s, "build", "one"), "work", 1, "code", objects.Access{Write: objects.WriteAccess{Output: true}})
 	job.want(http.StatusCreated, "PUT", "/outputs/"+outputID(1)+"/files/"+key64("a"), "never added", newFile)
 	held := func() int {
-		files, err := s.listFiles(t.Context(), outputs.Namespace(job.attempt.ID, outputID(1)))
+		files, err := s.listFiles(t.Context(), outputs.Namespace(job.attempt.ID, outputID(1)), "")
 		if err != nil {
 			t.Fatal(err)
 		}

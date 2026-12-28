@@ -25,18 +25,23 @@ var importedFolder = map[string]string{
 	"project/build/workflow.yaml": `type: workflow
 id: build
 workflow:
+  description: Builds the project.
   triggers: [{endpoint: source, trigger: push, step: compile}]
 steps:
   - name: compile
+    description: Compiles the sources.
     jobs: [compile]
 `,
 	"project/build/jobs.yaml": `type: workflow
 id: build
 jobs:
   compile:
+    description: Keeps the build log.
     image: golang
+    files:
+      ./tools/: {resource: tools/}
     commands:
-      - resources: get tools/ tools -r
+      - run: sh tools/check.sh
       - run: make > build.log
 `,
 	"project/triggers/source.yaml": `type: trigger

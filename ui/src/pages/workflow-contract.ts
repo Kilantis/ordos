@@ -186,6 +186,7 @@ export function jobSpec(job: JobDraft): JobSpec {
   };
   const compute = declaredCompute(job.compute);
   return {
+    ...optional("description", job.description),
     ...optional("image", job.image),
     ...optional("workdir", job.workdir),
     ...(job.runnerTags !== undefined
@@ -235,6 +236,7 @@ export function stepSpec(
   return {
     ...defaultsSpec(step.defaults),
     name: step.name,
+    ...optional("description", step.description),
     ...optional("timeout", step.timeout),
     ...(step.before
       ? {
@@ -353,6 +355,7 @@ export function fromJob(
   });
   return {
     ...emptyJob(name),
+    description: spec.description ?? "",
     sequence,
     image: spec.image ?? "",
     workdir: spec.workdir ?? "",
@@ -394,6 +397,7 @@ export function fromStep(
   return {
     defaults: fromDefaults(spec),
     name: spec.name ?? "",
+    description: spec.description ?? "",
     timeout: spec.timeout ?? "",
     ...(spec.before !== undefined ? { before: resolve(spec.before) } : {}),
     jobs: (spec.jobs ?? []).map(resolve),
@@ -509,6 +513,7 @@ const defaultsShape: Shape = {
 };
 const jobShape: Shape = {
   ...defaultsShape,
+  description: "string",
   image: "string",
   runnerTags: ["string"],
   commands: [
@@ -535,6 +540,7 @@ const transitionShape: Shape = {
 const stepShape: Shape = {
   ...defaultsShape,
   name: "string",
+  description: "string",
   timeout: "string",
   jobs: ["string"],
   after: "string",
@@ -563,17 +569,20 @@ const workflowShape: Shape = {
   steps: [stepShape],
   jobs: { "*": jobShape },
 };
-// A prompt piece is text or {prompt: name}.
-function promptPiece(value: unknown): boolean {
-  if (typeof value === "string") return true;
+// Whether the value is a reference by one of the keys, such as {secret: name}.
+function named(value: unknown, keys: string[]): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return false;
   const entries = Object.entries(value);
   return (
     entries.length === 1 &&
-    entries[0][0] === "prompt" &&
+    keys.includes(entries[0][0]) &&
     typeof entries[0][1] === "string"
   );
+}
+// A prompt piece is text or {prompt: name}.
+function promptPiece(value: unknown): boolean {
+  return typeof value === "string" || named(value, ["prompt"]);
 }
 function shape(value: unknown, schema: Shape, path: string): void {
   if (schema === "prompt" || (schema === "file" && Array.isArray(value))) {
@@ -584,22 +593,16 @@ function shape(value: unknown, schema: Shape, path: string): void {
     throw new Error(messages[currentLanguage()].prompt(path));
   }
   if (schema === "file") {
-    if (promptPiece(value)) return;
-    schema = "value";
+    if (
+      typeof value === "string" ||
+      named(value, ["secret", "variable", "resource", "prompt"])
+    )
+      return;
+    throw new Error(messages[currentLanguage()].file(path));
   }
   if (schema === "value") {
-    if (typeof value === "string") return;
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      const entries = Object.entries(value);
-      if (entries.length === 1) {
-        const [key, name] = entries[0];
-        if (
-          (key === "secret" || key === "variable") &&
-          typeof name === "string"
-        )
-          return;
-      }
-    }
+    if (typeof value === "string" || named(value, ["secret", "variable"]))
+      return;
     throw new Error(messages[currentLanguage()].value(path));
   }
   if (Array.isArray(schema)) {
@@ -696,6 +699,8 @@ const messages = defineMessages({
     commandKind: "Each command requires exactly one command kind.",
     value: (path: string) =>
       `${path} must be a string, {secret: name} or {variable: name}.`,
+    file: (path: string) =>
+      `${path} must be text, {secret: name}, {variable: name}, {resource: path} or {prompt: name}.`,
     prompt: (path: string) =>
       `${path} must be text, {prompt: name} or a list of these.`,
     list: (path: string) => `${path} must be a list.`,
@@ -715,6 +720,8 @@ const messages = defineMessages({
       "Chaque commande nécessite exactement un type de commande.",
     value: (path) =>
       `${path} doit être une chaîne, {secret: name} ou {variable: name}.`,
+    file: (path) =>
+      `${path} doit être un texte, {secret: name}, {variable: name}, {resource: path} ou {prompt: name}.`,
     prompt: (path) =>
       `${path} doit être un texte, {prompt: name} ou une liste de ces éléments.`,
     list: (path) => `${path} doit être une liste.`,

@@ -193,15 +193,17 @@ cat > "$ORDOS_DEMO_DIR/hello.json" <<'EOF_WORKFLOW'
 {
   "type": "workflow",
   "id": "hello",
-  "workflow": {},
+  "workflow": {"description": "Checks that the project can run a job."},
   "steps": [
     {
       "name": "greet",
+      "description": "Sends a greeting to the job log.",
       "jobs": ["hello"]
     }
   ],
   "jobs": {
     "hello": {
+      "description": "Prints a greeting from BusyBox.",
       "image": "busybox:latest",
       "commands": [
         {

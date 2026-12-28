@@ -63,11 +63,12 @@ type testProject struct {
 	variableActor string
 
 	// jobRoles are the running job's; without them the job has ended.
-	jobRoles []access.Role
-	jobCalls []activity.Call
-	manifest protocol.Job
-	logged   []protocol.Batch
-	ended    []protocol.Outcome
+	jobRoles  []access.Role
+	jobCalls  []activity.Call
+	resources string
+	manifest  protocol.Job
+	logged    []protocol.Batch
+	ended     []protocol.Outcome
 
 	triggerCalls []api.TriggerCall
 	health       []api.Component
@@ -247,6 +248,13 @@ func (f *testProject) RecordCall(_ context.Context, _ access.Job, call activity.
 
 func (f *testProject) Manifest(context.Context, string) (protocol.Job, error) {
 	return f.manifest, nil
+}
+
+func (f *testProject) Resources(context.Context, string) (func(io.Writer) error, error) {
+	return func(out io.Writer) error {
+		_, err := io.WriteString(out, f.resources)
+		return err
+	}, nil
 }
 
 func (f *testProject) AcceptRecords(_ context.Context, _ string, batch protocol.Batch) error {

@@ -111,3 +111,24 @@ func TestPrefixMustFitTheResource(t *testing.T) {
 		t.Fatalf("granted %v", caller.Permissions())
 	}
 }
+
+func TestPrefix_FitsPathsOfDefinitions(t *testing.T) {
+	for prefix, fits := range map[string]bool{
+		"workflows/":               true,
+		"workflows/team/":          true,
+		"work":                     true,
+		"context":                  true,
+		"elements/intent":          true,
+		"docs/":                    false,
+		"contextual/":              false,
+		"workflow-definitions/one": false,
+	} {
+		grant := access.Grant{
+			Assignment:  access.Assignment{Role: "editor", Condition: access.Condition{Prefix: prefix}},
+			Permissions: []access.Permission{access.DefinitionsDraftsUpdate},
+		}
+		if err := grant.Check(); (err == nil) != fits {
+			t.Errorf("prefix %q = %v, want accepted %t", prefix, err, fits)
+		}
+	}
+}

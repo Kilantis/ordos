@@ -46,6 +46,13 @@ type Address struct {
 	Key       string
 }
 
+// FileState identifies the content and permissions of a file across copies.
+type FileState struct {
+	Kind string
+	Mode uint32
+	ETag string
+}
+
 // Object describes stored bytes.
 type Object struct {
 	ID        string `json:"id"`

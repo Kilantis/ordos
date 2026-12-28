@@ -59,15 +59,18 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 		image = DefaultImage
 	}
 	spec := workflow.Spec[definitions.Job]{
+		Description: "Checks that jobs start and exchange files",
 		// A check never waits for another run of the same element, and its
 		// timeout bounds an ordos project whose runtime accepts containers but never
 		// starts them.
 		Timeout: workflow.Duration(10 * time.Minute),
 		Steps: []workflow.Step[definitions.Job]{{
-			Name: ProbeStep,
+			Name:        ProbeStep,
+			Description: "Reads and writes files from a container",
 			Jobs: []workflow.Job[definitions.Job]{{
-				Name:    ProbeStep,
-				Timeout: workflow.Duration(5 * time.Minute),
+				Name:        ProbeStep,
+				Description: "Reads the check file and publishes a copy",
+				Timeout:     workflow.Duration(5 * time.Minute),
 				Spec: definitions.Job{
 					Image:   image,
 					Workdir: Workdir,
@@ -84,10 +87,12 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 				},
 			}},
 		}, {
-			Name: VerifyStep,
+			Name:        VerifyStep,
+			Description: "Reads the files from another container",
 			Jobs: []workflow.Job[definitions.Job]{{
-				Name:    VerifyStep,
-				Timeout: workflow.Duration(5 * time.Minute),
+				Name:        VerifyStep,
+				Description: "Checks that the copy comes from the other container",
+				Timeout:     workflow.Duration(5 * time.Minute),
 				Spec: definitions.Job{
 					Image:   image,
 					Workdir: Workdir,

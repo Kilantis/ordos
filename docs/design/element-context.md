@@ -298,22 +298,27 @@ Every part of the definitions has a path:
 | Project context | `context` |
 | Trigger | `triggers/<id>` |
 | Element declaration | `elements/<type>` |
+| Resource | `resources/<key>` |
 
 Editing a draft, publishing and launching a trial are separate permissions.
 Each accepts a `prefix` condition on these paths. Without the permission, the
-operation is refused; there is no approval step.
+operation is refused; there is no approval step. Reading the definitions takes no
+such condition.
 
 A change is checked against every workflow it affects, not only the path it
 edits:
 
 - changing a workflow affects that workflow;
-- changing a variable, a project prompt or the project context affects every
-  workflow that uses it;
+- changing a variable, a project prompt, the project context or a resource that
+  jobs declare affects every workflow that uses it;
 - changing a trigger affects the workflow it starts;
 - a part no workflow uses is checked on its own path.
 
 Workflows grouped under `workflows/privileged/` are therefore protected from
 indirect changes as well.
+
+A job declares the variables it reads on demand, those of the definitions
+included, so that the workflows a variable affects are known.
 
 ### Descriptions
 
@@ -333,10 +338,11 @@ jobs:
       ~/review.md: {resource: prompts/review.md}
 ```
 
-Publication collects each job's resources into one archive named by its
-digest. The worker caches archives and extracts them read-only before the
-commands. `ordosw resources list` and `ordosw resources get` read any resource
-of the run's definitions version on demand.
+When a job starts, the server streams the resources it declares as one archive,
+from the run's definitions version, and the worker places them read-only before
+the commands. Nothing is prepared at publication or cached on the machines. The
+job fails when a resource cannot be placed. `ordosw resources list` and `ordosw
+resources get` read any resource of the version on demand.
 
 Shared assets, read today at `assets/<key>`, no longer exist: their uses move to
 global files or knowledge. `ordos apply` sends only the files whose digest

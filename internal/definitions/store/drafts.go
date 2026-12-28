@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/workflow"
 	"github.com/google/uuid"
 )
@@ -38,6 +39,9 @@ type DraftAssets interface {
 	// version has under that key, or removes it where version has none. A key
 	// whose draft content or mode changed since it was read is refused.
 	DraftUpdatedTx(ctx context.Context, tx *sql.Tx, draft string, version int64, takes []AssetTake) error
+	// StatesTx lists the assets of version and those of the draft by key, each
+	// with a state that changes with the file.
+	StatesTx(ctx context.Context, tx *sql.Tx, draft string, version int64) (published, drafted map[string]objects.FileState, err error)
 }
 
 // AssetTake names a draft asset an update takes from the version it updates
@@ -45,6 +49,8 @@ type DraftAssets interface {
 type AssetTake struct {
 	Key, Expect string
 	Mode        uint32
+	// Replaces is set when the draft gives up its own change of the asset.
+	Replaces bool
 }
 
 // SetDraftAssets connects the assets of drafts and versions. Configure it
@@ -116,6 +122,72 @@ func (s *Store) CreateDraftFrom(ctx context.Context, edit definitions.DraftEdit,
 	return draft, nil
 }
 
+// allowEdit asks whether the author of an edit may affect what it changes in
+// the draft at revision. affected receives that draft.
+func (s *Store) allowEdit(ctx context.Context, tx *sql.Tx, id string, revision int64, allow definitions.AllowPaths, affected func(definitions.Draft) ([]string, error)) error {
+	if allow == nil {
+		return nil
+	}
+	draft, err := s.readDraft(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if draft.Revision != revision {
+		return draft.Changed()
+	}
+	paths, err := affected(draft)
+	if err != nil {
+		return err
+	}
+	return allow(paths)
+}
+
+// compareDraft checks the changes against a version and returns the keys the
+// worker can place. Links count for authorization but never enter the archive.
+func (s *Store) compareDraft(ctx context.Context, tx *sql.Tx, draft definitions.Draft, version int64, allow definitions.AllowPaths) ([]string, error) {
+	var published, drafted map[string]objects.FileState
+	var err error
+	if s.assets != nil {
+		published, drafted, err = s.assets.StatesTx(ctx, tx, draft.ID, version)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if allow != nil {
+		change := definitions.Change{After: draft.Definitions}
+		if version > 0 {
+			change.Before, err = s.versionDefinitions(ctx, tx, version)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for key, state := range published {
+			if drafted[key] != state {
+				change.Resources = append(change.Resources, key)
+			}
+		}
+		for key := range drafted {
+			if _, exists := published[key]; !exists {
+				change.Resources = append(change.Resources, key)
+			}
+		}
+		paths, err := change.Paths()
+		if err != nil {
+			return nil, err
+		}
+		if err := allow(paths); err != nil {
+			return nil, err
+		}
+	}
+	keys := make([]string, 0, len(drafted))
+	for key, state := range drafted {
+		if state.Kind != objects.Symlink {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
 func (s *Store) versionExists(ctx context.Context, tx *sql.Tx, number int64) error {
 	var exists bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.prefix+"definitions_versions WHERE number = ?)", number).Scan(&exists); err != nil {
@@ -148,6 +220,18 @@ func (s *Store) RestoreVersion(ctx context.Context, id string, number, revision 
 		}
 		if err := json.Unmarshal(data, &draft.Definitions); err != nil {
 			return err
+		}
+		if edit.Allow != nil {
+			replaced, err := s.readDraft(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if replaced.Revision != revision {
+				return replaced.Changed()
+			}
+			if _, err := s.compareDraft(ctx, tx, replaced, number, edit.Allow); err != nil {
+				return err
+			}
 		}
 		result, err := tx.ExecContext(ctx, "UPDATE "+s.prefix+"definitions_drafts SET definitions = ?, revision = revision + 1 WHERE id = ? AND revision = ?", string(data), id, revision)
 		if err != nil {
@@ -211,14 +295,19 @@ func (s *Store) readDraft(ctx context.Context, tx *sql.Tx, id string) (definitio
 	return draft, err
 }
 
-// DraftExistsTx returns ErrNoDraft unless the draft id exists.
-func (s *Store) DraftExistsTx(ctx context.Context, tx *sql.Tx, id string) error {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.prefix+"definitions_drafts WHERE id = ?)", id).Scan(&exists); err != nil {
+// CheckDraftRevisionTx prevents a file transfer authorized against one set of
+// declarations from changing the resources of a later revision.
+func (s *Store) CheckDraftRevisionTx(ctx context.Context, tx *sql.Tx, id string, revision int64) error {
+	var current int64
+	err := tx.QueryRowContext(ctx, "SELECT revision FROM "+s.prefix+"definitions_drafts WHERE id = ?", id).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return definitions.ErrNoDraft
+	}
+	if err != nil {
 		return err
 	}
-	if !exists {
-		return definitions.ErrNoDraft
+	if current != revision {
+		return definitions.ErrDraftChanged
 	}
 	return nil
 }
@@ -280,6 +369,11 @@ func (s *Store) SaveDraft(ctx context.Context, id string, defs definitions.Defin
 		return definitions.Draft{}, err
 	}
 	err = s.database.Write(ctx, func(tx *sql.Tx) error {
+		if err := s.allowEdit(ctx, tx, id, revision, edit.Allow, func(replaced definitions.Draft) ([]string, error) {
+			return definitions.Change{Before: replaced.Definitions, After: draft.Definitions}.Paths()
+		}); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, "UPDATE "+s.prefix+"definitions_drafts SET definitions = ?, revision = revision + 1 WHERE id = ? AND revision = ?", string(data), id, revision)
 		if err != nil {
 			return err
@@ -323,6 +417,28 @@ func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Def
 		if err := s.versionExists(ctx, tx, version); err != nil {
 			return err
 		}
+		if err := s.allowEdit(ctx, tx, id, revision, edit.Allow, func(replaced definitions.Draft) ([]string, error) {
+			change := definitions.Change{Before: replaced.Definitions, After: draft.Definitions}
+			for _, take := range takes {
+				if take.Replaces {
+					change.Resources = append(change.Resources, take.Key)
+				}
+			}
+			var base definitions.Definitions
+			if replaced.BaseVersion > 0 {
+				var err error
+				if base, err = s.versionDefinitions(ctx, tx, replaced.BaseVersion); err != nil {
+					return nil, err
+				}
+			}
+			published, err := s.versionDefinitions(ctx, tx, version)
+			if err != nil {
+				return nil, err
+			}
+			return change.PathsBeyond(base, published)
+		}); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, "UPDATE "+s.prefix+"definitions_drafts SET definitions = ?, base_version = ?, revision = revision + 1 WHERE id = ? AND revision = ?", string(data), version, id, revision)
 		if err != nil {
 			return err
@@ -354,8 +470,19 @@ func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Def
 	return draft, nil
 }
 
-func (s *Store) DeleteDraft(ctx context.Context, id string) error {
+// DeleteDraft discards the draft. allow receives what it changes in the version
+// it started from.
+func (s *Store) DeleteDraft(ctx context.Context, id string, allow definitions.AllowPaths) error {
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
+		if allow != nil {
+			draft, err := s.readDraft(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if _, err := s.compareDraft(ctx, tx, draft, draft.BaseVersion, allow); err != nil {
+				return err
+			}
+		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM "+s.prefix+"definitions_drafts WHERE id = ?", id)
 		if err != nil {
 			return err
@@ -378,8 +505,8 @@ var errDraftChecked = errors.New("draft validated; roll back candidate")
 
 // CheckDraft exercises publication in a transaction that is always rolled back.
 // A later publication repeats these checks against the then-current dependencies.
-func (s *Store) CheckDraft(ctx context.Context, id string, roles definitions.SettleRoles) error {
-	_, err := s.publishDraft(ctx, id, 0, nil, roles)
+func (s *Store) CheckDraft(ctx context.Context, id string, checks definitions.PublicationChecks) error {
+	_, err := s.publishDraft(ctx, id, 0, nil, checks)
 	if errors.Is(err, errDraftChecked) {
 		return nil
 	}
@@ -399,11 +526,11 @@ func (s *Store) PublishDraft(ctx context.Context, id string, revision int64, pub
 	if err := definitions.CheckVersionName(publication.Name); err != nil {
 		return 0, err
 	}
-	return s.publishDraft(ctx, id, revision, &publication, publication.Roles)
+	return s.publishDraft(ctx, id, revision, &publication, publication.PublicationChecks)
 }
 
 // publishDraft only checks the draft when publication is nil.
-func (s *Store) publishDraft(ctx context.Context, id string, revision int64, publication *definitions.Publication, roles definitions.SettleRoles) (int64, error) {
+func (s *Store) publishDraft(ctx context.Context, id string, revision int64, publication *definitions.Publication, checks definitions.PublicationChecks) (int64, error) {
 	if s.publishWorkflows == nil {
 		return 0, errors.New("definitions publication requires a workflow publisher")
 	}
@@ -416,20 +543,22 @@ func (s *Store) publishDraft(ctx context.Context, id string, revision int64, pub
 		if publication != nil && draft.Revision != revision {
 			return draft.Changed()
 		}
-		if publication != nil && !publication.AsIs {
-			current, err := s.CurrentVersionTx(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if draft.BaseVersion != current {
-				return &definitions.DraftBehindError{Base: draft.BaseVersion, Current: current}
-			}
-		}
-		if err := s.stageDefinitions(ctx, tx, draft.Definitions); err != nil {
+		current, err := s.CurrentVersionTx(ctx, tx)
+		if err != nil {
 			return err
 		}
-		if roles != nil {
-			if err := roles(ctx, tx, definitions.DeclaredRoles(draft.Definitions.Workflows)); err != nil {
+		if publication != nil && !publication.AsIs && draft.BaseVersion != current {
+			return &definitions.DraftBehindError{Base: draft.BaseVersion, Current: current}
+		}
+		resources, err := s.compareDraft(ctx, tx, draft, current, checks.Allow)
+		if err != nil {
+			return err
+		}
+		if err := s.stageDefinitions(ctx, tx, draft.Definitions, resources); err != nil {
+			return err
+		}
+		if checks.Roles != nil {
+			if err := checks.Roles(ctx, tx, definitions.DeclaredRoles(draft.Definitions.Workflows)); err != nil {
 				return err
 			}
 		}
@@ -451,34 +580,26 @@ func (s *Store) publishDraft(ctx context.Context, id string, revision int64, pub
 	return version, nil
 }
 
-// stageDefinitions replaces the published definitions with definitions. A
-// workflow or trigger the published definitions do not contain yet needs an
-// identifier accepted by definitions.IsNewID; published ones keep theirs.
-func (s *Store) stageDefinitions(ctx context.Context, tx *sql.Tx, defs definitions.Definitions) error {
+// stageDefinitions validates the candidate against its resources before replacing the published definitions.
+func (s *Store) stageDefinitions(ctx context.Context, tx *sql.Tx, defs definitions.Definitions, resources []string) error {
 	previous, err := s.SnapshotTx(ctx, tx)
 	if err != nil {
 		return err
 	}
-	published := make(map[string]bool, len(previous.Endpoints))
-	for _, endpoint := range previous.Endpoints {
-		published[endpoint.ID] = true
-	}
 	var refusal definitions.Refusal
-	for index, id := range slices.Sorted(maps.Keys(defs.Workflows)) {
-		if _, exists := previous.Workflows[id]; !exists && !definitions.IsNewID(id) {
-			refusal.Faults = append(refusal.Faults, definitions.NewIDFault("workflows", index, id))
+	if err := definitions.CheckIDs(defs); err != nil {
+		var invalid *definitions.Refusal
+		if !errors.As(err, &invalid) {
+			return err
 		}
+		refusal.Faults = invalid.Faults
 	}
-	// Every workflow carries the variables of its definitions, which its runs
-	// keep with the workflow.
-	snapshot := Snapshot{Workflows: make(map[string]workflow.Spec[definitions.Job], len(defs.Workflows)), Variables: defs.Variables, Prompts: defs.Prompts, Context: defs.Context, Elements: defs.Elements}
+	// Runs keep the variables used by their workflow.
+	snapshot := Snapshot{Workflows: make(map[string]workflow.Spec[definitions.Job], len(defs.Workflows)), Variables: defs.Variables, Prompts: defs.Prompts, Context: defs.Context, Elements: defs.Elements, Resources: resources}
 	for id, spec := range defs.Workflows {
 		snapshot.Workflows[id] = definitions.WithVersionVariables(spec, defs.Variables)
 	}
-	for index, id := range slices.Sorted(maps.Keys(defs.Endpoints)) {
-		if !published[id] && !definitions.IsNewID(id) {
-			refusal.Faults = append(refusal.Faults, definitions.NewIDFault("triggers", index, id))
-		}
+	for _, id := range slices.Sorted(maps.Keys(defs.Endpoints)) {
 		snapshot.Endpoints = append(snapshot.Endpoints, definitions.HookEndpoint{ID: id, Definition: defs.Endpoints[id]})
 	}
 	if err := s.validate(ctx, tx, snapshot); err != nil {
@@ -486,8 +607,8 @@ func (s *Store) stageDefinitions(ctx context.Context, tx *sql.Tx, defs definitio
 		if !errors.As(err, &invalid) {
 			return err
 		}
-		// The rule for new identifiers is the stricter one: drop the
-		// validation fault on an identifier it already refuses.
+		// The engine refuses the same workflow identifiers, repeating them as
+		// they are.
 		for _, fault := range invalid.Faults {
 			if !slices.ContainsFunc(refusal.Faults, func(id definitions.Fault) bool { return id.Field == fault.Field }) {
 				refusal.Faults = append(refusal.Faults, fault)

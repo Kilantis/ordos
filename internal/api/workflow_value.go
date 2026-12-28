@@ -67,29 +67,34 @@ func (v *WorkflowValue) UnmarshalJSON(data []byte) error {
 }
 
 func (WorkflowValue) Schema(huma.Registry) *huma.Schema {
-	reference := func(name string) *huma.Schema {
-		return &huma.Schema{
-			Type:       "object",
-			Properties: map[string]*huma.Schema{name: {Type: "string"}},
-			Required:   []string{name}, AdditionalProperties: false,
-		}
-	}
 	return &huma.Schema{OneOf: []*huma.Schema{
-		{Type: "string"}, reference("secret"), reference("variable"),
+		{Type: "string"}, referenceSchema("secret"), referenceSchema("variable"),
 	}}
 }
 
-// WorkflowFile is the source of a file destination: a WorkflowValue, or a
-// prompt, {prompt: name} or a list of text and {prompt: name}.
+func referenceSchema(name string) *huma.Schema {
+	return &huma.Schema{
+		Type:       "object",
+		Properties: map[string]*huma.Schema{name: {Type: "string"}},
+		Required:   []string{name}, AdditionalProperties: false,
+	}
+}
+
+// WorkflowFile is the source of a file destination: a WorkflowValue, a prompt,
+// {prompt: name} or a list of text and {prompt: name}, or {resource: key}.
 type WorkflowFile struct {
 	WorkflowValue
-	Prompt definitions.Prompt
+	Prompt   definitions.Prompt
+	Resource *string
 }
 
 func (f WorkflowFile) MarshalJSON() ([]byte, error) {
-	if f.Prompt != nil {
-		if f.Literal != "" || f.Secret != nil || f.Variable != nil {
+	if f.Prompt != nil || f.Resource != nil {
+		if f.Prompt != nil && f.Resource != nil || f.WorkflowValue != (WorkflowValue{}) {
 			return nil, fmt.Errorf("workflow file must have exactly one source")
+		}
+		if f.Resource != nil {
+			return json.Marshal(map[string]string{"resource": *f.Resource})
 		}
 		return json.Marshal(f.Prompt)
 	}
@@ -110,16 +115,24 @@ func (f *WorkflowFile) UnmarshalJSON(data []byte) error {
 		*f = WorkflowFile{Prompt: prompt}
 		return nil
 	}
+	if raw, found := reference["resource"]; found && len(reference) == 1 {
+		var resource *string
+		if err := json.Unmarshal(raw, &resource); err != nil || resource == nil {
+			return fmt.Errorf("a resource reference must be a string")
+		}
+		*f = WorkflowFile{Resource: resource}
+		return nil
+	}
 	var value WorkflowValue
 	if err := json.Unmarshal(data, &value); err != nil {
-		return fmt.Errorf("workflow file must be a string, {secret: name}, {variable: name}, {prompt: name} or a list of text and {prompt: name}")
+		return fmt.Errorf("workflow file must be a string, {secret: name}, {variable: name}, {resource: key}, {prompt: name} or a list of text and {prompt: name}")
 	}
 	*f = WorkflowFile{WorkflowValue: value}
 	return nil
 }
 
 func (WorkflowFile) Schema(registry huma.Registry) *huma.Schema {
-	return &huma.Schema{OneOf: append(WorkflowValue{}.Schema(registry).OneOf, promptReference(), promptList())}
+	return &huma.Schema{OneOf: append(WorkflowValue{}.Schema(registry).OneOf, referenceSchema("resource"), promptReference(), promptList())}
 }
 
 // Prompt stands for definitions.Prompt in the API schema: text, {prompt: name}

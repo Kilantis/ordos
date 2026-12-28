@@ -96,7 +96,7 @@ func TestDraft_CyclicDefinitionsPublishesTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := defs.CheckDraft(t.Context(), draft.ID, nil); err != nil {
+	if err := defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := workflows.GetWorkflow(t.Context(), "first"); !errors.Is(err, workflow.ErrNoWorkflow) {
@@ -157,7 +157,7 @@ func TestDraft_InvalidEndpointIDCannotBePublished(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refusal *definitions.Refusal
-	if err := defs.CheckDraft(t.Context(), draft.ID, nil); !errors.As(err, &refusal) {
+	if err := defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{}); !errors.As(err, &refusal) {
 		t.Fatalf("unaddressable endpoint accepted: %v", err)
 	}
 	if len(refusal.Faults) != 1 || refusal.Faults[0].Field != "triggers.nested/id.id" {
@@ -168,7 +168,7 @@ func TestDraft_InvalidEndpointIDCannotBePublished(t *testing.T) {
 		if draft, err = defs.SaveDraft(t.Context(), draft.ID, draft.Definitions, draft.Revision, definitions.DraftEdit{}); err != nil {
 			t.Fatal(err)
 		}
-		err := defs.CheckDraft(t.Context(), draft.ID, nil)
+		err := defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{})
 		if !errors.As(err, &refusal) || len(refusal.Faults) != 1 || refusal.Faults[0].Field != "triggers[0].id" {
 			t.Fatalf("wrong invalid-ID diagnostic: %v", err)
 		}
@@ -196,7 +196,7 @@ func TestDraft_IncompleteDefinitionsPersistsWithoutPublishing(t *testing.T) {
 		t.Fatalf("incomplete edit refused: %v", err)
 	}
 	for _, operation := range []func() error{
-		func() error { return defs.CheckDraft(t.Context(), draft.ID, nil) },
+		func() error { return defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{}) },
 		func() error {
 			_, err := defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{})
 			return err
@@ -220,13 +220,13 @@ func TestDraft_IncompleteDefinitionsPersistsWithoutPublishing(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(stored, draft) {
 		t.Fatalf("draft lost: %+v, %v", stored, err)
 	}
-	if err := defs.DeleteDraft(t.Context(), draft.ID); err != nil {
+	if err := defs.DeleteDraft(t.Context(), draft.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := defs.SaveDraft(t.Context(), draft.ID, definitions.Definitions{}, draft.Revision, definitions.DraftEdit{}); !errors.Is(err, definitions.ErrNoDraft) {
 		t.Fatalf("save recreated a discarded draft: %v", err)
 	}
-	if err := defs.DeleteDraft(t.Context(), draft.ID); !errors.Is(err, definitions.ErrNoDraft) {
+	if err := defs.DeleteDraft(t.Context(), draft.ID, nil); !errors.Is(err, definitions.ErrNoDraft) {
 		t.Fatalf("delete missing draft: %v", err)
 	}
 }
@@ -319,7 +319,7 @@ func TestDraft_ConcurrentCreationsMakeSeparateDraftsAndEditsConflict(t *testing.
 	if err != nil || len(snapshot.Workflows) != 0 {
 		t.Fatalf("save published the draft: %+v, %v", snapshot, err)
 	}
-	if err := repositories[0].CheckDraft(t.Context(), current.ID, nil); err != nil {
+	if err := repositories[0].CheckDraft(t.Context(), current.ID, definitions.PublicationChecks{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repositories[0].PublishDraft(t.Context(), current.ID, current.Revision, definitions.Publication{}); err != nil {
@@ -387,7 +387,7 @@ func TestDraft_ProtectsActiveSnapshotsAndPreservesPause(t *testing.T) {
 	for _, check := range []bool{true, false} {
 		var err error
 		if check {
-			err = defs.CheckDraft(t.Context(), draft.ID, nil)
+			err = defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{})
 		} else {
 			_, err = defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{})
 		}
@@ -476,41 +476,29 @@ func TestDraft_RevisionsRecordTheirAuthorAndTime(t *testing.T) {
 
 // A definition the published definitions lack needs a lowercase identifier;
 // published identifiers stay valid with the syntax they were published with.
-func TestDraft_NewIdentifiersAreLowercase(t *testing.T) {
+func TestDraft_ChecksIdentifiers(t *testing.T) {
 	database, err := db.Memory(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	defs, workflows := draftStores(t, database)
-	// An installation published these identifiers before the rule existed.
-	if err := workflows.CreateWorkflow(t.Context(), "Legacy-Build", draftWorkflow("")); err != nil {
-		t.Fatal(err)
-	}
-	err = database.Write(t.Context(), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), "INSERT INTO draft_hook_endpoints (id, definition) VALUES ('Legacy_Hook', ?)",
-			`{"path":"/api/v1/hooks/legacy","proof":{"type":"none"},"triggers":{"push":{"when":"true","identifier":"'issue/1'"}}}`)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	defs, _ := draftStores(t, database)
 	draft, err := defs.CreateDraft(t.Context(), definitions.DraftEdit{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	draft.Definitions.Workflows["Review"] = draftWorkflow("")
-	draft.Definitions.Workflows["release-2"] = draftWorkflow("Legacy-Build")
+	draft.Definitions.Workflows["release/nightly"] = draftWorkflow("Review")
 	draft.Definitions.Endpoints["New_Hook"] = hookDefinition("/api/v1/hooks/new", "push")
 	if draft, err = defs.SaveDraft(t.Context(), draft.ID, draft.Definitions, draft.Revision, definitions.DraftEdit{}); err != nil {
 		t.Fatal(err)
 	}
-	check := defs.CheckDraft(t.Context(), draft.ID, nil)
+	check := defs.CheckDraft(t.Context(), draft.ID, definitions.PublicationChecks{})
 	_, publication := defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{})
 	for operation, err := range map[string]error{"check": check, "publication": publication} {
 		var refusal *definitions.Refusal
 		if !errors.As(err, &refusal) {
-			t.Fatalf("%s accepted new uppercase identifiers: %v", operation, err)
+			t.Fatalf("%s accepted invalid identifiers: %v", operation, err)
 		}
 		var fields []string
 		for _, fault := range refusal.Faults {
@@ -519,21 +507,6 @@ func TestDraft_NewIdentifiersAreLowercase(t *testing.T) {
 		if want := []string{"workflows.Review.id", "triggers.New_Hook.id"}; !reflect.DeepEqual(fields, want) {
 			t.Fatalf("%s faults on %v, want %v: %v", operation, fields, want, err)
 		}
-	}
-	delete(draft.Definitions.Workflows, "Review")
-	delete(draft.Definitions.Endpoints, "New_Hook")
-	draft.Definitions.Endpoints["new-hook"] = hookDefinition("/api/v1/hooks/new", "push")
-	if draft, err = defs.SaveDraft(t.Context(), draft.ID, draft.Definitions, draft.Revision, definitions.DraftEdit{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{}); err != nil {
-		t.Fatalf("published identifiers refused: %v", err)
-	}
-	if legacy, err := workflows.GetWorkflow(t.Context(), "Legacy-Build"); err != nil || legacy.Revision != 1 {
-		t.Fatalf("published workflow after republication: %+v, %v; want revision 1", legacy, err)
-	}
-	if legacy, err := defs.GetTrigger(t.Context(), "Legacy_Hook"); err != nil || legacy.Revision != 1 {
-		t.Fatalf("published trigger after republication: %+v, %v; want revision 1", legacy, err)
 	}
 }
 

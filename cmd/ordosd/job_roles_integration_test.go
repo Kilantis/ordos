@@ -36,11 +36,11 @@ func rolesServer(t *testing.T, workflowRoles, jobRoles []access.Assignment) (*se
 func declareRoles(t *testing.T, s *server, workflowRoles, jobRoles []access.Assignment) api.DefinitionsDraft {
 	t.Helper()
 	draft := decode[api.DefinitionsDraft](t, call(t, s, "operator", "POST", "/api/v1/definitions/drafts", nil, http.StatusCreated))
-	draft.Definitions.Workflows["nightly"] = api.WorkflowSpec{
+	draft.Definitions.Workflows["nightly"] = withDescriptions(api.WorkflowSpec{
 		Roles: workflowRoles,
 		Steps: []api.WorkflowStep{{Name: "work", Jobs: []string{"import"}}},
 		Jobs:  map[string]api.WorkflowJob{"import": {Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Roles: jobRoles}},
-	}
+	})
 	return decode[api.DefinitionsDraft](t, call(t, s, "operator", "PUT", "/api/v1/definitions/drafts/"+draft.ID, api.DraftContents{Definitions: draft.Definitions, ETag: draft.ETag}, http.StatusOK))
 }
 

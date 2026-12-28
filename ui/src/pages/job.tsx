@@ -167,6 +167,7 @@ function ExecutionDetails({
         </div>
       </div>
 
+      {job?.description && <p className="sub">{job.description}</p>}
       {hasUsage && execution.usage && (
         <div className="job-usage-total" aria-label={text.jobUsage}>
           <strong>{formatCosts(execution.usage.costs)}</strong>
@@ -272,6 +273,10 @@ function ExecutionDetails({
                             ) : "secret" in value ? (
                               <span>
                                 <small>Secret</small> {value.secret}
+                              </span>
+                            ) : "resource" in value ? (
+                              <span>
+                                <small>{text.resource}</small> {value.resource}
                               </span>
                             ) : (
                               <span>
@@ -705,6 +710,7 @@ const messages = defineMessages({
       `${job} · attempt ${number} of step visit ${visit}`,
     jobUsage: "Job usage",
     jobViews: "Job views",
+    resource: "Resource",
     resources: "Resources",
     details: "Details",
     usage: "Usage",
@@ -759,6 +765,7 @@ const messages = defineMessages({
       `${job} · tentative ${number} du passage ${visit} dans l'étape`,
     jobUsage: "Consommation du job",
     jobViews: "Vues du job",
+    resource: "Ressource",
     resources: "Ressources",
     details: "Détails",
     usage: "Consommation",

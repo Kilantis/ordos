@@ -9,6 +9,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/api"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
+	"code.kilantis.com/ordos/internal/objects"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 )
 
@@ -50,6 +51,14 @@ func (a draftAssets) DraftUpdatedTx(ctx context.Context, tx *sql.Tx, draft strin
 	return a.objects.TakeKeys(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft), keys)
 }
 
+func (a draftAssets) StatesTx(ctx context.Context, tx *sql.Tx, draft string, version int64) (before, after map[string]objects.FileState, err error) {
+	if before, err = a.objects.States(ctx, tx, versionAssetsNamespace(version)); err != nil {
+		return nil, nil, err
+	}
+	after, err = a.objects.States(ctx, tx, draftAssetsNamespace(draft))
+	return before, after, err
+}
+
 // assetState identifies an asset file by its content and permissions.
 type assetState struct {
 	ETag string `json:"etag"`
@@ -58,7 +67,7 @@ type assetState struct {
 
 // assetStates lists every key of a namespace with its state.
 func (s *server) assetStates(ctx context.Context, namespace string) (map[string]assetState, error) {
-	files, err := s.listFiles(ctx, namespace)
+	files, err := s.listFiles(ctx, namespace, "")
 	if err != nil {
 		return nil, err
 	}

@@ -423,3 +423,15 @@ func TestDeployChecksRolesAfterRebase(t *testing.T) {
 		t.Fatalf("requests %v, output %q", got, output)
 	}
 }
+
+func TestDeploy_WritesNestedWorkflowInOneFile(t *testing.T) {
+	root := writeFolder(t, "workflow.yaml", "type: workflow\nid: team/build\nworkflow: {}\n")
+	output := t.TempDir()
+	if _, _, err := callOrdos(t, nil, "deploy", root, "--dry-run", "--output", output); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(output, "workflow.team.build.json"))
+	if err != nil || !strings.Contains(string(data), `"id": "team/build"`) {
+		t.Fatalf("assembled workflow = %s, %v", data, err)
+	}
+}

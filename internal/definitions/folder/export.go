@@ -7,9 +7,9 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
 
@@ -53,8 +53,8 @@ var promptFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9
 // A job or prompt whose name cannot name such a file stays in workflow.yaml.
 // Fields keep the order of body.
 func WorkflowDocuments(id string, body json.RawMessage) (map[string][]byte, error) {
-	if err := checkExportID(id); err != nil {
-		return nil, err
+	if !workflow.IsID(id) {
+		return nil, refuseExport()
 	}
 	var spec yaml.Node
 	if err := yaml.Unmarshal(body, &spec); err != nil {
@@ -210,8 +210,8 @@ func elementsNode(declared map[string]definitions.ElementDeclaration) *yaml.Node
 
 // TriggerDocument writes a trigger definition as one complete definition file.
 func TriggerDocument(id string, body json.RawMessage) ([]byte, error) {
-	if err := checkExportID(id); err != nil {
-		return nil, err
+	if !definitions.IsTriggerID(id) {
+		return nil, refuseExport()
 	}
 	var definition yaml.Node
 	if err := yaml.Unmarshal(body, &definition); err != nil {
@@ -268,10 +268,8 @@ func plain(node *yaml.Node) {
 	}
 }
 
-// Draft identifiers may be invalid; they must not escape the export directory.
-func checkExportID(id string) error {
-	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\\x00") {
-		return &definitions.Refusal{Faults: []definitions.Fault{{Field: "id", Want: "an identifier without path separators, NUL, or dot segments", Got: "an unsafe export path"}}}
-	}
-	return nil
+// refuseExport refuses the invalid identifier of a draft definition: it could
+// leave the export directory or take the files of another definition.
+func refuseExport() error {
+	return &definitions.Refusal{Faults: []definitions.Fault{{Field: "id", Want: "a valid identifier, which names the exported files", Got: "an invalid identifier"}}}
 }

@@ -271,7 +271,7 @@ func attachExecutions(t *testing.T, s *server, runID string) {
 }
 
 // The variables of the definitions are published with each version. Jobs
-// reference them like project variables and may read any of them on demand,
+// read the ones they reference or declare in access.read.variables,
 // and a name never belongs to both the definitions and ordos.
 func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 	s := definitionServer(t)
@@ -282,8 +282,9 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 		}
 	}
 	spec := variableWorkflow("region")
-	variables := map[string]string{"channel": "#builds", "unused": "kept"}
+	variables := map[string]string{"channel": "#builds", "unused": "kept", "on-demand": "declared"}
 	job := spec.Jobs["build"]
+	job.Access.Read.Variables = []string{"on-demand"}
 	job.Env["CHANNEL"] = api.WorkflowValue{Variable: new("channel")}
 	job.Files = map[string]api.WorkflowFile{"~/.channel": {WorkflowValue: api.WorkflowValue{Variable: new("channel")}}}
 	spec.Jobs["build"] = job
@@ -339,14 +340,16 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 		t.Fatalf("variable files = %+v", manifest.VariableFiles)
 	}
 	port := &jobsPort{server: s}
-	for name, want := range map[string]string{"unused": "kept", "channel": "#builds", "region": "eu-west"} {
+	for name, want := range map[string]string{"channel": "#builds", "region": "eu-west", "on-demand": "declared"} {
 		if got, err := port.ReadVariable(t.Context(), attempt.ID, name); err != nil || got != want {
 			t.Fatalf("read %s = %q, %v", name, got, err)
 		}
 	}
 	var failure *api.Failure
-	if _, err := port.ReadVariable(t.Context(), attempt.ID, "other"); !errors.As(err, &failure) || failure.ErrorCode != api.Forbidden {
-		t.Fatalf("read a project variable the job does not use: %v", err)
+	for _, name := range []string{"unused", "other"} {
+		if _, err := port.ReadVariable(t.Context(), attempt.ID, name); !errors.As(err, &failure) || failure.ErrorCode != api.Forbidden {
+			t.Fatalf("read %s, which the job does not declare: %v", name, err)
+		}
 	}
 
 	// The run keeps the values of its version.
@@ -354,7 +357,7 @@ func TestVariables_DefinitionsVariablesTravelWithTheVersion(t *testing.T) {
 	if !maps.Equal(draft.Definitions.Variables, variables) {
 		t.Fatalf("a new draft starts with variables %v", draft.Definitions.Variables)
 	}
-	draft.Definitions.Variables = map[string]string{"channel": "#releases", "unused": "kept"}
+	draft.Definitions.Variables = map[string]string{"channel": "#releases", "unused": "kept", "on-demand": "declared"}
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	if got, err := port.ReadVariable(t.Context(), attempt.ID, "channel"); err != nil || got != "#builds" {

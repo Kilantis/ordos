@@ -309,9 +309,11 @@ test("a draft is published whole, and published back", async () => {
     workflows: {
       ...before.workflows,
       "read-back": {
-        steps: [{ name: "once", jobs: ["say"] }],
+        description: "Says it was read back.",
+        steps: [{ name: "once", description: "Says it.", jobs: ["say"] }],
         jobs: {
           say: {
+            description: "Prints one line.",
             image: "busybox:latest",
             commands: [{ run: "echo read-back" }],
           },

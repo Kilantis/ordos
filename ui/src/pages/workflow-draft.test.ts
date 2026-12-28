@@ -455,3 +455,30 @@ test("roles of a workflow and of a job survive the editor", () => {
     checkShape({ ...spec, roles: [{ name: "viewer" }] }, "workflow"),
   ).toThrow("Unknown field workflow.roles[0].name.");
 });
+
+test("descriptions and resource files survive the editor", () => {
+  const spec: WorkflowSpec = {
+    description: "Reviews a change.",
+    steps: [
+      { name: "read", description: "Reads the change.", jobs: ["read"] },
+    ],
+    jobs: {
+      read: {
+        description: "Reads the change with the shared kit.",
+        commands: [],
+        files: { "kit/": { resource: "review/" }, "all/": { resource: "/" } },
+      },
+    },
+  };
+  checkShape(spec, "workflow");
+  expect(workflowSpec(fromWorkflow(spec))).toEqual(spec);
+  const files = (value: unknown) => () =>
+    checkShape({ commands: [], files: { kit: value } }, "job");
+  expect(files({ resource: 1 })).toThrow(
+    "job.files.kit must be text, {secret: name}, {variable: name}, {resource: path} or {prompt: name}.",
+  );
+  expect(files({ resource: "a", secret: "b" })).toThrow("job.files.kit");
+  expect(() =>
+    checkShape({ commands: [], env: { KIT: { resource: "a" } } }, "job"),
+  ).toThrow("job.env.KIT must be a string");
+});

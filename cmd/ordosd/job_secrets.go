@@ -30,7 +30,8 @@ func (p *jobsPort) ReadSecret(ctx context.Context, executionID, name string) (st
 	return value, nil
 }
 
-// ReadVariable permits version variables and project variables declared by the job.
+// ReadVariable permits the variables of the definitions and of the project the
+// job declares.
 func (p *jobsPort) ReadVariable(ctx context.Context, executionID, name string) (string, error) {
 	attempt, err := p.server.engine.GetJobRun(ctx, executionID)
 	if err != nil {
@@ -39,7 +40,7 @@ func (p *jobsPort) ReadVariable(ctx context.Context, executionID, name string) (
 	if attempt.Status.State != workflow.JobRunRunning && attempt.Status.State != workflow.JobRunInterrupting {
 		return "", api.Refuse(api.Forbidden, "variables require a running job")
 	}
-	if _, versioned := attempt.Spec.Job.VersionVariables[name]; !versioned && !slices.Contains(attempt.Spec.Job.VariableNames(), name) {
+	if !slices.Contains(attempt.Spec.Job.VariableNames(), name) {
 		return "", api.Refuse(api.Forbidden, "variable is not authorized for this job")
 	}
 	captured, err := p.server.launcher.attemptValues(executionID, attempt.Spec.Job)

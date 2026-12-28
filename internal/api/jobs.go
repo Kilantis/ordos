@@ -10,6 +10,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"github.com/danielgtaylor/huma/v2"
 )
 
 // maxActionBytes bounds inline step results. Larger results use artifacts.
@@ -67,6 +68,23 @@ func (s *Server) readManifest(ctx context.Context, in *JobRunInput) (*manifestOu
 		return nil, translateError(ctx, s.opts.Log, "read job manifest", err)
 	}
 	return &manifestOutput{CacheControl: "no-store", Body: manifest}, nil
+}
+
+// readResources streams the archive of the job's resources.
+func (s *Server) readResources(ctx context.Context, in *JobRunInput) (*huma.StreamResponse, error) {
+	write, err := s.opts.Jobs.Resources(ctx, in.JobRunID)
+	if err != nil {
+		return nil, translateError(ctx, s.opts.Log, "read job resources", err)
+	}
+	return &huma.StreamResponse{Body: func(out huma.Context) {
+		out.SetHeader("Content-Type", "application/gzip")
+		out.SetHeader("Cache-Control", "no-store")
+		out.SetStatus(http.StatusOK)
+		if err := write(out.BodyWriter()); err != nil {
+			s.opts.Log.Warn("job resources interrupted", "error", err)
+			panic(http.ErrAbortHandler)
+		}
+	}}, nil
 }
 
 // receiveRecords submits a batch for validation against the stored attempt.

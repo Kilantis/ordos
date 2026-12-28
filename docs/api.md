@@ -177,8 +177,8 @@ A job execution belongs to exactly one run: naming it under another run answers
 | `GET /definitions/drafts/{id}:export` | Download the draft as a definitions folder ZIP archive, `project-draft.zip`, with its assets; `assetsOnly` and `prefix` narrow it to assets as for a version. | `definitions.drafts.get` |
 | `GET /definitions/drafts/{id}/assets/objects` | List the draft's assets, like [files](#files). | `definitions.drafts.get` |
 | `HEAD`/`GET /definitions/drafts/{id}/assets/objects/{key}` | Read one draft asset. | `definitions.drafts.get` |
-| `PUT`/`DELETE /definitions/drafts/{id}/assets/objects/{key}`, `POST …/{key}:rename` | Create, replace, delete or rename a draft asset, with the [conditions of files](#memory-knowledge-and-files-conditional-writes). | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. A successful response (200) lists the `roleChanges` its publication would make to [workflows and jobs](security.md#job-roles), with the reason in `refused` when the caller may not make one. | `definitions.drafts.update` |
+| `PUT`/`DELETE /definitions/drafts/{id}/assets/objects/{key}`, `POST …/{key}:rename` | Create, replace, delete or rename a draft asset, with the [conditions of files](#memory-knowledge-and-files-conditional-writes). A change to the draft revision during the transfer returns 409. | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. A successful response (200) lists the [paths](security.md#definition-paths) its publication affects in `affected`, with `refused: true` on those the caller may not publish, and the `roleChanges` it would make to [workflows and jobs](security.md#job-roles), with the reason in `refused` when the caller may not make one. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:publish?etag=…` | Publish exactly the saved draft revision; a stale revision returns 409, and so does a draft that started from another version than the current one unless the body sets `asIs`. Consumes the draft, leaves the other drafts, and records a definitions version, with optional metadata in the body; the response describes that version: `version`, `publishedAt`, `author`, `name` and `metadata`. Role changes also need `iam.bindings.update`. | `definitions.drafts.publish` |
 | `DELETE /definitions/drafts/{id}` | Discard a draft. | `definitions.drafts.delete` |
 
@@ -285,12 +285,9 @@ A draft asset that changes while the update runs makes it fail with 409;
 update again.
 
 A draft may hold incomplete definitions; validation and publication check them
-and return 400 with one field violation per problem. A workflow or trigger
-absent from the current published definitions needs a new identifier of
-lowercase letters, digits and hyphens, beginning with a letter (field
-`workflows.<id>.id` or `triggers.<id>.id`); published identifiers stay valid.
-Definitions may carry an optional display `name`; see
-[identifiers and names](formats.md#identifiers-and-names).
+and return 400 with one field violation per problem. They check the
+[identifiers](formats.md#identifiers-and-names) (fields `workflows.<id>.id` and
+`triggers.<id>.id`) and the [descriptions](formats.md#descriptions).
 
 A save, import or publication with a stale `etag` returns 409 `CONFLICT`, with
 the current revision in `args`; `author` and `savedAt` are absent when that
@@ -369,12 +366,11 @@ Each draft and each published version hold the files published with the
 definitions, shared by all their workflows. A new draft starts with the assets
 of the version it copies; publication makes the draft's assets those of the new
 version and removes the draft's. A version's assets never change: writing to
-them returns 405, and a version published before versions held assets has
-none. Files are copied by reference, so an unchanged file costs no storage.
+them returns 405. Files are copied by reference, so an unchanged file costs no storage.
 
-A job reads the assets of its run's version with
-[`ordosw resources`](files.md#resources). They are read from the version itself:
-nothing is copied when a run starts.
+The worker places the [resources declared in files](formats.md#resources-in-files)
+before running commands. Jobs can also read any resource of their run's version
+with [`ordosw resources`](files.md#resources).
 
 An export is a ZIP archive of a definitions folder: a directory per workflow,
 `workflows/<id>/`, with its settings, steps and jobs in separate files and its
@@ -768,7 +764,8 @@ than here. Listed for completeness:
 |---|---|
 | `POST /{jobRun}/token` | Renew job credentials with the dedicated refresh secret. |
 | `GET /{jobRun}/context` | Read captured run identity, languages and access. |
-| `GET /{jobRun}/manifest` | Read commands, artifact declarations and redaction list. |
+| `GET /{jobRun}/manifest` | Read commands, file destinations and redaction list. |
+| `GET /{jobRun}/manifest/resources` | Stream the resources declared by the active job as one gzip-compressed tar archive from the run's definitions version. |
 | `POST /{jobRun}/records` | Submit a numbered batch of log records. |
 | `POST /{jobRun}/output/action` | Submit the step action, output body and optional successor element type or ID; the resulting element must be a slug. |
 | `POST /{jobRun}/outcome` | Report command exit status or an execution fault. |

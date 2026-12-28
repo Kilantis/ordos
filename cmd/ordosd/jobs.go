@@ -86,6 +86,7 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 		SecretFiles:      files,
 		VariableFiles:    variableFiles,
 		Files:            attempt.Spec.Job.Files,
+		ResourceFiles:    attempt.Spec.Job.ResourceFiles,
 	}, nil
 }
 

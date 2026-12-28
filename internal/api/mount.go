@@ -256,6 +256,18 @@ func (s *Server) mountWorkerAPI() {
 		Path:        "/{jobRun}/manifest",
 		Errors:      refusals,
 	}, s.readManifest)
+	huma.Register(group, huma.Operation{
+		OperationID: "read-job-resources",
+		Summary:     "Read the resources a job declares",
+		Description: "Return one archive of the resources the files of the job name, by key, from the run's definitions version.",
+		Method:      http.MethodGet,
+		Path:        "/{jobRun}/manifest/resources",
+		Errors:      refusals,
+		Responses: map[string]*huma.Response{"200": {
+			Description: "A gzip-compressed tar archive.",
+			Content:     map[string]*huma.MediaType{"application/gzip": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
+		}},
+	}, s.readResources)
 
 	huma.Register(group, huma.Operation{
 		OperationID: "send-records",

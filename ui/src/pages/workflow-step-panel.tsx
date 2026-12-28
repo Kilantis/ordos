@@ -15,6 +15,7 @@ import { IconButton } from "../../../design-system/src/components/IconButton";
 import { Close, Plus } from "../../../design-system/src/components/icons";
 import { Checkbox, Text } from "../parts/field";
 import { DefaultsEditor } from "./workflow-defaults";
+import { DescriptionField } from "./description-field";
 import type { TriggerDefinitions } from "./hook-triggers";
 import {
   emptyJob,
@@ -207,6 +208,12 @@ export function StepPanel({
           value={step.name}
           set={rename}
           hint={text.nameHint}
+        />
+        <DescriptionField
+          value={step.description}
+          set={
+            editable ? (description) => updateStep({ description }) : undefined
+          }
         />
         <Text
           label={text.timeout}

@@ -52,7 +52,12 @@ type Draft struct {
 type DraftEdit struct {
 	Author string
 	At     time.Time
+	Allow  AllowPaths
 }
+
+// AllowPaths decides, in the transaction that makes a change, whether its author
+// may affect these paths of the definitions. Nil allows every path.
+type AllowPaths func(paths []string) error
 
 // DraftStart describes a new draft: its optional name and the version it
 // copies, zero for the current version.

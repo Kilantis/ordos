@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"code.kilantis.com/ordos/internal/corpus"
@@ -86,6 +87,9 @@ type Job struct {
 	VariableFiles []VariableFileValue `json:"variableFiles,omitempty"`
 	// Files contains literal files, written before commands with mode 0644.
 	Files map[string]string `json:"files,omitempty"`
+	// ResourceFiles maps destinations to what ResourcePrefix reads. They are
+	// written first, read-only, from the job's resource archive.
+	ResourceFiles map[string]string `json:"resourceFiles,omitempty"`
 	// Environment lists definition environment entries, secrets and variables
 	// to copy from the container.
 	Environment []string `json:"environment,omitempty"`
@@ -113,6 +117,15 @@ type Job struct {
 	// Masking is by value, so values shared by names or changed over time can
 	// all be covered without retaining their names.
 	MaskValues []string `json:"maskValues,omitempty"`
+}
+
+// ResourcePrefix reads the resource a file declares: one key or, ending with a
+// slash, every key under a prefix. A slash alone selects them all.
+func ResourcePrefix(declared string) (prefix string, several bool) {
+	if declared == "/" {
+		return "", true
+	}
+	return declared, strings.HasSuffix(declared, "/")
 }
 
 // Job variables identify the attempt to its commands and locate its workflow's

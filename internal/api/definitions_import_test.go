@@ -32,6 +32,15 @@ type importDrafts struct {
 	journal *[]string
 }
 
+func (d *importAssets) allowResources(keys ...string) error {
+	for _, key := range keys {
+		if d.refused != "" && strings.HasPrefix(key, d.refused) {
+			return &access.Refusal{Want: access.DefinitionsDraftsUpdate}
+		}
+	}
+	return nil
+}
+
 func (d *importDrafts) GetDraft(_ context.Context, id string) (api.DefinitionsDraft, error) {
 	if id != d.draft.ID {
 		return api.DefinitionsDraft{}, definitions.ErrNoDraft
@@ -59,13 +68,14 @@ type importAssets struct {
 	failOn     string
 	failDelete string
 	journal    *[]string
+	refused    string
 }
 
 func (a *importAssets) Open(_ context.Context, caller access.Caller, set api.FileSet, _ *activity.Group) (api.FileSession, error) {
-	if caller.ID != "alice" || set != (api.FileSet{Kind: api.DraftFiles, Draft: "draft-1"}) {
+	if caller.ID != "alice" || set.Kind != api.DraftFiles || set.Draft != "draft-1" || set.Import == nil || set.Import.ETag == "" {
 		return api.FileSession{}, errors.New("unexpected set of files")
 	}
-	return api.FileSession{Files: draftAssets{a}, Namespace: "draft/draft-1/assets"}, nil
+	return api.FileSession{AllowResources: a.allowResources, Files: draftAssets{a}, Namespace: "draft/draft-1/assets"}, nil
 }
 
 // draftAssets resolves the Open both interfaces declare.
@@ -282,6 +292,15 @@ func TestImportDraft_StaleETagChangesNothing(t *testing.T) {
 	}
 }
 
+func TestImportDraft_ChecksAssetsBeforeUploading(t *testing.T) {
+	fixture := newImportFixture(t)
+	fixture.assets.refused = "demo/"
+	status, _, failure := importArchive(t, fixture.server, "etag=7", zipArchive(t, definitionsFiles()))
+	if status != http.StatusForbidden || len(fixture.assets.stored) != 0 || len(fixture.journal) != 0 {
+		t.Fatalf("refused asset: %d %v, operations %v", status, failure, fixture.journal)
+	}
+}
+
 func TestImportDraft_AssetsNeedOnlyTheDraftPermission(t *testing.T) {
 	fixture := newImportFixture(t, access.DefinitionsDraftsUpdate)
 	if status, _, failure := importArchive(t, fixture.server, "etag=7", zipArchive(t, definitionsFiles())); status != http.StatusOK || fixture.assets.stored["demo/v1/skills/SKILL.md"] != "# Skill" {
@@ -441,5 +460,15 @@ func TestImportDraft_FailureReportsRemovedAssets(t *testing.T) {
 				t.Fatal("failed import changed draft definitions")
 			}
 		})
+	}
+}
+
+func TestImportDraft_RefusedRemovalPreventsUploads(t *testing.T) {
+	fixture := newImportFixture(t)
+	fixture.assets.refused = "protected/"
+	fixture.assets.stored["protected/file"] = "keep"
+	status, _, failure := importArchive(t, fixture.server, "etag=7&replace=true", zipArchive(t, definitionsFiles()))
+	if status != http.StatusForbidden || len(fixture.journal) != 0 {
+		t.Fatalf("refused removal: %d %v, operations %v", status, failure, fixture.journal)
 	}
 }

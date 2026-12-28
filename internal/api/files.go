@@ -53,8 +53,10 @@ type FileSet struct {
 	Entry string
 	Run   string
 	// Item is the ID of an input or of an output.
-	Item    string
-	Draft   string
+	Item  string
+	Draft string
+	// Import is the proposed draft when an archive changes files and declarations together.
+	Import  *DraftContents
 	Version int64
 }
 
@@ -73,8 +75,10 @@ type FileStore interface {
 
 // FileSession is what one request may do with a set of files.
 type FileSession struct {
-	Files     FileStore
-	Namespace string
+	// AllowResources checks draft keys against the revision guarded by Files.
+	AllowResources func(...string) error
+	Files          FileStore
+	Namespace      string
 	// Reads and Writes are what the job's access grants. The permission of the
 	// route already decided for people.
 	Reads, Writes bool
@@ -206,6 +210,11 @@ func registerFileRoute[I, O any, P fileRequest[I]](group huma.API, family fileFa
 	op = family.operation(op)
 	if family.job {
 		huma.Register(group, op, handle)
+		return
+	}
+	if permission == access.DefinitionsDraftsUpdate {
+		// The handlers check the workflows that use the resource.
+		mountHolding(group, permission, op, handle)
 		return
 	}
 	mountReaching(group, permission, func(in *I) (access.Condition, error) { return P(in).reach(family) }, op, handle)
@@ -718,6 +727,9 @@ func (s *Server) putFile(ctx context.Context, family fileFamily, in FilePutInput
 	if family.kind == DraftFiles && !validAssetPath(key) {
 		return nil, "", Refuse(InvalidArgument, "a resource needs a relative file path")
 	}
+	if err := s.allowDraftFiles(ctx, session, key); err != nil {
+		return nil, "", err
+	}
 	retained := !family.job || session.Writes
 	var options objectstore.PutOptions
 	if retained {
@@ -792,6 +804,9 @@ func (s *Server) deleteFile(ctx context.Context, family fileFamily, in fileDelet
 	}
 	if family.job && !session.Writes {
 		return activity.Unretained, s.fileError(ctx, session.Files.RecordCall(ctx, activity.Delete, activity.Unretained, session.at(key), ""))
+	}
+	if err := s.allowDraftFiles(ctx, session, key); err != nil {
+		return "", err
 	}
 	condition, err := filePrecondition(in.IfMatch, "")
 	if err != nil {
@@ -927,9 +942,24 @@ func registerLabelChange[I any, P fileRequest[I]](s *Server, group huma.API, fam
 	})
 }
 
+// allowDraftFiles refuses to change resources of a draft used by workflows the
+// caller may not change. The files of other families are checked with the route.
+func (s *Server) allowDraftFiles(ctx context.Context, session FileSession, keys ...string) error {
+	if session.AllowResources == nil {
+		return nil
+	}
+	if err := session.AllowResources(keys...); err != nil {
+		return translateError(ctx, s.opts.Log, "change draft resources", err)
+	}
+	return nil
+}
+
 // allowRename requires deleting the former key and writing the new one. The
 // route already requires writing the former.
 func (s *Server) allowRename(ctx context.Context, family fileFamily, request FileRequest, from, to string) error {
+	if family.kind == DraftFiles {
+		return nil
+	}
 	former, err := request.within(family, from)
 	if err != nil {
 		return err
@@ -958,6 +988,9 @@ func (s *Server) mountFileRename(group huma.API, family fileFamily) {
 		}
 		session, err := s.openFiles(ctx, family, in.FileRequest, true)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.allowDraftFiles(ctx, session, key, in.Body.Key); err != nil {
 			return nil, err
 		}
 		etag, err := strongETag(in.IfMatch)

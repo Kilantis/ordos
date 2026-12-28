@@ -225,3 +225,39 @@ test("read-only step panels keep job navigation available", () => {
   fireEvent.click(job);
   expect(openJob).toHaveBeenCalledWith("compile", 1);
 });
+
+test("steps and jobs state what they do", () => {
+  const draft = workflow();
+  const write = panel(draft, 0);
+  const field = screen.getByRole("textbox", {
+    name: /^Description/,
+  }) as HTMLTextAreaElement;
+  expect(field.required).toBe(true);
+  expect(screen.getByText(/Publication requires it/)).toBeTruthy();
+  fireEvent.change(field, { target: { value: "Checks the sources." } });
+  const next: WorkflowDraft = write.mock.calls[0][0];
+  expect(next.steps[0].description).toBe("Checks the sources.");
+
+  cleanup();
+  render(
+    <StepBoard draft={next} hooks={{}} canEdit openStep={() => {}} openJob={() => {}} />,
+  );
+  expect(screen.getByText("Checks the sources.")).toBeTruthy();
+
+  cleanup();
+  render(
+    <JobsPanel
+      draft={draft}
+      editable
+      write={write}
+      selected="lint"
+      select={() => {}}
+      notify={() => {}}
+    />,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: /^Description/ }), {
+    target: { value: "Runs the linter." },
+  });
+  const described: WorkflowDraft = write.mock.lastCall![0];
+  expect(described.steps[0].jobs[0].description).toBe("Runs the linter.");
+});

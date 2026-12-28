@@ -3,11 +3,13 @@ type: workflow
 id: review
 jobs:
   review:
+    description: Adds an output with the names of the skills and the events.
+    files:
+      .agents/skills/: {resource: skills/}
     access:
       write:
         output: true
     commands:
-      - resources: get skills/ .agents/skills -r
       - run: ordosw input > events.json
       - run: ls -R .agents/skills > skills.txt
       - output: add review --file skills.txt --file events.json

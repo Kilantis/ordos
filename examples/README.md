@@ -29,7 +29,7 @@ publishing it. Import it into a definitions draft with `ordos workflow create`.
 
 `definitions/` is a small definitions folder: the `review` workflow split into two
 fragments, `review/workflow.yaml` and `review/jobs.yaml`, the `demo-source`
-trigger, and a skill under `assets/skills/review/`. Its job fetches the skills of
-its run's version with `ordosw resources`. Preview the assembled definitions with
+trigger, and a skill under `assets/skills/review/`. Its job receives the skills of
+its run's version through `files`. Preview the assembled definitions with
 `ordos deploy examples/definitions --dry-run --output ./assembled`, then deploy and
 publish it with `ordos deploy examples/definitions --publish`.

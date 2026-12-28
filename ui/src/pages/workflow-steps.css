@@ -110,6 +110,18 @@
   color: var(--sienna-accent);
 }
 
+.ws-step__about {
+  display: -webkit-box;
+  margin: 0;
+  padding: var(--sienna-space-2) var(--sienna-space-3) 0;
+  overflow: hidden;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .ws-step__entry {
   margin: var(--sienna-space-2) var(--sienna-space-2) 0;
   padding: var(--sienna-space-1) var(--sienna-space-2);

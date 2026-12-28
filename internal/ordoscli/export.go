@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions/folder"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // exportDefinitions writes a published version, the current one by default,
@@ -115,7 +115,8 @@ func extractFolder(archive io.ReaderAt, size int64, directory string) (map[strin
 			return nil, err
 		}
 		top, rest, _ := strings.Cut(file.Name, "/")
-		if top != folder.WorkflowsDirectory || path.Base(rest) == "workflow.yaml" && strings.Count(rest, "/") == 1 {
+		id, main := strings.CutSuffix(rest, "/workflow.yaml")
+		if top != folder.WorkflowsDirectory || main && workflow.IsID(id) {
 			counts[top]++
 		}
 	}

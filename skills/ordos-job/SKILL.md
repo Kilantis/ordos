@@ -224,8 +224,8 @@ Variables contain readable configuration; secrets contain credentials. Injection
 uses `env` and `files` at workflow, step and job levels. Strings are literal;
 `{variable: name}` and `{secret: name}` reference configured values. A child
 replaces the same destination, regardless of source. To read another configured name,
-the job needs it in `access.read.variables` or `access.read.secrets`. Definitions
-variables are available without an access declaration.
+the job needs it in `access.read.variables` or `access.read.secrets`, definitions
+variables included.
 
 ```sh
 ordosw variable get ordos-board-ca --out ./ordos-board-ca.pem

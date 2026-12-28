@@ -241,7 +241,7 @@ function NameList({
 export const messages = defineMessages({
   en: {
     intro:
-      "Jobs read everything by default, and write what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed.",
+      "By default, jobs read everything but the secrets and variables they do not declare, and write only what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed.",
     resource: (name: Granted): string =>
       ({
         files: "Files",
@@ -293,7 +293,7 @@ export const messages = defineMessages({
   },
   fr: {
     intro:
-      "Par défaut, les jobs lisent tout et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée.",
+      "Par défaut, les jobs lisent tout, sauf les secrets et les variables qu'ils ne déclarent pas, et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée.",
     resource: (name) =>
       ({
         files: "Fichiers",

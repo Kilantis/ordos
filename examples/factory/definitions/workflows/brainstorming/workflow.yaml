@@ -29,6 +29,7 @@ workflow:
     OPENROUTER_API_KEY: {secret: openrouter-api-key}
     MODEL: {variable: model-brainstorming}
   files:
+    /work/kit/: {resource: /}
     /work/.factory/board-ca.pem: {variable: ordos-board-ca}
   access:
     write:
@@ -39,12 +40,13 @@ prompts:
   brainstorming: {file: prompts/brainstorming.md}
 steps:
   - name: answer
+    description: Answers the newest message of the topic.
     jobs: [answer]
 jobs:
   answer:
+    description: Writes the answer and creates the intents people agreed on.
     timeout: 15m
     commands:
-      - resources: get "" /work/kit -r
       - run: . /work/kit/scripts/env.sh
       - run: board.py human-pending topic "$ORDOS_ELEMENT_ID" || { echo "The newest message is the factory's own; nothing to answer."; exit 0; }
       - run: board.py topic "$ORDOS_ELEMENT_ID" >/work/context/topic.json && board.py intents >/work/context/intents.txt && memory.sh list >/work/context/memories.txt && memory.sh entries >/work/context/knowledge.txt

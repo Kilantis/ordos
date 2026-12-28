@@ -81,7 +81,7 @@ flowchart LR
 | Step | A stage containing jobs and rules for the next stage |
 | Job | Commands executed in a container with scoped resource access |
 | JobRun (attempt) | One execution of a job; each retry creates another JobRun |
-| Asset | A file published by operators that jobs can read |
+| Resource | A file published with the definitions that jobs can place with `files` or read on demand |
 
 ## Next
 

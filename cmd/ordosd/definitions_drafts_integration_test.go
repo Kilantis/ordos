@@ -132,7 +132,7 @@ func TestDefinitionsDrafts_RunInParallelAndUpdate(t *testing.T) {
 	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+back.ID+":publish?etag="+back.ETag, api.DraftPublication{AsIs: true}, http.StatusOK)
 	four := currentVersion(t, s)
 	version := readJSON[api.DefinitionsVersion](t, s, "/api/v1/definitions/versions/"+strconv.FormatInt(four, 10))
-	if restored := version.Workflows["build"]; restored.Description != "" || restored.Priority != 0 || len(version.Workflows) != 1 {
+	if restored := version.Workflows["build"]; restored.Description != "Workflow of a test." || restored.Priority != 0 || len(version.Workflows) != 1 {
 		t.Fatalf("version %d = %+v", four, version.Workflows)
 	}
 	if got := versionAsset(t, s, four, "shared.md"); got != "v1" {

@@ -23,7 +23,7 @@ func refusedFields(t *testing.T, err error) []string {
 
 func TestCheckWorkflow_AllFaults(t *testing.T) {
 	f := newProject(Config{MaxConcurrentJobs: 1})
-	err := f.engine.CheckWorkflow(t.Context(), "9build", Spec[string]{Steps: []Step[string]{{
+	err := f.engine.CheckWorkflow(t.Context(), "9Build", Spec[string]{Steps: []Step[string]{{
 		Name: "compile",
 		Jobs: []Job[string]{{Name: "1st"}},
 	}}})

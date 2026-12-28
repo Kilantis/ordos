@@ -81,7 +81,7 @@ type draftImportOutput struct{ Body DraftImport }
 
 func (s *Server) mountDefinitionsImport(group huma.API) {
 	archiveBody := &huma.MediaType{Schema: &huma.Schema{Type: "string", Format: "binary"}}
-	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{
+	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{
 		OperationID: "import-definitions-archive",
 		Summary:     "Import a definitions folder archive into a draft",
 		Description: "Assemble the workflows and triggers of a definitions folder sent as a ZIP or gzip-compressed tar archive, upload the files of its top-level assets directory into the draft's assets, then save the definitions in the draft version named by etag. " +
@@ -126,7 +126,7 @@ func (s *Server) importDraft(ctx context.Context, in *importDraftInput) (*draftI
 	} else if len(encoded) > maxImportDraftBytes {
 		return nil, archiveRefusal(http.StatusRequestEntityTooLarge, fmt.Sprintf("the imported draft would exceed the %d MiB definitions limit", maxImportDraftBytes>>20))
 	}
-	uploaded, removed, err := s.uploadImportAssets(ctx, draft.ID, assets, in.Replace)
+	uploaded, removed, err := s.uploadImportAssets(ctx, draft.ID, DraftContents{ETag: draft.ETag, Definitions: merged}, assets, in.Replace)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *Server) importDraft(ctx context.Context, in *importDraftInput) (*draftI
 	return &draftImportOutput{Body: result}, nil
 }
 
-// checkImportAssets refuses assets the caller may not write or the object
+// checkImportAssets refuses assets the object
 // store would refuse, before anything is uploaded.
 func (s *Server) checkImportAssets(ctx context.Context, assets map[string]archive.File) error {
 	if len(assets) == 0 {
@@ -177,42 +177,49 @@ func (s *Server) checkImportAssets(ctx context.Context, assets map[string]archiv
 // uploadImportAssets creates or replaces each asset of the draft in key
 // order, then with replace removes the draft's other assets. A failure stops
 // and lists the uploads and removals already made.
-func (s *Server) uploadImportAssets(ctx context.Context, draft string, assets map[string]archive.File, replace bool) ([]string, []string, error) {
+func (s *Server) uploadImportAssets(ctx context.Context, draft string, candidate DraftContents, assets map[string]archive.File, replace bool) ([]string, []string, error) {
 	uploaded, removed := []string{}, []string{}
 	if len(assets) == 0 && (!replace || s.opts.Files == nil) {
 		return uploaded, removed, nil
 	}
 	caller, _ := CallerOf(ctx)
-	session, err := s.opts.Files.Open(ctx, caller, FileSet{Kind: DraftFiles, Draft: draft}, nil)
+	session, err := s.opts.Files.Open(ctx, caller, FileSet{Kind: DraftFiles, Draft: draft, Import: &candidate}, nil)
 	if err != nil {
 		return nil, nil, importFailure(s.fileError(ctx, err), uploaded, removed, "the draft definitions were not changed")
 	}
-	for _, key := range slices.Sorted(maps.Keys(assets)) {
+	var absent []objects.Object
+	if replace {
+		cursor := ""
+		for {
+			page, err := session.Files.List(ctx, session.Namespace, objects.ListOptions{Cursor: cursor, Limit: 1000})
+			if err != nil {
+				return nil, nil, importFailure(s.fileError(ctx, err), uploaded, removed, "the draft definitions were not changed")
+			}
+			for _, object := range page.Items {
+				if _, kept := assets[object.Key]; !kept {
+					absent = append(absent, object)
+				}
+			}
+			if page.Next == "" {
+				break
+			}
+			cursor = page.Next
+		}
+	}
+	keys := slices.Sorted(maps.Keys(assets))
+	changed := keys
+	for _, file := range absent {
+		changed = append(changed, file.Key)
+	}
+	if err := s.allowDraftFiles(ctx, session, changed...); err != nil {
+		return nil, nil, err
+	}
+	for _, key := range keys {
 		file := assets[key]
 		if _, err := session.Files.Put(ctx, session.at(key), objects.Object{Kind: "file", Mode: uint32(0o644 | file.Mode&0o111)}, bytes.NewReader(file.Data), int64(len(file.Data)), objectstore.PutOptions{}); err != nil {
 			return nil, nil, importFailure(s.fileError(ctx, err), uploaded, removed, "uploading "+key+" failed; the draft definitions were not changed")
 		}
 		uploaded = append(uploaded, key)
-	}
-	if !replace {
-		return uploaded, removed, nil
-	}
-	var absent []objects.Object
-	cursor := ""
-	for {
-		page, err := session.Files.List(ctx, session.Namespace, objects.ListOptions{Cursor: cursor, Limit: 1000})
-		if err != nil {
-			return nil, nil, importFailure(s.fileError(ctx, err), uploaded, removed, "the draft definitions were not changed")
-		}
-		for _, object := range page.Items {
-			if _, kept := assets[object.Key]; !kept {
-				absent = append(absent, object)
-			}
-		}
-		if page.Next == "" {
-			break
-		}
-		cursor = page.Next
 	}
 	for _, file := range absent {
 		key := file.Key

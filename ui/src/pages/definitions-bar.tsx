@@ -38,7 +38,7 @@ import type {
   Definitions,
   DefinitionsDraft,
   DefinitionsVersionSummary,
-  RoleChange,
+  DraftCheck,
 } from "../api/api";
 import {
   draftErrorMessage,
@@ -68,6 +68,7 @@ import { DraftDialog, draftLabel, useDraftUpdate } from "./definitions-drafts";
 import { DefinitionsPicker } from "./definitions-picker";
 import { ConflictPanel } from "./definitions-conflicts";
 import { ProjectChanges } from "./definitions-project-changes";
+import { AffectedPaths } from "./definitions-affected";
 import { RoleChanges } from "./definitions-role-changes";
 import { AssetChanges } from "./definitions-asset-changes";
 import type {
@@ -205,8 +206,8 @@ type PublicationCheck =
       version?: DefinitionsVersionSummary;
       // The version the draft started from, when it is not the current one.
       base?: Definitions;
-      // The roles the publication changes; undefined when they are not known.
-      roles?: RoleChange[];
+      // What the publication affects; undefined when the reader may not ask.
+      checks?: DraftCheck;
       // The draft revision shown before this read.
       since: string;
     };
@@ -381,22 +382,22 @@ export function DefinitionsBar({
       if (read.ok) base = read.value;
     }
     // After the draft is read: publication refuses a draft saved since.
-    let roles: RoleChange[] | undefined;
+    let checks: DraftCheck | undefined;
     if (current.value && can("validate-definitions-draft")) {
-      const checks = await checkDraft(current.value.id);
+      const answer = await checkDraft(current.value.id);
       if (request !== publicationRead.current) return;
-      if (!checks.ok) {
-        setCheck({ failed: draftErrorMessage(checks.error, me) });
+      if (!answer.ok) {
+        setCheck({ failed: draftErrorMessage(answer.error, me) });
         return;
       }
-      roles = checks.value.roleChanges;
+      checks = answer.value;
     }
     setCheck({
       draft: current.value,
       published: publishedNow.value,
       version: latest,
       base,
-      roles,
+      checks,
       since,
     });
   }
@@ -501,11 +502,13 @@ export function DefinitionsBar({
     "published" in check &&
     checkedDraft !== undefined &&
     draftBehind(checkedDraft, check.version);
-  // The publisher may not make one of the role changes.
-  const rolesRefused =
+  // The publisher may not change one of the paths or roles.
+  const refused =
     check !== undefined &&
     "published" in check &&
-    !!check.roles?.some(({ refused }) => refused !== undefined);
+    check.checks !== undefined &&
+    (check.checks.affected.some((one) => one.refused) ||
+      check.checks.roleChanges.some((one) => one.refused !== undefined));
   // The pack of the definitions shown, with their assets.
   const exported =
     (editingDraft
@@ -879,7 +882,7 @@ export function DefinitionsBar({
               <Button
                 variant="primary"
                 disabled={
-                  busy || stale || rolesRefused || (lateCheck && !asIs)
+                  busy || stale || refused || (lateCheck && !asIs)
                 }
                 onClick={() => void publish()}
               >
@@ -1017,9 +1020,10 @@ export function DefinitionsBar({
                 before={check.published}
                 after={checkedDraft.definitions}
               />
-              <RoleChanges changes={check.roles ?? []} />
+              <AffectedPaths paths={check.checks?.affected ?? []} />
+              <RoleChanges changes={check.checks?.roleChanges ?? []} />
               {!can("validate-definitions-draft") && (
-                <p className="draft-changes__empty">{text.rolesUnknown}</p>
+                <p className="draft-changes__empty">{text.checksUnknown}</p>
               )}
             </>
           )}
@@ -1308,8 +1312,8 @@ const messages = defineMessages({
         : `Your edits and those of ${who} change ${count} fields differently.`,
     resolve: "Resolve",
     readingDraft: "Reading the current draft…",
-    rolesUnknown:
-      "Listing the roles this publication changes needs the permission to edit drafts.",
+    checksUnknown:
+      "Listing the paths and roles this publication changes needs the permission to edit drafts.",
     changedSince: (author: string | undefined, when: string) =>
       `${author ? `Changed by ${author}` : "Changed"}${when ? ` ${when}` : ""} since you last loaded it.`,
     changedInOtherTab: (when: string) =>
@@ -1467,8 +1471,8 @@ const messages = defineMessages({
         : `Vos modifications et celles de ${who} changent ${count} champs différemment.`,
     resolve: "Résoudre",
     readingDraft: "Lecture du brouillon actuel…",
-    rolesUnknown:
-      "Lister les rôles que cette publication change demande la permission de modifier les brouillons.",
+    checksUnknown:
+      "Lister les chemins et les rôles que cette publication change demande la permission de modifier les brouillons.",
     changedSince: (author, when) =>
       `${author ? `Modifié par ${author}` : "Modifié"}${when ? ` ${when}` : ""} depuis votre dernier chargement.`,
     changedInOtherTab: (when) =>

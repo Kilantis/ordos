@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -96,9 +97,6 @@ func (p *definitionsPort) GetDraft(ctx context.Context, id string) (api.Definiti
 	return draftRepresentation(draft, err)
 }
 func (p *definitionsPort) SaveDraft(ctx context.Context, id string, defs api.Definitions, etag, author string) (api.DefinitionsDraft, error) {
-	if err := checkExpandedDefinitionsSize(defs); err != nil {
-		return api.DefinitionsDraft{}, err
-	}
 	converted, err := draftDefinitions(ctx, defs)
 	if err != nil {
 		return api.DefinitionsDraft{}, err
@@ -107,13 +105,16 @@ func (p *definitionsPort) SaveDraft(ctx context.Context, id string, defs api.Def
 	if err != nil || revision < 1 {
 		return api.DefinitionsDraft{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
 	}
-	draft, err := p.server.definitionsStore.SaveDraft(ctx, id, converted, revision, definitions.DraftEdit{Author: author, At: time.Now()})
+	draft, err := p.server.definitionsStore.SaveDraft(ctx, id, converted, revision, draftEdit(ctx, author))
 	return draftRepresentation(draft, err)
 }
 
 // draftDefinitions converts definitions a caller writes into a draft, after
 // the checks a save applies.
 func draftDefinitions(ctx context.Context, defs api.Definitions) (definitions.Definitions, error) {
+	if err := checkExpandedDefinitionsSize(defs); err != nil {
+		return definitions.Definitions{}, err
+	}
 	converted := definitions.Definitions{Workflows: make(map[string]workflow.Spec[definitions.Job]), Endpoints: defs.Triggers, Context: defs.Context}
 	if len(defs.Elements) > 0 {
 		converted.Elements = defs.Elements
@@ -136,7 +137,7 @@ func draftDefinitions(ctx context.Context, defs api.Definitions) (definitions.De
 	return converted, nil
 }
 
-// UpdateDraft merges published changes into the draft and advances its base
+// RebaseDraft merges published changes into the draft and advances its base
 // version. Unresolved conflicts leave the draft and its assets unchanged.
 func (p *definitionsPort) RebaseDraft(ctx context.Context, id, etag, author string, resolutions []api.MergeResolution) (api.DefinitionsDraft, error) {
 	revision, err := strconv.ParseInt(etag, 10, 64)
@@ -213,7 +214,7 @@ func (p *definitionsPort) RebaseDraft(ctx context.Context, id, etag, author stri
 		case len(conflict.Path) == 2 && conflict.Path[0] == "assets":
 			key, _ := conflict.Path[1].(string)
 			mine := mineAssets[key]
-			takes = append(takes, definitionsstore.AssetTake{Key: key, Expect: mine.ETag, Mode: mine.Mode})
+			takes = append(takes, definitionsstore.AssetTake{Key: key, Expect: mine.ETag, Mode: mine.Mode, Replaces: true})
 		default:
 			if merged, err = api.TakeTheirs(merged, publishedDefinitions, conflict); err != nil {
 				return api.DefinitionsDraft{}, err
@@ -223,14 +224,11 @@ func (p *definitionsPort) RebaseDraft(ctx context.Context, id, etag, author stri
 	if len(unresolved) > 0 {
 		return api.DefinitionsDraft{}, &api.MergeConflictsError{Conflicts: unresolved}
 	}
-	if err := checkExpandedDefinitionsSize(merged); err != nil {
-		return api.DefinitionsDraft{}, err
-	}
 	converted, err := draftDefinitions(ctx, merged)
 	if err != nil {
 		return api.DefinitionsDraft{}, err
 	}
-	updated, err := store.UpdateDraft(ctx, id, converted, revision, current, takes, definitions.DraftEdit{Author: author, At: time.Now()})
+	updated, err := store.UpdateDraft(ctx, id, converted, revision, current, takes, draftEdit(ctx, author))
 	if errors.Is(err, objects.ErrConflict) {
 		return api.DefinitionsDraft{}, api.Refuse(api.Conflict, "the draft's assets changed during the update; update it again")
 	}
@@ -254,16 +252,61 @@ func (p *definitionsPort) RestoreVersion(ctx context.Context, id string, number 
 	if err != nil || revision < 1 {
 		return api.DefinitionsDraft{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
 	}
-	draft, err := p.server.definitionsStore.RestoreVersion(ctx, id, number, revision, definitions.DraftEdit{Author: author, At: time.Now()})
+	draft, err := p.server.definitionsStore.RestoreVersion(ctx, id, number, revision, draftEdit(ctx, author))
 	return draftRepresentation(draft, err)
 }
-func (p *definitionsPort) CheckDraft(ctx context.Context, id string, caller access.Caller) ([]access.RoleChange, error) {
-	var changes []access.RoleChange
-	err := p.server.definitionsStore.CheckDraft(ctx, id, func(ctx context.Context, tx *sql.Tx, declared []access.Binding) (err error) {
-		changes, err = p.server.identities.WorkflowRoleChangesTx(ctx, tx, declared, caller)
-		return refuseDeclaredRoles(err)
+
+// draftEdit limits the author to the definition paths its roles cover.
+func draftEdit(ctx context.Context, author string) definitions.DraftEdit {
+	caller, _ := api.CallerOf(ctx)
+	return definitions.DraftEdit{Author: author, At: time.Now(), Allow: allowPaths(caller, access.DefinitionsDraftsUpdate)}
+}
+
+// allowPaths returns nil for a caller whose permission has no condition.
+func allowPaths(caller access.Caller, want access.Permission) definitions.AllowPaths {
+	if caller.Allow(want, access.Condition{}) == nil {
+		return nil
+	}
+	return func(paths []string) error {
+		var refused []string
+		var reason error
+		for _, path := range paths {
+			if err := caller.Allow(want, access.Condition{Prefix: path}); err != nil {
+				refused, reason = append(refused, path), err
+			}
+		}
+		if reason == nil {
+			return nil
+		}
+		return fmt.Errorf("the change affects %s: %w", shortList(refused), reason)
+	}
+}
+
+// shortList names the first paths and counts the others.
+func shortList(paths []string) string {
+	const shown = 5
+	if len(paths) <= shown {
+		return strings.Join(paths, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(paths[:shown], ", "), len(paths)-shown)
+}
+
+func (p *definitionsPort) CheckDraft(ctx context.Context, id string, caller access.Caller) (api.DraftCheck, error) {
+	check := api.DraftCheck{Affected: []api.AffectedPath{}}
+	err := p.server.definitionsStore.CheckDraft(ctx, id, definitions.PublicationChecks{
+		Allow: func(paths []string) error {
+			for _, path := range paths {
+				refused := caller.Allow(access.DefinitionsDraftsPublish, access.Condition{Prefix: path}) != nil
+				check.Affected = append(check.Affected, api.AffectedPath{Path: path, Refused: refused})
+			}
+			return nil
+		},
+		Roles: func(ctx context.Context, tx *sql.Tx, declared []access.Binding) (err error) {
+			check.RoleChanges, err = p.server.identities.WorkflowRoleChangesTx(ctx, tx, declared, caller)
+			return refuseDeclaredRoles(err)
+		},
 	})
-	return changes, err
+	return check, err
 }
 
 // refuseDeclaredRoles reports a role that does not exist, or that grants
@@ -281,8 +324,11 @@ func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag string, cal
 		return api.DefinitionsVersionSummary{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
 	}
 	publication := definitions.Publication{Author: caller.ID, Name: published.Name, Metadata: published.Metadata, At: time.Now().UTC(), AsIs: published.AsIs,
-		Roles: func(ctx context.Context, tx *sql.Tx, declared []access.Binding) error {
-			return refuseDeclaredRoles(p.server.identities.PublishWorkflowRolesTx(ctx, tx, declared, caller))
+		PublicationChecks: definitions.PublicationChecks{
+			Allow: allowPaths(caller, access.DefinitionsDraftsPublish),
+			Roles: func(ctx context.Context, tx *sql.Tx, declared []access.Binding) error {
+				return refuseDeclaredRoles(p.server.identities.PublishWorkflowRolesTx(ctx, tx, declared, caller))
+			},
 		}}
 	number, err := p.server.definitionsStore.PublishDraft(ctx, id, revision, publication)
 	if err != nil {
@@ -292,7 +338,8 @@ func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag string, cal
 	return api.VersionSummary(definitions.Version{Number: number, PublishedAt: publication.At, Author: caller.ID, Name: published.Name, Metadata: published.Metadata}), nil
 }
 func (p *definitionsPort) DeleteDraft(ctx context.Context, id string) error {
-	return p.server.definitionsStore.DeleteDraft(ctx, id)
+	caller, _ := api.CallerOf(ctx)
+	return p.server.definitionsStore.DeleteDraft(ctx, id, allowPaths(caller, access.DefinitionsDraftsDelete))
 }
 func (p *definitionsPort) GetPublishedDefinitions(ctx context.Context) (api.Definitions, error) {
 	snapshot, err := p.server.definitionsStore.Snapshot(ctx)
@@ -400,7 +447,7 @@ func (s *server) validateDefinitions(ctx context.Context, tx *sql.Tx, snapshot d
 	}
 	validator := workflowDefinitionsPort{server: s}
 	for _, id := range slices.Sorted(maps.Keys(snapshot.Workflows)) {
-		if err := validator.validate(snapshot.Workflows[id], values, variables, snapshot.Prompts); err != nil {
+		if err := validator.validate(snapshot.Workflows[id], values, variables, snapshot); err != nil {
 			var refusal *definitions.Refusal
 			if !errors.As(err, &refusal) {
 				return err

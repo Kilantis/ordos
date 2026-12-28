@@ -783,7 +783,7 @@ function Project({
   // once typed, or after an attempt to save without one.
   const idTrouble = fixed
     ? undefined
-    : idProblem(draft.workflow, taken(draft.workflow));
+    : idProblem("workflow", draft.workflow, taken(draft.workflow));
   const [triedSaving, setTriedSaving] = useState(false);
   const title = draft.name?.trim() || draft.workflow || text.newWorkflow;
   function cancel(): void {
@@ -992,10 +992,12 @@ function Project({
         {leaveGuard}
         <PageActions>
           <div className="wl-head">
-            <h2>{title}</h2>
-            {draft.workflow && title !== draft.workflow && (
-              <DefinitionId id={draft.workflow} />
-            )}
+            <div className="wl-head__title">
+              <h2>{title}</h2>
+              {draft.workflow && title !== draft.workflow && (
+                <DefinitionId id={draft.workflow} />
+              )}
+            </div>
             {state && <ChangeBadge change={state} />}
             {readOnly && state === "removed" && (
               <span className="wl-head__state">{readOnly}</span>
@@ -1121,6 +1123,7 @@ function Project({
                   if (next.workflow !== draft.workflow) {
                     if (fixed) throw new Error(idFixedText());
                     const problem = idProblem(
+                      "workflow",
                       next.workflow,
                       taken(next.workflow),
                     );
@@ -1601,7 +1604,7 @@ function CopyDialog({
   const [id, setId] = useState(() =>
     source === undefined ? "" : copyId(source, taken),
   );
-  const problem = idProblem(id, taken(id));
+  const problem = idProblem("workflow", id, taken(id));
   return (
     <Dialog
       open={source !== undefined}
@@ -1750,7 +1753,7 @@ const messages = defineMessages({
     copyTitle: (name: string) => `Duplicate ${name}`,
     copyId: "Identifier of the copy",
     copyIdHint:
-      "Lowercase letters, digits and hyphens, starting with a letter. The copy is added to the draft as a new workflow; nothing is published.",
+      "Lowercase letters, digits and hyphens, in parts separated by /. The copy is added to the draft as a new workflow; nothing is published.",
     copySubscribed:
       "The copy keeps the trigger subscriptions: once published, it starts on the same events as the original.",
     copied: (id: string) =>
@@ -1862,7 +1865,7 @@ const messages = defineMessages({
     copyTitle: (name) => `Dupliquer ${name}`,
     copyId: "Identifiant de la copie",
     copyIdHint:
-      "Lettres minuscules, chiffres et tirets, en commençant par une lettre. La copie est ajoutée au brouillon comme nouveau workflow ; rien n'est publié.",
+      "Lettres minuscules, chiffres et tirets, en parties séparées par /. La copie est ajoutée au brouillon comme nouveau workflow ; rien n'est publié.",
     copySubscribed:
       "La copie garde les abonnements aux déclencheurs : une fois publiée, elle démarrera sur les mêmes événements que l'original.",
     copied: (id) =>

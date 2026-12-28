@@ -69,6 +69,9 @@ type Snapshot struct {
 	Context definitions.Prompt
 	// Elements are the element declarations of the project, read like Variables.
 	Elements map[string]definitions.ElementDeclaration
+	// Resources are the keys of the files a candidate is published with. A
+	// snapshot of the published definitions leaves them out.
+	Resources []string
 }
 
 // Store validates every mutation against the complete candidate snapshot before

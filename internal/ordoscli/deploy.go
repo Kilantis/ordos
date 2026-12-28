@@ -23,6 +23,7 @@ import (
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/definitions/folder"
 	"code.kilantis.com/ordos/internal/objects"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // deployFolder writes a definitions folder into a new draft: the draft copies a
@@ -488,15 +489,15 @@ func writeChanges(out io.Writer, changes definitionChanges, assets assetPlan) er
 
 // writeAssembly writes each assembled definition as a complete definition
 // file, then lists the definitions and the assets a deployment would upload.
-func writeAssembly(out io.Writer, directory string, definitions []folder.Definition, variables map[string]string, project folder.Project, assets map[string]string) error {
+func writeAssembly(out io.Writer, directory string, declarations []folder.Definition, variables map[string]string, project folder.Project, assets map[string]string) error {
 	if err := emptyDirectory(directory); err != nil {
 		return err
 	}
 	// Validate every output before writing any files.
-	outputs := make(map[string][]byte, len(definitions))
-	rows := make([][]string, 0, len(definitions))
-	for _, definition := range definitions {
-		if strings.ContainsAny(definition.ID, `/\`) || !filepath.IsLocal(definition.ID) {
+	outputs := make(map[string][]byte, len(declarations))
+	rows := make([][]string, 0, len(declarations))
+	for _, definition := range declarations {
+		if definition.Type == "workflow" && !workflow.IsID(definition.ID) || definition.Type == "trigger" && !definitions.IsTriggerID(definition.ID) {
 			return fmt.Errorf("%s %q: the ID cannot name an output file", definition.Type, definition.ID)
 		}
 		var encoded bytes.Buffer
@@ -509,7 +510,7 @@ func writeAssembly(out io.Writer, directory string, definitions []folder.Definit
 		if encoded.Len() > folder.MaxFileBytes {
 			return fmt.Errorf("%s %q: assembled output exceeds the %d-byte definition file limit; deploy the source folder directly or reduce the definition size", definition.Type, definition.ID, folder.MaxFileBytes)
 		}
-		written := filepath.Join(directory, definition.Type+"."+definition.ID+".json")
+		written := filepath.Join(directory, definition.Type+"."+strings.ReplaceAll(definition.ID, "/", ".")+".json")
 		outputs[written] = encoded.Bytes()
 		rows = append(rows, []string{definition.Type, definition.ID, strings.Join(definition.Files, ", "), written})
 	}

@@ -1,6 +1,7 @@
 type: workflow
 id: env-files
 workflow:
+  description: Shows where a job's environment and files come from.
   image: alpine:3.22
   env:
     LOG_LEVEL: debug
@@ -14,11 +15,13 @@ workflow:
         name = Demo
 steps:
   - name: check
+    description: Reads the files the job receives.
     env:
       LOG_LEVEL: info
     jobs: [check]
 jobs:
   check:
+    description: Prints the message file.
     env:
       LOG_LEVEL: ""
     files:

@@ -35,7 +35,7 @@ var zipResponses = map[string]*huma.Response{"200": {
 // mountDefinitionsAssets mounts the restoration of a version into the draft, and
 // the export of either as a definitions folder.
 func (s *Server) mountDefinitionsAssets(group huma.API) {
-	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{
+	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{
 		OperationID: "restore-definitions-version", Summary: "Restore a published version into the draft",
 		Description: "Replace the definitions and assets of the draft revision named by etag with those of a published version, as a new revision written by the caller. Nothing is published.",
 		Method:      http.MethodPost, Path: "/definitions/drafts/{id}:restore", Errors: refusals,

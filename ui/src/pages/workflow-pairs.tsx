@@ -9,14 +9,40 @@ import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
 import { PromptPieces } from "../prompts/prompt-pieces";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
-// Destinations and their sources: literal text, a variable or a secret, and
-// for files with prompts given, prompts in pieces.
+type Source = "literal" | "variable" | "secret" | "prompt" | "resource";
+
+function sourceOf(value: WorkflowValue | FileValue): Source {
+  if (typeof value === "string") return "literal";
+  if (Array.isArray(value) || "prompt" in value) return "prompt";
+  if ("resource" in value) return "resource";
+  return "secret" in value ? "secret" : "variable";
+}
+
+// The text or the name a value holds; none for prompts.
+function nameOf(value: WorkflowValue | FileValue): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) || "prompt" in value) return "";
+  if ("resource" in value) return value.resource;
+  return "secret" in value ? value.secret : value.variable;
+}
+
+function valueOf(source: Source, name: string): FileValue {
+  switch (source) {
+    case "literal": return name;
+    case "secret": return { secret: name };
+    case "variable": return { variable: name };
+    case "prompt": return { prompt: name };
+    case "resource": return { resource: name };
+  }
+}
+
+// Only file destinations accept prompts and resources.
 export function Pairs<Value extends WorkflowValue | FileValue>({
   label,
   value,
   set,
   keyed,
-  multiline = false,
+  fileDestinations = false,
   prompts,
   origins,
 }: {
@@ -24,7 +50,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
   value: Pair<Value>[];
   set: (value: Pair<Value>[]) => void;
   keyed: string;
-  multiline?: boolean;
+  fileDestinations?: boolean;
   // The prompts a file can take its text from, by name, and where each
   // comes from.
   prompts?: Record<string, string>;
@@ -39,22 +65,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
       <span className="grp__k">{label}</span>
       {value.map((pair, at) => {
         const current: WorkflowValue | FileValue = pair.value;
-        const source =
-          typeof current === "string"
-            ? "literal"
-            : Array.isArray(current) || "prompt" in current
-              ? "prompt"
-              : "secret" in current
-                ? "secret"
-                : "variable";
-        const shown =
-          typeof current === "string"
-            ? current
-            : Array.isArray(current) || "prompt" in current
-              ? ""
-              : "secret" in current
-                ? current.secret
-                : current.variable;
+        const source = sourceOf(current);
         const write = (patch: Partial<Pair<Value>>) =>
           set(
             value.map((one, index) =>
@@ -62,7 +73,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
             ),
           );
         const field = {
-          value: shown,
+          value: nameOf(current),
           "aria-label":
             source === "literal"
               ? text.valueLabel(label, at + 1)
@@ -74,16 +85,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
           spellCheck: false,
           onChange: (
             event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-          ) => {
-            const next = event.target.value;
-            write({
-              value: (source === "literal"
-                ? next
-                : source === "secret"
-                  ? { secret: next }
-                  : { variable: next }) as Value,
-            });
-          },
+          ) => write({ value: valueOf(source, event.target.value) as Value }),
         };
         return (
           <div
@@ -105,23 +107,23 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
               value={source}
               aria-label={text.sourceLabel(label, at + 1)}
               onChange={(event) => {
-                if (event.target.value === "prompt") setOpened(at);
-                write({
-                  value: (event.target.value === "literal"
-                    ? ""
-                    : event.target.value === "secret"
-                      ? { secret: "" }
-                      : event.target.value === "prompt"
-                        ? { prompt: Object.keys(prompts ?? {}).sort()[0] ?? "" }
-                        : { variable: "" }) as Value,
-                });
+                const next = event.target.value as Source;
+                if (next === "prompt") setOpened(at);
+                const name =
+                  next === "prompt"
+                    ? (Object.keys(prompts ?? {}).sort()[0] ?? "")
+                    : "";
+                write({ value: valueOf(next, name) as Value });
               }}
             >
               <option value="literal">{text.literal}</option>
               <option value="variable">{text.variable}</option>
               <option value="secret">{text.secret}</option>
-              {(prompts || source === "prompt") && (
-                <option value="prompt">{text.prompt}</option>
+              {fileDestinations && (
+                <>
+                  <option value="prompt">{text.prompt}</option>
+                  <option value="resource">{text.resource}</option>
+                </>
               )}
             </select>
             {source === "prompt" ? (
@@ -144,7 +146,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
                 </Button>
               </div>
             ) : source === "literal" ? (
-              <textarea {...field} rows={multiline ? 4 : 1} />
+              <textarea {...field} rows={fileDestinations ? 4 : 1} />
             ) : (
               <input {...field} />
             )}
@@ -193,6 +195,7 @@ const messages = defineMessages({
     variable: "Variable",
     literal: "Literal",
     prompt: "Prompts",
+    resource: "Resource",
     promptsLabel: (label: string, n: number) => `${label} ${n} prompts`,
     piecesOf: (label: string, n: number, open: boolean) =>
       `${open ? "Fold" : "Show"} the prompts of ${label.toLowerCase()} ${n}`,
@@ -210,8 +213,10 @@ const messages = defineMessages({
     configuredLabel: (label: string, n: number) =>
       `${label} ${n} Configured name`,
     valuePlaceholder: "Value",
-    configuredPlaceholder: (source: "secret" | "variable") =>
-      `Configured ${source} name`,
+    configuredPlaceholder: (source: "secret" | "variable" | "resource") =>
+      source === "resource"
+        ? "Path, folder/ or / for all"
+        : `Configured ${source} name`,
     remove: (label: string, n: number) => `Remove ${label} ${n}`,
   },
   fr: {
@@ -219,6 +224,7 @@ const messages = defineMessages({
     variable: "Variable",
     literal: "Littéral",
     prompt: "Prompts",
+    resource: "Ressource",
     promptsLabel: (label, n) => `${label} ${n} : prompts`,
     piecesOf: (label, n, open) =>
       `${open ? "Replier" : "Afficher"} les prompts de ${label.toLowerCase()} ${n}`,
@@ -235,9 +241,11 @@ const messages = defineMessages({
     configuredLabel: (label, n) => `${label} ${n} : nom configuré`,
     valuePlaceholder: "Valeur",
     configuredPlaceholder: (source) =>
-      source === "secret"
-        ? "Nom du secret configuré"
-        : "Nom de la variable configurée",
+      source === "resource"
+        ? "Chemin, dossier/ ou / pour tout"
+        : source === "secret"
+          ? "Nom du secret configuré"
+          : "Nom de la variable configurée",
     remove: (label, n) => `Retirer ${label} ${n}`,
   },
 });

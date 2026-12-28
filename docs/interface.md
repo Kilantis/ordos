@@ -67,6 +67,7 @@ Publication accepts an optional name of at most 24 characters and up to 32
 metadata entries. Keys use 1–64 letters `a`–`z`, digits, `.`, `-` or `_`,
 starting with a letter or digit. Values contain 1–512 bytes of text without
 control characters. If you can edit drafts, the dialog lists the
+[paths](security.md#definition-paths) the publication affects and the
 [roles](security.md#job-roles) that workflows and jobs gain or lose. A failed
 validation or a change you may not make prevents publication. Invalid fields and
 server refusals remain visible; a failed publication keeps the draft. Existing
@@ -134,12 +135,13 @@ number. A concurrent draft change refuses the save rather than overwriting it.
 
 ### Workflows and jobs
 
-**Diagram** shows the workflow's name and description, then its steps in order.
-Each step lists jobs run before, in parallel and after. **Display** controls
+**Diagram** shows the workflow's name, identifier and description, then its
+steps in order. Each step shows its description and lists jobs run before, in
+parallel and after. **Display** controls
 whether cards show incoming triggers and outgoing transitions. Selecting a step
 opens its settings beside the diagram, or in its place on a narrow screen.
 
-The step editor changes its name, timeout, position, jobs, shared job settings
+The step editor changes its name, description, timeout, position, jobs, shared job settings
 and transitions. Renaming updates local transitions and subscriptions that name
 the step. Deleting a step also removes those links after confirmation; its jobs
 remain in the workflow. A transition selects a step, the end of the run, or
@@ -147,12 +149,13 @@ another workflow, with an optional entry step, event and continuation choice.
 Without a matching transition, execution advances to the next step.
 
 **Jobs** lists jobs in step order, followed by unused jobs. A selected job shows
-commands, resource access, execution settings, environment and files. Deleting
+its description, commands, resource access, execution settings, environment and files. Deleting
 it removes its uses from every step. Shared workflow settings appear below the
 diagram; step and job settings override them.
 
 Environment and file entries select a literal, variable or secret. Files can
-also contain prompt pieces, for example in `AGENTS.md`. A more specific entry
+also contain prompt pieces, for example in `AGENTS.md`, or
+[resources](formats.md#resources-in-files). A more specific entry
 replaces the inherited destination, even when its source changes. Removing it
 restores inheritance. Attempt views show reference names, never resolved secrets.
 
@@ -188,9 +191,9 @@ Run lists and selectors use current workflow names; a run whose workflow was
 removed falls back to its captured name. Search and sorting use identifiers.
 
 Names can change and allow up to 100 characters without control characters;
-saving trims surrounding spaces. New identifiers use lowercase letters, digits
-and hyphens, beginning with a letter, and must be unique. After publication,
-the editor fixes the identifier. See [identifiers and names](formats.md#identifiers-and-names).
+saving trims surrounding spaces. Identifiers use lowercase letters, digits and
+single hyphens and must be unique; those of workflows can have several parts,
+such as `team/review`. After publication, the editor fixes the identifier. See [identifiers and names](formats.md#identifiers-and-names).
 
 **Duplicate** asks for a new identifier, copies the workflow and opens it as
 **New**. It retains trigger subscriptions, so publishing the copy can start
@@ -384,8 +387,8 @@ all**. **Download all**, or **Download this folder** in a folder, downloads
 the files shown as a ZIP archive whose entries sit under `assets/`, so that
 importing it into a draft brings them back without changing its definitions.
 Each file's **…** menu downloads, replaces, renames or deletes it; a folder's
-downloads it as an archive. A job reads the assets of its run's version with
-`ordosw resources`.
+downloads it as an archive. A job uses the [assets](files.md#resources) of its
+run's version.
 To change a version's assets, start a draft from it with **New**. Reading
 draft assets requires `definitions.drafts.get`, changing them
 `definitions.drafts.update`, and reading a version's
@@ -420,7 +423,9 @@ keeps the submitted content of discarded or unretained outputs.
 A job's **Resource access** has a line per resource: files, memory, knowledge,
 temporary files (scratch), inputs, outputs, secrets and variables. Each one is
 inherited, allowed or denied. Knowledge is granted by key prefixes, with `*` for
-every entry. The same access appears on a job execution's page.
+every entry. To read a variable on demand, including one from the definitions,
+a job needs its name in the read list or a reference in its environment or files.
+The same access appears on a job execution's page.
 
 A job's **Roles** let it use the `ordos` command on the rest of the project. The
 workflow's **Roles of the jobs** apply to all of them. See

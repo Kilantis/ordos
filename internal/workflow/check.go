@@ -111,11 +111,12 @@ func CheckDefinitions[J any](definitions map[string]Spec[J], limits Limits) erro
 
 func checkWorkflow[J any](ctx context.Context, id string, spec Spec[J], limits Limits, lookup func(context.Context, string) (Workflow[J], error)) error {
 	var refusal Refusal
-	if !isIdentifier(id) {
-		refusal.refuse("id", "an identifier of letters, digits and hyphens beginning with a letter", quote(id))
+	if !IsID(id) {
+		refusal.refuse("id", IDSyntax, quote(id))
 	}
-	if spec.ConcurrencyGroup != "" && !isIdentifier(spec.ConcurrencyGroup) {
-		refusal.refuse("concurrency-group", "an identifier of letters, digits and hyphens beginning with a letter", quote(spec.ConcurrencyGroup))
+	// A group can be named after a workflow, whose ID is its default group.
+	if spec.ConcurrencyGroup != "" && !IsID(spec.ConcurrencyGroup) {
+		refusal.refuse("concurrency-group", IDSyntax, quote(spec.ConcurrencyGroup))
 	}
 	checkRunLimits(&refusal, "", spec.MaxConcurrentRuns, spec.MaxConcurrentGroupRuns)
 	if len(spec.Steps) == 0 {
