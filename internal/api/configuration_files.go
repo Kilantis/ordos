@@ -52,7 +52,7 @@ type ConfigurationSyncResult struct {
 }
 
 type configurationFilesInput struct {
-	Subject []string `query:"subject" doc:"Subjects to write: variables, secrets, registries, prices, execution or indexing; all when absent."`
+	Subject []string `query:"subject" doc:"Subjects to write: parameters, secrets, registries, prices, execution or indexing; all when absent."`
 }
 
 type configurationFilesOutput struct {
@@ -72,7 +72,7 @@ var configurationZip = map[string]*huma.Response{"200": {
 func (s *Server) mountConfigurationFiles(group huma.API) {
 	mountAuthenticated(group, huma.Operation{
 		OperationID: "read-configuration-files", Summary: "Read the configuration as files",
-		Description: "Write project variables with their values, secret names, registries without their passwords, model prices and runtime settings as the configuration files a sync reads. Each subject requires the permission that lists it; variables also require variables.get.",
+		Description: "Write project parameters with their values, secret names, registries without their passwords, model prices and runtime settings as the configuration files a sync reads. Each subject requires the permission that lists it; parameters also require parameters.get.",
 		Method:      http.MethodGet, Path: "/configuration/files", Errors: refusals,
 	}, s.readConfigurationFiles)
 	mountAuthenticated(group, huma.Operation{
@@ -92,7 +92,7 @@ func (s *Server) mountConfigurationFiles(group huma.API) {
 // part makes its subject unavailable.
 func (s *Server) configurationStore() configfiles.Store {
 	return configfiles.Store{
-		Variables:  s.opts.Variables,
+		Parameters: s.opts.Parameters,
 		Secrets:    s.opts.Secrets,
 		Registries: s.opts.Registries,
 		Prices:     s.opts.ModelPrices,
@@ -107,7 +107,7 @@ type configurationAccess struct {
 }
 
 var configurationPermissions = map[string]configurationAccess{
-	configfiles.VariablesKind:  {Read: []access.Permission{access.VariablesList, access.VariablesGet}, Update: []access.Permission{access.VariablesUpdate}, Delete: []access.Permission{access.VariablesDelete}},
+	configfiles.ParametersKind: {Read: []access.Permission{access.ParametersList, access.ParametersGet}, Update: []access.Permission{access.ParametersUpdate}, Delete: []access.Permission{access.ParametersDelete}},
 	configfiles.SecretsKind:    {Read: []access.Permission{access.SecretsList}, Update: []access.Permission{access.SecretsUpdate}, Delete: []access.Permission{access.SecretsDelete}},
 	configfiles.RegistriesKind: {Read: []access.Permission{access.RegistriesList}, Update: []access.Permission{access.RegistriesUpdate}, Delete: []access.Permission{access.RegistriesDelete}},
 	configfiles.PricesKind:     {Read: []access.Permission{access.ModelsList}, Update: []access.Permission{access.ModelsUpdate}, Delete: []access.Permission{access.ModelsDelete}},
@@ -117,24 +117,40 @@ var configurationPermissions = map[string]configurationAccess{
 
 // authorizeConfiguration checks the permissions of the subjects read and the
 // writes and removals made.
-func (s *Server) authorizeConfiguration(ctx context.Context, subjects []string, writes map[string]configfiles.Mutations) error {
+func (s *Server) authorizeConfiguration(ctx context.Context, subjects []string, writes []configfiles.Change) error {
 	caller, ok := CallerOf(ctx)
 	if !ok {
 		return Refuse(Forbidden, "an authenticated caller is required")
 	}
-	for _, subject := range subjects {
-		wanted := configurationPermissions[subject]
-		permissions := slices.Clone(wanted.Read)
-		if writes[subject].Update {
-			permissions = append(permissions, wanted.Update...)
-		}
-		if writes[subject].Delete {
-			permissions = append(permissions, wanted.Delete...)
-		}
+	check := func(subject string, permissions []access.Permission, reach access.Condition) error {
 		for _, permission := range permissions {
 			if err := s.opts.Guard.Check(caller, permission); err != nil {
 				return translateError(ctx, s.opts.Log, "authorize configuration "+subject, err)
 			}
+			if err := allow(ctx, permission, reach); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// Files and revisions cover the entire subject, even for a partial sync.
+	for _, subject := range subjects {
+		if err := check(subject, configurationPermissions[subject].Read, access.Condition{}); err != nil {
+			return err
+		}
+	}
+	for _, change := range writes {
+		wanted := configurationPermissions[change.Subject]
+		permissions := wanted.Update
+		if change.Change == configfiles.Removed {
+			permissions = wanted.Delete
+		}
+		var reach access.Condition
+		if change.Subject == configfiles.ParametersKind {
+			reach.Prefix = change.Name
+		}
+		if err := check(change.Subject, permissions, reach); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -145,7 +161,7 @@ func (s *Server) configurationDocuments(ctx context.Context, subjects []string) 
 	defer s.configurationMu.Unlock()
 	for _, subject := range subjects {
 		if _, known := configurationPermissions[subject]; !known {
-			return nil, Refusef(InvalidArgument, "subject %q: want variables, secrets, registries, prices, execution or indexing", cutForMessage(subject))
+			return nil, Refusef(InvalidArgument, "subject %q: want parameters, secrets, registries, prices, execution or indexing", cutForMessage(subject))
 		}
 	}
 	selected := subjects
@@ -294,10 +310,13 @@ func (s *Server) syncConfiguration(ctx context.Context, in *configurationSyncInp
 	if request.DryRun || len(plan.Missing) > 0 {
 		return out, nil
 	}
-	if err := s.authorizeConfiguration(ctx, selected, plan.Writes()); err != nil {
+	if err := s.authorizeConfiguration(ctx, nil, plan.Writes()); err != nil {
 		return nil, err
 	}
 	if err := plan.Apply(ctx); err != nil {
+		if errors.Is(err, access.ErrParameterInUse) {
+			return nil, s.parameterError(ctx, err)
+		}
 		return nil, translateError(ctx, s.opts.Log, fmt.Sprintf("apply the configuration of %s", strings.Join(selected, ", ")), err)
 	}
 	out.Body.Applied = true

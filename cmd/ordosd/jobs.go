@@ -44,24 +44,19 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 	if err != nil {
 		return protocol.Job{}, err
 	}
-	// Only secrets are masked: a variable holds configuration a job is meant
-	// to print.
+	// Only secrets are masked: a job may print parameters and variables.
 	maskValues := p.server.launcher.maskValues(executionID, values.Secrets)
-	files := make([]protocol.SecretFileValue, 0, len(attempt.Spec.Job.SecretFiles))
+	secretFiles := make([]protocol.SecretFileValue, 0, len(attempt.Spec.Job.SecretFiles))
 	for _, file := range attempt.Spec.Job.SecretFiles {
 		value, exists := values.Secrets[file.Secret]
 		if !exists {
 			return protocol.Job{}, fmt.Errorf("secret %s is unavailable", file.Secret)
 		}
-		files = append(files, protocol.SecretFileValue{Path: file.Path, Value: value})
+		secretFiles = append(secretFiles, protocol.SecretFileValue{Path: file.Path, Value: value})
 	}
-	variableFiles := make([]protocol.VariableFileValue, 0, len(attempt.Spec.Job.VariableFiles))
-	for _, file := range attempt.Spec.Job.VariableFiles {
-		value, exists := values.Variables[file.Variable]
-		if !exists {
-			return protocol.Job{}, fmt.Errorf("variable %s is unavailable", file.Variable)
-		}
-		variableFiles = append(variableFiles, protocol.VariableFileValue{Path: file.Path, Value: value})
+	files, err := configurationFiles(attempt.Spec.Job, values)
+	if err != nil {
+		return protocol.Job{}, err
 	}
 	captured, err := p.jobContext(ctx, attempt)
 	if err != nil {
@@ -94,9 +89,8 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 		MaxRetryDelay:    settings.MaxRetryDelay,
 		LogFlushInterval: settings.LogFlushInterval,
 		MaskValues:       maskValues,
-		SecretFiles:      files,
-		VariableFiles:    variableFiles,
-		Files:            attempt.Spec.Job.Files,
+		SecretFiles:      secretFiles,
+		Files:            files,
 		ResourceFiles:    attempt.Spec.Job.ResourceFiles,
 	}, nil
 }
@@ -105,8 +99,32 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 // container, whatever source declared it.
 func jobEnvironmentNames(job definitions.Job) []string {
 	names := slices.Sorted(maps.Keys(job.Env))
-	names = append(names, slices.Sorted(maps.Keys(job.Secrets))...)
-	return append(names, slices.Sorted(maps.Keys(job.Variables))...)
+	for _, references := range []map[string]string{job.Secrets, job.Variables, job.Parameters} {
+		names = append(names, slices.Sorted(maps.Keys(references))...)
+	}
+	return names
+}
+
+// configurationFiles returns the files written as they are: those with literal
+// content, and those holding a variable or a parameter.
+func configurationFiles(job definitions.Job, values attemptValues) (map[string]string, error) {
+	files := make(map[string]string, len(job.Files)+len(job.VariableFiles)+len(job.ParameterFiles))
+	maps.Copy(files, job.Files)
+	for _, file := range job.VariableFiles {
+		value, exists := values.Variables[file.Variable]
+		if !exists {
+			return nil, fmt.Errorf("variable %s is unavailable", file.Variable)
+		}
+		files[file.Path] = value
+	}
+	for _, file := range job.ParameterFiles {
+		value, exists := values.Parameters[file.Parameter]
+		if !exists {
+			return nil, fmt.Errorf("parameter %s is unavailable", file.Parameter)
+		}
+		files[file.Path] = value
+	}
+	return files, nil
 }
 
 // attemptStartedAt returns the recorded job start, falling back to the latest state change

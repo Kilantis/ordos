@@ -249,7 +249,6 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	}
 	s.definitionsStore.SetWorkflowPublisher(store.ReplaceDefinitionsTx)
 	s.definitionsStore.SetDraftAssets(draftAssets{objects: s.objects})
-	s.vault.SetVariableCreateCheck(s.checkVariableCreate)
 	store.SetDefinitionsVersionReader(s.definitionsStore.CurrentVersionTx)
 	store.SetDefinitionsValidator(func(ctx context.Context, tx *sql.Tx) error {
 		snapshot, err := s.definitionsStore.SnapshotTx(ctx, tx)
@@ -295,7 +294,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Authentication: s.identities, Roles: s.identities, IAMBindings: s.identities, Engine: &enginePort{server: s}, Trials: &trialsPort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Files: &filesPort{server: s}, Layers: s.layers, Activity: s.activity, FileLabelsLimit: s.fileLabelsLimit, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Variables: s.vault, Workers: &workers{}, Log: s.log,
+	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Authentication: s.identities, Roles: s.identities, IAMBindings: s.identities, Engine: &enginePort{server: s}, Trials: &trialsPort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Files: &filesPort{server: s}, Layers: s.layers, Activity: s.activity, FileLabelsLimit: s.fileLabelsLimit, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Parameters: s.vault, Workers: &workers{}, Log: s.log,
 		Reporting: reporter, Elements: &elementsPort{server: s, reports: reporter}}
 	for _, change := range configure {
 		change(&options)

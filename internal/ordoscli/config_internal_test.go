@@ -34,7 +34,7 @@ func writeConfig(t *testing.T, pairs ...string) string {
 func TestConfigSync_SendsTheFilesAndOnlyTheValuesTheyReference(t *testing.T) {
 	directory := writeConfig(t,
 		"secrets.yaml", "type: secrets\nsecrets:\n  gitlab-token:\n  signing-key: {file: keys/signing.pem}\n",
-		"variables.yaml", "type: variables\nvariables:\n  channel: '#builds'\n  tracker-url: {env: ORDOS_TEST_TRACKER}\n",
+		"parameters.yaml", "type: parameters\nparameters:\n  channel: '#builds'\n  tracker-url: {env: ORDOS_TEST_TRACKER}\n",
 		"keys/signing.pem", "-----BEGIN-----\n",
 		"notes.txt", "not configuration",
 		".env", "GITLAB_TOKEN=glpat-1\nUNRELATED=must-not-be-sent\n",
@@ -43,7 +43,7 @@ func TestConfigSync_SendsTheFilesAndOnlyTheValuesTheyReference(t *testing.T) {
 	t.Setenv("GITLAB_TOKEN", "from-the-environment")
 	reply := `{"changes":[{"subject":"secrets","name":"gitlab-token","change":"created"},{"subject":"execution","name":"maxConcurrentJobs","change":"updated","before":"4","after":"8"}],"missing":[],"applied":true}`
 	transport, output, err := callOrdos(t, []answer{{status: http.StatusOK, body: reply}},
-		"config", "sync", directory, "--env-file", filepath.Join(directory, ".env"), "--replace", "--ignore", "variables/manual,secrets/old", "--ignore", "execution/limits.job")
+		"config", "sync", directory, "--env-file", filepath.Join(directory, ".env"), "--replace", "--ignore", "parameters/manual,secrets/old", "--ignore", "execution/limits.job")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestConfigSync_SendsTheFilesAndOnlyTheValuesTheyReference(t *testing.T) {
 	if err := json.Unmarshal([]byte(transport.bodies[0]), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(sent.Files)); !slices.Equal(got, []string{"secrets.yaml", "variables.yaml"}) {
+	if got := slices.Sorted(maps.Keys(sent.Files)); !slices.Equal(got, []string{"parameters.yaml", "secrets.yaml"}) {
 		t.Errorf("files = %v", got)
 	}
 	if want := map[string]string{"GITLAB_TOKEN": "glpat-1", "ORDOS_TEST_TRACKER": "https://tracker:8443"}; !maps.Equal(sent.Environment, want) {
@@ -63,7 +63,7 @@ func TestConfigSync_SendsTheFilesAndOnlyTheValuesTheyReference(t *testing.T) {
 	if want := map[string]string{"keys/signing.pem": "-----BEGIN-----\n"}; !maps.Equal(sent.Attachments, want) {
 		t.Errorf("attachments = %v", sent.Attachments)
 	}
-	if !sent.Replace || sent.DryRun || !slices.Equal(sent.Ignore, []string{"variables/manual,secrets/old", "execution/limits.job"}) {
+	if !sent.Replace || sent.DryRun || !slices.Equal(sent.Ignore, []string{"parameters/manual,secrets/old", "execution/limits.job"}) {
 		t.Errorf("options = %+v", sent)
 	}
 	for _, line := range []string{"secrets    gitlab-token       created", "execution  maxConcurrentJobs  4 → 8"} {
@@ -98,7 +98,7 @@ func TestConfigSync_RefusesBeforeAnyRequest(t *testing.T) {
 
 func TestConfigExport_WritesTheServerFiles(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "config")
-	reply := `{"files":{"secrets.yaml":"type: secrets\nsecrets: {}\n","variables.yaml":"type: variables\nvariables: {}\n"}}`
+	reply := `{"files":{"secrets.yaml":"type: secrets\nsecrets: {}\n","parameters.yaml":"type: parameters\nparameters: {}\n"}}`
 	transport, _, err := callOrdos(t, []answer{{status: http.StatusOK, body: reply}}, "config", "export", "--output", directory)
 	if err != nil || transport.requests[0].URL.Path != "/api/v1/configuration/files" {
 		t.Fatalf("export: %v %q", err, calls(transport))
@@ -114,7 +114,7 @@ func TestConfigExport_WritesTheServerFiles(t *testing.T) {
 }
 
 func TestConfigSyncResolvesFilesRelativeToTheirConfiguration(t *testing.T) {
-	first := writeConfig(t, "variables.yaml", "type: variables\nvariables: {region: eu}\n", "key.txt", "wrong")
+	first := writeConfig(t, "parameters.yaml", "type: parameters\nparameters: {region: eu}\n", "key.txt", "wrong")
 	second := writeConfig(t, "secrets.yaml", "type: secrets\nsecrets: {token: {file: key.txt}}\n", "key.txt", "right")
 	transport, _, err := callOrdos(t, []answer{{status: http.StatusOK, body: `{"changes":[],"missing":[],"applied":true}`}}, "config", "sync", first, second)
 	if err != nil {
@@ -130,7 +130,7 @@ func TestConfigSyncResolvesFilesRelativeToTheirConfiguration(t *testing.T) {
 }
 
 func TestConfigSyncRefusesAmbiguousFileReferences(t *testing.T) {
-	first := writeConfig(t, "variables.yaml", "type: variables\nvariables: {region: {file: value.txt}}\n", "value.txt", "eu")
+	first := writeConfig(t, "parameters.yaml", "type: parameters\nparameters: {region: {file: value.txt}}\n", "value.txt", "eu")
 	second := writeConfig(t, "secrets.yaml", "type: secrets\nsecrets: {token: {file: value.txt}}\n", "value.txt", "secret")
 	transport, _, err := callOrdos(t, nil, "config", "sync", first, second)
 	if err == nil || !strings.Contains(err.Error(), "resolves to both") || len(transport.requests) != 0 {
@@ -139,7 +139,7 @@ func TestConfigSyncRefusesAmbiguousFileReferences(t *testing.T) {
 }
 
 func TestConfigSyncCarriesThePreviewRevision(t *testing.T) {
-	directory := writeConfig(t, "variables.yaml", "type: variables\nvariables: {}\n")
+	directory := writeConfig(t, "parameters.yaml", "type: parameters\nparameters: {}\n")
 	reply := `{"changes":[],"missing":[],"applied":false,"revision":"revision-1"}`
 	_, output, err := callOrdos(t, []answer{{status: http.StatusOK, body: reply}}, "config", "sync", directory, "--dry-run")
 	if err != nil || !strings.Contains(output, "revision: revision-1") {

@@ -25,7 +25,7 @@ var commandGroups = map[string]string{
 	"signing-keys workload": "Manage workload identity signing keys.",
 	"profile":               "Manage saved server connections.",
 	"secrets":               "Manage secrets used by workflows.",
-	"variables":             "Manage non-secret variables used by workflows.",
+	"parameters":            "Manage the project's non-secret parameters, which workflows read.",
 	"signing-keys":          "Manage the project's signing keys.",
 	"registry":              "Manage container registry credentials.",
 	"password":              "Prepare password hashes.",

@@ -38,7 +38,7 @@ serves the developer's agent and the agents in ordos jobs alike. See
   operator requests start runs for an element, such as `intent/rooms-12`. See
   [Workflow behavior](workflows.md).
 - **Scoped jobs.** Each attempt receives a token bound to that execution and
-  only the secrets, variables and resource scopes it declares. See
+  only the secrets, parameters and resource scopes it declares. See
   [Security](security.md#job-tokens).
 - **Shared knowledge and memory.** Searchable text that jobs publish and read,
   with revisions and operator controls. See

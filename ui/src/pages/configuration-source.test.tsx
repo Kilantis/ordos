@@ -28,9 +28,9 @@ const plan = {
   revision: "preview-revision",
   applied: false,
   changes: [
-    { subject: "variables", name: "channel", change: "updated" },
-    { subject: "variables", name: "stale", change: "removed" },
-    { subject: "variables", name: "region", change: "unchanged" },
+    { subject: "parameters", name: "channel", change: "updated" },
+    { subject: "parameters", name: "stale", change: "removed" },
+    { subject: "parameters", name: "region", change: "unchanged" },
   ],
   missing: [],
 };
@@ -43,8 +43,8 @@ function serve(syncs: unknown[]) {
       if (url.includes("/configuration/files"))
         return Response.json({
           files: {
-            "variables.yaml":
-              "type: variables\nvariables:\n  channel: '#old'\n  stale: x\n",
+            "parameters.yaml":
+              "type: parameters\nparameters:\n  channel: '#old'\n  stale: x\n",
           },
         });
       if (url.endsWith("/configuration:sync")) {
@@ -75,33 +75,33 @@ test("saving a page's YAML reviews the changes and leaves out the unchecked ones
   let refreshed = 0;
   shown(
     <ConfigurationSource
-      subject="variables"
+      subject="parameters"
       editable
       applied={() => refreshed++}
     />,
   );
-  const source = await screen.findByLabelText("Content of variables.yaml");
-  const edited = "type: variables\nvariables:\n  channel: '#builds'\n";
+  const source = await screen.findByLabelText("Content of parameters.yaml");
+  const edited = "type: parameters\nparameters:\n  channel: '#builds'\n";
   fireEvent.change(source, { target: { value: edited } });
   fireEvent.click(screen.getByRole("button", { name: "Review the changes" }));
   const dialog = within(
     await screen.findByRole("dialog", { name: "Changes to apply" }),
   );
   expect(syncs[0]).toEqual({
-    files: { "variables.yaml": edited },
+    files: { "parameters.yaml": edited },
     replace: true,
     dryRun: true,
   });
   expect(
     dialog.getByText("1 unchanged, 0 kept without a new value."),
   ).toBeDefined();
-  fireEvent.click(dialog.getByRole("checkbox", { name: "Variable · stale" }));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "Parameter · stale" }));
   fireEvent.click(dialog.getByRole("button", { name: "Apply 1 change" }));
   await screen.findByText("Configuration applied.");
   expect(syncs[1]).toEqual({
-    files: { "variables.yaml": edited },
+    files: { "parameters.yaml": edited },
     replace: true,
-    ignore: ["variables/stale"],
+    ignore: ["parameters/stale"],
     expectedRevision: "preview-revision",
   });
   expect(refreshed).toBe(1);
@@ -111,7 +111,7 @@ test("secrets show their file read only", async () => {
   serve([]);
   shown(<ConfigurationSource subject="secrets" editable={false} />);
   const source = (await screen.findByLabelText(
-    "Content of variables.yaml",
+    "Content of parameters.yaml",
   )) as HTMLTextAreaElement;
   expect(source.readOnly).toBe(true);
   expect(
@@ -135,7 +135,7 @@ test("an import sends its files and .env, then applies the reviewed changes", as
   const importing = within(
     await screen.findByRole("dialog", { name: "Import a configuration" }),
   );
-  const yaml = new File(["type: variables\nvariables: {}\n"], "variables.yaml");
+  const yaml = new File(["type: parameters\nparameters: {}\n"], "parameters.yaml");
   const env = new File(["GITLAB_TOKEN=glpat-1\n"], ".env");
   fireEvent.change(
     importing.getByLabelText("Configuration files (ZIP or YAML)"),
@@ -154,7 +154,7 @@ test("an import sends its files and .env, then applies the reviewed changes", as
     await screen.findByRole("dialog", { name: "Changes to apply" }),
   );
   expect(syncs[0]).toEqual({
-    files: { "variables.yaml": "type: variables\nvariables: {}\n" },
+    files: { "parameters.yaml": "type: parameters\nparameters: {}\n" },
     envFile: "GITLAB_TOKEN=glpat-1\n",
     replace: true,
     dryRun: true,
@@ -162,7 +162,7 @@ test("an import sends its files and .env, then applies the reviewed changes", as
   fireEvent.click(review.getByRole("button", { name: "Apply 2 changes" }));
   await waitFor(() => expect(syncs).toHaveLength(2));
   expect(syncs[1]).toEqual({
-    files: { "variables.yaml": "type: variables\nvariables: {}\n" },
+    files: { "parameters.yaml": "type: parameters\nparameters: {}\n" },
     envFile: "GITLAB_TOKEN=glpat-1\n",
     replace: true,
     ignore: [],
@@ -183,7 +183,7 @@ test("a sync that applies nothing preserves the edited configuration", async () 
           return Response.json({
             changes: [],
             missing: [
-              { subject: "variables", name: "token", problem: "no value" },
+              { subject: "parameters", name: "token", problem: "no value" },
             ],
             applied: false,
           });
@@ -193,10 +193,10 @@ test("a sync that applies nothing preserves the edited configuration", async () 
   );
   const refreshed = vi.fn();
   shown(
-    <ConfigurationSource subject="variables" editable applied={refreshed} />,
+    <ConfigurationSource subject="parameters" editable applied={refreshed} />,
   );
-  const source = await screen.findByLabelText("Content of variables.yaml");
-  const edited = "type: variables\nvariables: {channel: changed}\n";
+  const source = await screen.findByLabelText("Content of parameters.yaml");
+  const edited = "type: parameters\nparameters: {channel: changed}\n";
   fireEvent.change(source, { target: { value: edited } });
   fireEvent.click(screen.getByRole("button", { name: "Review the changes" }));
   const dialog = within(
@@ -217,7 +217,7 @@ test("a file read failure stays in the import dialog", async () => {
   const importing = within(
     await screen.findByRole("dialog", { name: "Import a configuration" }),
   );
-  const file = new File([""], "variables.yaml");
+  const file = new File([""], "parameters.yaml");
   file.text = async () => {
     throw new Error("The selected file could not be read.");
   };

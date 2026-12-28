@@ -156,25 +156,25 @@ func (s *server) checkTrialTx(ctx context.Context, tx *sql.Tx, launch trialLaunc
 	if err != nil {
 		return err
 	}
-	variables, err := s.resolveVariablesTx(ctx, tx)
+	parameters, err := s.parameterNamesTx(ctx, tx)
 	if err != nil {
 		return err
 	}
 	used := definitions.Definitions{Variables: spec.Defaults.VersionVariables, Experiments: spec.Defaults.Experiments}
-	if err := definitions.CheckVersionVariables(used, configuredNames(variables)); err != nil {
+	if err := definitions.CheckVersionVariables(used); err != nil {
 		return err
 	}
 	files, err := s.objects.States(ctx, tx, draftAssetsNamespace(launch.draft))
 	if err != nil {
 		return err
 	}
-	snapshot := definitionsstore.Snapshot{Prompts: launch.prompts, Resources: []string{}}
+	snapshot := definitionsstore.Snapshot{Prompts: launch.prompts, Variables: spec.Defaults.VersionVariables, Resources: []string{}}
 	for key, file := range files {
 		if file.Kind != objects.Symlink {
 			snapshot.Resources = append(snapshot.Resources, key)
 		}
 	}
-	return (&workflowDefinitionsPort{server: s}).validate(spec, secrets, variables, snapshot)
+	return (&workflowDefinitionsPort{server: s}).validate(spec, secrets, parameters, snapshot)
 }
 
 // replay completes a trial with the past run it takes its inputs from, and

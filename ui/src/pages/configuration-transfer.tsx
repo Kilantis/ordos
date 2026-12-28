@@ -187,8 +187,8 @@ export function ConfigurationTransfer(): ReactElement {
             error: !result.applied,
           });
           for (const key of [
-            "variables",
-            "variable",
+            "parameters",
+            "parameter",
             "secrets",
             "registries",
             "model-prices",
@@ -214,7 +214,7 @@ const messages = defineMessages({
   en: {
     title: "Configuration",
     intro:
-      "Variables, secret names, registries, model prices and execution and indexing settings, as the files ordos config sync reads.",
+      "Parameters, secret names, registries, model prices and execution and indexing settings, as the files ordos config sync reads.",
     export: "Export the configuration",
     import: "Import a configuration",
     importTitle: "Import a configuration",
@@ -236,7 +236,7 @@ const messages = defineMessages({
   fr: {
     title: "Configuration",
     intro:
-      "Variables, noms des secrets, registres, prix des modèles et réglages d'exécution et d'indexation, sous forme des fichiers que lit ordos config sync.",
+      "Paramètres, noms des secrets, registres, prix des modèles et réglages d'exécution et d'indexation, sous forme des fichiers que lit ordos config sync.",
     export: "Exporter la configuration",
     import: "Importer une configuration",
     importTitle: "Importer une configuration",

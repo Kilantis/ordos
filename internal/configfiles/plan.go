@@ -21,18 +21,18 @@ import (
 // Store is ordos configuration files describe. A nil part makes its
 // subject unavailable.
 type Store struct {
-	Variables  Variables
+	Parameters Parameters
 	Secrets    Secrets
 	Registries Registries
 	Prices     Prices
 	Settings   Settings
 }
 
-type Variables interface {
-	ListVariables(context.Context, access.CredentialQuery) ([]access.VariableMetadata, error)
-	GetVariable(context.Context, string) (access.Variable, error)
-	PutVariable(ctx context.Context, name, value, actor string, allowMissing bool) error
-	DeleteVariable(ctx context.Context, name, actor string) error
+type Parameters interface {
+	ListParameters(context.Context, access.CredentialQuery) ([]access.ParameterMetadata, error)
+	GetParameter(context.Context, string) (access.Parameter, error)
+	PutParameter(ctx context.Context, name, value, actor string, allowMissing bool) error
+	DeleteParameter(ctx context.Context, name, actor string) error
 }
 
 type Secrets interface {
@@ -61,8 +61,8 @@ type Settings interface {
 // available reports whether the store holds a subject.
 func (s Store) available(kind string) bool {
 	switch kind {
-	case VariablesKind:
-		return s.Variables != nil
+	case ParametersKind:
+		return s.Parameters != nil
 	case SecretsKind:
 		return s.Secrets != nil
 	case RegistriesKind:
@@ -92,7 +92,7 @@ const (
 // Change is one entry or setting of a sync. A setting's name is its dotted
 // path, and Before and After give its values.
 type Change struct {
-	Subject string `json:"subject" doc:"variables, secrets, registries, prices, execution or indexing."`
+	Subject string `json:"subject" doc:"parameters, secrets, registries, prices, execution or indexing."`
 	Name    string `json:"name" doc:"Entry name, or the dotted path of a setting."`
 	Change  string `json:"change" enum:"created,updated,unchanged,removed,sent,kept"`
 	Before  string `json:"before,omitempty" doc:"A setting's current value; unset when it has none."`
@@ -128,26 +128,13 @@ type Request struct {
 	Actor   string
 }
 
-// Mutations identifies the permissions needed to apply a subject.
-type Mutations struct {
-	Update bool
-	Delete bool
-}
-
-// Writes reports, by subject, whether the plan writes and removes entries.
-func (p *Plan) Writes() map[string]Mutations {
-	writes := map[string]Mutations{}
-	for at, change := range p.Changes {
-		if p.steps[at] == nil {
-			continue
+// Writes returns the changes that will actually run, in application order.
+func (p *Plan) Writes() []Change {
+	var writes []Change
+	for at, step := range p.steps {
+		if step != nil {
+			writes = append(writes, p.Changes[at])
 		}
-		current := writes[change.Subject]
-		if change.Change == Removed {
-			current.Delete = true
-		} else {
-			current.Update = true
-		}
-		writes[change.Subject] = current
 	}
 	return writes
 }
@@ -225,7 +212,7 @@ func NewPlan(ctx context.Context, store Store, request Request) (*Plan, error) {
 	return plan, nil
 }
 
-// stored is an entry of ordos: a variable, a secret or a registry.
+// stored is an entry of ordos: a parameter, a secret or a registry.
 type stored struct {
 	name, username string
 	updatedAt      time.Time
@@ -237,8 +224,8 @@ func listEntries(ctx context.Context, store Store, kind string) (map[string]stor
 	for {
 		var names []stored
 		switch kind {
-		case VariablesKind:
-			listed, err := store.Variables.ListVariables(ctx, query)
+		case ParametersKind:
+			listed, err := store.Parameters.ListParameters(ctx, query)
 			if err != nil {
 				return nil, err
 			}
@@ -272,7 +259,7 @@ func listEntries(ctx context.Context, store Store, kind string) (map[string]stor
 	}
 }
 
-// planEntries plans a variables, secrets or registries file. A declared entry
+// planEntries plans a parameters, secrets or registries file. A declared entry
 // without a value is kept when ordos has it, and missing otherwise.
 func planEntries(ctx context.Context, store Store, read *file, request Request, plan *Plan) error {
 	declared, err := readEntries(read)
@@ -293,8 +280,8 @@ func planEntries(ctx context.Context, store Store, read *file, request Request, 
 		}
 		var invalid error
 		switch kind {
-		case VariablesKind:
-			invalid = access.CheckVariableName(one.name)
+		case ParametersKind:
+			invalid = access.CheckParameterName(one.name)
 		case SecretsKind:
 			invalid = access.CheckSecretName(one.name)
 		case RegistriesKind:
@@ -335,8 +322,8 @@ func planEntries(ctx context.Context, store Store, read *file, request Request, 
 			}
 			plan.add(Change{Subject: kind, Name: name, Change: Removed}, func(ctx context.Context) error {
 				switch kind {
-				case VariablesKind:
-					return store.Variables.DeleteVariable(ctx, name, request.Actor)
+				case ParametersKind:
+					return store.Parameters.DeleteParameter(ctx, name, request.Actor)
 				case SecretsKind:
 					return store.Secrets.DeleteSecret(ctx, name, request.Actor)
 				default:
@@ -349,7 +336,7 @@ func planEntries(ctx context.Context, store Store, read *file, request Request, 
 }
 
 // planEntry plans writing one declared entry whose value was found, returning
-// a problem with the value. A variable is compared with the project's value;
+// a problem with the value. A parameter is compared with the project's value;
 // a secret or registry password cannot be read back, so it is sent each time.
 func planEntry(ctx context.Context, store Store, kind string, one entry, value string, exists bool, actor string, plan *Plan) (string, error) {
 	name := one.name
@@ -360,12 +347,12 @@ func planEntry(ctx context.Context, store Store, kind string, one entry, value s
 		return Created
 	}
 	switch kind {
-	case VariablesKind:
-		if err := access.CheckVariable(name, value); err != nil {
-			return fmt.Sprintf("variable %q: %v", name, err), nil
+	case ParametersKind:
+		if err := access.CheckParameter(name, value); err != nil {
+			return fmt.Sprintf("parameter %q: %v", name, err), nil
 		}
 		if exists {
-			current, err := store.Variables.GetVariable(ctx, name)
+			current, err := store.Parameters.GetParameter(ctx, name)
 			if err != nil {
 				return "", err
 			}
@@ -375,7 +362,7 @@ func planEntry(ctx context.Context, store Store, kind string, one entry, value s
 			}
 		}
 		plan.add(Change{Subject: kind, Name: name, Change: created(Updated)}, func(ctx context.Context) error {
-			return store.Variables.PutVariable(ctx, name, value, actor, true)
+			return store.Parameters.PutParameter(ctx, name, value, actor, true)
 		})
 	case SecretsKind:
 		if err := access.CheckSecret(name, value); err != nil {

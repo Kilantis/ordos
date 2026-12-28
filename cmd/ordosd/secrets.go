@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
@@ -68,24 +69,25 @@ func (s *server) checkRunReferencesTx(ctx context.Context, tx *sql.Tx, runID str
 	if err := json.Unmarshal([]byte(data), &spec); err != nil {
 		return err
 	}
-	for _, kind := range []struct {
-		field, want string
-		names       map[string]bool
-		resolve     func(context.Context, *sql.Tx) (map[string]string, error)
-	}{
-		{"secrets", "an existing secret", workflowSecretNames(spec), s.resolveSecretsTx},
-		{"variables", "an existing variable", workflowVariableNames(spec), s.resolveVariablesTx},
-	} {
-		if len(kind.names) == 0 {
-			continue
-		}
-		values, err := kind.resolve(ctx, tx)
+	if names := workflowSecretNames(spec); len(names) > 0 {
+		values, err := s.resolveSecretsTx(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for name := range kind.names {
+		for name := range names {
 			if _, exists := values[name]; !exists {
-				return &definitions.Refusal{Faults: []definitions.Fault{{Field: kind.field, Want: kind.want, Got: name}}}
+				return &definitions.Refusal{Faults: []definitions.Fault{{Field: "secrets", Want: "an existing secret", Got: name}}}
+			}
+		}
+	}
+	if names := workflowParameterNames(spec); len(names) > 0 {
+		available, err := s.parameterNamesTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for name := range names {
+			if _, exists := slices.BinarySearch(available, name); !exists {
+				return &definitions.Refusal{Faults: []definitions.Fault{{Field: "parameters", Want: "an existing parameter", Got: name}}}
 			}
 		}
 	}
@@ -99,13 +101,6 @@ func (s *server) resolveSecretsTx(ctx context.Context, tx *sql.Tx) (map[string]s
 		return nil, nil
 	}
 	return s.vault.ResolveSecretsTx(ctx, tx)
-}
-
-func (s *server) resolveVariablesTx(ctx context.Context, tx *sql.Tx) (map[string]string, error) {
-	if s.vault == nil {
-		return nil, nil
-	}
-	return s.vault.ResolveVariablesTx(ctx, tx)
 }
 
 // checkSecretDelete shares the vault's write transaction. Published definitions

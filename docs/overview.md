@@ -73,6 +73,7 @@ flowchart LR
 |---|---|
 | Project | One configured server and its declarations, state, and storage |
 | Definitions | Workflows, triggers, element declarations, variables, experiments, prompts and context, edited and published together |
+| Parameter | A non-secret value of the project, such as a service address, that jobs reference by name |
 | Draft | An editable copy of the published definitions, inactive until explicitly published |
 | Trigger | A webhook endpoint, or a watch on element entries, that starts the workflows subscribed to it |
 | Element | The object being processed, identified by a type and an ID, such as `intent/ord-42` |

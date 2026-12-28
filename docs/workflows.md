@@ -452,7 +452,7 @@ What the jobs keep through ordos stays with the trial:
 | Use the standard API with its [roles](security.md#roles-of-a-trial), or reach another system | **Real.** Replace the command to avoid it. |
 
 The jobs are told the element you name, not the trial's own. They run the same
-images with the same secrets, variables and resources as the draft declares.
+images with the same secrets, parameters, variables and resources as the draft declares.
 
 A trial receives test events or inputs from a run of a published workflow.
 Another trial cannot supply them.

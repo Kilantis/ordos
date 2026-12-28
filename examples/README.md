@@ -29,8 +29,8 @@ ordos definitions sync DRAFT examples/workflows
 ordos trial start resource-access --draft DRAFT --element issue --id 42 --event opened
 ```
 
-`workflow-env-files.yaml` shows literal values and variable/secret references at
-workflow, step and job levels. Create its named variables and secrets before
+`workflow-env-files.yaml` shows literal values and parameter and secret references at
+workflow, step and job levels. Create its named parameters and secrets before
 publishing it. Import it into a definitions draft with `ordos workflow create`.
 
 `definitions/` is a small definitions folder: the `review` workflow split into two

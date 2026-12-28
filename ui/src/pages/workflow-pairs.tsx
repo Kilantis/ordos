@@ -10,12 +10,19 @@ import { pieceName } from "../prompts/pieces";
 import { PromptPieces } from "../prompts/prompt-pieces";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
-type Source = "literal" | "variable" | "secret" | "prompt" | "resource";
+type Source =
+  | "literal"
+  | "variable"
+  | "parameter"
+  | "secret"
+  | "prompt"
+  | "resource";
 
 function sourceOf(value: WorkflowValue | FileValue): Source {
   if (typeof value === "string") return "literal";
   if (Array.isArray(value) || "prompt" in value) return "prompt";
   if ("resource" in value) return "resource";
+  if ("parameter" in value) return "parameter";
   return "secret" in value ? "secret" : "variable";
 }
 
@@ -24,6 +31,7 @@ function nameOf(value: WorkflowValue | FileValue): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value) || "prompt" in value) return "";
   if ("resource" in value) return value.resource;
+  if ("parameter" in value) return value.parameter;
   return "secret" in value ? value.secret : value.variable;
 }
 
@@ -32,6 +40,7 @@ function valueOf(source: Source, name: string): FileValue {
     case "literal": return name;
     case "secret": return { secret: name };
     case "variable": return { variable: name };
+    case "parameter": return { parameter: name };
     case "prompt": return { prompt: name };
     case "resource": return { resource: name };
   }
@@ -119,6 +128,7 @@ export function Pairs<Value extends WorkflowValue | FileValue>({
             >
               <option value="literal">{text.literal}</option>
               <option value="variable">{text.variable}</option>
+              <option value="parameter">{text.parameter}</option>
               <option value="secret">{text.secret}</option>
               {fileDestinations && (
                 <>
@@ -194,6 +204,7 @@ const messages = defineMessages({
   en: {
     secret: "Secret",
     variable: "Variable",
+    parameter: "Parameter",
     literal: "Literal",
     prompt: "Prompts",
     resource: "Resource",
@@ -214,15 +225,21 @@ const messages = defineMessages({
     configuredLabel: (label: string, n: number) =>
       `${label} ${n} Configured name`,
     valuePlaceholder: "Value",
-    configuredPlaceholder: (source: "secret" | "variable" | "resource") =>
-      source === "resource"
-        ? "Path, folder/ or / for all"
-        : `Configured ${source} name`,
+    configuredPlaceholder: (
+      source: "secret" | "variable" | "parameter" | "resource",
+    ) =>
+      ({
+        resource: "Path, folder/ or / for all",
+        secret: "Name of a secret",
+        parameter: "Name of a project parameter",
+        variable: "Name of a variable of the definitions",
+      })[source],
     remove: (label: string, n: number) => `Remove ${label} ${n}`,
   },
   fr: {
     secret: "Secret",
     variable: "Variable",
+    parameter: "Paramètre",
     literal: "Littéral",
     prompt: "Prompts",
     resource: "Ressource",
@@ -242,11 +259,12 @@ const messages = defineMessages({
     configuredLabel: (label, n) => `${label} ${n} : nom configuré`,
     valuePlaceholder: "Valeur",
     configuredPlaceholder: (source) =>
-      source === "resource"
-        ? "Chemin, dossier/ ou / pour tout"
-        : source === "secret"
-          ? "Nom du secret configuré"
-          : "Nom de la variable configurée",
+      ({
+        resource: "Chemin, dossier/ ou / pour tout",
+        secret: "Nom d'un secret",
+        parameter: "Nom d'un paramètre du projet",
+        variable: "Nom d'une variable des définitions",
+      })[source],
     remove: (label, n) => `Retirer ${label} ${n}`,
   },
 });

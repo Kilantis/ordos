@@ -19,7 +19,7 @@ test("child entries replace inherited sources by destination", () => {
     env: {
       TOKEN: "",
       MODE: { secret: "private-mode" },
-      URL: { variable: "url" },
+      URL: { parameter: "url" },
     },
     files: {
       "ca.pem": { secret: "private-ca" },

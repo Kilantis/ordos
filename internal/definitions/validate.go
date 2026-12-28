@@ -14,9 +14,11 @@ import (
 
 // Available lists the project's configured names a declaration may
 // reference. A nil slice skips the lookup for that kind; a non-nil slice is
-// exhaustive. The variables of the definitions add to the variable names.
+// exhaustive.
 type Available struct {
-	Secrets   []string
+	Secrets    []string
+	Parameters []string
+	// Variables are those of the definitions.
 	Variables []string
 	// Resources are the keys of the files published with the definitions.
 	Resources []string
@@ -34,9 +36,6 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 	checkName(refusal, "name", spec.Name)
 	requireDescription(refusal, "description", spec.Description)
 	variables := spec.Defaults.VersionVariables
-	if available.Variables != nil && len(variables) > 0 {
-		available.Variables = append(slices.Clip(available.Variables), slices.Collect(maps.Keys(variables))...)
-	}
 	checkJobSettings(refusal, "workflow", spec.Defaults, available)
 	if err := spec.Defaults.Access.Validate(); err != nil {
 		refusal.refuse("access", "valid grants", err.Error())
@@ -136,8 +135,8 @@ func checkJobConfig(refusal *Refusal, field string, job Job, available Available
 // runnerTag is a slug of 1 to 64 characters.
 var runnerTag = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
-// maxVersionVariableBytes bounds the value of a definitions variable like a
-// project variable's.
+// maxVersionVariableBytes bounds the value of a definitions variable, like that
+// of a parameter.
 const maxVersionVariableBytes = 64 << 10
 
 func checkJobCommands(refusal *Refusal, field string, job Job) {
@@ -159,7 +158,8 @@ func checkJobSettings(refusal *Refusal, field string, job Job, available Availab
 	}{
 		{"env", "", job.Env, nil},
 		{"env", "an available secret name", job.Secrets, available.Secrets},
-		{"env", "an available variable name", job.Variables, available.Variables},
+		{"env", "a variable of the definitions", job.Variables, available.Variables},
+		{"env", "an available parameter name", job.Parameters, available.Parameters},
 	}
 	// Reserve ORDOS_PROMPT so job environment entries cannot replace the command prompt.
 	if slices.ContainsFunc(job.Commands, func(c Command) bool { return c.Agent != nil && c.Input == "env" }) {
@@ -201,7 +201,8 @@ func checkJobSettings(refusal *Refusal, field string, job Job, available Availab
 		names       []string
 	}{
 		{"access.read.secrets", "an available secret name", job.Access.Read.Secrets, available.Secrets},
-		{"access.read.variables", "an available variable name", job.Access.Read.Variables, available.Variables},
+		{"access.read.variables", "a variable of the definitions", job.Access.Read.Variables, available.Variables},
+		{"access.read.parameters", "an available parameter name", job.Access.Read.Parameters, available.Parameters},
 	} {
 		for _, name := range list.declared {
 			if name == "" || list.names != nil && !slices.Contains(list.names, name) {
@@ -246,7 +247,13 @@ func checkJobFiles(refusal *Refusal, field string, job Job, available Available)
 	for _, file := range job.VariableFiles {
 		where := checkPath(file.Path)
 		if file.Variable == "" || available.Variables != nil && !slices.Contains(available.Variables, file.Variable) {
-			refusal.refuse(where, "an available variable name", quote(file.Variable))
+			refusal.refuse(where, "a variable of the definitions", quote(file.Variable))
+		}
+	}
+	for _, file := range job.ParameterFiles {
+		where := checkPath(file.Path)
+		if file.Parameter == "" || available.Parameters != nil && !slices.Contains(available.Parameters, file.Parameter) {
+			refusal.refuse(where, "an available parameter name", quote(file.Parameter))
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(job.Files)) {

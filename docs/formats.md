@@ -128,15 +128,15 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `compute` | CPU, memory and disk `requests` and `limits`; see [Compute](#compute). |
 | `commands` | Nonempty ordered list of shell commands, agent commands or `ordosw` shortcuts. |
 | `timeout` | Job execution limit. Omission uses the project default, then its ceiling. |
-| `env` | Environment destinations, each holding literal text, `{variable: name}` or `{secret: name}`. |
+| `env` | Environment destinations, each holding literal text, `{variable: name}`, `{parameter: name}` or `{secret: name}`. |
 | `files` | File destinations with the same value syntax, a prompt (`{prompt: name}`, `{prompt: {variable: name}}` or a list of these and text) or [resources](#resources-in-files) (`{resource: path}`). Secret files use `0600`, resources are read-only and the others use `0644`. |
 | `context` | Prompt every agent command of the job receives before its own; see [Prompts and context](#prompts-and-context). |
 | `inheritContext` | `false` starts the context from the job's own, without the inherited one. |
-| `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
+| `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, parameters, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
 | `roles` | Roles of the job on the API, in addition to those of its workflow; see [Roles of a job](#roles-of-a-job). |
 
-An environment value is a string or an object referencing exactly one secret or
-variable.
+An environment value is a string or an object referencing exactly one secret,
+variable or parameter.
 Reference names must be nonempty at publication; other object fields are rejected.
 Quote numeric or boolean literals in YAML, for example `RETRIES: "3"`. Explicit job limits cannot
 exceed ordos ceiling. Technical retries are configured on ordos, not on jobs.
@@ -162,8 +162,8 @@ A job reused in two steps receives each step's settings independently.
 - `env` and `files` merge by destination name or path. A child replaces the
   inherited entry, regardless of its source. An empty string is a literal
   replacement too; it does not remove the entry.
-- A declared `knowledge`, `secrets` or `variables` list replaces the inherited
-  one. `[]` denies access; omission inherits.
+- A declared `knowledge`, `secrets`, `variables` or `parameters` list replaces
+  the inherited one. `[]` denies access; omission inherits.
 - Each knowledge list accepts at most 256 prefixes. A prefix must start a valid
   key of at most 200 bytes. Use `"*"` to grant all keys.
 - For the reads of files, inputs, scratch and memory, the closest declared value
@@ -301,8 +301,8 @@ See [the runnable shared-settings example](../examples/workflows/shared-settings
 ### Command shortcuts
 
 `run` executes shell text. `agent` executes shell text with its declared prompt.
-`files`, `scratch`, `resources`, `input`, `output`, `knowledge`, `memory`, `secret` and
-`variable` are shortcuts for `ordosw <name> <value>`, with the same shell quoting, variables and redirections:
+`files`, `scratch`, `resources`, `input`, `output`, `knowledge`, `memory`, `secret`,
+`variable` and `parameter` are shortcuts for `ordosw <name> <value>`, with the same shell quoting, variables and redirections:
 
 ```yaml
 commands:
@@ -363,7 +363,7 @@ version. A job receives those of its run's version in its
 demand with `ordosw resources`.
 
 The job variable names are reserved: `env` cannot declare them at any level,
-whether as literal text, a secret or a variable.
+whatever gives their value.
 
 ### Resource access and job context
 
@@ -392,7 +392,7 @@ access:
 | `input` | `true` or `false` | All of it | Not writable |
 | `output` | `true` | Not readable | None |
 | `knowledge` | Beginnings of keys, or `"*"` for all | All of it | None |
-| `secrets`, `variables` | Names | None | Not writable |
+| `secrets`, `variables`, `parameters` | Names | None | Not writable |
 | `cache` | `true` or `false` | None | None |
 
 An explicit value replaces the default; `false` or `[]` denies all. Writing does
@@ -914,10 +914,10 @@ Use `env` for environment variables and `files` for contents written before comm
 ```yaml
 env:
   LOG_LEVEL: debug
-  ORDOS_BOARD_URL: {variable: ordos-board-url}
+  ORDOS_BOARD_URL: {parameter: ordos-board-url}
   GITLAB_TOKEN: {secret: gitlab-token}
 files:
-  ~/.ssh/known_hosts: {variable: git-known-hosts}
+  ~/.ssh/known_hosts: {parameter: git-known-hosts}
   ~/.ssh/id_ed25519: {secret: git-key}
   ~/.gitconfig: |
     [user]
@@ -927,14 +927,14 @@ files:
 These maps are available at workflow, step and job levels. References use the
 values captured for the attempt. Literal text is part of the definition and its
 run snapshot; it is visible to readers of those definitions. Put credentials in
-secrets, not literal strings or project variables.
+secrets, not in literal text, variables or parameters.
 
 File injection does not also create an environment variable. `~/` uses the job's
 `HOME`; relative paths start at its working directory. No other expansion occurs.
 Parent directories are created with mode `0700`. Secret files use `0600`;
-variable and literal files use `0644`. Existing regular files are replaced.
+the others use `0644`. Existing regular files are replaced.
 Symbolic links in any path component and non-regular destinations are refused.
-Resources are placed first. A secret, variable or literal file can replace a
+Resources are placed first. Another file can replace a
 resource. Among these other files, secrets are written first and duplicate
 destinations are refused. Contents are copied exactly, without adding a
 newline, and remain available for the rest of the job on Docker and Kubernetes.
@@ -1002,37 +1002,40 @@ optional `--mode 0400` changes the file mode; the default is `0600`. Injection
 files always use `0600` and do not accept a mode option. Unlike startup injection,
 an explicit CLI write failure returns a nonzero status.
 
-## Project variables
+## Parameters
 
-Variables hold shared, non-secret text such as service URLs, CA certificates and
-SSH known hosts. Create them in **Project → Variables** or with `ordos variables`.
-Values are visible in the admin interface and are not masked in job logs.
+A parameter is a non-secret text of the project, such as a service URL, a CA
+certificate or SSH known hosts: what differs from one ordos to another, while
+the definitions stay the same. Create them in **Project → Parameters** or with
+`ordos parameters`. Values are visible in the admin interface and are not masked
+in job logs.
 
 ```yaml
 workflow:
   env:
-    ORDOS_BOARD_URL: {variable: ordos-board-url}
-    ORDOS_BOARD_CA_PEM: {variable: ordos-board-ca}
+    ORDOS_BOARD_URL: {parameter: ordos-board-url}
+    ORDOS_BOARD_CA_PEM: {parameter: ordos-board-ca}
   files:
-    ~/.ssh/known_hosts: {variable: git-known-hosts}
+    ~/.ssh/known_hosts: {parameter: git-known-hosts}
 ```
 
-Only referenced variables enter a job. A more specific workflow/step/job layer
-can replace an inherited source for the same environment name or file path.
+Only referenced parameters enter a job. A more specific workflow, step or job
+layer can replace an inherited source for the same environment name or file path.
 Each entry has one source. File paths and write failures follow the same rules
-as secret files, but variable files use `0644`.
+as secret files, but the files use `0644`.
 The parent directories, when created by the worker, remain private to its user.
 
-A job can also declare `access.read.variables: [name]` and retrieve that value
-with `ordosw variable get name`. Injected names are already authorized. Explicit
+A job can also declare `access.read.parameters: [name]` and retrieve that value
+with `ordosw parameter get name`. Injected names are already authorized. Explicit
 `[]` removes an inherited read list; it does not revoke values injected into
 the job. Use `--out PATH` to write a retrieved value to a file, with optional
-`--mode 0400`. The command shorthand is `variable: get name --out PATH`.
+`--mode 0400`. The command shorthand is `parameter: get name --out PATH`.
 
-Values are captured for each attempt. Editing a project variable changes later
+Values are captured for each attempt. Editing a parameter changes later
 attempts; manifest retries and on-demand reads within an existing attempt reuse
-its captured value. Deletion is refused while a published workflow or unfinished
-run references the variable.
+its captured value. Publishing refuses a reference to a parameter the project
+does not have. Deletion is refused while a published workflow or unfinished run
+references the parameter.
 
 ## Definitions variables
 
@@ -1048,9 +1051,9 @@ variables:
     Check tests first.
 ```
 
-A job references them with `{variable: name}` in `env` and `files`, as it does
-project variables. A job reads with `ordosw variable get name` those it
-references or lists in `access.read.variables`:
+A job references them with `{variable: name}` in `env` and `files`. It reads
+with `ordosw variable get name` those it references or lists in
+`access.read.variables`:
 
 ```yaml
 workflow:
@@ -1060,12 +1063,10 @@ workflow:
     ~/review-guide.md: {variable: review-guide}
 ```
 
-Names and values follow the rules of project variables: names of 1 to 200
-bytes without surrounding whitespace, values of at most 65536 bytes of UTF-8
-text without NUL. A name cannot belong to both the definitions and the
-project: validation, publication and project-variable creation reject name
-collisions. Referencing a variable of the definitions
-requires no `variables.get` permission. Put credentials in secrets.
+A name has 1 to 200 bytes without surrounding whitespace, and a value at most
+65536 bytes of UTF-8 text without NUL. A [parameter](#parameters) of the same
+name is another value. Referencing a variable requires no other permission than
+editing the definitions. Put credentials in secrets.
 
 ### Experiments
 

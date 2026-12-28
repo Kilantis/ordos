@@ -88,14 +88,9 @@ func Run(ctx context.Context, manifest protocol.Job, streams IO, host Host) erro
 			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write secret file %q: %v", file.Path, err))
 		}
 	}
-	for _, file := range job.VariableFiles {
-		if err := writeFile(file.Path, file.Value, 0644); err != nil {
-			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write variable file %q: %v", file.Path, err))
-		}
-	}
 	for _, path := range slices.Sorted(maps.Keys(job.Files)) {
 		if err := writeFile(path, job.Files[path], 0644); err != nil {
-			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write literal file %q: %v", path, err))
+			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write file %q: %v", path, err))
 		}
 	}
 	if len(job.Commands) == 0 {

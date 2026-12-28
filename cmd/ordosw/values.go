@@ -14,14 +14,14 @@ import (
 	"code.kilantis.com/ordos/internal/worker"
 )
 
-// runVariable reads a variable the job declaration names. Without --out the
-// value goes to stdout, so a command can capture it directly.
-func runVariable(ctx context.Context, h *host, args []string, out io.Writer, errs io.Writer) int {
+// runValue reads a variable or a parameter the job declaration names, as noun
+// says. Without --out the value goes to stdout, so a command can capture it.
+func runValue(ctx context.Context, h *host, noun string, args []string, out io.Writer, errs io.Writer) int {
 	if len(args) == 0 || args[0] != "get" {
-		fmt.Fprintln(errs, "usage: ordosw variable get <name> [--out <path>] [--mode 0644]")
+		fmt.Fprintf(errs, "usage: ordosw %s get <name> [--out <path>] [--mode 0644]\n", noun)
 		return failureExitCode
 	}
-	flags := flag.NewFlagSet("ordosw variable get", flag.ContinueOnError)
+	flags := flag.NewFlagSet("ordosw "+noun+" get", flag.ContinueOnError)
 	flags.SetOutput(errs)
 	destination := flags.String("out", "", "write the value to this file instead of standard output")
 	mode := flags.String("mode", "0644", "file permissions in octal, with --out")
@@ -30,7 +30,7 @@ func runVariable(ctx context.Context, h *host, args []string, out io.Writer, err
 		return failureExitCode
 	}
 	if len(values) != 1 {
-		fmt.Fprintln(errs, "variable name required")
+		fmt.Fprintf(errs, "%s name required\n", noun)
 		return failureExitCode
 	}
 	bits, err := strconv.ParseUint(*mode, 8, 9)
@@ -38,7 +38,7 @@ func runVariable(ctx context.Context, h *host, args []string, out io.Writer, err
 		fmt.Fprintln(errs, "mode must be an octal permission value between 0000 and 0777")
 		return failureExitCode
 	}
-	request, err := h.newRequest(ctx, http.MethodGet, "variable", url.Values{"name": {values[0]}}, nil)
+	request, err := h.newRequest(ctx, http.MethodGet, noun, url.Values{"name": {values[0]}}, nil)
 	if err != nil {
 		fmt.Fprintln(errs, err)
 		return failureExitCode
@@ -49,22 +49,22 @@ func runVariable(ctx context.Context, h *host, args []string, out io.Writer, err
 		return failureExitCode
 	}
 	defer response.Body.Close()
-	var variable struct {
-		Value string `json:"value"`
+	var read struct {
+		Value *string `json:"value"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&variable); err != nil {
-		fmt.Fprintln(errs, "could not decode variable response")
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&read); err != nil || read.Value == nil {
+		fmt.Fprintf(errs, "could not decode %s response\n", noun)
 		return failureExitCode
 	}
 	if *destination == "" {
-		if _, err := io.WriteString(out, variable.Value); err != nil {
-			fmt.Fprintf(errs, "writing variable: %v\n", err)
+		if _, err := io.WriteString(out, *read.Value); err != nil {
+			fmt.Fprintf(errs, "writing %s: %v\n", noun, err)
 			return failureExitCode
 		}
 		return 0
 	}
-	if err := worker.WriteFile(*destination, variable.Value, os.FileMode(bits)); err != nil {
-		fmt.Fprintf(errs, "writing variable file: %v\n", err)
+	if err := worker.WriteFile(*destination, *read.Value, os.FileMode(bits)); err != nil {
+		fmt.Fprintf(errs, "writing %s file: %v\n", noun, err)
 		return failureExitCode
 	}
 	return 0

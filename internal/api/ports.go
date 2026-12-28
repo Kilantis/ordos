@@ -96,9 +96,10 @@ type Jobs interface {
 	IdentifyJob(context.Context, access.Job) (access.Caller, error)
 	// RecordCall adds a standard API request to the activity of the job's run.
 	RecordCall(context.Context, access.Job, activity.Call) error
+	// ReadSecret, ReadParameter and ReadVariable return a value the job's
+	// declaration names, either injected or listed under access.read.
 	ReadSecret(ctx context.Context, executionID, name string) (string, error)
-	// ReadVariable returns a variable the job's declaration names, either
-	// injected or listed under access.read.variables.
+	ReadParameter(ctx context.Context, executionID, name string) (string, error)
 	ReadVariable(ctx context.Context, executionID, name string) (string, error)
 	// Context returns run identity, captured languages and grants without reading knowledge entries.
 	Context(ctx context.Context, executionID string) (corpus.JobContext, error)

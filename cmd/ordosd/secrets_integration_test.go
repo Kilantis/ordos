@@ -37,7 +37,7 @@ func attachVault(t *testing.T, s *server) {
 		t.Fatal(err)
 	}
 	s.vault.SetSecretDeleteCheck(s.checkSecretDelete)
-	s.vault.SetVariableDeleteCheck(s.checkVariableDelete)
+	s.vault.SetParameterDeleteCheck(s.checkParameterDelete)
 }
 
 func putTestSecrets(t *testing.T, s *server, values map[string]string) {

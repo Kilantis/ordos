@@ -68,6 +68,12 @@ No version has been released yet.
   every workflow a change affects. Validating a draft lists the affected paths.
 - `files` accepts `{resource: path}`: ordos places files published with the
   definitions, read-only, before the job's commands.
+- Project variables are parameters: `{parameter: name}` in a job,
+  `access.read.parameters`, `ordosw parameter get`, `ordos parameters`, the
+  routes under `/parameters`, the permissions `parameters.*` and the
+  configuration file `parameters.yaml`. A variable is always one of the
+  definitions, and may have the name of a parameter. Update workflows and custom
+  roles.
 - A job reads a definitions variable with `ordosw variable get` only when it
   references it or lists it in `access.read.variables`.
 - `database` can select squo, in a server built with its driver.
@@ -117,7 +123,8 @@ No version has been released yet.
   deploy` and the publication dialog list the roles a publication changes. The
   route answers 200 instead of 204.
 - A role assignment can be limited to the keys starting with a prefix or to one
-  type of element, for memory, knowledge and files.
+  type of element, for memory, knowledge and files, and to the names of
+  parameters starting with a prefix.
 - A knowledge entry can have files.
 - A run's page shows its inputs and outputs.
 - Trials run a workflow, a step or a job of a draft, with test events or the inputs

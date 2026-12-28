@@ -503,7 +503,7 @@ test("a publication refused because the draft changed says who and when, then re
   );
 });
 
-test("publication confirmation includes project variables, prompts and context", async () => {
+test("publication confirmation includes variables, project prompts and context", async () => {
   setup(
     () => new Response(null, { status: 204 }),
     () => {},

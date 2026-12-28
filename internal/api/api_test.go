@@ -59,8 +59,8 @@ type testProject struct {
 	resumeFails error
 	pauseFails  error
 
-	variables     []access.Variable
-	variableActor string
+	parameters     []access.Parameter
+	parameterActor string
 
 	// jobRoles are the running job's; without them the job has ended.
 	jobRoles  []access.Role
@@ -336,7 +336,7 @@ func newTestServer(t *testing.T, f *testProject, configure ...func(*api.Options)
 		Health:              f,
 		Selftest:            f,
 		Jobs:                f,
-		Variables:           f,
+		Parameters:          f,
 		Workers:             f,
 		MaxArtifactBytes:    1 << 20,
 		Now:                 func() time.Time { return testTime },
@@ -1566,53 +1566,57 @@ func (f *testProject) ReadSecret(context.Context, string, string) (string, error
 	return "test-secret", nil
 }
 
+func (f *testProject) ReadParameter(context.Context, string, string) (string, error) {
+	return "test-parameter", nil
+}
+
 func (f *testProject) ReadVariable(context.Context, string, string) (string, error) {
 	return "test-variable", nil
 }
 
-func (f *testProject) ListVariables(_ context.Context, query access.CredentialQuery) ([]access.VariableMetadata, error) {
-	items := []access.VariableMetadata{}
-	for _, stored := range f.variables {
+func (f *testProject) ListParameters(_ context.Context, query access.CredentialQuery) ([]access.ParameterMetadata, error) {
+	items := []access.ParameterMetadata{}
+	for _, stored := range f.parameters {
 		if stored.Name > query.After && strings.Contains(stored.Name, query.Filter) && len(items) < query.Limit {
-			items = append(items, access.VariableMetadata{Name: stored.Name, UpdatedAt: stored.UpdatedAt})
+			items = append(items, access.ParameterMetadata{Name: stored.Name, UpdatedAt: stored.UpdatedAt})
 		}
 	}
 	return items, nil
 }
 
-func (f *testProject) GetVariable(_ context.Context, name string) (access.Variable, error) {
-	for _, stored := range f.variables {
+func (f *testProject) GetParameter(_ context.Context, name string) (access.Parameter, error) {
+	for _, stored := range f.parameters {
 		if stored.Name == name {
 			return stored, nil
 		}
 	}
-	return access.Variable{}, access.ErrNoVariable
+	return access.Parameter{}, access.ErrNoParameter
 }
 
-func (f *testProject) PutVariable(_ context.Context, name, value, actor string, allowMissing bool) error {
-	for i, stored := range f.variables {
+func (f *testProject) PutParameter(_ context.Context, name, value, actor string, allowMissing bool) error {
+	for i, stored := range f.parameters {
 		if stored.Name == name {
-			f.variables[i] = access.Variable{Name: name, Value: value, UpdatedAt: testTime}
-			f.variableActor = actor
+			f.parameters[i] = access.Parameter{Name: name, Value: value, UpdatedAt: testTime}
+			f.parameterActor = actor
 			return nil
 		}
 	}
 	if !allowMissing {
-		return access.ErrNoVariable
+		return access.ErrNoParameter
 	}
-	f.variables = append(f.variables, access.Variable{Name: name, Value: value, UpdatedAt: testTime})
-	f.variableActor = actor
+	f.parameters = append(f.parameters, access.Parameter{Name: name, Value: value, UpdatedAt: testTime})
+	f.parameterActor = actor
 	return nil
 }
 
-func (f *testProject) DeleteVariable(_ context.Context, name, _ string) error {
-	for i, stored := range f.variables {
+func (f *testProject) DeleteParameter(_ context.Context, name, _ string) error {
+	for i, stored := range f.parameters {
 		if stored.Name == name {
-			f.variables = append(f.variables[:i], f.variables[i+1:]...)
+			f.parameters = append(f.parameters[:i], f.parameters[i+1:]...)
 			return nil
 		}
 	}
-	return access.ErrNoVariable
+	return access.ErrNoParameter
 }
 
 func TestWorkerSecretTokenScope(t *testing.T) {

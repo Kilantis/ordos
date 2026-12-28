@@ -3,7 +3,7 @@ import { Plus } from "../../../design-system/src/components/icons";
 import "./credential-lists.css";
 import { Table } from "../../../design-system/src/components/Table";
 import { Menu } from "../../../design-system/src/components/Menu";
-import { FilterTags } from "../parts/filter-tags";
+import { FilterTags, type FilterTag } from "../parts/filter-tags";
 import { Button } from "../../../design-system/src/components/Button";
 import { PageActions } from "../shell/actions";
 import { ModeSwitch } from "../parts/mode-switch";
@@ -13,12 +13,12 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import {
-  variables,
-  variable,
-  putVariable,
-  deleteVariable,
-} from "../api/variables";
-import type { Variable } from "../api/variables";
+  parameters,
+  parameter,
+  putParameter,
+  deleteParameter,
+} from "../api/parameters";
+import type { Parameter } from "../api/parameters";
 import { formatDateTime } from "../format";
 import { errorMessage } from "../api/errors";
 import { Drawer } from "../parts/drawer";
@@ -27,19 +27,23 @@ import { Pagination, usePageCursor } from "../parts/pagination";
 import { useApiQuery } from "../shell/queries";
 import { useAllowed } from "../shell/permissions";
 
-export function Variables() {
+export function Parameters() {
   const cache = useQueryClient();
   const text = useMessages(messages);
   const can = useAllowed();
-  const canWrite = can("put-variable");
-  const canDelete = can("delete-variable");
-  const [filter, setFilter] = useState("");
+  const canWrite = can("put-parameter");
+  const canDelete = can("delete-parameter");
+  const [tags, setTags] = useState<FilterTag[]>([]);
+  const name = tags.find((tag) => tag.field === "name")?.value;
+  const prefix = tags.find((tag) => tag.field === "prefix")?.value;
   const [order, setOrder] = useState<"asc" | "desc">("asc");
-  const position = usePageCursor(`variables:${filter}:${order}`);
+  const position = usePageCursor(
+    JSON.stringify(["parameters", name, prefix, order]),
+  );
   const answer = useApiQuery(
-    ["variables", position.cursor, position.limit, filter, order],
+    ["parameters", position.cursor, position.limit, name, prefix, order],
     () =>
-      variables(position.cursor, position.limit, filter || undefined, order),
+      parameters(position.cursor, position.limit, name, order, prefix),
     () => false,
   );
   const [opened, setOpened] = useState<string>();
@@ -49,8 +53,8 @@ export function Variables() {
   const [removing, setRemoving] = useState<string>();
   const { yaml, showYaml, editStateChanged, guard } = useConfigurationEditor();
   const detail = useApiQuery(
-    ["variable", opened],
-    () => variable(opened!),
+    ["parameter", opened],
+    () => parameter(opened!),
     () => false,
     opened === undefined || opened === "",
   );
@@ -61,8 +65,8 @@ export function Variables() {
     setOpened(name);
   }
   async function refresh() {
-    await cache.invalidateQueries({ queryKey: ["variables"] });
-    await cache.invalidateQueries({ queryKey: ["variable"] });
+    await cache.invalidateQueries({ queryKey: ["parameters"] });
+    await cache.invalidateQueries({ queryKey: ["parameter"] });
   }
   async function remove(name: string) {
     if (removing || !window.confirm(text.deleteConfirm(name))) return;
@@ -70,7 +74,7 @@ export function Variables() {
     setRemoving(name);
     setFailure("");
     try {
-      const result = await deleteVariable(name);
+      const result = await deleteParameter(name);
       if (!result.ok) {
         setFailure(errorMessage(result.error));
         return;
@@ -90,7 +94,7 @@ export function Variables() {
         </PageActions>
         <ConfigurationSource
           onEditStateChange={editStateChanged}
-          subject="variables"
+          subject="parameters"
           editable={canWrite === true}
           applied={() => void refresh()}
         />
@@ -101,7 +105,7 @@ export function Variables() {
       {guard}
       <section
         className="admin-card admin-wide credential-list"
-        aria-label={text.variables}
+        aria-label={text.parameters}
       >
         <div className="admin-card__heading">
           <div>
@@ -117,11 +121,12 @@ export function Variables() {
           </PageActions>
         </div>
         <FilterTags
-          fields={[{ key: "name", label: text.name, default: true }]}
-          tags={filter ? [{ field: "name", value: filter }] : []}
-          onChange={(tags) =>
-            setFilter(tags.find((tag) => tag.field === "name")?.value ?? "")
-          }
+          fields={[
+            { key: "name", label: text.name, default: true },
+            { key: "prefix", label: text.prefix },
+          ]}
+          tags={tags}
+          onChange={setTags}
         />
         {answer === undefined && <Note>{text.loading}</Note>}
         {answer && !answer.ok && (
@@ -203,7 +208,9 @@ export function Variables() {
                 )
               : undefined
           }
-          empty={answer?.ok ? (filter ? text.noMatch : text.empty) : undefined}
+          empty={
+            answer?.ok ? (tags.length ? text.noMatch : text.empty) : undefined
+          }
         />
         <Pagination
           position={position}
@@ -218,7 +225,7 @@ export function Variables() {
           {message}
         </p>
         {opened !== undefined && (
-          <VariableDrawer
+          <ParameterDrawer
             key={opened}
             name={opened}
             editing={editing}
@@ -244,7 +251,7 @@ export function Variables() {
   );
 }
 
-function VariableDrawer({
+function ParameterDrawer({
   name,
   existing,
   editing,
@@ -256,7 +263,7 @@ function VariableDrawer({
   onSaved,
 }: {
   name: string;
-  existing?: Variable;
+  existing?: Parameter;
   editing: boolean;
   onEdit: () => void;
   loading: boolean;
@@ -280,7 +287,7 @@ function VariableDrawer({
     setBusy(true);
     setFailure("");
     try {
-      const result = await putVariable(newName, value, name === "");
+      const result = await putParameter(newName, value, name === "");
       if (!result.ok) {
         setFailure(errorMessage(result.error));
         return;
@@ -332,11 +339,11 @@ function VariableDrawer({
           {error && <Note error>{error}</Note>}
           <fieldset disabled={busy || loading || Boolean(error)}>
             <div className="fld">
-              <label className="fld__k" htmlFor="variable-name">
+              <label className="fld__k" htmlFor="parameter-name">
                 {text.name}
               </label>
               <input
-                id="variable-name"
+                id="parameter-name"
                 value={newName}
                 readOnly={name !== "" || !canWrite}
                 required
@@ -346,11 +353,11 @@ function VariableDrawer({
               {!name && <span className="fld__n">{text.replaces}</span>}
             </div>
             <div className="fld">
-              <label className="fld__k" htmlFor="variable-value">
+              <label className="fld__k" htmlFor="parameter-value">
                 {text.value}
               </label>
               <textarea
-                id="variable-value"
+                id="parameter-value"
                 className="drawer__long"
                 rows={14}
                 spellCheck={false}
@@ -378,59 +385,61 @@ function VariableDrawer({
 
 const messages = defineMessages({
   en: {
-    variables: "Variables",
+    parameters: "Parameters",
     notMasked: "Values are not masked in logs.",
-    add: "Add variable",
+    add: "Add parameter",
     name: "Name",
+    prefix: "Name starts with",
     value: "Value",
     updated: "Updated",
-    loading: "Loading variables…",
-    caption: "Configured variables",
+    loading: "Loading parameters…",
+    caption: "Configured parameters",
     open: (name: string) => `Open ${name}`,
     actions: (name: string) => `Actions for ${name}`,
     edit: "Edit",
     delete: "Delete",
     deleting: "Deleting…",
-    deleteConfirm: (name: string) => `Delete variable ${name}?`,
-    deleted: (name: string) => `Variable ${name} deleted.`,
-    saved: (name: string) => `Variable ${name} saved.`,
-    noMatch: "No matching variables.",
-    empty: "No variables configured.",
-    pages: "Variable pages",
-    title: (name: string) => `Variable ${name}`,
+    deleteConfirm: (name: string) => `Delete parameter ${name}?`,
+    deleted: (name: string) => `Parameter ${name} deleted.`,
+    saved: (name: string) => `Parameter ${name} saved.`,
+    noMatch: "No matching parameters.",
+    empty: "No parameters configured.",
+    pages: "Parameter pages",
+    title: (name: string) => `Parameter ${name}`,
     loadingValue: "Loading value…",
     replaces: "An existing name replaces its value.",
     valueHint:
       "Plain text, including multiline certificates and known_hosts entries.",
     saving: "Saving…",
-    save: "Save variable",
+    save: "Save parameter",
   },
   fr: {
-    variables: "Variables",
+    parameters: "Paramètres",
     notMasked: "Les valeurs ne sont pas masquées dans les logs.",
-    add: "Ajouter une variable",
+    add: "Ajouter un paramètre",
     name: "Nom",
+    prefix: "Nom commençant par",
     value: "Valeur",
-    updated: "Mise à jour",
-    loading: "Chargement des variables…",
-    caption: "Variables configurées",
+    updated: "Mis à jour",
+    loading: "Chargement des paramètres…",
+    caption: "Paramètres configurés",
     open: (name) => `Ouvrir ${name}`,
     actions: (name) => `Actions pour ${name}`,
     edit: "Modifier",
     delete: "Supprimer",
     deleting: "Suppression…",
-    deleteConfirm: (name) => `Supprimer la variable ${name} ?`,
-    deleted: (name) => `Variable ${name} supprimée.`,
-    saved: (name) => `Variable ${name} enregistrée.`,
-    noMatch: "Aucune variable correspondante.",
-    empty: "Aucune variable configurée.",
-    pages: "Pages de variables",
-    title: (name) => `Variable ${name}`,
+    deleteConfirm: (name) => `Supprimer le paramètre ${name} ?`,
+    deleted: (name) => `Paramètre ${name} supprimé.`,
+    saved: (name) => `Paramètre ${name} enregistré.`,
+    noMatch: "Aucun paramètre correspondant.",
+    empty: "Aucun paramètre configuré.",
+    pages: "Pages de paramètres",
+    title: (name) => `Paramètre ${name}`,
     loadingValue: "Chargement de la valeur…",
     replaces: "Un nom existant remplace sa valeur.",
     valueHint:
       "Texte brut, y compris les certificats sur plusieurs lignes et les entrées known_hosts.",
     saving: "Enregistrement…",
-    save: "Enregistrer la variable",
+    save: "Enregistrer le paramètre",
   },
 });

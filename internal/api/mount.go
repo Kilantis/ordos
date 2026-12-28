@@ -31,8 +31,8 @@ func (s *Server) mountUserAPI() {
 	s.mountModels(group)
 	s.mountConfigurationFiles(group)
 	s.mountExecutions(group)
-	if s.opts.Variables != nil {
-		s.mountVariables(group)
+	if s.opts.Parameters != nil {
+		s.mountParameters(group)
 	}
 
 	mount(group, access.RunsCreate, huma.Operation{
@@ -236,8 +236,7 @@ func (s *Server) mountWorkerAPI() {
 	s.mountJobInputs(group)
 	s.mountJobElements(group)
 	s.mountCache(group)
-	s.mountWorkerSecrets(group)
-	s.mountWorkerVariables(group)
+	s.mountJobValues(group)
 	s.mountWorkerUsage(group)
 	s.mountWorkerElements(group)
 	if s.opts.Workload != nil {

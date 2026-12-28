@@ -21,7 +21,7 @@ const maxConditionPrefix = 1024
 // limit, and several fields all apply. A request describes what it reaches the
 // same way: reading one key reaches that key, listing reaches its prefix.
 type Condition struct {
-	Prefix      string `json:"prefix,omitempty" doc:"Beginning of the keys, file paths or definition paths the role applies to."`
+	Prefix      string `json:"prefix,omitempty" doc:"Beginning of the parameter names, keys, file paths or definition paths the role applies to."`
 	ElementType string `json:"elementType,omitempty" doc:"Type of the elements the role applies to."`
 }
 
@@ -68,7 +68,8 @@ func (p Permission) ConditionFields() []ConditionField {
 		KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete,
 		FilesList, FilesGet, FilesUpdate, FilesDelete,
 		DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete, DefinitionsDraftsPublish,
-		TrialsCreate:
+		TrialsCreate,
+		ParametersList, ParametersGet, ParametersUpdate, ParametersDelete:
 		return []ConditionField{ByPrefix}
 	case ContextsList, ContextsGet, ContextsUpdate, ContextsDelete:
 		return []ConditionField{ByPrefix, ByElementType}

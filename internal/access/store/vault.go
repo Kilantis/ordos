@@ -15,16 +15,15 @@ import (
 )
 
 // Vault encrypts secret values with an installation key kept outside the
-// database. It also stores project variables, which are not credentials and
+// database. It also stores parameters, which are not credentials and
 // stay in clear text, so one attempt captures both kinds in one transaction.
 // Configure deletion checks before serving requests.
 type Vault struct {
-	database            *db.Database
-	prefix              string
-	aead                cipher.AEAD
-	deleteCheck         func(context.Context, *sql.Tx, string) error
-	variableDeleteCheck func(context.Context, *sql.Tx, string) error
-	variableCreateCheck func(context.Context, *sql.Tx, string) error
+	database             *db.Database
+	prefix               string
+	aead                 cipher.AEAD
+	deleteCheck          func(context.Context, *sql.Tx, string) error
+	parameterDeleteCheck func(context.Context, *sql.Tx, string) error
 }
 
 func NewVault(database *db.Database, prefix string, masterKey []byte) (*Vault, error) {

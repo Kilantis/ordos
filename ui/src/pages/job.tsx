@@ -278,6 +278,11 @@ function ExecutionDetails({
                               <span>
                                 <small>{text.resource}</small> {value.resource}
                               </span>
+                            ) : "parameter" in value ? (
+                              <span>
+                                <small>{text.parameter}</small>{" "}
+                                {value.parameter}
+                              </span>
                             ) : (
                               <span>
                                 <small>Variable</small> {value.variable}
@@ -338,36 +343,29 @@ function ExecutionDetails({
 }
 
 function effectiveAccess(job: import("../api/api").WorkflowJob, trial = false) {
+  // The names the job declares, and those its environment and files use.
+  const named = (source: string, declared: string[] = []): string[] => [
+    ...new Set([
+      ...declared,
+      ...[
+        ...Object.values(job.env ?? {}),
+        ...Object.values(job.files ?? {}),
+      ].flatMap((value) =>
+        typeof value === "object" && source in value
+          ? [(value as Record<string, string>)[source]]
+          : [],
+      ),
+    ]),
+  ];
   const read = {
     files: job.access?.read?.files ?? true,
     memory: job.access?.read?.memory ?? true,
     scratch: job.access?.read?.scratch ?? true,
     input: job.access?.read?.input ?? true,
     knowledge: job.access?.read?.knowledge ?? ["*"],
-    secrets: [
-      ...new Set([
-        ...(job.access?.read?.secrets ?? []),
-        ...[
-          ...Object.values(job.env ?? {}),
-          ...Object.values(job.files ?? {}),
-        ].flatMap((value) =>
-          typeof value === "object" && "secret" in value ? [value.secret] : [],
-        ),
-      ]),
-    ],
-    variables: [
-      ...new Set([
-        ...(job.access?.read?.variables ?? []),
-        ...[
-          ...Object.values(job.env ?? {}),
-          ...Object.values(job.files ?? {}),
-        ].flatMap((value) =>
-          typeof value === "object" && "variable" in value
-            ? [value.variable]
-            : [],
-        ),
-      ]),
-    ],
+    secrets: named("secret", job.access?.read?.secrets),
+    parameters: named("parameter", job.access?.read?.parameters),
+    variables: named("variable", job.access?.read?.variables),
   };
   const write = {
     files: job.access?.write?.files ?? false,
@@ -713,6 +711,7 @@ const messages = defineMessages({
     jobUsage: "Job usage",
     jobViews: "Job views",
     resource: "Resource",
+    parameter: "Parameter",
     resources: "Resources",
     details: "Details",
     usage: "Usage",
@@ -769,6 +768,7 @@ const messages = defineMessages({
     jobUsage: "Consommation du job",
     jobViews: "Vues du job",
     resource: "Ressource",
+    parameter: "Paramètre",
     resources: "Ressources",
     details: "Détails",
     usage: "Consommation",

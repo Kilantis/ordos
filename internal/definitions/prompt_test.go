@@ -23,6 +23,9 @@ func TestValidateWorkflow_CommandTypes(t *testing.T) {
 		{"env", definitions.Command{Agent: new("agent --prompt {{prompt}}"), Prompt: definitions.Text("Review."), Input: "env"}, true},
 		{"both run and agent", definitions.Command{Run: new("true"), Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "stdin"}, false},
 		{"variable", definitions.Command{Variable: new("get region --out ~/.region")}, true},
+		{"parameter", definitions.Command{Parameter: new("get region")}, true},
+		{"empty parameter", definitions.Command{Parameter: new("")}, false},
+		{"parameter and variable", definitions.Command{Parameter: new("get region"), Variable: new("get region")}, false},
 		{"empty command", definitions.Command{}, false},
 		{"empty variable", definitions.Command{Variable: new("")}, false},
 		{"both secret and variable", definitions.Command{Secret: new("file token ~/.token"), Variable: new("get region")}, false},
@@ -68,6 +71,7 @@ func TestJob_CommandReorderingKeepsInstructions(t *testing.T) {
 		{Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "stdin"},
 		{Run: new("prepare")},
 		{Variable: new("get region --out ~/.region")},
+		{Parameter: new("get region")},
 	}}
 	job.Commands[0], job.Commands[1] = job.Commands[1], job.Commands[0]
 	commands, prompts, err := job.ExecutionCommands()
@@ -75,7 +79,7 @@ func TestJob_CommandReorderingKeepsInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if commands[0] != "prepare" || commands[1] != "agent" || commands[2] != "ordosw variable get region --out ~/.region" ||
-		len(prompts) != 1 || prompts[0].Command != 1 || prompts[0].Body != "Review." {
+		commands[3] != "ordosw parameter get region" || len(prompts) != 1 || prompts[0].Command != 1 || prompts[0].Body != "Review." {
 		t.Fatalf("%v %v", commands, prompts)
 	}
 }

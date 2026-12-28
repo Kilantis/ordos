@@ -188,8 +188,8 @@ definitions' assets. Comments written by the factory start nothing: jobs answer
 only when the newest message is a person's.
 
 The setup stores these in ordos: the secrets `openrouter-api-key`,
-`gitea-token` (the `factory` account's token) and `gitea-hook`, and the project
-variables `board-url`, `app-url` and `forge-url` (addresses people open),
+`gitea-token` (the `factory` account's token) and `gitea-hook`, and the
+parameters `board-url`, `app-url` and `forge-url` (addresses people open),
 `board-api`, `app-api` and `forge-api` (addresses jobs call), and
 `ordos-board-ca`.
 
@@ -245,7 +245,7 @@ the services by their names (`ordos`, `board`, `gitea`, `rooms`), and the
 the port in `ORDOS_URL` and `BOARD_URL` equal to `ORDOS_PORT` and `BOARD_PORT`.
 
 After changing `.env`, run `docker compose up -d`. A new address replaces the
-old one in the configurations, federations, webhooks and variables; links
+old one in the configurations, federations, webhooks and parameters; links
 already written in comments keep the old one.
 
 ## Run behind a reverse proxy
@@ -324,7 +324,7 @@ The images stay; `docker compose down -v --rmi all` removes them too.
 | Board webhooks with `authentication: federation`, the `board` trigger with an `identity` proof | [Connecting ordos-board](../../docs/ordos-board.md), [Incoming federation](../../docs/security.md#incoming-federation) |
 | Jobs calling the board with `ordosw identity-token` | [Outgoing job identity](../../docs/security.md#outgoing-job-identity) |
 | The `gitea` trigger with an `hmac` proof | [Triggers](../../docs/formats.md#triggers), [Webhook senders](../../docs/security.md#webhook-senders) |
-| Secrets and project variables set by the setup | [Named secrets](../../docs/security.md#named-secrets), [Project variables](../../docs/formats.md#project-variables) |
+| Secrets and parameters set by the setup | [Named secrets](../../docs/security.md#named-secrets), [Parameters](../../docs/formats.md#parameters) |
 | `ordos deploy definitions --publish` | [Deploy a definitions folder](../../docs/operations.md#deploy-a-definitions-folder) |
 | `memory.sh`: knowledge and memory | [Knowledge and memory](../../docs/operations.md#knowledge-and-memory) |
 | Element pages: entries and counters | [Element declarations](../../docs/formats.md#element-declarations) |

@@ -242,14 +242,14 @@ const (
 	SecretsDelete Permission = "secrets.delete"
 	SecretsUse    Permission = "secrets.use"
 
-	// VariablesList and VariablesGet gate /api/v1/variables. Variables hold
+	// ParametersList and ParametersGet gate /api/v1/parameters. Parameters hold
 	// non-secret configuration, so reading one returns its value; a workflow
-	// referencing a variable needs only VariablesGet, with no separate use
+	// referencing a parameter needs only ParametersGet, with no separate use
 	// permission.
-	VariablesList   Permission = "variables.list"
-	VariablesGet    Permission = "variables.get"
-	VariablesUpdate Permission = "variables.update"
-	VariablesDelete Permission = "variables.delete"
+	ParametersList   Permission = "parameters.list"
+	ParametersGet    Permission = "parameters.get"
+	ParametersUpdate Permission = "parameters.update"
+	ParametersDelete Permission = "parameters.delete"
 
 	// SigningKeysRotate gates POST /api/v1/signingKeys:rotate.
 	SigningKeysList   Permission = "signingKeys.list"
@@ -324,7 +324,7 @@ var permissions = []Permission{
 	IAMServiceAccountsKeysCreate, IAMServiceAccountsKeysDelete,
 	IAMBindingsList, IAMBindingsGet, IAMBindingsUpdate,
 	SecretsList, SecretsUpdate, SecretsDelete, SecretsUse,
-	VariablesList, VariablesGet, VariablesUpdate, VariablesDelete,
+	ParametersList, ParametersGet, ParametersUpdate, ParametersDelete,
 	RegistriesList, RegistriesUpdate, RegistriesDelete,
 	SigningKeysList, SigningKeysRotate, SigningKeysDelete,
 	WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,

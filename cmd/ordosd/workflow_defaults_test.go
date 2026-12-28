@@ -96,11 +96,11 @@ func TestWorkflowDefaults_ValidateEffectiveJobs(t *testing.T) {
 		{"invalid prompt name", func(s *api.WorkflowSpec) { s.Prompts["bad name"] = "text" }, "prompts.bad name"},
 		{"empty prompt", func(s *api.WorkflowSpec) { s.Prompts["review"] = "" }, "prompt"},
 		{"literal replaces secret", func(s *api.WorkflowSpec) { s.Env["TOKEN"] = api.WorkflowValue{Literal: "public"} }, ""},
-		{"unknown variable", func(s *api.WorkflowSpec) {
-			s.Env["REGION"] = api.WorkflowValue{Variable: new("absent")}
-		}, "an available variable name"},
-		{"job secret replaces inherited variable", func(s *api.WorkflowSpec) {
-			s.Env["TOKEN"] = api.WorkflowValue{Variable: new("base-region")}
+		{"unknown parameter", func(s *api.WorkflowSpec) {
+			s.Env["REGION"] = api.WorkflowValue{Parameter: new("absent")}
+		}, "an available parameter name"},
+		{"job secret replaces inherited parameter", func(s *api.WorkflowSpec) {
+			s.Env["TOKEN"] = api.WorkflowValue{Parameter: new("base-region")}
 			s.Jobs["shared"].Env["TOKEN"] = api.WorkflowValue{Secret: new("job-token")}
 		}, ""},
 		{"empty literal replaces inherited secret file", func(s *api.WorkflowSpec) {
@@ -120,7 +120,7 @@ func TestWorkflowDefaults_ValidateEffectiveJobs(t *testing.T) {
 			_ = json.Unmarshal(raw, &one)
 			tc.change(&one)
 			err := definitions.ValidateWorkflow(workflowSpec(one, api.Definitions{}), workflow.Limits{}, compute.Policy{},
-				definitions.Available{Secrets: []string{"base-token", "job-token"}, Variables: []string{"base-region"}})
+				definitions.Available{Secrets: []string{"base-token", "job-token"}, Parameters: []string{"base-region"}})
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
@@ -134,12 +134,12 @@ func TestWorkflowDefaults_SecretReferencesAndSizeLimit(t *testing.T) {
 	if !names["workflow-token"] || !names["step-token"] {
 		t.Fatalf("unused default secrets omitted: %v", names)
 	}
-	variables := workflowVariableNames(workflowSpec(api.WorkflowSpec{
-		WorkflowDefaults: api.WorkflowDefaults{Env: map[string]api.WorkflowValue{"R": {Variable: new("workflow-region")}}},
-		Steps:            []api.WorkflowStep{{Name: "empty", WorkflowDefaults: api.WorkflowDefaults{Files: map[string]api.WorkflowFile{"region": {WorkflowValue: api.WorkflowValue{Variable: new("step-region")}}}}}},
+	parameters := workflowParameterNames(workflowSpec(api.WorkflowSpec{
+		WorkflowDefaults: api.WorkflowDefaults{Env: map[string]api.WorkflowValue{"R": {Parameter: new("workflow-region")}}},
+		Steps:            []api.WorkflowStep{{Name: "empty", WorkflowDefaults: api.WorkflowDefaults{Files: map[string]api.WorkflowFile{"region": {WorkflowValue: api.WorkflowValue{Parameter: new("step-region")}}}}}},
 	}, api.Definitions{}))
-	if !variables["workflow-region"] || !variables["step-region"] {
-		t.Fatalf("unused default variables omitted: %v", variables)
+	if !parameters["workflow-region"] || !parameters["step-region"] {
+		t.Fatalf("unused default parameters omitted: %v", parameters)
 	}
 	source = inheritedWorkflow()
 	source.Prompts["review"] = strings.Repeat("x", 65536)

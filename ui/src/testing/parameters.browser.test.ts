@@ -4,7 +4,7 @@ import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-test("the embedded interface creates, reads, edits and deletes a multiline variable", async () => {
+test("the embedded interface creates, reads, edits and deletes a multiline parameter", async () => {
   const browser = await chromium.launch({
     executablePath: process.env.ORDOS_CHROMIUM,
     args: ["--no-sandbox"],
@@ -16,25 +16,25 @@ test("the embedded interface creates, reads, edits and deletes a multiline varia
     page.setDefaultTimeout(10_000);
     const origin = process.env.ORDOS_SERVED_ORIGIN!;
     await signIn(page, origin);
-    await page.goto(`${origin}/variables`);
+    await page.goto(`${origin}/parameters`);
     await page
-      .getByRole("button", { name: "Add variable", exact: true })
+      .getByRole("button", { name: "Add parameter", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Name", { exact: true }).fill("browser-variable");
+    await dialog.getByLabel("Name", { exact: true }).fill("browser-parameter");
     await dialog
       .getByLabel("Value", { exact: true })
       .fill("host ssh-ed25519 public-key\nsecond host\n");
-    await dialog.getByRole("button", { name: "Save variable" }).click();
+    await dialog.getByRole("button", { name: "Save parameter" }).click();
     await page
-      .getByText("Variable browser-variable saved.", { exact: true })
+      .getByText("Parameter browser-parameter saved.", { exact: true })
       .waitFor();
     await page.reload();
     await page
       .locator(".credential-preview")
       .filter({ hasText: "host ssh-ed25519 public-key" })
       .waitFor();
-    await page.getByRole("button", { name: "Open browser-variable" }).click();
+    await page.getByRole("button", { name: "Open browser-parameter" }).click();
     expect(
       await dialog.getByLabel("Value", { exact: true }).textContent(),
     ).toBe("host ssh-ed25519 public-key\nsecond host\n");
@@ -42,12 +42,12 @@ test("the embedded interface creates, reads, edits and deletes a multiline varia
     await dialog
       .getByLabel("Value", { exact: true })
       .fill("  modified\nsecond line\n");
-    await dialog.getByRole("button", { name: "Save variable" }).click();
+    await dialog.getByRole("button", { name: "Save parameter" }).click();
     await page
-      .getByText("Variable browser-variable saved.", { exact: true })
+      .getByText("Parameter browser-parameter saved.", { exact: true })
       .waitFor();
     await page.reload();
-    await page.getByRole("button", { name: "Open browser-variable" }).click();
+    await page.getByRole("button", { name: "Open browser-parameter" }).click();
     await dialog.getByLabel("Value", { exact: true }).waitFor();
     expect(
       await dialog.getByLabel("Value", { exact: true }).textContent(),
@@ -55,7 +55,7 @@ test("the embedded interface creates, reads, edits and deletes a multiline varia
     if (process.env.ORDOS_BROWSER_SCREENSHOTS) {
       mkdirSync(process.env.ORDOS_BROWSER_SCREENSHOTS, { recursive: true });
       await page.screenshot({
-        path: join(process.env.ORDOS_BROWSER_SCREENSHOTS, "variables.png"),
+        path: join(process.env.ORDOS_BROWSER_SCREENSHOTS, "parameters.png"),
         fullPage: true,
       });
     }
@@ -63,13 +63,13 @@ test("the embedded interface creates, reads, edits and deletes a multiline varia
     page.on("dialog", (question) => question.accept());
     await page
       .getByRole("button", {
-        name: "Actions for browser-variable",
+        name: "Actions for browser-parameter",
         exact: true,
       })
       .click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await page
-      .getByText("Variable browser-variable deleted.", { exact: true })
+      .getByText("Parameter browser-parameter deleted.", { exact: true })
       .waitFor();
   } finally {
     await browser.close();

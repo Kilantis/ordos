@@ -338,7 +338,7 @@ test("renaming a prompt updates every job use and unused declarations", () => {
   expect(draft.prompts).toEqual({ review: "Instructions" });
 });
 
-test("project variable references survive editing at every inheritance level", () => {
+test("variable and parameter references survive editing at every inheritance level", () => {
   const d = example();
   const shared = {
     ...emptyJob(""),
@@ -347,17 +347,17 @@ test("project variable references survive editing at every inheritance level", (
   d.defaults = shared;
   d.steps[0].defaults = {
     ...shared,
-    env: [{ key: "URL", value: { variable: "test-url" } }],
+    env: [{ key: "URL", value: { parameter: "test-url" } }],
   };
   d.steps[0].jobs[0].files = [
-    { key: "~/.ssh/known_hosts", value: { variable: "known-hosts" } },
+    { key: "~/.ssh/known_hosts", value: { parameter: "known-hosts" } },
   ];
-  d.steps[0].jobs[0].access.read = { variables: [] };
+  d.steps[0].jobs[0].access.read = { variables: [], parameters: ["api-url"] };
   const spec = workflowSpec(d);
   expect(spec.env).toEqual({ URL: { variable: "api-url" } });
-  expect(spec.steps[0].env).toEqual({ URL: { variable: "test-url" } });
+  expect(spec.steps[0].env).toEqual({ URL: { parameter: "test-url" } });
   expect(spec.jobs.build.files).toEqual({
-    "~/.ssh/known_hosts": { variable: "known-hosts" },
+    "~/.ssh/known_hosts": { parameter: "known-hosts" },
   });
   expect(workflowSpec(fromWorkflow(spec, d))).toEqual(spec);
 });
@@ -475,10 +475,11 @@ test("descriptions and resource files survive the editor", () => {
   const files = (value: unknown) => () =>
     checkShape({ commands: [], files: { kit: value } }, "job");
   expect(files({ resource: 1 })).toThrow(
-    "job.files.kit must be text, {secret: name}, {variable: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.",
+    "job.files.kit must be text, {secret: name}, {variable: name}, {parameter: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.",
   );
   expect(files({ resource: "a", secret: "b" })).toThrow("job.files.kit");
   expect(() =>
     checkShape({ commands: [], env: { KIT: { resource: "a" } } }, "job"),
   ).toThrow("job.env.KIT must be a string");
+  expect(files({ parameter: "ca" })).not.toThrow();
 });

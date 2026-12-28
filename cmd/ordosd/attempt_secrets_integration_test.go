@@ -42,11 +42,11 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if err := s.vault.PutSecret(t.Context(), "deploy", original, "operator", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.vault.PutVariable(t.Context(), "region", firstRegion, "operator", true); err != nil {
+	if err := s.vault.PutParameter(t.Context(), "region", firstRegion, "operator", true); err != nil {
 		t.Fatal(err)
 	}
 	spec := workflow.JobRunSpec[definitions.Job]{RunID: "run", StepName: "build", JobName: "compile", Job: definitions.Job{Image: "alpine",
-		Secrets: map[string]string{"DEPLOY_TOKEN": "deploy"}, Variables: map[string]string{"REGION": "region"}}}
+		Secrets: map[string]string{"DEPLOY_TOKEN": "deploy"}, Parameters: map[string]string{"REGION": "region"}}}
 	first, _, err := s.launcher.compose("attempt-before-rotation", spec, spec.Element)
 	if err != nil || first.Environment["DEPLOY_TOKEN"] != original || first.Environment["REGION"] != firstRegion {
 		t.Fatalf("first environment=%v error=%v", first.Environment, err)
@@ -54,7 +54,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if err := s.vault.PutSecret(t.Context(), "deploy", replacement, "operator", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.vault.PutVariable(t.Context(), "region", secondRegion, "operator", false); err != nil {
+	if err := s.vault.PutParameter(t.Context(), "region", secondRegion, "operator", false); err != nil {
 		t.Fatal(err)
 	}
 	s.close()
@@ -69,7 +69,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	}
 	captured, err := s.launcher.attemptValues("attempt-before-rotation", spec.Job)
 	maskValues := s.launcher.maskValues("attempt-before-rotation", captured.Secrets)
-	// A variable is configuration: it stays readable in records and diagnostics.
+	// A parameter is configuration: it stays readable in records and diagnostics.
 	if err != nil || !slices.Contains(maskValues, original) || slices.Contains(maskValues, replacement) || slices.Contains(maskValues, firstRegion) {
 		t.Fatalf("manifest masking values=%v error=%v", maskValues, err)
 	}

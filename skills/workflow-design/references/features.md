@@ -96,9 +96,9 @@ command.
   Knowledge and memory.
 - **Knowledge**: copies of external material with their source, searchable.
   operations.md, Knowledge and memory.
-- **Variables and secrets**: project variables, captured per attempt; definitions
-  variables, fixed per version; secrets in ordos vault. formats.md,
-  Project variables and Definitions variables.
+- **Parameters, variables and secrets**: parameters of the project, captured per
+  attempt; variables of the definitions, fixed per version; secrets in ordos
+  vault. formats.md, Parameters and Definitions variables.
 - **Experiments**: several values of definitions variables, such as a model or a
   prompt, spread over the elements by weight and compared in the statistics.
   formats.md, Experiments.

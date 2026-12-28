@@ -310,8 +310,8 @@ def put_secret(ordos, key, value):
     ordos.call("PUT", f"/secrets/{key}?allowMissing=true", {"value": value})
 
 
-def put_variable(ordos, name, value):
-    ordos.call("PUT", f"/variables/{name}?allowMissing=true", {"value": value})
+def put_parameter(ordos, name, value):
+    ordos.call("PUT", f"/parameters/{name}?allowMissing=true", {"value": value})
 
 
 def cli(*args, check=True):
@@ -498,13 +498,13 @@ def setup():
     put_secret(ordos, "openrouter-api-key", openrouter)
     put_secret(ordos, "gitea-token", gitea_token)
     put_secret(ordos, "gitea-hook", hook_secret)
-    variables = {
+    parameters = {
         "board-url": BOARD, "board-api": BOARD_INTERNAL, "ordos-board-ca": board_ca,
         "app-url": ROOMS, "app-api": ROOMS_INTERNAL, "forge-url": GITEA, "forge-api": GITEA_INTERNAL,
     }
-    for name, value in variables.items():
-        put_variable(ordos, name, value)
-    log("ordos: secrets openrouter-api-key, gitea-token, gitea-hook; variables " + ", ".join(variables))
+    for name, value in parameters.items():
+        put_parameter(ordos, name, value)
+    log("ordos: secrets openrouter-api-key, gitea-token, gitea-hook; parameters " + ", ".join(parameters))
 
     deploy_definitions()
     marker = STATE / "knowledge-started"

@@ -15,7 +15,7 @@ make hostile commands safe to run with secrets.
 |---|---|---|
 | People | A browser session or a CLI session approved from the browser | Their roles: `viewer`, `user`, `operator` or custom roles. You can grant only permissions you hold. See [Users and service accounts](#users-and-service-accounts). |
 | Machines | A service-account key, a token from a configured federation, or a hook endpoint's proof | A service account or federated identity has the roles bound to it. A webhook sender reaches only its hook endpoint. See [Incoming federation](#incoming-federation) and [Webhook senders](#webhook-senders). |
-| Jobs | A job token issued for one attempt | The routes under `/api/v1/jobRuns` for that execution, with the resources, secrets and variables its definition declares. The other routes only with [roles](#job-roles). See [Job tokens](#job-tokens). |
+| Jobs | A job token issued for one attempt | The routes under `/api/v1/jobRuns` for that execution, with the resources, secrets, parameters and variables its definition declares. The other routes only with [roles](#job-roles). See [Job tokens](#job-tokens). |
 
 Tools that jobs call, such as a tracker or a forge, authenticate the job with
 the credentials you give it as secrets. Their permissions are set in those
@@ -190,8 +190,8 @@ wildcard.
 | `iam.serviceAccounts.keys.create/delete` | Registering or generating keys, and revoking them. Separate from updating the account: a key lets its holder act as the account. |
 | `iam.bindings.list`, `iam.bindings.get` | Every role assignment, and those of one principal or one role. |
 | `iam.bindings.update` | Grant, revoke or replace role assignments. |
-| `variables.list`, `variables.get` | Non-secret value listing/previews and full value reads; reading also permits references in workflows. |
-| `variables.update`, `variables.delete` | Create/replace and delete variables. |
+| `parameters.list`, `parameters.get` | Non-secret value listing/previews and full value reads; reading also permits references in workflows. |
+| `parameters.update`, `parameters.delete` | Create/replace and delete parameters. |
 | `secrets.list`, `audits.secrets.get` | Secret metadata and the secret mutation audit log. |
 | `secrets.update`, `secrets.delete`, `secrets.use` | Secret value replacement/deletion, and references in executable definitions. |
 | `signingKeys.list`, `workloadKeys.list` | Signing-key and workload-identity-key metadata, in their separate namespaces. |
@@ -244,6 +244,7 @@ ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
 | Limit | Applies to |
 |---|---|
 | `prefix`: beginning of the key or path | `memories.*`, `knowledge.*`, `files.*`, `contexts.*` |
+| `prefix`: beginning of the name | `parameters.*` |
 | `prefix`: beginning of the [definition path](#definition-paths) | `definitions.drafts.create`, `.update`, `.delete`, `.publish`; `trials.create`, for the workflow it runs |
 | `elementType`: type of the element | `contexts.*` |
 
@@ -281,7 +282,7 @@ of the definitions. Each part has a path:
 | Path | Part |
 |---|---|
 | `workflows/<id>/` | A workflow, with its settings, steps, jobs and prompts |
-| `variables/<name>` | A definitions variable |
+| `variables/<name>` | A variable |
 | `experiments/<name>` | An experiment, with the weights of its arms |
 | `prompts/<name>` | A project prompt |
 | `context` | The project context |
@@ -304,8 +305,8 @@ The limit applies to what a change affects, not to what was edited:
 
 Reading definitions has no limit by path. Someone who edits part of them also
 needs a role that reads definitions everywhere, such as `viewer`, and the
-permissions `secrets.use` and `variables.get` when any workflow of the draft
-uses secrets or project variables. To create the custom role of the example above:
+permission `secrets.use` when any workflow of the draft uses a secret, and
+`parameters.get` on every parameter its workflows reference. To create the custom role of the example above:
 
 ```sh
 ordos role create workflow-editor --permission definitions.drafts.create \
@@ -523,37 +524,42 @@ All access JWTs require expiration.
 Earlier deletion requires `--force` and immediately invalidates tokens signed by
 that key. The active key cannot be deleted. Rotation and deletion are audited.
 
-## Project variables
+## Parameters
 
-Use **Project → Variables** or the CLI:
+Use **Project → Parameters** or the CLI:
 
 ```sh
-ordos variables put ordos-board-ca --file ordos-board-ca.pem
-ordos variables list
-ordos variables get ordos-board-ca
-ordos variables delete unused-variable
+ordos parameters put ordos-board-ca --file ordos-board-ca.pem
+ordos parameters list
+ordos parameters get ordos-board-ca
+ordos parameters delete unused-parameter
 ```
 
 `put --file -` reads stdin. `get` returns the name, value and modification date.
-The admin API exposes the same operations at `/api/v1/variables` and
-`/api/v1/variables/{name}`. List responses contain metadata; GET by name returns
-the full value.
+The admin API exposes the same operations at `/api/v1/parameters` and
+`/api/v1/parameters/{name}`. List responses include previews of up to 240
+characters. GET by name returns the full value.
 
-Project variables are non-secret UTF-8 text stored in cleartext. Administrators
-can inspect and edit the full value, including multiline content. `variables.get`
-grants value access and permits references in executable definitions;
-`variables.update` grants creation and replacement, and `variables.delete`
-grants deletion. Operators have all four permissions; users and viewers have
-`variables.list` and `variables.get` only. A worker receives only its
-injected variables and those named in `access.read.variables`. This includes
-variables from the definitions. Each version keeps their values. Anyone who
-can read the definitions can read them, and referencing them needs no
-`variables.get`.
+Parameters are non-secret UTF-8 text stored in cleartext. Administrators
+can inspect and edit the full value, including multiline content.
+`parameters.get` grants value access and permits references in executable
+definitions; `parameters.update` grants creation and replacement, and
+`parameters.delete` grants deletion. Operators have all four permissions; users
+and viewers have `parameters.list` and `parameters.get` only.
+
+A role can be [limited to a prefix](#limit-a-role) of the names: with `build-`,
+its holder lists `ordos parameters list --prefix build-`, edits these parameters
+and publishes definitions that reference them, and no other.
+
+A worker receives only the parameters its job injects and those named in
+`access.read.parameters`. The variables of the definitions are not parameters:
+anyone who can read the definitions can read them, and referencing them needs no
+`parameters.get`.
 
 Public does not mean safe to change: replacing a CA certificate or SSH known-hosts
 entry changes which server a job trusts. Keep write permission limited to the
 people who maintain that configuration. Private keys and tokens belong in Secrets.
-Variable values are not added to log masking. Their size is limited to 64 KiB.
+Values are not added to log masking. Their size is limited to 64 KiB.
 
 ## Named secrets
 
@@ -752,8 +758,8 @@ authors, and the gaps.
 An instruction hidden in an intent, comment or document pushes the agent to
 send code, data or credentials outside.
 
-- ordos gives each job only the secrets, variables and resource scopes it
-  declares. A job cannot read another job's undeclared secrets.
+- ordos gives each job only the secrets, parameters, variables and resource
+  scopes it declares. A job cannot read another job's undeclared secrets.
 - ordos does not inspect or filter a job's network traffic. Restrict egress
   with the Docker network or Kubernetes network policies, and route model and
   search calls through a gateway you control if you need one.

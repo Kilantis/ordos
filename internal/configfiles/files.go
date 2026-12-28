@@ -1,5 +1,5 @@
 // Package configfiles writes the project's configuration as YAML files and
-// brings an ordos project to the values such files declare: project variables,
+// brings an ordos project to the values such files declare: project parameters,
 // secret names, registry credentials, model prices and runtime settings.
 package configfiles
 
@@ -18,7 +18,7 @@ import (
 // The types of configuration files, each holding one subject of the
 // project's configuration.
 const (
-	VariablesKind  = "variables"
+	ParametersKind = "parameters"
 	SecretsKind    = "secrets"
 	RegistriesKind = "registries"
 	PricesKind     = "prices"
@@ -29,7 +29,7 @@ const (
 // Subjects lists the subjects in the order a sync applies them, with the
 // file an export writes for each. A subject is named like its type.
 var Subjects = []struct{ Kind, File string }{
-	{VariablesKind, "variables.yaml"},
+	{ParametersKind, "parameters.yaml"},
 	{SecretsKind, "secrets.yaml"},
 	{RegistriesKind, "registries.yaml"},
 	{PricesKind, "prices.yaml"},
@@ -43,7 +43,7 @@ var IndexingSettings = []string{"languages", "memoryEntryKiB", "knowledgeEntryKi
 
 // entriesField names the field holding the entries of a file that is not a
 // settings file.
-var entriesField = map[string]string{VariablesKind: "variables", SecretsKind: "secrets", RegistriesKind: "registries", PricesKind: "models"}
+var entriesField = map[string]string{ParametersKind: "parameters", SecretsKind: "secrets", RegistriesKind: "registries", PricesKind: "models"}
 
 const (
 	// MaxFileBytes bounds one configuration file.
@@ -306,7 +306,7 @@ func (v Values) resolve(s source) (string, bool) {
 	}
 }
 
-// entry is one named entry of a variables, secrets or registries file.
+// entry is one named entry of a parameters, secrets or registries file.
 type entry struct {
 	name   string
 	source source
@@ -314,7 +314,7 @@ type entry struct {
 	username string
 }
 
-// readEntries reads the entries of a variables, secrets or registries file.
+// readEntries reads the entries of a parameters, secrets or registries file.
 // Secrets may also be a list of names.
 func readEntries(read *file) ([]entry, error) {
 	field := entriesField[read.kind]
@@ -340,7 +340,7 @@ func readEntries(read *file) ([]entry, error) {
 		var one entry
 		var err error
 		switch read.kind {
-		case VariablesKind:
+		case ParametersKind:
 			one.source, err = readSource(value, EnvironmentName(name), true)
 		case SecretsKind:
 			one.source, err = readSource(value, EnvironmentName(name), false)
@@ -406,7 +406,7 @@ func References(contents map[string][]byte) (environment, paths []string, err er
 		return nil, nil, err
 	}
 	environmentNames, filePaths := map[string]bool{}, map[string]bool{}
-	for _, kind := range []string{VariablesKind, SecretsKind, RegistriesKind} {
+	for _, kind := range []string{ParametersKind, SecretsKind, RegistriesKind} {
 		if files[kind] == nil {
 			continue
 		}

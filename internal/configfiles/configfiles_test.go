@@ -18,7 +18,7 @@ import (
 
 // memory is a project configuration held in memory.
 type memory struct {
-	variables  map[string]string
+	parameters map[string]string
 	secrets    map[string]string
 	registries map[string][2]string
 	prices     map[string]execution.ModelPrice
@@ -27,11 +27,11 @@ type memory struct {
 }
 
 func newMemory() *memory {
-	return &memory{variables: map[string]string{}, secrets: map[string]string{}, registries: map[string][2]string{}, prices: map[string]execution.ModelPrice{}, settings: configuration.Defaults()}
+	return &memory{parameters: map[string]string{}, secrets: map[string]string{}, registries: map[string][2]string{}, prices: map[string]execution.ModelPrice{}, settings: configuration.Defaults()}
 }
 
 func (m *memory) store() Store {
-	return Store{Variables: m, Secrets: m, Registries: m, Prices: m, Settings: m}
+	return Store{Parameters: m, Secrets: m, Registries: m, Prices: m, Settings: m}
 }
 
 func after[V any](values map[string]V, query access.CredentialQuery) []string {
@@ -44,24 +44,24 @@ func after[V any](values map[string]V, query access.CredentialQuery) []string {
 	return names
 }
 
-func (m *memory) ListVariables(_ context.Context, query access.CredentialQuery) ([]access.VariableMetadata, error) {
-	var listed []access.VariableMetadata
-	for _, name := range after(m.variables, query) {
-		listed = append(listed, access.VariableMetadata{Name: name})
+func (m *memory) ListParameters(_ context.Context, query access.CredentialQuery) ([]access.ParameterMetadata, error) {
+	var listed []access.ParameterMetadata
+	for _, name := range after(m.parameters, query) {
+		listed = append(listed, access.ParameterMetadata{Name: name})
 	}
 	return listed, nil
 }
-func (m *memory) GetVariable(_ context.Context, name string) (access.Variable, error) {
-	return access.Variable{Name: name, Value: m.variables[name]}, nil
+func (m *memory) GetParameter(_ context.Context, name string) (access.Parameter, error) {
+	return access.Parameter{Name: name, Value: m.parameters[name]}, nil
 }
-func (m *memory) PutVariable(_ context.Context, name, value, _ string, _ bool) error {
-	m.writes = append(m.writes, "variable "+name)
-	m.variables[name] = value
+func (m *memory) PutParameter(_ context.Context, name, value, _ string, _ bool) error {
+	m.writes = append(m.writes, "parameter "+name)
+	m.parameters[name] = value
 	return nil
 }
-func (m *memory) DeleteVariable(_ context.Context, name, _ string) error {
-	m.writes = append(m.writes, "delete variable "+name)
-	delete(m.variables, name)
+func (m *memory) DeleteParameter(_ context.Context, name, _ string) error {
+	m.writes = append(m.writes, "delete parameter "+name)
+	delete(m.parameters, name)
 	return nil
 }
 func (m *memory) ListSecrets(_ context.Context, query access.CredentialQuery) ([]access.SecretMetadata, error) {
@@ -172,11 +172,11 @@ func contains(t *testing.T, plan *Plan, want ...string) {
 
 func TestSync_SetsDeclaredValuesAndKeepsTheOthers(t *testing.T) {
 	m := newMemory()
-	m.variables = map[string]string{"channel": "#old", "region": "eu"}
+	m.parameters = map[string]string{"channel": "#old", "region": "eu"}
 	m.secrets = map[string]string{"legacy-token": "stored"}
 	plan, err := sync(t, m, Request{
 		Files: files(
-			"variables.yaml", "type: variables\nvariables:\n  channel: '#builds'\n  tracker-url: {env: TRACKER}\n",
+			"parameters.yaml", "type: parameters\nparameters:\n  channel: '#builds'\n  tracker-url: {env: TRACKER}\n",
 			"secrets.yaml", "type: secrets\nsecrets: [gitlab-token, legacy-token]\n",
 			"registries.yaml", "type: registries\nregistries:\n  registry.example.com:\n    username: bot\n    password: {file: keys/registry.txt}\n",
 			"execution.yaml", "type: execution\nmaxConcurrentJobs: 8\nlimits:\n  job: 2h\n",
@@ -189,8 +189,8 @@ func TestSync_SetsDeclaredValuesAndKeepsTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]string{"channel": "#builds", "region": "eu", "tracker-url": "https://tracker:8443"}; !maps.Equal(m.variables, want) {
-		t.Errorf("variables = %v", m.variables)
+	if want := map[string]string{"channel": "#builds", "region": "eu", "tracker-url": "https://tracker:8443"}; !maps.Equal(m.parameters, want) {
+		t.Errorf("parameters = %v", m.parameters)
 	}
 	if want := map[string]string{"gitlab-token": "glpat-1", "legacy-token": "stored"}; !maps.Equal(m.secrets, want) {
 		t.Errorf("secrets = %v", m.secrets)
@@ -201,24 +201,24 @@ func TestSync_SetsDeclaredValuesAndKeepsTheOthers(t *testing.T) {
 	if m.settings.MaxConcurrentJobs != 8 || m.settings.Limits.Job != workflow.Duration(2*time.Hour) || m.settings.MaxRetryDelay != configuration.Defaults().MaxRetryDelay {
 		t.Errorf("settings = %+v", m.settings)
 	}
-	contains(t, plan, "variables channel updated", "variables tracker-url created", "secrets gitlab-token created", "secrets legacy-token kept", "registries registry.example.com created", "execution limits.job updated 0s → 2h0m0s", "execution maxConcurrentJobs updated 4 → 8")
+	contains(t, plan, "parameters channel updated", "parameters tracker-url created", "secrets gitlab-token created", "secrets legacy-token kept", "registries registry.example.com created", "execution limits.job updated 0s → 2h0m0s", "execution maxConcurrentJobs updated 4 → 8")
 }
 
 func TestSync_ReplaceRemovesUndeclaredExceptIgnored(t *testing.T) {
 	m := newMemory()
-	m.variables = map[string]string{"channel": "#builds", "manual": "kept by hand", "stale": "x"}
+	m.parameters = map[string]string{"channel": "#builds", "manual": "kept by hand", "stale": "x"}
 	m.secrets = map[string]string{"old-token": "o", "hand-token": "h"}
 	m.prices = map[string]execution.ModelPrice{"vertex_ai/old": {Model: "vertex_ai/old", Currency: "USD", Prices: map[string]string{"input": "1"}}, "openai/gpt-6-sol": {Model: "openai/gpt-6-sol", Currency: "USD", Prices: map[string]string{"input": "2"}}}
 	m.settings.MaxRetryDelay = workflow.Duration(time.Hour)
 	m.settings.CleanupTimeout = workflow.Duration(time.Minute)
 	m.settings.Compute.Maximum.CPU = "4"
-	ignored, err := ParseIgnore([]string{"variables/manual,secrets/hand-token", "execution/cleanupTimeout", "prices/vertex_ai/old"})
+	ignored, err := ParseIgnore([]string{"parameters/manual,secrets/hand-token", "execution/cleanupTimeout", "prices/vertex_ai/old"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan, err := sync(t, m, Request{
 		Files: files(
-			"variables.yaml", "type: variables\nvariables:\n  channel: '#builds'\n",
+			"parameters.yaml", "type: parameters\nparameters:\n  channel: '#builds'\n",
 			"secrets.yaml", "type: secrets\nsecrets: {}\n",
 			"prices.yaml", "type: prices\nmodels:\n  openai/gpt-6-sol: {currency: EUR, prices: {input: 1.9}}\n",
 			"execution.yaml", "type: execution\nmaxConcurrentJobs: 6\n",
@@ -229,8 +229,8 @@ func TestSync_ReplaceRemovesUndeclaredExceptIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]string{"channel": "#builds", "manual": "kept by hand"}; !maps.Equal(m.variables, want) {
-		t.Errorf("variables = %v", m.variables)
+	if want := map[string]string{"channel": "#builds", "manual": "kept by hand"}; !maps.Equal(m.parameters, want) {
+		t.Errorf("parameters = %v", m.parameters)
 	}
 	if want := map[string]string{"hand-token": "h"}; !maps.Equal(m.secrets, want) {
 		t.Errorf("secrets = %v", m.secrets)
@@ -242,14 +242,14 @@ func TestSync_ReplaceRemovesUndeclaredExceptIgnored(t *testing.T) {
 	if m.settings.MaxConcurrentJobs != 6 || m.settings.MaxRetryDelay != defaults.MaxRetryDelay || m.settings.Compute.Maximum.CPU != "" || m.settings.CleanupTimeout != workflow.Duration(time.Minute) {
 		t.Errorf("settings = %+v", m.settings)
 	}
-	contains(t, plan, "variables stale removed", "secrets old-token removed", "prices openai/gpt-6-sol updated", "execution compute.maximum.cpu updated 4 → unset")
+	contains(t, plan, "parameters stale removed", "secrets old-token removed", "prices openai/gpt-6-sol updated", "execution compute.maximum.cpu updated 4 → unset")
 }
 
 func TestSync_StopsBeforeAnyChangeWhenAValueIsMissing(t *testing.T) {
 	m := newMemory()
 	m.registries = map[string][2]string{"registry.example.com": {"bot", "p"}}
 	plan, err := NewPlan(context.Background(), m.store(), Request{Files: files(
-		"variables.yaml", "type: variables\nvariables:\n  channel: '#builds'\n",
+		"parameters.yaml", "type: parameters\nparameters:\n  channel: '#builds'\n",
 		"secrets.yaml", "type: secrets\nsecrets:\n  board-token: {env: BOARD_API_TOKEN}\n",
 		"registries.yaml", "type: registries\nregistries:\n  registry.example.com: {username: other}\n",
 	)})
@@ -274,7 +274,7 @@ func TestSync_RejectsInvalidConfiguration(t *testing.T) {
 		{"type: execution\nlimits: {jobs: 1h}\n", `unknown field "jobs"`},
 		{"type: execution\nmaxConcurrentJobs: 0\n", "maxConcurrentJobs must be positive"},
 		{"type: secrets\nsecrets:\n  token: plain\n", "never in the configuration"},
-		{"type: variables\nvariables:\n  port: 8080\n", "quote numbers and booleans"},
+		{"type: parameters\nparameters:\n  port: 8080\n", "quote numbers and booleans"},
 		{"type: prices\nmodels:\n  bad: {currency: usd, prices: {input: 1}}\n", "currency must contain three uppercase"},
 		{"type: settings\n", "type must be one of"},
 	} {
@@ -294,7 +294,7 @@ func TestSync_RejectsInvalidConfiguration(t *testing.T) {
 
 func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 	m := newMemory()
-	m.variables = map[string]string{"channel": "#builds", "motd": "line one\nline two\n", "empty": ""}
+	m.parameters = map[string]string{"channel": "#builds", "motd": "line one\nline two\n", "empty": ""}
 	m.secrets = map[string]string{"gitlab-token": "g"}
 	m.registries = map[string][2]string{"registry.example.com": {"bot", "p"}}
 	m.prices = map[string]execution.ModelPrice{"azure/gpt-6-luna": {Model: "azure/gpt-6-luna", Currency: "USD", Prices: map[string]string{"input": "0.1", "cached input": "0.000001"}}}
@@ -304,7 +304,7 @@ func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(documents)); !slices.Equal(got, []string{"execution.yaml", "indexing.yaml", "prices.yaml", "registries.yaml", "secrets.yaml", "variables.yaml"}) {
+	if got := slices.Sorted(maps.Keys(documents)); !slices.Equal(got, []string{"execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}) {
 		t.Fatalf("files = %v", got)
 	}
 	if got := string(documents["secrets.yaml"]); got != "type: secrets\nsecrets:\n  gitlab-token: {env: GITLAB_TOKEN}\n" {
@@ -320,7 +320,7 @@ func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 	if len(m.writes) != 0 {
 		t.Fatalf("an export changed ordos: %v %q", m.writes, changes(plan))
 	}
-	contains(t, plan, "execution - unchanged", "indexing - unchanged", "variables motd unchanged", "secrets gitlab-token kept", "prices azure/gpt-6-luna unchanged")
+	contains(t, plan, "execution - unchanged", "indexing - unchanged", "parameters motd unchanged", "secrets gitlab-token kept", "prices azure/gpt-6-luna unchanged")
 	only, err := Documents(context.Background(), m.store(), []string{SecretsKind})
 	if err != nil || len(only) != 1 || only["secrets.yaml"] == nil {
 		t.Fatalf("one subject: %v, %v", only, err)
@@ -330,7 +330,7 @@ func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 func TestReferences(t *testing.T) {
 	environment, paths, err := References(files(
 		"secrets.yaml", "type: secrets\nsecrets:\n  gitlab-token:\n  board: {env: BOARD_API_TOKEN}\n  key: {file: keys/signing.pem}\n",
-		"variables.yaml", "type: variables\nvariables:\n  channel: '#builds'\n  url:\n",
+		"parameters.yaml", "type: parameters\nparameters:\n  channel: '#builds'\n  url:\n",
 		"registries.yaml", "type: registries\nregistries:\n  registry.gitlab.com: {username: bot}\n",
 	))
 	if err != nil {
@@ -373,16 +373,16 @@ func TestEnvironmentNames(t *testing.T) {
 
 func TestSyncRejectsAmbiguousDocuments(t *testing.T) {
 	for _, content := range []string{
-		"type: variables\nvariables: {}\n---\ntype: secrets\nsecrets: [token]\n",
-		"type: variables\nvariables: {keep: value}\nvariables: {}\n",
-		"type: variables\ntype: secrets\nsecrets: []\n",
+		"type: parameters\nparameters: {}\n---\ntype: secrets\nsecrets: [token]\n",
+		"type: parameters\nparameters: {keep: value}\nparameters: {}\n",
+		"type: parameters\ntype: secrets\nsecrets: []\n",
 		"type: execution\nlimits: {job: 1h, job: 2h}\n",
-		"type: variables\nvariables: &values {keep: value}\nother: *values\n",
-		"type: variables\nvariables: {true: value}\n",
+		"type: parameters\nparameters: &values {keep: value}\nother: *values\n",
+		"type: parameters\nparameters: {true: value}\n",
 	} {
 		t.Run(content, func(t *testing.T) {
 			m := newMemory()
-			m.variables["keep"] = "stored"
+			m.parameters["keep"] = "stored"
 			_, err := sync(t, m, Request{Files: files("config.yaml", content), Replace: true})
 			if err == nil || len(m.writes) != 0 {
 				t.Fatalf("ambiguous input accepted: error %v, writes %v", err, m.writes)
@@ -407,23 +407,23 @@ func TestSyncReplaceNormalizesRegistryHosts(t *testing.T) {
 	}
 }
 
-func TestDocumentsLargeVariablesRoundTrip(t *testing.T) {
+func TestDocumentsLargeParametersRoundTrip(t *testing.T) {
 	m := newMemory()
 	for index := 0; index < 17; index++ {
-		m.variables[fmt.Sprintf("value-%02d", index)] = strings.Repeat("x", 64<<10)
+		m.parameters[fmt.Sprintf("value-%02d", index)] = strings.Repeat("x", 64<<10)
 	}
-	documents, err := Documents(context.Background(), m.store(), []string{VariablesKind})
+	documents, err := Documents(context.Background(), m.store(), []string{ParametersKind})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(documents["variables.yaml"]) <= 1<<20 {
+	if len(documents["parameters.yaml"]) <= 1<<20 {
 		t.Fatal("fixture must exceed the old 1 MiB limit")
 	}
 	target := newMemory()
 	if _, err := sync(t, target, Request{Files: documents}); err != nil {
 		t.Fatal(err)
 	}
-	if !maps.Equal(m.variables, target.variables) {
+	if !maps.Equal(m.parameters, target.parameters) {
 		t.Fatal("export did not round-trip")
 	}
 }
@@ -431,21 +431,21 @@ func TestDocumentsLargeVariablesRoundTrip(t *testing.T) {
 func TestDocumentsRefuseExportsBeyondImportLimit(t *testing.T) {
 	m := newMemory()
 	for index := 0; index < MaxTotalBytes/(64<<10)+1; index++ {
-		m.variables[fmt.Sprintf("value-%03d", index)] = strings.Repeat("x", 64<<10)
+		m.parameters[fmt.Sprintf("value-%03d", index)] = strings.Repeat("x", 64<<10)
 	}
-	if _, err := Documents(context.Background(), m.store(), []string{VariablesKind}); err == nil {
+	if _, err := Documents(context.Background(), m.store(), []string{ParametersKind}); err == nil {
 		t.Fatal("produced an export beyond the import limit")
 	}
 	// The revision remains readable so that an oversized configuration can be reduced.
-	if _, err := Revision(context.Background(), m.store(), []string{VariablesKind}); err != nil {
+	if _, err := Revision(context.Background(), m.store(), []string{ParametersKind}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSyncValidatesAllCredentialsBeforeApplying(t *testing.T) {
 	for _, invalid := range []string{
-		"type: variables\nvariables: {good: value, '': value}\n",
-		"type: variables\nvariables: {' spaced ': value}\n",
+		"type: parameters\nparameters: {good: value, '': value}\n",
+		"type: parameters\nparameters: {' spaced ': value}\n",
 		"type: secrets\nsecrets: [' spaced ']\n",
 		"type: registries\nregistries: {'https://registry.example.com': {username: bot}}\n",
 		"type: registries\nregistries: {registry.example.com: {username: ' bot '}}\n",

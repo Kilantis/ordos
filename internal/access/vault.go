@@ -58,9 +58,11 @@ type RegistryCredential struct {
 
 // CredentialQuery selects one page by name, without reading secret values.
 type CredentialQuery struct {
-	After      string
-	Limit      int
-	Filter     string
+	After  string
+	Limit  int
+	Filter string
+	// Prefix keeps the names that start with it. Only parameters support it.
+	Prefix     string
 	Descending bool
 }
 

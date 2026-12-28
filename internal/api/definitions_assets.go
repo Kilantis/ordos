@@ -62,7 +62,7 @@ func (s *Server) mountDefinitionsAssets(group huma.API) {
 	})
 }
 
-const exportDescription = "Export a definitions folder ZIP: workflows/<id>/ contains workflow settings, steps, jobs and prompt texts; triggers/ contains trigger definitions. variables.yaml declares project variables and project.yaml project prompts, context and element declarations; prompts/ holds the prompt texts. Assets are under assets/; symbolic links are omitted. With assetsOnly, export only assets, filtered by prefix when supplied."
+const exportDescription = "Export a definitions folder ZIP: workflows/<id>/ contains workflow settings, steps, jobs and prompt texts; triggers/ contains trigger definitions. variables.yaml declares variables and experiments, and project.yaml project prompts, context and element declarations; prompts/ holds the prompt texts. Assets are under assets/; symbolic links are omitted. With assetsOnly, export only assets, filtered by prefix when supplied."
 
 // exportPart narrows an export to the assets, under a prefix when given.
 type exportPart struct {

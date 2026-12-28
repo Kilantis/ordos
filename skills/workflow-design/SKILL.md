@@ -319,9 +319,9 @@ allowed, and contexts add up.
 except dot-files and files under dot-directories. Keep tool sources and tests
 under `assets/` when jobs need them, or outside the project folder otherwise.
 
-Put what differs between ordos projects, such as URLs, projects and the model of
-each role, in variables, so that the same folder deploys on a lab and at a
-client.
+Put what differs between ordos projects, such as URLs and certificates, in
+parameters, so that the same folder deploys on a lab and at a client. Put what
+several workflows share, such as the model of each role, in variables.
 
 The repository's history versions the sources; ordos numbers each
 publication. Keep workflow IDs stable: publishing under a new ID creates another

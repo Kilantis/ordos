@@ -68,7 +68,7 @@ func TestSigningKeyCommandsDoNotAcceptPrivateValue(t *testing.T) {
 	}
 }
 
-func TestVariableCommandsSendValuesAndRefuseMalformedArguments(t *testing.T) {
+func TestParameterCommandsSendValuesAndRefuseMalformedArguments(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "region")
 	if err := os.WriteFile(file, []byte("eu-west\nsecond line\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -98,20 +98,20 @@ func TestVariableCommandsSendValuesAndRefuseMalformedArguments(t *testing.T) {
 	c := &client{server: server.URL, web: server.Client()}
 	var out, bad bytes.Buffer
 	for _, args := range [][]string{
-		{"variables", "put", "region", "--file", file},
-		{"variables", "get", "region"},
-		{"variables", "list", "--name", "reg", "--limit", "10"},
-		{"variables", "delete", "region"},
+		{"parameters", "put", "region", "--file", file},
+		{"parameters", "get", "region"},
+		{"parameters", "list", "--name", "reg", "--prefix", "re", "--limit", "10"},
+		{"parameters", "delete", "region"},
 	} {
 		if err := run(t.Context(), c, args, &out, &bad); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
 	want := []string{
-		"PUT /api/v1/variables/region?allowMissing=true",
-		"GET /api/v1/variables/region",
-		"GET /api/v1/variables?after=&limit=10&name=reg",
-		"DELETE /api/v1/variables/region",
+		"PUT /api/v1/parameters/region?allowMissing=true",
+		"GET /api/v1/parameters/region",
+		"GET /api/v1/parameters?after=&limit=10&name=reg&prefix=re",
+		"DELETE /api/v1/parameters/region",
 	}
 	if strings.Join(requests, "|") != strings.Join(want, "|") {
 		t.Fatalf("requests=%v", requests)
@@ -120,10 +120,10 @@ func TestVariableCommandsSendValuesAndRefuseMalformedArguments(t *testing.T) {
 		t.Fatalf("value withheld from the reader: %q", out.String())
 	}
 	for _, args := range [][]string{
-		{"variables", "put", "region"},
-		{"variables", "get"},
-		{"variables", "delete"},
-		{"variables", "get", "region", "extra"},
+		{"parameters", "put", "region"},
+		{"parameters", "get"},
+		{"parameters", "delete"},
+		{"parameters", "get", "region", "extra"},
 	} {
 		if err := run(t.Context(), c, args, &out, &bad); err == nil {
 			t.Fatalf("accepted %v", args)

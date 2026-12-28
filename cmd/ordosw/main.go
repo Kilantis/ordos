@@ -111,8 +111,8 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 		return runInput(ctx, client, args[1:], os.Stdout, errs)
 	case "secret":
 		return runSecret(ctx, client, args[1:], errs)
-	case "variable":
-		return runVariable(ctx, client, args[1:], os.Stdout, errs)
+	case "variable", "parameter":
+		return runValue(ctx, client, args[0], args[1:], os.Stdout, errs)
 	case "files", "scratch", "resources":
 		return runFiles(ctx, client, files.Target(args[0]), args[0], args[1:], os.Stdin, os.Stdout, errs)
 	case "cache":
@@ -136,7 +136,7 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	case "tokens":
 		return sendTokens(ctx, client, args[1:], errs)
 	}
-	fmt.Fprintf(errs, "unknown subcommand %q; use brief, context, input, output, memory, knowledge, files, scratch, resources, search, cache, elements, entries, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
+	fmt.Fprintf(errs, "unknown subcommand %q; use brief, context, input, output, memory, knowledge, files, scratch, resources, search, cache, elements, entries, identity-token, secret, variable, parameter, validate, usage, tokens, or no arguments to run the job\n", args[0])
 	return failureExitCode
 }
 

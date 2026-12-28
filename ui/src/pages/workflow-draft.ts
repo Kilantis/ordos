@@ -85,6 +85,7 @@ export const ordoswCommands = [
   "output",
   "secret",
   "variable",
+  "parameter",
 ] as const;
 
 // Agent commands receive a prompt through stdin or an environment variable.

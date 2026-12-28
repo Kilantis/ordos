@@ -534,7 +534,7 @@ func TestSelftest_RefusedCleanupPreservesData(t *testing.T) {
 			if err := s.vault.PutSecret(t.Context(), "key", "private-value", "operator", true); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.vault.PutVariable(t.Context(), "region", "eu-west", "operator", true); err != nil {
+			if err := s.vault.PutParameter(t.Context(), "region", "eu-west", "operator", true); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.vault.CaptureAttemptValues(t.Context(), attempt, []string{"key"}, []string{"region"}); err != nil {
@@ -576,8 +576,8 @@ func TestSelftest_RefusedCleanupPreservesData(t *testing.T) {
 				t.Fatal("captured secret was removed")
 			}
 			replayed, err := s.vault.CaptureAttemptValues(t.Context(), attempt, nil, nil)
-			if err != nil || replayed.Variables["region"] != "eu-west" {
-				t.Fatalf("captured variable was removed: %+v %v", replayed, err)
+			if err != nil || replayed.Parameters["region"] != "eu-west" {
+				t.Fatalf("captured parameter was removed: %+v %v", replayed, err)
 			}
 			if _, err := s.engine.GetRun(t.Context(), run.ID); err != nil {
 				t.Fatalf("run was removed: %v", err)

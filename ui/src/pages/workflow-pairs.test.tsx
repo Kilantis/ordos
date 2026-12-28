@@ -50,6 +50,15 @@ test("a file row can change source and retain multiline literal content", () => 
   expect(JSON.parse(screen.getByRole("status").textContent!)).toEqual([
     { key: "~/.gitconfig", value: { variable: "git-config" } },
   ]);
+  fireEvent.change(screen.getByLabelText("Files 1 Source"), {
+    target: { value: "parameter" },
+  });
+  fireEvent.change(screen.getByLabelText("Files 1 Configured name"), {
+    target: { value: "git-identity" },
+  });
+  expect(JSON.parse(screen.getByRole("status").textContent!)).toEqual([
+    { key: "~/.gitconfig", value: { parameter: "git-identity" } },
+  ]);
 });
 
 test("only files can come from the resources of the definitions", () => {

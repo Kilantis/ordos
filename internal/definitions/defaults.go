@@ -23,18 +23,20 @@ func Inherit(base, job Job) Job {
 	result.Env = mergeMap(base.Env, job.Env)
 	result.Secrets = mergeMap(base.Secrets, job.Secrets)
 	result.Variables = mergeMap(base.Variables, job.Variables)
-	overrideSources([]map[string]string{job.Env, job.Secrets, job.Variables},
-		[]map[string]string{result.Env, result.Secrets, result.Variables})
+	result.Parameters = mergeMap(base.Parameters, job.Parameters)
+	overrideSources([]map[string]string{job.Env, job.Secrets, job.Variables, job.Parameters},
+		[]map[string]string{result.Env, result.Secrets, result.Variables, result.Parameters})
 
-	jobSecrets, jobVariables := secretPaths(job.SecretFiles), variablePaths(job.VariableFiles)
+	jobSecrets, jobVariables, jobParameters := secretPaths(job.SecretFiles), variablePaths(job.VariableFiles), parameterPaths(job.ParameterFiles)
 	secretFiles := mergeMap(secretPaths(base.SecretFiles), jobSecrets)
 	variableFiles := mergeMap(variablePaths(base.VariableFiles), jobVariables)
+	parameterFiles := mergeMap(parameterPaths(base.ParameterFiles), jobParameters)
 	result.Files = mergeMap(base.Files, job.Files)
 	jobPrompts := promptPaths(job.PromptFiles)
 	promptFiles := mergeMap(promptPaths(base.PromptFiles), jobPrompts)
 	result.ResourceFiles = mergeMap(base.ResourceFiles, job.ResourceFiles)
-	overrideSources([]map[string]string{jobSecrets, jobVariables, job.Files, jobPrompts, job.ResourceFiles},
-		[]map[string]string{secretFiles, variableFiles, result.Files, promptFiles, result.ResourceFiles})
+	overrideSources([]map[string]string{jobSecrets, jobVariables, jobParameters, job.Files, jobPrompts, job.ResourceFiles},
+		[]map[string]string{secretFiles, variableFiles, parameterFiles, result.Files, promptFiles, result.ResourceFiles})
 	result.PromptFiles = nil
 	for path := range promptFiles {
 		if result.PromptFiles == nil {
@@ -56,17 +58,22 @@ func Inherit(base, job Job) Job {
 	for _, path := range slices.Sorted(maps.Keys(variableFiles)) {
 		result.VariableFiles = append(result.VariableFiles, VariableFile{Path: path, Variable: variableFiles[path]})
 	}
+	result.ParameterFiles = nil
+	for _, path := range slices.Sorted(maps.Keys(parameterFiles)) {
+		result.ParameterFiles = append(result.ParameterFiles, ParameterFile{Path: path, Parameter: parameterFiles[path]})
+	}
 	result.RunnerTags = inheritList(base.RunnerTags, job.RunnerTags)
 	result.Compute = compute.Inherit(base.Compute, job.Compute)
 	result.Access = objects.Access{
 		Read: objects.ReadAccess{
-			Files:     cmp.Or(job.Access.Read.Files, base.Access.Read.Files),
-			Input:     cmp.Or(job.Access.Read.Input, base.Access.Read.Input),
-			Scratch:   cmp.Or(job.Access.Read.Scratch, base.Access.Read.Scratch),
-			Memory:    cmp.Or(job.Access.Read.Memory, base.Access.Read.Memory),
-			Knowledge: inheritList(base.Access.Read.Knowledge, job.Access.Read.Knowledge),
-			Secrets:   inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
-			Variables: inheritList(base.Access.Read.Variables, job.Access.Read.Variables),
+			Files:      cmp.Or(job.Access.Read.Files, base.Access.Read.Files),
+			Input:      cmp.Or(job.Access.Read.Input, base.Access.Read.Input),
+			Scratch:    cmp.Or(job.Access.Read.Scratch, base.Access.Read.Scratch),
+			Memory:     cmp.Or(job.Access.Read.Memory, base.Access.Read.Memory),
+			Knowledge:  inheritList(base.Access.Read.Knowledge, job.Access.Read.Knowledge),
+			Secrets:    inheritList(base.Access.Read.Secrets, job.Access.Read.Secrets),
+			Variables:  inheritList(base.Access.Read.Variables, job.Access.Read.Variables),
+			Parameters: inheritList(base.Access.Read.Parameters, job.Access.Read.Parameters),
 			// Cache is a plain grant, not a scope list: there is no "unset" state
 			// to fall back from, so a base template's grant simply adds to the
 			// job's own, rather than being replaced by it.
@@ -138,6 +145,14 @@ func variablePaths(files []VariableFile) map[string]string {
 	paths := make(map[string]string, len(files))
 	for _, file := range files {
 		paths[file.Path] = file.Variable
+	}
+	return paths
+}
+
+func parameterPaths(files []ParameterFile) map[string]string {
+	paths := make(map[string]string, len(files))
+	for _, file := range files {
+		paths[file.Path] = file.Parameter
 	}
 	return paths
 }

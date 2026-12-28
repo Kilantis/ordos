@@ -131,7 +131,7 @@ CREATE TABLE {{prefix}}auth_workload_keys (
 CREATE UNIQUE INDEX {{prefix}}auth_workload_active ON {{prefix}}auth_workload_keys ((1)) WHERE retired_at IS NULL;
 
 -- Non-secret configuration, stored as plain text.
-CREATE TABLE {{prefix}}auth_variables (
+CREATE TABLE {{prefix}}auth_parameters (
     name TEXT PRIMARY KEY,
     value TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -139,7 +139,7 @@ CREATE TABLE {{prefix}}auth_variables (
 );
 
 -- Values captured for an attempt, separate from its encrypted secrets.
-CREATE TABLE {{prefix}}auth_attempt_variables (
+CREATE TABLE {{prefix}}auth_attempt_parameters (
     execution_id TEXT PRIMARY KEY,
     content TEXT NOT NULL
 );

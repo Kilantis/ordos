@@ -77,17 +77,17 @@ func TestCredentialQueriesFilterAndDescendingPages(t *testing.T) {
 	}
 }
 
-func TestVariableQueryDescendingPages(t *testing.T) {
+func TestParameterQueryDescendingPages(t *testing.T) {
 	vault, _ := testVault(t)
 	for _, name := range []string{"alpha", "bravo", "charlie", "delta", "echo"} {
-		if err := vault.PutVariable(t.Context(), name, "value", "operator", true); err != nil {
+		if err := vault.PutParameter(t.Context(), name, "value", "operator", true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	query := access.CredentialQuery{Limit: 2, Descending: true}
 	var names []string
 	for page := 0; page < 5; page++ {
-		items, err := vault.ListVariables(t.Context(), query)
+		items, err := vault.ListParameters(t.Context(), query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestVariableQueryDescendingPages(t *testing.T) {
 		query.After = items[len(items)-1].Name
 	}
 	if want := []string{"echo", "delta", "charlie", "bravo", "alpha"}; !reflect.DeepEqual(names, want) {
-		t.Fatalf("variable pages=%v, want %v", names, want)
+		t.Fatalf("parameter pages=%v, want %v", names, want)
 	}
 }
 
@@ -161,21 +161,21 @@ func TestAuditQueryCombinesFiltersAndPagesBothDirections(t *testing.T) {
 	}
 }
 
-func TestVariableCollectionPreviewBoundsUnicodeWithoutTruncatingValue(t *testing.T) {
+func TestParameterCollectionPreviewBoundsUnicodeWithoutTruncatingValue(t *testing.T) {
 	vault, _ := testVault(t)
 	value := strings.Repeat("界🙂é", 100)
-	if err := vault.PutVariable(t.Context(), "unicode", value, "operator", true); err != nil {
+	if err := vault.PutParameter(t.Context(), "unicode", value, "operator", true); err != nil {
 		t.Fatal(err)
 	}
-	items, err := vault.ListVariables(t.Context(), access.CredentialQuery{Limit: 10, Filter: "unicode"})
+	items, err := vault.ListParameters(t.Context(), access.CredentialQuery{Limit: 10, Filter: "unicode"})
 	if err != nil || len(items) != 1 {
-		t.Fatalf("variables=%+v, %v", items, err)
+		t.Fatalf("parameters=%+v, %v", items, err)
 	}
 	preview := items[0].Preview
 	if !utf8.ValidString(preview) || utf8.RuneCountInString(preview) != 240 || preview != string([]rune(value)[:240]) {
 		t.Fatalf("preview not a complete 240-rune prefix: %q", preview)
 	}
-	full, err := vault.GetVariable(t.Context(), "unicode")
+	full, err := vault.GetParameter(t.Context(), "unicode")
 	if err != nil || full.Value != value {
 		t.Fatalf("preview changed stored value: %v", err)
 	}

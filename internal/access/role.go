@@ -76,7 +76,7 @@ var rolePermissions = map[Role][]Permission{
 		IAMServiceAccountsKeysCreate, IAMServiceAccountsKeysDelete,
 		IAMBindingsList, IAMBindingsUpdate, IAMBindingsGet,
 		SecretsList, SecretsUpdate, SecretsDelete, SecretsUse,
-		VariablesList, VariablesGet, VariablesUpdate, VariablesDelete,
+		ParametersList, ParametersGet, ParametersUpdate, ParametersDelete,
 		RegistriesList, RegistriesUpdate, RegistriesDelete,
 		SigningKeysList, SigningKeysRotate, SigningKeysDelete,
 		WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,
@@ -109,7 +109,7 @@ var rolePermissions = map[Role][]Permission{
 		TriggersCallsList,
 		TriggersCallsGet,
 		SecretsList, SecretsUse,
-		VariablesList, VariablesGet,
+		ParametersList, ParametersGet,
 		IAMRolesList, IAMRolesGet,
 	},
 	RoleViewer: {
@@ -132,7 +132,7 @@ var rolePermissions = map[Role][]Permission{
 		RunsActivityGet,
 		TriggersCallsList,
 		TriggersCallsGet,
-		VariablesList, VariablesGet,
+		ParametersList, ParametersGet,
 		IAMRolesList, IAMRolesGet,
 	},
 }

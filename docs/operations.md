@@ -263,7 +263,7 @@ does with them, including the Kubernetes permissions it requires.
 ## Configuration as code
 
 `ordos config` keeps the project's configuration in files that can be committed
-beside the definitions folder: project variables, the names of secrets, registry
+beside the definitions folder: parameters, the names of secrets, registry
 credentials, model prices, and the runtime settings of execution and indexing.
 Users, roles and service accounts are not part of it.
 
@@ -277,7 +277,7 @@ ordos config sync config --env-file .env
 
 | File | Type | Content |
 |---|---|---|
-| `variables.yaml` | `variables` | Project variables and their values. |
+| `parameters.yaml` | `parameters` | Parameters and their values. |
 | `secrets.yaml` | `secrets` | Secret names, each with where `sync` reads its value. |
 | `registries.yaml` | `registries` | Registry hosts and usernames, with where `sync` reads each password. |
 | `prices.yaml` | `prices` | Each model's currency and prices per million tokens. |
@@ -329,7 +329,7 @@ limit and refuses larger configurations instead of producing files that sync
 cannot read. The API allows a 64 MiB JSON request to accommodate escaping,
 archive encoding and supplied credentials.
 
-A variable's value is text in the file, quoted when it looks like a number or
+A parameter's value is text in the file, quoted when it looks like a number or
 a boolean, or `{env: NAME}` or `{file: path}`. A secret or registry password is
 never written in a configuration file: `{env: NAME}` reads an environment
 variable, `{file: path}` reads a file relative to the configuration file, and without
@@ -348,7 +348,7 @@ Secret values cannot be read back, so `sync` sends each secret and registry
 password whose value it finds and reports it `sent`, or `created`. A declared
 entry without a local value is `kept` when ordos already has it; when the
 project lacks it as well, or when a registry's username changes without its
-password, `sync` lists those values and changes nothing. Variables and model
+password, `sync` lists those values and changes nothing. Parameters and model
 prices are compared with the project's values and reported `created`,
 `updated` or `unchanged`;
 settings changes are listed field by field with their old and new values.
@@ -357,8 +357,8 @@ settings changes are listed field by field with their old and new values.
 |---|---|
 | `--dry-run` | Lists changes and the configuration revision, without applying them. |
 | `--expected-revision REVISION` | Refuses the sync if a selected subject changed since that preview. |
-| `--replace` | Makes each selected subject exactly what its file declares: removes the variables, secrets, registries and model prices it does not declare, and resets the settings it does not declare to their defaults. |
-| `--ignore SUBJECT[/NAME]` | Leaves a subject (`variables`, `secrets`, `registries`, `prices`, `execution`, `indexing`) or one of its entries unchanged, also with `--replace`: `secrets/legacy-token`, `prices/openai/gpt-6-sol`, `execution/limits.job`. Repeat it or separate values with commas. |
+| `--replace` | Makes each selected subject exactly what its file declares: removes the parameters, secrets, registries and model prices it does not declare, and resets the settings it does not declare to their defaults. |
+| `--ignore SUBJECT[/NAME]` | Leaves a subject (`parameters`, `secrets`, `registries`, `prices`, `execution`, `indexing`) or one of its entries unchanged, also with `--replace`: `secrets/legacy-token`, `prices/openai/gpt-6-sol`, `execution/limits.job`. Repeat it or separate values with commas. |
 | `--env-file FILE` | Reads values from `NAME=value` lines; see above. |
 
 The interface confirms a preview using its revision. If a selected subject
@@ -375,12 +375,16 @@ that prevents deletion can still leave earlier changes applied.
 Configuration → Status in the interface exports and imports the same files;
 see [the interface](interface.md).
 
-`export` requires `variables.list`, `variables.get`, `secrets.list`,
+`export` requires `parameters.list`, `parameters.get`, `secrets.list`,
 `registries.list`, `models.list` and `settings.get`. `sync` requires the read
 permissions of the selected subjects and, for what it changes,
-`variables.update`, `variables.delete`,
+`parameters.update`, `parameters.delete`,
 `secrets.update`, `secrets.delete`, `registries.update`, `registries.delete`,
 `models.update`, `models.delete` and `settings.update`.
+When parameters are selected, the file and its revision cover all names.
+Reading them requires unrestricted `parameters.list` and `parameters.get`.
+The server checks update and delete permissions against each changed name
+before it applies any changes.
 
 ## Deploy a definitions folder
 

@@ -189,6 +189,7 @@ func (j Job) grants(step workflow.Step[definitions.Job], setsOutput bool) []stri
 	add("Cache", "ordosw cache", when(granted.Read.Cache, "read"), when(granted.Write.Cache, "write"))
 	add("Secrets", "ordosw secret", listed(j.Spec.SecretNames()))
 	add("Variables", "ordosw variable", listed(j.Spec.VariableNames()))
+	add("Parameters", "ordosw parameter", listed(j.Spec.ParameterNames()))
 	for _, grant := range j.Grants[:min(len(j.Grants), maxListed)] {
 		role := "Role " + code(string(grant.Role))
 		if grant.Condition.Prefix != "" {

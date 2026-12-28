@@ -482,6 +482,7 @@ const accessShape: Shape = {
     input: "boolean",
     secrets: ["string"],
     variables: ["string"],
+    parameters: ["string"],
   },
   write: { ...sharedGrants, output: "boolean", element: "boolean" },
 };
@@ -603,13 +604,16 @@ function shape(value: unknown, schema: Shape, path: string): void {
   if (schema === "file") {
     if (
       promptPiece(value) ||
-      named(value, ["secret", "variable", "resource"])
+      named(value, ["secret", "variable", "parameter", "resource"])
     )
       return;
     throw new Error(messages[currentLanguage()].file(path));
   }
   if (schema === "value") {
-    if (typeof value === "string" || named(value, ["secret", "variable"]))
+    if (
+      typeof value === "string" ||
+      named(value, ["secret", "variable", "parameter"])
+    )
       return;
     throw new Error(messages[currentLanguage()].value(path));
   }
@@ -706,9 +710,9 @@ const messages = defineMessages({
     conflicting: (job: string) => `Job ${job} has conflicting definitions.`,
     commandKind: "Each command requires exactly one command kind.",
     value: (path: string) =>
-      `${path} must be a string, {secret: name} or {variable: name}.`,
+      `${path} must be a string, {secret: name}, {variable: name} or {parameter: name}.`,
     file: (path: string) =>
-      `${path} must be text, {secret: name}, {variable: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.`,
+      `${path} must be text, {secret: name}, {variable: name}, {parameter: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.`,
     prompt: (path: string) =>
       `${path} must be text, {prompt: name}, {prompt: {variable: name}} or a list of these.`,
     list: (path: string) => `${path} must be a list.`,
@@ -727,9 +731,9 @@ const messages = defineMessages({
     commandKind:
       "Chaque commande nécessite exactement un type de commande.",
     value: (path) =>
-      `${path} doit être une chaîne, {secret: name} ou {variable: name}.`,
+      `${path} doit être une chaîne, {secret: name}, {variable: name} ou {parameter: name}.`,
     file: (path) =>
-      `${path} doit être un texte, {secret: name}, {variable: name}, {resource: path}, {prompt: name} ou {prompt: {variable: name}}.`,
+      `${path} doit être un texte, {secret: name}, {variable: name}, {parameter: name}, {resource: path}, {prompt: name} ou {prompt: {variable: name}}.`,
     prompt: (path) =>
       `${path} doit être un texte, {prompt: name}, {prompt: {variable: name}} ou une liste de ces éléments.`,
     list: (path) => `${path} doit être une liste.`,

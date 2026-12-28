@@ -177,6 +177,7 @@ export interface Command {
   knowledge?: string;
   memory?: string;
   output?: string;
+  parameter?: string;
   /**
    * Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these,
    * joined in order by a blank line. Not allowed for other commands.
@@ -254,7 +255,7 @@ export interface ComputeResourcesPatch {
 export interface Condition {
   /** Type of the elements the role applies to. */
   elementType?: string;
-  /** Beginning of the keys, file paths or definition paths the role applies to. */
+  /** Beginning of the parameter names, keys, file paths or definition paths the role applies to. */
   prefix?: string;
 }
 
@@ -266,7 +267,7 @@ export interface ConfigurationChange {
   change: "created" | "updated" | "unchanged" | "removed" | "sent" | "kept";
   /** Entry name, or the dotted path of a setting. */
   name: string;
-  /** variables, secrets, registries, prices, execution or indexing. */
+  /** parameters, secrets, registries, prices, execution or indexing. */
   subject: string;
 }
 
@@ -487,9 +488,9 @@ export interface Definitions {
    * Text variables by name, common to every workflow of these definitions. A variable of an
    * experiment has one text per arm instead: {experiment: name, arms: {arm: text}}. A job can read
    * a variable with ordosw variable get if it references it in env, files or a prompt or lists it
-   * in access.read.variables. Names follow the rules of project variables (1 to 200 bytes without
-   * surrounding whitespace) and cannot also name a project variable; values are at most 65536
-   * bytes of UTF-8 text without NUL. Runs keep the values of the version they started with.
+   * in access.read.variables. Names have 1 to 200 bytes without surrounding whitespace; values are
+   * at most 65536 bytes of UTF-8 text without NUL. Runs keep the values of the version they
+   * started with.
    */
   variables?: { [key: string]: string | {
     arms: { [key: string]: string };
@@ -642,9 +643,9 @@ export interface DefinitionsVersion {
    * Text variables by name, common to every workflow of these definitions. A variable of an
    * experiment has one text per arm instead: {experiment: name, arms: {arm: text}}. A job can read
    * a variable with ordosw variable get if it references it in env, files or a prompt or lists it
-   * in access.read.variables. Names follow the rules of project variables (1 to 200 bytes without
-   * surrounding whitespace) and cannot also name a project variable; values are at most 65536
-   * bytes of UTF-8 text without NUL. Runs keep the values of the version they started with.
+   * in access.read.variables. Names have 1 to 200 bytes without surrounding whitespace; values are
+   * at most 65536 bytes of UTF-8 text without NUL. Runs keep the values of the version they
+   * started with.
    */
   variables?: { [key: string]: string | {
     arms: { [key: string]: string };
@@ -1377,7 +1378,6 @@ export interface Job {
   resourceFiles?: { [key: string]: string };
   secretFiles?: SecretFileValue[];
   started: string;
-  variableFiles?: VariableFileValue[];
 }
 
 export interface JobBrief {
@@ -1421,16 +1421,12 @@ export interface JobSearchInputBody {
   updatedBefore?: string;
 }
 
-export interface JobSecretOutputBody {
-  value: string;
-}
-
 export interface JobToken {
   expiresAt: string;
   token: string;
 }
 
-export interface JobVariableOutputBody {
+export interface JobValueOutputBody {
   value: string;
 }
 
@@ -1643,6 +1639,18 @@ export interface PageOfCall {
   nextPageToken?: string;
 }
 
+export interface Parameter {
+  name: string;
+  updatedAt: string;
+  value: string;
+}
+
+export interface ParameterMetadata {
+  name: string;
+  preview: string;
+  updatedAt: string;
+}
+
 export interface Patch {
   artifactMaxMiB?: number;
   cacheMaxAge?: string;
@@ -1720,6 +1728,14 @@ export interface ProofDeclaration {
   type: string;
 }
 
+export interface PutParameterInputBody {
+  /**
+   * Parameter text, up to 64 KiB. It may be empty but must not contain a NUL byte, because jobs
+   * receive it as an environment variable.
+   */
+  value: string;
+}
+
 export interface PutPrincipalBindingInputBody {
   roles: Assignment[];
 }
@@ -1742,14 +1758,6 @@ export interface PutSecretInputBody {
   value: string;
 }
 
-export interface PutVariableInputBody {
-  /**
-   * Variable text, up to 64 KiB. It may be empty but must not contain a NUL byte, because jobs
-   * receive it as an environment variable.
-   */
-  value: string;
-}
-
 export interface ReadAccess {
   cache?: boolean;
   /** Read the entries of the run's element. */
@@ -1762,9 +1770,12 @@ export interface ReadAccess {
   knowledge?: string[];
   /** Read memory: the global entries with the changes of the run's element. Omission grants it. */
   memory?: boolean;
+  /** Parameters the job reads on demand. */
+  parameters?: string[];
   /** Read the files the jobs of the run share. Omission grants it. */
   scratch?: boolean;
   secrets?: string[];
+  /** Variables of the definitions the job reads on demand. */
   variables?: string[];
 }
 
@@ -2674,23 +2685,6 @@ export interface UsageSummary {
   unpricedTokens: string;
 }
 
-export interface Variable {
-  name: string;
-  updatedAt: string;
-  value: string;
-}
-
-export interface VariableFileValue {
-  path: string;
-  value: string;
-}
-
-export interface VariableMetadata {
-  name: string;
-  preview: string;
-  updatedAt: string;
-}
-
 export interface Watcher {
   on: "all-done" | "any-failed" | "changed";
   trigger: string;
@@ -2747,24 +2741,31 @@ export interface WorkflowJob {
   })[];
   /** What the job does, in at most 200 characters. Publication requires it. */
   description?: string;
-  /** Environment destinations: literal text, {secret: name} or {variable: name}. */
+  /**
+   * Environment destinations: literal text, {secret: name}, {variable: name} naming a variable of
+   * the definitions, or {parameter: name} naming a project parameter.
+   */
   env?: { [key: string]: string | {
     secret: string;
   } | {
     variable: string;
+  } | {
+    parameter: string;
   } };
   /**
-   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt:
-   * {variable: name}}, a list of text and prompt references joined in order by a blank line, or
-   * {resource: key}. A resource key ending with a slash places every resource under it, below the
-   * destination; a slash alone places them all. Secrets use 0600, resources are read-only and
-   * other files use 0644. Failure to place a resource stops the job. Other file write failures
-   * produce warnings.
+   * File destinations: literal text, {secret: name}, {variable: name}, {parameter: name}, {prompt:
+   * name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a
+   * blank line, or {resource: key}. A resource key ending with a slash places every resource under
+   * it, below the destination; a slash alone places them all. Secrets use 0600, resources are
+   * read-only and other files use 0644. Failure to place a resource stops the job. Other file
+   * write failures produce warnings.
    */
   files?: { [key: string]: string | {
     secret: string;
   } | {
     variable: string;
+  } | {
+    parameter: string;
   } | {
     resource: string;
   } | {
@@ -2825,24 +2826,31 @@ export interface WorkflowSpec {
    * it.
    */
   description?: string;
-  /** Environment destinations: literal text, {secret: name} or {variable: name}. */
+  /**
+   * Environment destinations: literal text, {secret: name}, {variable: name} naming a variable of
+   * the definitions, or {parameter: name} naming a project parameter.
+   */
   env?: { [key: string]: string | {
     secret: string;
   } | {
     variable: string;
+  } | {
+    parameter: string;
   } };
   /**
-   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt:
-   * {variable: name}}, a list of text and prompt references joined in order by a blank line, or
-   * {resource: key}. A resource key ending with a slash places every resource under it, below the
-   * destination; a slash alone places them all. Secrets use 0600, resources are read-only and
-   * other files use 0644. Failure to place a resource stops the job. Other file write failures
-   * produce warnings.
+   * File destinations: literal text, {secret: name}, {variable: name}, {parameter: name}, {prompt:
+   * name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a
+   * blank line, or {resource: key}. A resource key ending with a slash places every resource under
+   * it, below the destination; a slash alone places them all. Secrets use 0600, resources are
+   * read-only and other files use 0644. Failure to place a resource stops the job. Other file
+   * write failures produce warnings.
    */
   files?: { [key: string]: string | {
     secret: string;
   } | {
     variable: string;
+  } | {
+    parameter: string;
   } | {
     resource: string;
   } | {
@@ -2934,24 +2942,31 @@ export interface WorkflowStep {
   })[];
   /** What the step does, in at most 200 characters. Publication requires it. */
   description?: string;
-  /** Environment destinations: literal text, {secret: name} or {variable: name}. */
+  /**
+   * Environment destinations: literal text, {secret: name}, {variable: name} naming a variable of
+   * the definitions, or {parameter: name} naming a project parameter.
+   */
   env?: { [key: string]: string | {
     secret: string;
   } | {
     variable: string;
+  } | {
+    parameter: string;
   } };
   /**
-   * File destinations: literal text, {secret: name}, {variable: name}, {prompt: name}, {prompt:
-   * {variable: name}}, a list of text and prompt references joined in order by a blank line, or
-   * {resource: key}. A resource key ending with a slash places every resource under it, below the
-   * destination; a slash alone places them all. Secrets use 0600, resources are read-only and
-   * other files use 0644. Failure to place a resource stops the job. Other file write failures
-   * produce warnings.
+   * File destinations: literal text, {secret: name}, {variable: name}, {parameter: name}, {prompt:
+   * name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a
+   * blank line, or {resource: key}. A resource key ending with a slash places every resource under
+   * it, below the destination; a slash alone places them all. Secrets use 0600, resources are
+   * read-only and other files use 0644. Failure to place a resource stops the job. Other file
+   * write failures produce warnings.
    */
   files?: { [key: string]: string | {
     secret: string;
   } | {
     variable: string;
+  } | {
+    parameter: string;
   } | {
     resource: string;
   } | {
@@ -3049,6 +3064,7 @@ export const operationPermissions = {
   "delete-knowledge-files": "knowledge.delete",
   "delete-memories": "memories.delete",
   "delete-model": "models.delete",
+  "delete-parameter": "parameters.delete",
   "delete-principal-bindings": "iam.bindings.update",
   "delete-registry": "registries.delete",
   "delete-role": "iam.roles.delete",
@@ -3059,7 +3075,6 @@ export const operationPermissions = {
   "delete-service-key": "iam.serviceAccounts.keys.delete",
   "delete-signing-key": "signingKeys.delete",
   "delete-user": "iam.users.delete",
-  "delete-variable": "variables.delete",
   "delete-workload-key": "workloadKeys.delete",
   "exchange-cli-authorization": null,
   "exchange-service-assertion": null,
@@ -3154,6 +3169,7 @@ export const operationPermissions = {
   "list-memories": "memories.list",
   "list-models": "models.list",
   "list-own-sessions": null,
+  "list-parameters": "parameters.list",
   "list-permissions": null,
   "list-registries": "registries.list",
   "list-revisions-context-memories": "contexts.get",
@@ -3174,7 +3190,6 @@ export const operationPermissions = {
   "list-trigger-calls": "triggers.calls.list",
   "list-user-sessions": "iam.users.sessions.list",
   "list-users": "iam.users.list",
-  "list-variables": "variables.list",
   "list-version-assets": "definitions.versions.get",
   "list-workload-keys": "workloadKeys.list",
   "login": null,
@@ -3188,10 +3203,10 @@ export const operationPermissions = {
   "publish-definitions-draft": "definitions.drafts.publish",
   "put-element-entry": "elements.entries.update",
   "put-model": "models.update",
+  "put-parameter": "parameters.update",
   "put-registry": "registries.update",
   "put-role": "iam.roles.update",
   "put-secret": "secrets.update",
-  "put-variable": "variables.update",
   "query-elements": "elements.list",
   "query-job-statistics": "statistics.jobs.get",
   "query-run-statistics": "statistics.runs.get",
@@ -3212,6 +3227,7 @@ export const operationPermissions = {
   "read-health": null,
   "read-job-brief": null,
   "read-job-context": null,
+  "read-job-parameter": null,
   "read-job-resources": null,
   "read-job-secret": null,
   "read-job-variable": null,
@@ -3222,6 +3238,7 @@ export const operationPermissions = {
   "read-manifest": null,
   "read-memories": "memories.get",
   "read-model": "models.get",
+  "read-parameter": "parameters.get",
   "read-project-status": "project.get",
   "read-published-definitions": "definitions.get",
   "read-revision-context-memories": "contexts.get",
@@ -3245,7 +3262,6 @@ export const operationPermissions = {
   "read-service-account-jwks": null,
   "read-settings": "settings.get",
   "read-trigger-call": "triggers.calls.get",
-  "read-variable": "variables.get",
   "read-version-assets": "definitions.versions.get",
   "read-worker": null,
   "read-workload-discovery": null,

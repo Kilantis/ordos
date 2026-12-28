@@ -246,10 +246,10 @@ const (
 	insecureVariable = "ORDOS_INSECURE"
 )
 
-// resolveEnvironment combines ordinary values with the captured secrets and
+// resolveEnvironment combines literal values with the secrets, parameters and
 // variables the declaration names.
-func resolveEnvironment(job definitions.Job, captured authstore.AttemptValues) (map[string]string, error) {
-	environment := make(map[string]string, len(job.Env)+len(job.Secrets)+len(job.Variables)+3)
+func resolveEnvironment(job definitions.Job, captured attemptValues) (map[string]string, error) {
+	environment := make(map[string]string, len(job.Env)+len(job.Secrets)+len(job.Parameters)+len(job.Variables)+3)
 	for variable, value := range job.Env {
 		environment[variable] = value
 	}
@@ -259,6 +259,7 @@ func resolveEnvironment(job definitions.Job, captured authstore.AttemptValues) (
 		values      map[string]string
 	}{
 		{"secrets", "secret", job.Secrets, captured.Secrets},
+		{"parameters", "parameter", job.Parameters, captured.Parameters},
 		{"variables", "variable", job.Variables, captured.Variables},
 	} {
 		for variable, name := range source.references {

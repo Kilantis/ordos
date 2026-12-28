@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"maps"
 
-	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/definitions"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
@@ -23,32 +21,33 @@ func (l *launcher) workerSettings(ctx context.Context, id string) (executionstor
 	return l.executions.CaptureWorkerSettings(ctx, id, captured)
 }
 
-// attemptValues captures secrets and project variables once per attempt.
-// Version variables come from the run snapshot and survive retries unchanged.
-func (l *launcher) attemptValues(id string, job definitions.Job) (authstore.AttemptValues, error) {
-	secrets, variables := job.SecretNames(), job.ProjectVariableNames()
-	var captured authstore.AttemptValues
-	if l.vault == nil {
-		if len(secrets) != 0 || len(variables) != 0 {
-			return authstore.AttemptValues{}, errors.New("attempt secrets and variables require a credential store")
-		}
-	} else {
-		var err error
-		if captured, err = l.vault.CaptureAttemptValues(l.lifetime, id, secrets, variables); err != nil {
-			return authstore.AttemptValues{}, err
-		}
-	}
-	own := make(map[string]string)
+// attemptValues are the values a job may read, by name.
+type attemptValues struct {
+	Secrets, Parameters, Variables map[string]string
+}
+
+// attemptValues captures secrets and parameters once per attempt. Variables
+// come from the run snapshot and survive retries unchanged.
+func (l *launcher) attemptValues(id string, job definitions.Job) (attemptValues, error) {
+	values := attemptValues{Variables: make(map[string]string)}
 	for _, name := range job.VariableNames() {
-		if value, declared := job.VersionVariables[name]; declared {
-			own[name] = value.Value
+		if variable, declared := job.VersionVariables[name]; declared {
+			values.Variables[name] = variable.Value
 		}
 	}
-	if len(own) > 0 {
-		maps.Copy(own, captured.Variables)
-		captured.Variables = own
+	secrets, parameters := job.SecretNames(), job.ParameterNames()
+	if l.vault == nil {
+		if len(secrets) != 0 || len(parameters) != 0 {
+			return attemptValues{}, errors.New("secrets and parameters require a credential store")
+		}
+		return values, nil
 	}
-	return captured, nil
+	captured, err := l.vault.CaptureAttemptValues(l.lifetime, id, secrets, parameters)
+	if err != nil {
+		return attemptValues{}, err
+	}
+	values.Secrets, values.Parameters = captured.Secrets, captured.Parameters
+	return values, nil
 }
 
 func (l *launcher) maskValues(id string, values map[string]string) []string {

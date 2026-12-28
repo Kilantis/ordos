@@ -77,9 +77,9 @@ type Options struct {
 	Activity *activity.Store
 	Settings Settings
 	Secrets  Secrets
-	// Variables manages non-secret configuration values. Optional: nil
-	// disables the /variables routes.
-	Variables Variables
+	// Parameters manages non-secret configuration values. Optional: nil
+	// disables the /parameters routes.
+	Parameters Parameters
 	// Registries manages image-pull credentials.
 	Registries          Registries
 	SigningKeys         SigningKeys

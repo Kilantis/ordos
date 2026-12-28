@@ -173,7 +173,7 @@ its description, commands, resource access, execution settings, environment and 
 it removes its uses from every step. Shared workflow settings appear below the
 diagram; step and job settings override them.
 
-Environment and file entries select a literal, variable or secret. Files can
+Environment and file entries select a literal, variable, parameter or secret. Files can
 also contain prompt pieces, for example in `AGENTS.md`, or
 [resources](formats.md#resources-in-files). A more specific entry
 replaces the inherited destination, even when its source changes. Removing it
@@ -381,6 +381,13 @@ selects a prefix and **Element type** restricts access to contexts of that type.
 Leaving all fields empty gives the role everywhere. Add the same role again to
 set another limit. See [Limit a role](security.md#limit-a-role).
 
+## Parameters
+
+Project → Parameters shows names, value previews and update times. Use
+`prefix:build-` to list names starting with `build-`. A role limited to that
+prefix must supply it or a longer one. The YAML view reads all parameters
+and requires unrestricted list and read permissions.
+
 ## Registries
 
 Project → Registries lists configured registries, usernames and modification
@@ -388,11 +395,11 @@ dates. Add and Edit open a side panel. Operators can add, replace and remove
 credentials. Passwords are never returned. Reading requires `registries.list`; creation and replacement require `registries.update`, and removal requires `registries.delete`.
 See [registry credentials](security.md#registry-credentials).
 
-Project → Variables, Secrets and Registries, and Configuration → Execution
+Project → Parameters, Secrets and Registries, and Configuration → Execution
 settings, Search index and Model prices offer **Form** | **YAML** on the right
 of their action bar. **YAML** shows the page as the file `ordos config sync`
 reads, with **Copy** and **Download**. With the page's update permission, the
-YAML of variables, model prices and settings can be edited: **Review the
+YAML of parameters, model prices and settings can be edited: **Review the
 changes** applies the file to the whole page, so an entry taken out is removed
 and a setting taken out returns to its default, after a confirmation that lists
 each change with a checkbox; an unchecked change is left out. Secrets and
@@ -456,9 +463,9 @@ keeps the submitted content of discarded or unretained outputs.
 ## What a job may access
 
 A job's **Resource access** has a line per resource: files, memory, knowledge,
-temporary files (scratch), inputs, outputs, secrets and variables. Each one is
+temporary files (scratch), inputs, outputs, secrets, parameters and variables. Each one is
 inherited, allowed or denied. Knowledge is granted by key prefixes, with `*` for
-every entry. To read a variable on demand, including one from the definitions,
+every entry. To read a parameter or a variable on demand,
 a job needs its name in the read list or a reference in its environment or files.
 The same access appears on a job execution's page.
 

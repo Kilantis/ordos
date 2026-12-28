@@ -21,7 +21,15 @@ const shared = [
   { name: "output", grants: ["write"] },
 ] as const satisfies { name: keyof Grants; grants: readonly Operation[] }[];
 type Shared = (typeof shared)[number]["name"];
-export type Granted = Shared | "knowledge" | "secrets" | "variables";
+// Those a job reads by name, once declared.
+const noun = {
+  secrets: "secret",
+  parameters: "parameter",
+  variables: "variable",
+} as const;
+type Named = keyof typeof noun;
+const named: Named[] = ["secrets", "parameters", "variables"];
+export type Granted = Shared | "knowledge" | Named;
 
 export function JobAccessEditor({
   access,
@@ -89,7 +97,7 @@ export function JobAccessEditor({
           />
         ))}
       </fieldset>
-      {(["secrets", "variables"] as const).map((kind) => (
+      {named.map((kind) => (
         <fieldset key={kind} className="job-access-resource">
           <legend>{text.resource(kind)}</legend>
           <p>{text.retrieval}</p>
@@ -97,9 +105,7 @@ export function JobAccessEditor({
             operation="read"
             title={text.resource(kind)}
             custom={text.customNames(kind)}
-            item={(n) =>
-              `${kind === "secrets" ? text.secret : text.variable} ${n}`
-            }
+            item={(n) => `${text[noun[kind]]} ${n}`}
             remove={(n) => text.removeName(kind, n)}
             add={text.addName(kind)}
             configured={access.read?.[kind]}
@@ -241,13 +247,14 @@ function NameList({
 export const messages = defineMessages({
   en: {
     intro:
-      "By default, jobs read everything but the secrets and variables they do not declare, and write only what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed.",
+      "By default, jobs read everything but the secrets, parameters and variables they do not declare, and write only what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed.",
     resource: (name: Granted): string =>
       ({
         files: "Files",
         memory: "Memory",
         knowledge: "Knowledge",
         secrets: "Secrets",
+        parameters: "Parameters",
         variables: "Variables",
         scratch: "Temporary files",
         input: "Inputs",
@@ -283,23 +290,23 @@ export const messages = defineMessages({
     inherited: "Inherited / default",
     noAccess: (operation: Operation) => `No ${operation} access`,
     secret: "Secret",
+    parameter: "Parameter",
     variable: "Variable",
     retrieval: "Allow retrieval on request. Injected values are also allowed.",
-    customNames: (kind: "secrets" | "variables") => `Custom ${kind}`,
-    removeName: (kind: "secrets" | "variables", n: number) =>
-      kind === "secrets" ? `Remove secret ${n}` : `Remove variable ${n}`,
-    addName: (kind: "secrets" | "variables"): string =>
-      kind === "secrets" ? "Add secret" : "Add variable",
+    customNames: (kind: Named) => `Custom ${kind}`,
+    removeName: (kind: Named, n: number) => `Remove ${noun[kind]} ${n}`,
+    addName: (kind: Named): string => `Add ${noun[kind]}`,
   },
   fr: {
     intro:
-      "Par défaut, les jobs lisent tout, sauf les secrets et les variables qu'ils ne déclarent pas, et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée.",
+      "Par défaut, les jobs lisent tout, sauf les secrets, paramètres et variables qu'ils ne déclarent pas, et n'écrivent que ce qui est autorisé ici. Une écriture non autorisée n'est conservée que dans l'activité du run. Pour retirer une écriture héritée, supprimez-la là où elle a été autorisée.",
     resource: (name) =>
       ({
         files: "Fichiers",
         memory: "Mémoire",
         knowledge: "Connaissances",
         secrets: "Secrets",
+        parameters: "Paramètres",
         variables: "Variables",
         scratch: "Fichiers temporaires",
         input: "Entrées",
@@ -339,16 +346,27 @@ export const messages = defineMessages({
         ? "Aucun accès en lecture"
         : "Aucun accès en écriture",
     secret: "Secret",
+    parameter: "Paramètre",
     variable: "Variable",
     retrieval:
       "Autoriser la récupération à la demande. Les valeurs injectées sont aussi autorisées.",
     customNames: (kind) =>
-      kind === "secrets" ? "Secrets personnalisés" : "Variables personnalisées",
+      ({
+        secrets: "Secrets personnalisés",
+        parameters: "Paramètres personnalisés",
+        variables: "Variables personnalisées",
+      })[kind],
     removeName: (kind, n) =>
-      kind === "secrets"
-        ? `Retirer le secret ${n}`
-        : `Retirer la variable ${n}`,
+      ({
+        secrets: `Retirer le secret ${n}`,
+        parameters: `Retirer le paramètre ${n}`,
+        variables: `Retirer la variable ${n}`,
+      })[kind],
     addName: (kind) =>
-      kind === "secrets" ? "Ajouter un secret" : "Ajouter une variable",
+      ({
+        secrets: "Ajouter un secret",
+        parameters: "Ajouter un paramètre",
+        variables: "Ajouter une variable",
+      })[kind],
   },
 });

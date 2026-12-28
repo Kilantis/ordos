@@ -107,12 +107,12 @@ Declare the counters, sections and entries the element page shows under
 Jobs use a board service account. In the board, create a service account with
 the `integration` role and generate its key file with
 `ordos-board service-account key generate`. In ordos, store the key file as a
-secret and the board's address and CA as project variables:
+secret and the board's address and CA as parameters:
 
 ```sh
 ordos secrets put ordos-board-credentials --file board-key.json
-printf '%s' https://ordos-board:8443 | ordos variables put ordos-board-url --file -
-ordos variables put ordos-board-ca --file ordos-board-ca.pem
+printf '%s' https://ordos-board:8443 | ordos parameters put ordos-board-url --file -
+ordos parameters put ordos-board-ca --file ordos-board-ca.pem
 ```
 
 Reference them in the workflow. The credentials path is your choice; point
@@ -121,12 +121,12 @@ your job tools at it:
 ```yaml
 workflow:
   env:
-    ORDOS_BOARD_URL: {variable: ordos-board-url}
-    ORDOS_BOARD_CA_PEM: {variable: ordos-board-ca}
+    ORDOS_BOARD_URL: {parameter: ordos-board-url}
+    ORDOS_BOARD_CA_PEM: {parameter: ordos-board-ca}
   files:
     ~/.ordos-board/credentials.json: {secret: ordos-board-credentials}
 ```
 
-The variable and secret names are conventions; ordos gives them no special
-meaning. See [Project variables](formats.md#project-variables) and
+The parameter and secret names are conventions; ordos gives them no special
+meaning. See [Parameters](formats.md#parameters) and
 [Environment and files](formats.md#environment-and-files).

@@ -9,7 +9,7 @@ import (
 )
 
 func TestWorkflowValueJSON(t *testing.T) {
-	for _, input := range []string{`""`, `"debug"`, `"[user]\n  name = Demo\n"`, `{"secret":"git-key"}`, `{"variable":"ordos-board-url"}`, `{"secret":""}`, `{"variable":""}`} {
+	for _, input := range []string{`""`, `"debug"`, `"[user]\n  name = Demo\n"`, `{"secret":"git-key"}`, `{"variable":"region"}`, `{"parameter":"ordos-board-url"}`, `{"secret":""}`, `{"variable":""}`, `{"parameter":""}`} {
 		t.Run(input, func(t *testing.T) {
 			var value api.WorkflowValue
 			if err := json.Unmarshal([]byte(input), &value); err != nil {
@@ -21,7 +21,7 @@ func TestWorkflowValueJSON(t *testing.T) {
 			}
 		})
 	}
-	for _, input := range []string{`null`, `true`, `42`, `[]`, `{}`, `{"secret":null}`, `{"secret":42}`, `{"secret":"a","variable":"b"}`, `{"secret":"a","extra":"b"}`, `{"value":"literal"}`, `{"secret":"a","secret":"b"}`} {
+	for _, input := range []string{`null`, `true`, `42`, `[]`, `{}`, `{"secret":null}`, `{"secret":42}`, `{"secret":"a","variable":"b"}`, `{"variable":"a","parameter":"b"}`, `{"secret":"a","extra":"b"}`, `{"value":"literal"}`, `{"secret":"a","secret":"b"}`} {
 		t.Run(input, func(t *testing.T) {
 			var value api.WorkflowValue
 			if err := json.Unmarshal([]byte(input), &value); err == nil {
@@ -52,10 +52,10 @@ func TestWorkflowValueSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	choices := doc.Components.Schemas["WorkflowJob"].Properties["env"].AdditionalProperties.OneOf
-	if len(choices) != 3 || choices[0]["type"] != "string" {
+	if len(choices) != 4 || choices[0]["type"] != "string" {
 		t.Fatalf("missing value union: %v", choices)
 	}
-	for i, key := range []string{"secret", "variable"} {
+	for i, key := range []string{"secret", "variable", "parameter"} {
 		if choices[i+1]["additionalProperties"] != false || !reflect.DeepEqual(choices[i+1]["required"], []any{key}) {
 			t.Fatalf("reference schema is not exclusive: %v", choices[i+1])
 		}

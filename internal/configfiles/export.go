@@ -43,8 +43,8 @@ func configurationDocuments(ctx context.Context, store Store, subjects []string)
 		var content []byte
 		var err error
 		switch one.Kind {
-		case VariablesKind:
-			content, err = variablesDocument(ctx, store.Variables)
+		case ParametersKind:
+			content, err = parametersDocument(ctx, store.Parameters)
 		case SecretsKind:
 			content, err = secretsDocument(ctx, store)
 		case RegistriesKind:
@@ -71,20 +71,20 @@ func configurationDocuments(ctx context.Context, store Store, subjects []string)
 	return documents, nil
 }
 
-func variablesDocument(ctx context.Context, store Variables) ([]byte, error) {
-	listed, err := listEntries(ctx, Store{Variables: store}, VariablesKind)
+func parametersDocument(ctx context.Context, store Parameters) ([]byte, error) {
+	listed, err := listEntries(ctx, Store{Parameters: store}, ParametersKind)
 	if err != nil {
 		return nil, err
 	}
 	values := &yaml.Node{Kind: yaml.MappingNode}
 	for _, name := range slices.Sorted(maps.Keys(listed)) {
-		variable, err := store.GetVariable(ctx, name)
+		parameter, err := store.GetParameter(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		values.Content = append(values.Content, scalar(name), scalar(variable.Value))
+		values.Content = append(values.Content, scalar(name), scalar(parameter.Value))
 	}
-	return document(VariablesKind, "variables", values)
+	return document(ParametersKind, "parameters", values)
 }
 
 func secretsDocument(ctx context.Context, store Store) ([]byte, error) {

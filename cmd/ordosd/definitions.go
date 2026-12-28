@@ -134,7 +134,7 @@ func draftDefinitions(ctx context.Context, defs api.Definitions) (definitions.De
 	if err := checkDefinitionsSecretUse(ctx, converted); err != nil {
 		return definitions.Definitions{}, err
 	}
-	if err := checkDefinitionsVariableUse(ctx, converted); err != nil {
+	if err := checkDefinitionsParameterUse(ctx, converted); err != nil {
 		return definitions.Definitions{}, err
 	}
 	return converted, nil
@@ -248,7 +248,7 @@ func (p *definitionsPort) RestoreVersion(ctx context.Context, id string, number 
 	if err := checkDefinitionsSecretUse(ctx, version.Definitions); err != nil {
 		return api.DefinitionsDraft{}, err
 	}
-	if err := checkDefinitionsVariableUse(ctx, version.Definitions); err != nil {
+	if err := checkDefinitionsParameterUse(ctx, version.Definitions); err != nil {
 		return api.DefinitionsDraft{}, err
 	}
 	revision, err := strconv.ParseInt(etag, 10, 64)
@@ -413,20 +413,20 @@ func (s *server) validateDefinitions(ctx context.Context, tx *sql.Tx, snapshot d
 	if err := checkDefinitionsSecretUse(ctx, defs); err != nil {
 		return err
 	}
-	if err := checkDefinitionsVariableUse(ctx, defs); err != nil {
+	if err := checkDefinitionsParameterUse(ctx, defs); err != nil {
 		return err
 	}
 	values, err := s.resolveSecretsTx(ctx, tx)
 	if err != nil {
 		return err
 	}
-	variables, err := s.resolveVariablesTx(ctx, tx)
+	parameters, err := s.parameterNamesTx(ctx, tx)
 	if err != nil {
 		return err
 	}
 	var faults definitions.Refusal
 	var invalidVariables *definitions.Refusal
-	if errors.As(definitions.CheckVersionVariables(defs, configuredNames(variables)), &invalidVariables) {
+	if errors.As(definitions.CheckVersionVariables(defs), &invalidVariables) {
 		faults.Faults = append(faults.Faults, invalidVariables.Faults...)
 	}
 	var invalidPrompts *definitions.Refusal
@@ -444,7 +444,7 @@ func (s *server) validateDefinitions(ctx context.Context, tx *sql.Tx, snapshot d
 	}
 	validator := workflowDefinitionsPort{server: s}
 	for _, id := range slices.Sorted(maps.Keys(snapshot.Workflows)) {
-		if err := validator.validate(snapshot.Workflows[id], values, variables, snapshot); err != nil {
+		if err := validator.validate(snapshot.Workflows[id], values, parameters, snapshot); err != nil {
 			var refusal *definitions.Refusal
 			if !errors.As(err, &refusal) {
 				return err

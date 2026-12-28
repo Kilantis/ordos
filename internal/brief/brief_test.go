@@ -20,7 +20,7 @@ func review() brief.Job {
 	prepare, summary := job("checkout", "Fetches the change."), job("summary", "Merges the findings.")
 	summary.SetsOutput = true
 	summary.Spec.Access = objects.Access{
-		Read:  objects.ReadAccess{Files: new(false), Knowledge: []string{"docs/", "api/"}, Variables: []string{"region"}, Entries: true},
+		Read:  objects.ReadAccess{Files: new(false), Knowledge: []string{"docs/", "api/"}, Variables: []string{"region"}, Parameters: []string{"board-url"}, Entries: true},
 		Write: objects.WriteAccess{Output: true, Memory: true},
 	}
 	summary.Spec.Secrets = map[string]string{"TOKEN": "token"}
@@ -72,6 +72,7 @@ jobs of the workflow.
 - Entries of the element, with ~ordosw entries~: read
 - Secrets, with ~ordosw secret~: ~token~
 - Variables, with ~ordosw variable~: ~region~, ~zone~
+- Parameters, with ~ordosw parameter~: ~board-url~
 - Role ~editor~ under prefix ~docs/billing/~, with ~ordos~: ~knowledge.update~
 
 What you write to memory and files belongs to the element.

@@ -27,7 +27,7 @@ write local files for job scripts to send. Never include credentials.
 | Files | Files the later runs of this element need. You see the global files with your element's changes on top; what you write or delete belongs to your element. |
 | Resources | Read-only files published with this run's definitions, such as scripts and schemas. |
 | Element entries | The element's tracking, shown on its page: actions, awaited validations, links. |
-| Variables and secrets | Configuration and credentials from ordos; never publish them. |
+| Parameters, variables and secrets | Configuration and credentials from ordos; never publish them. |
 
 Start with the ticket, supplied plans and previous results. When a decision or
 recipe is missing, search that topic with `ordosw search "topic"`, which covers
@@ -222,23 +222,26 @@ ordos run list --help
 Use it only for what your instructions ask. A refusal names the missing permission:
 report it and stop. The run's activity records each request.
 
-## Project variables and secrets
+## Parameters, variables and secrets
 
-Variables contain readable configuration; secrets contain credentials. Injection
+Parameters are readable configuration of the project, variables readable values
+of the definitions, and secrets credentials. Injection
 uses `env` and `files` at workflow, step and job levels. Strings are literal;
-`{variable: name}` and `{secret: name}` reference configured values. A child
-replaces the same destination, regardless of source. To read another configured name,
-the job needs it in `access.read.variables` or `access.read.secrets`, definitions
-variables included.
+`{parameter: name}`, `{variable: name}` and `{secret: name}` reference values. A
+child replaces the same destination, regardless of source. To read another
+name, the job needs it in `access.read.parameters`, `access.read.variables` or
+`access.read.secrets`.
 
 ```sh
-ordosw variable get ordos-board-ca --out ./ordos-board-ca.pem
+ordosw parameter get ordos-board-ca --out ./ordos-board-ca.pem
+ordosw variable get review-model
 ordosw secret file git-key ~/.ssh/id_ed25519
 ```
 
-Variable files default to 0644, secret files to 0600; `--mode` can override this.
-Values are captured for the attempt, so reconnecting keeps the same values.
-Variable values are not masked in logs. Never store credentials as variables.
+Parameter and variable files default to 0644, secret files to 0600; `--mode` can
+override this. Secrets and parameters are captured per attempt. Variables keep
+the values of the run. Parameters and variables are not masked in logs. Never
+store credentials in them.
 
 ## Validate a result
 

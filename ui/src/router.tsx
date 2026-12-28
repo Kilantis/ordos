@@ -7,7 +7,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../design-system/src/i18n";
-import { Variables } from "./pages/variables";
+import { Parameters } from "./pages/parameters";
 import { Files, readFilesSearch } from "./pages/files";
 import { Entries } from "./pages/entries";
 import { EntryPage } from "./pages/entry";
@@ -882,13 +882,13 @@ const iamRoles = createRoute({
     heading: () => messages[currentLanguage()].roles,
   } satisfies RouteHeading & RouteAccess,
 });
-const projectVariables = createRoute({
+const projectParameters = createRoute({
   getParentRoute: () => framed,
-  path: "/variables",
-  component: Variables,
+  path: "/parameters",
+  component: Parameters,
   staticData: {
-    access: "list-variables",
-    heading: () => messages[currentLanguage()].variables,
+    access: "list-parameters",
+    heading: () => messages[currentLanguage()].parameters,
   } satisfies RouteHeading & RouteAccess,
 });
 const credentials = createRoute({
@@ -967,7 +967,7 @@ const tree = root.addChildren([
     iamFederations,
     iamAssignments,
     iamRoles,
-    projectVariables,
+    projectParameters,
     credentials,
     signingKeys,
     elements,
@@ -1041,7 +1041,7 @@ const messages = defineMessages({
     federations: "identity federations",
     iam: "IAM",
     roles: "roles",
-    variables: "variables",
+    parameters: "parameters",
     credentials: "credentials",
     signingKeys: "signing keys",
     noPage: (path: string) => (
@@ -1087,7 +1087,7 @@ const messages = defineMessages({
     federations: "fédérations d'identité",
     iam: "IAM",
     roles: "rôles",
-    variables: "variables",
+    parameters: "paramètres",
     credentials: "identifiants",
     signingKeys: "clés de signature",
     noPage: (path) => (

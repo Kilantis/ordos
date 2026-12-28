@@ -13,13 +13,14 @@ const Everything = "*"
 // ReadAccess declares what a job reads. A field that is a pointer grants its
 // resource unless it is false.
 type ReadAccess struct {
-	Files     *bool    `json:"files,omitzero" doc:"Read files: the global files with the changes of the run's element. Omission grants it."`
-	Input     *bool    `json:"input,omitzero" doc:"Read what started the run and what its finished steps produced. Omission grants it."`
-	Scratch   *bool    `json:"scratch,omitzero" doc:"Read the files the jobs of the run share. Omission grants it."`
-	Memory    *bool    `json:"memory,omitzero" doc:"Read memory: the global entries with the changes of the run's element. Omission grants it."`
-	Knowledge []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to read, or * for all of them. Omission grants all."`
-	Secrets   []string `json:"secrets,omitzero"`
-	Variables []string `json:"variables,omitzero"`
+	Files      *bool    `json:"files,omitzero" doc:"Read files: the global files with the changes of the run's element. Omission grants it."`
+	Input      *bool    `json:"input,omitzero" doc:"Read what started the run and what its finished steps produced. Omission grants it."`
+	Scratch    *bool    `json:"scratch,omitzero" doc:"Read the files the jobs of the run share. Omission grants it."`
+	Memory     *bool    `json:"memory,omitzero" doc:"Read memory: the global entries with the changes of the run's element. Omission grants it."`
+	Knowledge  []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to read, or * for all of them. Omission grants all."`
+	Secrets    []string `json:"secrets,omitzero"`
+	Variables  []string `json:"variables,omitzero" doc:"Variables of the definitions the job reads on demand."`
+	Parameters []string `json:"parameters,omitzero" doc:"Parameters the job reads on demand."`
 	// Cache grants access to shared job archives, without scope restrictions.
 	Cache bool `json:"cache,omitzero"`
 	// Entries grants reading the entries of the run's element.
@@ -75,7 +76,7 @@ func (a Access) Validate() error {
 	for _, named := range []struct {
 		field string
 		names []string
-	}{{"read.secrets", a.Read.Secrets}, {"read.variables", a.Read.Variables}, {"read.knowledge", a.Read.Knowledge}, {"write.knowledge", a.Write.Knowledge}} {
+	}{{"read.secrets", a.Read.Secrets}, {"read.variables", a.Read.Variables}, {"read.parameters", a.Read.Parameters}, {"read.knowledge", a.Read.Knowledge}, {"write.knowledge", a.Write.Knowledge}} {
 		seen := make(map[string]bool)
 		for _, name := range named.names {
 			if name == "" {

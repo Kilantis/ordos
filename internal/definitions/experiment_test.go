@@ -38,7 +38,7 @@ func TestCheckVersionVariables_Experiments(t *testing.T) {
 			Variables:   map[string]definitions.Variable{"model": {Experiment: "models", Arms: map[string]string{"a": "large", "b": "small"}}},
 		}
 	}
-	if err := definitions.CheckVersionVariables(valid(), nil); err != nil {
+	if err := definitions.CheckVersionVariables(valid()); err != nil {
 		t.Fatalf("a valid experiment: %v", err)
 	}
 	for name, tc := range map[string]struct {
@@ -55,7 +55,7 @@ func TestCheckVersionVariables_Experiments(t *testing.T) {
 	} {
 		defs := valid()
 		tc.edit(&defs)
-		refusal := refusalOf(t, definitions.CheckVersionVariables(defs, nil))
+		refusal := refusalOf(t, definitions.CheckVersionVariables(defs))
 		if len(refusal.Faults) != 1 || refusal.Faults[0].Field != tc.field {
 			t.Errorf("%s: faults = %v, want one on %s", name, refusal.Faults, tc.field)
 		}
@@ -104,7 +104,7 @@ func armedDefinitions() definitions.Definitions {
 func TestInArms_GivesVariablesAndPromptsOfTheArm(t *testing.T) {
 	defs := armedDefinitions()
 	captured := definitions.WithVersionVariables(defs.Workflows["review"], defs)
-	if err := definitions.ValidateWorkflow(captured, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{}, Prompts: defs.Prompts}); err != nil {
+	if err := definitions.ValidateWorkflow(captured, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: slices.Collect(maps.Keys(defs.Variables)), Prompts: defs.Prompts}); err != nil {
 		t.Fatalf("a workflow with an experiment: %v", err)
 	}
 	if experiments := definitions.Experiments(captured); len(experiments) != 1 || experiments["review"] == nil {
@@ -134,7 +134,7 @@ func TestValidateWorkflow_RefusesAnUnknownPromptOfAnArm(t *testing.T) {
 	defs := armedDefinitions()
 	defs.Variables["prompt"].Arms["b"] = "absent"
 	captured := definitions.WithVersionVariables(defs.Workflows["review"], defs)
-	available := definitions.Available{Variables: []string{}, Prompts: defs.Prompts}
+	available := definitions.Available{Variables: []string{"model", "prompt", "style"}, Prompts: defs.Prompts}
 	refusal := refusalOf(t, definitions.ValidateWorkflow(captured, workflow.Limits{}, compute.Policy{}, available))
 	if len(refusal.Faults) != 2 || !hasFault(refusal, "jobs.compile.commands[0].prompt[1].variable", "a prompt of the workflow or of the project") {
 		t.Errorf("faults = %v, want the command and the file", refusal.Faults)

@@ -14,12 +14,12 @@ workflow:
     PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     GOTOOLCHAIN: local
     OPENCODE_DISABLE_AUTOUPDATE: "1"
-    BOARD_URL: {variable: board-url}
-    BOARD_API: {variable: board-api}
+    BOARD_URL: {parameter: board-url}
+    BOARD_API: {parameter: board-api}
     BOARD_CA_FILE: /work/.factory/board-ca.pem
-    APP_URL: {variable: app-url}
-    FORGE_URL: {variable: forge-url}
-    FORGE_API: {variable: forge-api}
+    APP_URL: {parameter: app-url}
+    FORGE_URL: {parameter: forge-url}
+    FORGE_API: {parameter: forge-api}
     FORGE_OWNER: {variable: forge-owner}
     REPOSITORY: {variable: repository}
     FORGE_TOKEN: {secret: gitea-token}
@@ -29,7 +29,7 @@ workflow:
     MODEL: {variable: model-code}
   files:
     /work/kit/: {resource: /}
-    /work/.factory/board-ca.pem: {variable: ordos-board-ca}
+    /work/.factory/board-ca.pem: {parameter: ordos-board-ca}
   access:
     write:
       memory: true

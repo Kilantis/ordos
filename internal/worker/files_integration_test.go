@@ -74,9 +74,8 @@ func TestRunSecretFileFailureWarnsAndContinues(t *testing.T) {
 	}
 	job := testJob(`test "$(cat "$HOME/key")" = credential; cat "$HOME/key"; cat "$HOME/region"; cat "$HOME/.gitconfig"; printf continued`)
 	job.SecretFiles = []protocol.SecretFileValue{{Path: "blocked", Value: "credential"}, {Path: "~/key", Value: "credential"}}
-	// Variable files share the writer but are not secret: mode 0644, unmasked.
-	job.VariableFiles = []protocol.VariableFileValue{{Path: "blocked", Value: "eu-west"}, {Path: "~/region", Value: "eu-west"}}
-	job.Files = map[string]string{"blocked": "literal", "~/.gitconfig": "[user]\n  name = Demo\n", "~/empty": ""}
+	// Other files are not secret: mode 0644, unmasked.
+	job.Files = map[string]string{"blocked": "literal", "~/region": "eu-west", "~/.gitconfig": "[user]\n  name = Demo\n", "~/empty": ""}
 	job.MaskValues = []string{"credential"}
 	var out, errs bytes.Buffer
 	job.Out, job.Errs = &out, &errs
@@ -108,24 +107,24 @@ func TestRunSecretFileFailureWarnsAndContinues(t *testing.T) {
 		if strings.Contains(record.Text, "eu-west") {
 			visible = true
 		}
-		for _, kind := range []string{"secret", "variable", "literal"} {
-			if strings.Contains(record.Text, "warning: cannot write "+kind+" file") {
+		for _, kind := range []string{"secret file", "file"} {
+			if strings.Contains(record.Text, "warning: cannot write "+kind) {
 				warnings[kind] = true
 			}
 		}
 	}
-	if !warnings["secret"] || !warnings["variable"] || !warnings["literal"] {
+	if !warnings["secret file"] || !warnings["file"] {
 		t.Fatalf("warnings absent from run log: %v", warnings)
 	}
 	if !visible {
-		t.Fatal("variable content masked in the run log")
+		t.Fatal("content of a file that is not secret masked in the run log")
 	}
 	if !strings.Contains(errs.String(), "warning: cannot write secret file") || strings.Contains(errs.String(), "credential") {
 		t.Fatalf("unexpected diagnostic: %s", errs.String())
 	}
 }
 
-func TestRunVariableFileCannotReplaceSecretThroughPathAlias(t *testing.T) {
+func TestRunFileCannotReplaceSecretThroughPathAlias(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -133,11 +132,7 @@ func TestRunVariableFileCannotReplaceSecretThroughPathAlias(t *testing.T) {
 	t.Setenv("HOME", root)
 	job := testJob(`test "$(cat "$HOME/key")" = credential`)
 	job.SecretFiles = []protocol.SecretFileValue{{Path: "~/key", Value: "credential"}}
-	job.Files = map[string]string{"~/././key": "replacement"}
-	job.VariableFiles = []protocol.VariableFileValue{
-		{Path: filepath.Join(root, "key"), Value: "replacement"},
-		{Path: "~/./key", Value: "replacement"},
-	}
+	job.Files = map[string]string{"~/././key": "replacement", filepath.Join(root, "key"): "replacement", "~/./key": "replacement"}
 	var errs bytes.Buffer
 	job.Errs = &errs
 	host := &testHost{}

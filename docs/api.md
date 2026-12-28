@@ -738,16 +738,16 @@ When a role gives the permission only within a limit the request exceeds, the
 `secrets.use` gates referencing a secret in a published definition; it has no
 dedicated route (checked where definitions are validated/published).
 
-### Variables
+### Parameters
 
 | Route | Purpose | Permission |
 |---|---|---|
-| `GET /variables` | Page variable names, previews and last-change. | `variables.list` |
-| `GET /variables/{name}` | Read a variable's full value. | `variables.get` |
-| `PUT /variables/{name}` | Create (`?allowMissing=true` required) or replace a variable. Creation is refused (409) while the published definitions declare a variable with that name. | `variables.update` |
-| `DELETE /variables/{name}` | Delete a variable (refused while referenced). | `variables.delete` |
+| `GET /parameters` | Page parameter names, previews and last-change. `name` keeps the names that contain a text and `prefix` those that start with it. | `parameters.list` |
+| `GET /parameters/{name}` | Read a parameter's full value. | `parameters.get` |
+| `PUT /parameters/{name}` | Create (`?allowMissing=true` required) or replace a parameter. | `parameters.update` |
+| `DELETE /parameters/{name}` | Delete a parameter (refused while referenced). | `parameters.delete` |
 
-Optional dependency: the whole family is absent when `Options.Variables` is nil.
+Optional dependency: the whole family is absent when `Options.Parameters` is nil.
 
 ### Settings, model prices, reporting
 
@@ -755,7 +755,7 @@ Optional dependency: the whole family is absent when `Options.Variables` is nil.
 |---|---|---|
 | `GET /settings` | Read effective runtime settings. | `settings.get` |
 | `PATCH /settings` | Merge validated changes; last update of a field wins under concurrency. | `settings.update` |
-| `GET /configuration/files?subject=…` | Write variables with their values, secret names, registries without passwords, model prices and settings as the configuration files `ordos config` reads, those of the subjects given, all by default. | The read permission of each subject: `variables.list` and `variables.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
+| `GET /configuration/files?subject=…` | Write parameters with their values, secret names, registries without passwords, model prices and settings as the configuration files `ordos config` reads, those of the subjects given, all by default. | The read permission of each subject: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
 | `GET /configuration:export` | Every configuration file in a ZIP archive. | The read permissions of every subject |
 | `POST /configuration:sync` | Give the entries and settings of configuration files, sent as `files` or as a ZIP or tar.gz `archive`, their declared values. `environment`, `envFile` and `attachments` carry the values of secrets and registry passwords; `replace` removes undeclared entries and resets undeclared settings; `ignore` leaves subjects or entries unchanged; `dryRun` only reports. The answer includes `revision`, `changes` and `missing`. Send the preview revision as `expectedRevision` to reject a changed configuration with 409 before writes. Nothing is applied while a value is missing. Configuration files total at most 8 MiB; the JSON request is bounded to 64 MiB. | The read permissions of the selected subjects, and the update and delete permissions of the changes |
 | `GET /models` | List current model tariffs. | `models.list` |
@@ -821,7 +821,7 @@ than here. Listed for completeness:
 | `POST /{jobRun}/element:close`, `:open` | Close or reopen the run's element with an optional `note`. Requires `access.write.element`. |
 | `GET /{jobRun}/entries` | Read the tracking of the run's element, as `GET /elements/{type}/{id}/entries`. Requires `access.read.entries` or `access.write.entries`. |
 | `PUT`/`DELETE /{jobRun}/entries/{key}` | Write or delete an entry of the run's element, as the operator routes. Requires `access.write.entries`. |
-| `GET /{jobRun}/secret?name=`, `GET /{jobRun}/variable?name=` | Read one authorized secret/variable value. |
+| `GET /{jobRun}/secret?name=`, `GET /{jobRun}/parameter?name=`, `GET /{jobRun}/variable?name=` | Read one value the job declares. |
 | `POST /{jobRun}/identityToken` | Issue a workload identity token. Optional dependency. |
 
 ## Cache behavior
@@ -938,7 +938,7 @@ Collections use one of these continuation forms:
 | --- | --- | --- | --- |
 | Query-bound cursor | `limit`, `cursor` | `runs`, `entries`, `jobs` or `items`, according to the endpoint; optional `next` | Runs, events, jobs, definitions versions |
 | Page token | `pageSize`, `pageToken` | `items`, optional `nextPageToken`; lists of files also have `prefixes` | Memory, contexts, knowledge, revisions of an entry, files, run activity |
-| Ordered position | `limit`, `after` | Endpoint-specific arrays or envelopes; consult the generated contract | Accounts, bindings, secrets, variables, model prices |
+| Ordered position | `limit`, `after` | Endpoint-specific arrays or envelopes; consult the generated contract | Accounts, bindings, secrets, parameters, model prices |
 | Record offset | `limit`, numeric `after` | Endpoint-specific records/items and `next` | Job logs and usage |
 
 Use the continuation returned by the endpoint; do not construct one or reuse it

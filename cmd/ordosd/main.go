@@ -370,8 +370,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	s.definitionsStore.SetDraftAssets(draftAssets{objects: s.objects})
 	workflowStore.SetDefinitionsVersionReader(s.definitionsStore.CurrentVersionTx)
 	s.vault.SetSecretDeleteCheck(s.checkSecretDelete)
-	s.vault.SetVariableDeleteCheck(s.checkVariableDelete)
-	s.vault.SetVariableCreateCheck(s.checkVariableCreate)
+	s.vault.SetParameterDeleteCheck(s.checkParameterDelete)
 	workflowStore.SetDefinitionsValidator(func(ctx context.Context, tx *sql.Tx) error {
 		snapshot, err := s.definitionsStore.SnapshotTx(ctx, tx)
 		if err != nil {
@@ -430,7 +429,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Activity:            s.activity,
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,
-		Variables:           s.vault,
+		Parameters:          s.vault,
 		Registries:          s.vault,
 		SigningKeys:         &signingKeysPort{Vault: s.vault, signer: signer},
 		WorkloadKeys:        s.vault,

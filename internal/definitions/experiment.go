@@ -117,10 +117,9 @@ func (e Experiment) check(refusal *Refusal, field string) {
 }
 
 // CheckVersionVariables checks the variables and the experiments of
-// definitions: names and values follow the rules of project variables, no name
-// is also a project variable's when those are known, and each variable of an
-// experiment has a value for every arm.
-func CheckVersionVariables(defs Definitions, projectNames []string) error {
+// definitions: names and values follow the rules of parameters, and each
+// variable of an experiment has a value for every arm.
+func CheckVersionVariables(defs Definitions) error {
 	refusal := &Refusal{}
 	for _, name := range slices.Sorted(maps.Keys(defs.Experiments)) {
 		field := "experiments." + shorten(name)
@@ -133,8 +132,6 @@ func CheckVersionVariables(defs Definitions, projectNames []string) error {
 		field, variable := "variables."+shorten(name), defs.Variables[name]
 		if name == "" || len(name) > 200 || strings.TrimSpace(name) != name || strings.ContainsRune(name, 0) || !utf8.ValidString(name) {
 			refusal.refuse(field, "a name of 1 to 200 bytes without surrounding whitespace or NUL", quote(name))
-		} else if slices.Contains(projectNames, name) {
-			refusal.refuse(field, "a name no project variable uses", quote(name))
 		}
 		if variable.Arms == nil {
 			checkVariableValue(refusal, field, variable.Value)

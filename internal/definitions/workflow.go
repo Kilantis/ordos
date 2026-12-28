@@ -35,9 +35,12 @@ type Job struct {
 	// Secrets maps environment variables to configured secret names.
 	Secrets     map[string]string
 	SecretFiles []SecretFile
-	// Variables maps environment variables to configured variable names.
-	Variables     map[string]string
-	VariableFiles []VariableFile
+	// Variables maps environment variables to variables of the definitions, and
+	// Parameters to parameters of the project.
+	Variables      map[string]string
+	VariableFiles  []VariableFile
+	Parameters     map[string]string `json:",omitempty"`
+	ParameterFiles []ParameterFile   `json:",omitempty"`
 	// ResourceFiles maps destinations to resources of the definitions, which
 	// protocol.ResourcePrefix reads.
 	ResourceFiles map[string]string `json:",omitempty"`
@@ -54,7 +57,6 @@ type Job struct {
 	// PromptVariables keeps the names a job reads after prompt expansion.
 	PromptVariables []string `json:",omitempty"`
 	// VersionVariables holds values from the run's published definitions.
-	// These names cannot also refer to project variables.
 	VersionVariables map[string]Variable `json:",omitempty"`
 	// Experiments are those the variables of a workflow belong to, and
 	// PromptChoices the prompts these variables may choose, by name. A workflow's
@@ -71,6 +73,11 @@ type SecretFile struct {
 type VariableFile struct {
 	Variable string `json:"variable" minLength:"1"`
 	Path     string `json:"path" minLength:"1"`
+}
+
+type ParameterFile struct {
+	Parameter string `json:"parameter" minLength:"1"`
+	Path      string `json:"path" minLength:"1"`
 }
 
 // SecretNames includes injected secrets and secrets readable on demand.
@@ -106,13 +113,18 @@ func (j Job) VariableNames() []string {
 	return slices.Compact(names)
 }
 
-// ProjectVariableNames are the variable names ordos resolves: those
-// the job references or may read that its definitions do not declare.
-func (j Job) ProjectVariableNames() []string {
-	return slices.DeleteFunc(j.VariableNames(), func(name string) bool {
-		_, own := j.VersionVariables[name]
-		return own
-	})
+// ParameterNames includes injected parameters and those readable on demand.
+func (j Job) ParameterNames() []string {
+	names := make([]string, 0, len(j.Parameters)+len(j.ParameterFiles))
+	names = append(names, j.Access.Read.Parameters...)
+	for _, name := range j.Parameters {
+		names = append(names, name)
+	}
+	for _, file := range j.ParameterFiles {
+		names = append(names, file.Parameter)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // WithVersionVariables captures only the variables the workflow uses, with what
@@ -215,6 +227,7 @@ type Command struct {
 	Memory    *string `json:"memory,omitempty"`
 	Secret    *string `json:"secret,omitempty"`
 	Variable  *string `json:"variable,omitempty"`
+	Parameter *string `json:"parameter,omitempty"`
 	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these, joined in order by a blank line. Not allowed for other commands."`
 	Input     string  `json:"input,omitempty" doc:"Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared."`
 }
@@ -229,7 +242,7 @@ func (c Command) shell() (string, error) {
 		{"run", c.Run}, {"agent", c.Agent},
 		{"files", c.Files}, {"scratch", c.Scratch}, {"resources", c.Resources},
 		{"output", c.Output}, {"knowledge", c.Knowledge}, {"memory", c.Memory},
-		{"secret", c.Secret}, {"variable", c.Variable},
+		{"secret", c.Secret}, {"variable", c.Variable}, {"parameter", c.Parameter},
 	} {
 		if entry.value == nil {
 			continue
@@ -251,7 +264,7 @@ func (c Command) shell() (string, error) {
 		command = "ordosw input " + c.Input
 	}
 	if count != 1 {
-		return "", fmt.Errorf("declare exactly one command: run, agent, files, scratch, resources, input, output, knowledge, memory, secret or variable")
+		return "", fmt.Errorf("declare exactly one command: run, agent, files, scratch, resources, input, output, knowledge, memory, secret, variable or parameter")
 	}
 	return command, nil
 }

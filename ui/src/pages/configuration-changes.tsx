@@ -160,7 +160,7 @@ const messages = defineMessages({
       count === 1 ? "Apply 1 change" : `Apply ${count} changes`,
     subject: (subject: string) =>
       ({
-        variables: "Variable",
+        parameters: "Parameter",
         secrets: "Secret",
         registries: "Registry",
         prices: "Model price",
@@ -191,7 +191,7 @@ const messages = defineMessages({
       count === 1 ? "Appliquer 1 changement" : `Appliquer ${count} changements`,
     subject: (subject) =>
       ({
-        variables: "Variable",
+        parameters: "Paramètre",
         secrets: "Secret",
         registries: "Registre",
         prices: "Prix de modèle",
