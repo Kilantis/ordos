@@ -127,6 +127,23 @@ func (s *Server) jobClaims(ctx context.Context, executionID string) (access.Job,
 	return job, nil
 }
 
+type jobBriefInput struct {
+	JobRunInput
+	Workflow bool `query:"workflow" doc:"Return the steps and jobs of the workflow instead."`
+}
+
+type jobBrief struct {
+	Text string `json:"text" doc:"Markdown."`
+}
+
+func (s *Server) readJobBrief(ctx context.Context, in *jobBriefInput) (*bodyOutput[jobBrief], error) {
+	text, err := s.opts.Jobs.Brief(ctx, in.JobRunID, in.Workflow)
+	if err != nil {
+		return nil, translateError(ctx, s.opts.Log, "read job brief", err)
+	}
+	return body(jobBrief{Text: text}), nil
+}
+
 type jobContextOutput struct {
 	CacheControl string `header:"Cache-Control"`
 	Body         corpus.JobContext

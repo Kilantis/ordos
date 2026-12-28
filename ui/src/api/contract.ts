@@ -1364,6 +1364,7 @@ export interface InputList {
 
 export interface Job {
   attempt: number;
+  brief?: string;
   commands?: string[];
   context: JobContext;
   environment?: string[];
@@ -1377,6 +1378,11 @@ export interface Job {
   secretFiles?: SecretFileValue[];
   started: string;
   variableFiles?: VariableFileValue[];
+}
+
+export interface JobBrief {
+  /** Markdown. */
+  text: string;
 }
 
 export interface JobContext {
@@ -3204,6 +3210,7 @@ export const operationPermissions = {
   "read-federation": "federations.get",
   "read-files": "files.get",
   "read-health": null,
+  "read-job-brief": null,
   "read-job-context": null,
   "read-job-resources": null,
   "read-job-secret": null,

@@ -1558,6 +1558,10 @@ func (f *testProject) Context(context.Context, string) (corpus.JobContext, error
 	return f.manifest.Context, nil
 }
 
+func (f *testProject) Brief(context.Context, string, bool) (string, error) {
+	return f.manifest.Brief, nil
+}
+
 func (f *testProject) ReadSecret(context.Context, string, string) (string, error) {
 	return "test-secret", nil
 }

@@ -124,6 +124,10 @@ No version has been released yet.
   of a past run, and with some commands replaced. Their memory, files and entries
   stay apart. Use **Try** in the definitions, `ordos trial` or `/trials`, with the
   permissions `trials.*`.
+- Agent commands receive a brief before their prompt: the project, workflow,
+  step, job and element, the inputs, and what the job may use. `ordosw brief`
+  prints it, and `ordosw brief --workflow` lists the steps and jobs of the
+  workflow.
 - Experiments give definitions variables one value per arm, spread over the
   elements by weight. A variable can also choose a prompt, with
   `{prompt: {variable: name}}`. Runs and elements show their arms, and

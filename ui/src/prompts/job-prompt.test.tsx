@@ -77,6 +77,7 @@ test("an agent's instructions join named prompts and text in order", () => {
 
 test("the whole prompt joins the inherited context and the agent's pieces", () => {
   render(<Editor />);
+  expect(screen.getByText(/does not count towards the 64 KiB limit/)).toBeDefined();
   expect(screen.getByText("20 characters in all")).toBeDefined();
   fireEvent.click(
     screen.getByRole("button", { name: "Show the whole prompt" }),

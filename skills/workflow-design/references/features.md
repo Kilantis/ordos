@@ -55,6 +55,8 @@ command.
 - **Roles**: `roles` on a workflow or a job let it use the API beyond its run with
   the `ordos` command, such as editing global memories. Reserve them for jobs
   that need it. formats.md, Roles of a job.
+- **Brief**: ordos tells each agent its workflow, step, job, element, inputs and
+  access before its prompt; `ordosw brief` prints it. formats.md, Agent brief.
 - **Context**: `ordosw context` prints the job's identity, its permissions and the
   run's languages (the language used with people and those of the documents).
   configuration.md, Dynamic settings.

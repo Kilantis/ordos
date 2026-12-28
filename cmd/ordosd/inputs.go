@@ -65,6 +65,14 @@ func (s *server) runInputs(ctx context.Context, run workflow.Run) ([]inputItem, 
 // jobInputs returns the inputs of an attempt: those of the run, then what the
 // jobs before it produced. A retry reads the same inputs.
 func (s *server) jobInputs(ctx context.Context, attempt workflow.JobRun[definitions.Job]) ([]inputItem, error) {
+	definition, err := s.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
+	if err != nil {
+		return nil, err
+	}
+	return s.inputsForJob(ctx, attempt, definition.Spec)
+}
+
+func (s *server) inputsForJob(ctx context.Context, attempt workflow.JobRun[definitions.Job], spec workflow.Spec[definitions.Job]) ([]inputItem, error) {
 	items, err := s.eventInputs(ctx, attempt.Spec.Events)
 	if err != nil {
 		return nil, err
@@ -80,12 +88,8 @@ func (s *server) jobInputs(ctx context.Context, attempt workflow.JobRun[definiti
 		}
 		items = append(items, replayed...)
 	}
-	definition, err := s.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
-	if err != nil {
-		return nil, err
-	}
-	mine, _ := placeOf(definition.Spec, attempt)
-	earlier, err := s.produced(ctx, attempt.Spec.RunID, true, func(at jobPlace) bool {
+	mine, _ := placeOf(spec, attempt)
+	earlier, err := s.producedIn(ctx, attempt.Spec.RunID, spec, true, func(at jobPlace) bool {
 		return at.entry < mine.entry || at.entry == mine.entry && at.phase < mine.phase
 	})
 	return append(items, earlier...), err
@@ -141,6 +145,10 @@ func (s *server) produced(ctx context.Context, runID string, actions bool, selec
 	if err != nil {
 		return nil, err
 	}
+	return s.producedIn(ctx, runID, definition.Spec, actions, selected)
+}
+
+func (s *server) producedIn(ctx context.Context, runID string, spec workflow.Spec[definitions.Job], actions bool, selected func(jobPlace) bool) ([]inputItem, error) {
 	attempts, err := s.attempts(ctx, workflow.JobRunQuery{RunID: runID, States: []workflow.JobRunState{workflow.JobRunSucceeded}})
 	if err != nil {
 		return nil, err
@@ -162,7 +170,7 @@ func (s *server) produced(ctx context.Context, runID string, actions bool, selec
 	}
 	var producers []producer
 	for _, attempt := range attempts {
-		if place, setsAction := placeOf(definition.Spec, attempt); selected(place) {
+		if place, setsAction := placeOf(spec, attempt); selected(place) {
 			producers = append(producers, producer{attempt, place, setsAction})
 		}
 	}

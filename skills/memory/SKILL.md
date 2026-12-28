@@ -16,7 +16,7 @@ changes made for your element (intent, topic…) on top. What you write or delet
 belongs to your element. Its later runs see it, whatever their workflow; other
 elements do not. People choose what becomes global.
 
-`ordosw context` shows whether this job may read and write memory. A write that
+`ordosw brief` shows whether this job may read and write memory. A write that
 prints `"outcome": "unretained"` appears only in run activity. The job lacks
 write access. Say so in your result instead of trying again.
 

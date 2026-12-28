@@ -198,7 +198,8 @@ creates a local override. Context is assembled in project, workflow, step and
 job order, followed by each agent command's own prompt. **Keep the inherited
 context** controls inheritance at each level.
 
-**What the agent receives** shows these layers and links to their editors.
+**What the agent receives** shows these layers and links to their editors. When
+the job runs, ordos adds the [brief](formats.md#agent-brief) of the job before them.
 Pieces are text, named prompts or prompts chosen by a variable, and can be
 reordered. When a variable has a value per arm, choose the arm to preview. **Show the whole prompt**
 previews and copies the resolved text; its size is checked against 64 KiB.

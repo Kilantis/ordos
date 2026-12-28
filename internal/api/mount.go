@@ -248,6 +248,11 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Return the run, its element and workflow, the languages captured when it was created and what the job may use.",
 		Method:      http.MethodGet, Path: "/{jobRun}/context", Errors: refusals,
 	}, s.readJobContext)
+	huma.Register(group, huma.Operation{
+		OperationID: "read-job-brief", Summary: "Read what ordos tells the agents of a job",
+		Description: "Return the text that precedes the prompt of each agent command of the job: the project, workflow, step, job and element, the inputs and what the job may use.",
+		Method:      http.MethodGet, Path: "/{jobRun}/brief", Errors: refusals,
+	}, s.readJobBrief)
 
 	huma.Register(group, huma.Operation{
 		OperationID: "read-manifest",

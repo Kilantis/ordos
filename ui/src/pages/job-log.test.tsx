@@ -192,6 +192,7 @@ test("agent prompts remain beside their command and output never gains per-line 
   );
   await screen.findByText("masked ***");
   expect(screen.getByText("Agent prompt · ORDOS_PROMPT")).toBeDefined();
+  expect(screen.getByText(/job brief in English before this prompt/)).toBeDefined();
   expect(screen.getByText("Inspect the change")).toBeDefined();
   expect(document.querySelector(".watch__b .log-line-text")?.textContent).toBe("masked ***");
 });

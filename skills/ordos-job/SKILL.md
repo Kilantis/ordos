@@ -5,7 +5,11 @@ description: Use ordosw and ordos inside an ordos job to read its inputs, exchan
 
 # Working in an ordos job
 
-Use `ordosw context` to inspect this job's identity, languages and access.
+The brief at the start of your prompt describes the workflow, step, job,
+element, languages, available inputs and access. Run `ordosw brief` to see
+it again with current permissions. Use `ordosw brief --workflow` to locate
+your job among all steps and jobs. `ordosw context` prints the job identity,
+languages and context access as JSON.
 Commands also see `ORDOS_ELEMENT_TYPE`, `ORDOS_ELEMENT_ID`, `ORDOS_RUN_ID`, `ORDOS_WORKFLOW`,
 `ORDOS_STEP`, `ORDOS_JOB` and `ORDOS_ATTEMPT`.
 The workdir disappears after this job. Produce what a later job needs and follow
@@ -55,7 +59,7 @@ update or deletion; reconcile concurrent edits rather than overwriting them.
   another step.
 - Use a stable key for each decision or lesson and update its current conclusion.
   Link to evidence instead of copying the run history. Write in the language
-  used with people, given by `ordosw context`, unless your instructions say otherwise.
+  used with people, given by the brief, unless your instructions say otherwise.
 - Memory and knowledge keys are paths such as `docs/setup`: lowercase letters,
   digits and single hyphens between slashes, at most 200 bytes.
 - A refused read or a conflict fails the command: read the message and fix the

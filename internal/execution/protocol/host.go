@@ -95,6 +95,8 @@ type Job struct {
 	Environment []string `json:"environment,omitempty"`
 	// Prompts are the instructions its commands are given, at most one each.
 	Prompts []Prompt `json:"prompts,omitempty"`
+	// Brief is what ordos says of the job before each of its prompts.
+	Brief string `json:"brief,omitempty"`
 	// Name identifies the job in worker diagnostics.
 	Name string `json:"name"`
 	// Attempt is the one-based attempt number.

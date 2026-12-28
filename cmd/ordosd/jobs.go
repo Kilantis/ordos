@@ -12,8 +12,10 @@ import (
 	"slices"
 	"time"
 
+	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/brief"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution"
@@ -72,11 +74,20 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 	if err != nil {
 		return protocol.Job{}, err
 	}
+	var agentBrief string
+	if len(prompts) > 0 {
+		described, err := p.brief(ctx, attempt, captured)
+		if err != nil {
+			return protocol.Job{}, err
+		}
+		agentBrief = described.Text() + "\n# Your instructions\n\n"
+	}
 	return protocol.Job{
 		Context:          captured,
 		Name:             attempt.Spec.JobName,
 		Environment:      jobEnvironmentNames(attempt.Spec.Job),
 		Prompts:          prompts,
+		Brief:            agentBrief,
 		Attempt:          attempt.Spec.Attempt,
 		Started:          attemptStartedAt(attempt),
 		Commands:         commands,
@@ -293,6 +304,76 @@ func (p *jobsPort) Context(ctx context.Context, id string) (corpus.JobContext, e
 		return corpus.JobContext{}, errJobEnded
 	}
 	return p.jobContext(ctx, attempt)
+}
+
+// Brief answers as Context does: only while the job runs.
+func (p *jobsPort) Brief(ctx context.Context, id string, whole bool) (string, error) {
+	attempt, err := p.server.runningJob(ctx, access.Job{Execution: id})
+	if err != nil {
+		return "", err
+	}
+	if whole {
+		description, err := p.describeWorkflow(ctx, attempt)
+		if err != nil {
+			return "", err
+		}
+		return description.WorkflowText(), nil
+	}
+	captured, err := p.jobContext(ctx, attempt)
+	if err != nil {
+		return "", err
+	}
+	described, err := p.brief(ctx, attempt, captured)
+	if err != nil {
+		return "", err
+	}
+	return described.Text(), nil
+}
+
+func (p *jobsPort) describeWorkflow(ctx context.Context, attempt workflow.JobRun[definitions.Job]) (brief.Job, error) {
+	definition, err := p.server.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
+	if err != nil {
+		return brief.Job{}, err
+	}
+	return brief.Job{WorkflowID: attempt.Spec.WorkflowID, Workflow: definition.Spec,
+		Step: attempt.Spec.StepName, Name: attempt.Spec.JobName}, nil
+}
+
+func (p *jobsPort) brief(ctx context.Context, attempt workflow.JobRun[definitions.Job], captured corpus.JobContext) (brief.Job, error) {
+	described, err := p.describeWorkflow(ctx, attempt)
+	if err != nil {
+		return brief.Job{}, err
+	}
+	caller, err := p.IdentifyJob(ctx, jobIdentity(attempt))
+	if err != nil {
+		return brief.Job{}, err
+	}
+	described.Project = p.server.settings.ProjectID
+	described.Element, described.Languages = captured.Element, captured.Languages
+	described.Spec, described.Grants = attempt.Spec.Job, caller.Grants
+	if !captured.Access.ReadsInput() {
+		return described, nil
+	}
+	items, err := p.server.inputsForJob(ctx, attempt, described.Workflow)
+	if err != nil {
+		return brief.Job{}, err
+	}
+	for _, item := range items {
+		described.Inputs = append(described.Inputs, brief.Input{Name: item.Name, From: inputOriginText(item.Origin)})
+	}
+	return described, nil
+}
+
+func inputOriginText(from api.Origin) string {
+	switch {
+	case from.Kind == api.FromAction:
+		return "the action of step " + from.Step
+	case from.Kind == api.FromOutput:
+		return fmt.Sprintf("an output of job %s in step %s", from.Job, from.Step)
+	case from.Workflow != "":
+		return "an event from workflow " + from.Workflow
+	}
+	return "an event"
 }
 
 func actionElement(current workflow.Element, action protocol.Action) workflow.Element {

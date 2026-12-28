@@ -269,6 +269,10 @@ For files, hand a step's result to the later steps as an output, share a build
 between the jobs of a run in scratch, and keep what the element's later runs need
 in files.
 
+ordos puts a brief before each prompt: the descriptions of the workflow, step
+and job, the element, the names of the inputs and what the job may use. Write
+descriptions that an agent can act on, and do not repeat the brief in prompts.
+
 The prompt says what to read, what to record and where, with the key
 conventions; "use the memory when useful" is not enough. Do not go further and
 list every command or every entry: a prompt that scripts each move makes the

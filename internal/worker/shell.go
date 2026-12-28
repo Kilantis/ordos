@@ -56,11 +56,11 @@ func (s *jobShell) start(ctx context.Context, job job) error {
 			shellQuote(prefix+".out") + " 2> " + shellQuote(prefix+".err") +
 			"\nprintf 'start\\n' >&3\n")
 		if prompt != nil && prompt.Input == "env" {
-			script.WriteString("export ORDOS_PROMPT=" + shellQuote(prompt.Body) + "\n")
+			script.WriteString("export ORDOS_PROMPT=" + shellQuote(job.Brief+prompt.Body) + "\n")
 		}
 		script.WriteString(". " + shellQuote(prefix+".sh"))
 		if prompt != nil && prompt.Input == "stdin" {
-			if err := os.WriteFile(prefix+".in", []byte(prompt.Body), 0600); err != nil {
+			if err := os.WriteFile(prefix+".in", []byte(job.Brief+prompt.Body), 0600); err != nil {
 				return err
 			}
 			script.WriteString(" < " + shellQuote(prefix+".in"))

@@ -43,7 +43,7 @@ interface Chunk {
   text: string;
 }
 
-// What an agent command receives, from the project's context to its own
+// The prompt after the brief, from the project's context to the agent's own
 // instructions: inherited layers read only, the job's context and the
 // agent's instructions edited in place, and the whole prompt on demand.
 export function AgentContext({
@@ -189,6 +189,7 @@ export function AgentContext({
   return (
     <section className="agent-context" aria-label={text.receives}>
       <h4>{text.receives}</h4>
+      <p className="agent-context__nothing">{text.brief}</p>
       {inherited(
         "project",
         layers.project,
@@ -331,7 +332,9 @@ export function AgentContext({
 const messages = defineMessages({
   en: {
     receives: "What the agent receives",
-    inherited: "inherited, received first",
+    brief:
+      "ordos introduces the job in English before the prompt. This brief covers the workflow, step, element, inputs and access. It does not count towards the 64 KiB limit.",
+    inherited: "inherited",
     dropped: "not received: a later level does not keep the inherited context",
     edit: "Edit",
     nothing: "nothing",
@@ -348,13 +351,15 @@ const messages = defineMessages({
     whole: "Show the whole prompt",
     wholeTitle: "Whole prompt of the agent",
     wholeHint:
-      "The exact text the command receives, in order. A blank line separates the pieces.",
+      "The agent receives this text after the job brief. A blank line separates the pieces.",
     copy: "Copy the text",
     close: "Close",
   },
   fr: {
     receives: "Ce que reçoit l'agent",
-    inherited: "hérité, reçu en premier",
+    brief:
+      "Avant le prompt, ordos présente le job en anglais. Cette présentation couvre le workflow, l'étape, l'élément, les entrées et les accès. Elle ne compte pas dans la limite de 64 Kio.",
+    inherited: "hérité",
     dropped: "non reçu : un niveau suivant ne garde pas le contexte hérité",
     edit: "Modifier",
     nothing: "rien",
@@ -371,7 +376,7 @@ const messages = defineMessages({
     whole: "Voir le prompt complet",
     wholeTitle: "Prompt complet de l'agent",
     wholeHint:
-      "Le texte exact que reçoit la commande, dans l'ordre. Une ligne vide sépare les morceaux.",
+      "L'agent reçoit ce texte après la présentation du job. Une ligne vide sépare les morceaux.",
     copy: "Copier le texte",
     close: "Fermer",
   },

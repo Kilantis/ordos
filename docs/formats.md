@@ -146,7 +146,8 @@ exceed ordos ceiling. Technical retries are configured on ordos, not on jobs.
 A workflow, each of its steps and each of its jobs have a `description`: what
 they do, in one to 200 characters of UTF-8 without NUL. A draft can be saved
 without them; check and publication refuse it. They serve the people who read
-the definitions and the agents that work in a run.
+the definitions and the agents that work in a run, which find them in their
+[brief](#agent-brief).
 
 ### Shared settings
 
@@ -231,7 +232,8 @@ order, separated by one blank line. With a variable, the value of a
 - `context`, on the project, a workflow, a step or a job;
 - a file of `files`, such as an agent's `AGENTS.md`.
 
-Every agent command receives the context it inherits before its own prompt.
+Every agent command receives the [brief](#agent-brief) of its job, the context it
+inherits, then its own prompt.
 The context adds up from the project to the workflow, the step and the
 job, and `inheritContext: false` starts from a layer's own context; every
 agent of a job receives the same one. A file holding prompts follows the
@@ -495,8 +497,8 @@ With `env`, the worker supplies `ORDOS_PROMPT` to that command alone. The unquot
 source. `ORDOS_PROMPT` is reserved and cannot also be declared in `env` or
 `secrets`.
 
-With `stdin`, the command reads the exact prompt bytes on standard input and
-receives EOF after them. For example, use `agent: agent-cli` when that program
+With `stdin`, the command reads the prompt on standard input and receives EOF
+after it. For example, use `agent: agent-cli` when that program
 accepts stdin. This mode does not accept the `{{prompt}}` marker.
 
 A `run` command uses the job's standard input and receives no
@@ -1114,6 +1116,28 @@ jobs:
 - A run keeps the arms and values it started with. [Statistics](reporting.md#aggregate-queries)
   compare the arms.
 - A [trial](workflows.md#trials) can be told which arm to run.
+
+### Agent brief
+
+The server writes a brief in English using Markdown. The worker puts it before
+the inherited context and instructions of every agent command, for both
+`stdin` and `env`. Agents can find the following information in the brief.
+
+- Project, element identifier and languages to use
+- Workflow ID, name and description, plus step and job descriptions
+- Names and origins of inputs the job can read
+- Available commands, role permissions and the conditions that limit them
+
+A prompt does not need to repeat them. The brief is not part of the 64 KiB
+allowed for the prompt. It omits the element title and input contents.
+Names are limited to 200 characters and each list to 20 items. Inputs with
+the same name and origin are grouped by their last occurrence. The brief
+keeps the last 20 groups.
+
+In a job, `ordosw brief` refreshes the brief with the current role assignments
+and permissions. The initial brief describes the permissions in effect when
+the worker fetched the manifest. `ordosw brief --workflow` lists every step and job of
+the run's workflow with its description and marks the current step and job.
 
 ### Validate a job result
 

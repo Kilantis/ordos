@@ -102,6 +102,9 @@ type Jobs interface {
 	ReadVariable(ctx context.Context, executionID, name string) (string, error)
 	// Context returns run identity, captured languages and grants without reading knowledge entries.
 	Context(ctx context.Context, executionID string) (corpus.JobContext, error)
+	// Brief returns what ordos tells the agents of the job about it, or about its
+	// whole workflow.
+	Brief(ctx context.Context, executionID string, workflow bool) (string, error)
 	// RenewToken authenticates a separate refresh credential, without an access token.
 	RenewToken(ctx context.Context, executionID, refreshToken string) (protocol.JobToken, error)
 	// Manifest returns job instructions and records the worker's first contact.

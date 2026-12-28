@@ -810,6 +810,7 @@ than here. Listed for completeness:
 |---|---|
 | `POST /{jobRun}/token` | Renew job credentials with the dedicated refresh secret. |
 | `GET /{jobRun}/context` | Read captured run identity, languages and access. |
+| `GET /{jobRun}/brief` | Read the [brief](formats.md#agent-brief) as Markdown `text`. With `workflow=true`, read the steps and jobs of the workflow instead. |
 | `GET /{jobRun}/manifest` | Read commands, file destinations and redaction list. |
 | `GET /{jobRun}/manifest/resources` | Stream the resources declared by the active job as one gzip-compressed tar archive from the run's definitions version. |
 | `POST /{jobRun}/records` | Submit a numbered batch of log records. |

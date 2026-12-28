@@ -628,6 +628,7 @@ export function ExecutionLog({
                               : text.standardInput,
                           )}
                         >
+                          <p className="sub">{text.afterBrief}</p>
                           <pre>{promptText(command.prompt)}</pre>
                         </Disclosure>
                       </div>
@@ -749,6 +750,7 @@ const messages = defineMessages({
     commandState: (state: CommandLog["state"]): string => state,
     exit: (code: number) => `Exit ${code}`,
     agentPrompt: (input: string) => `Agent prompt · ${input}`,
+    afterBrief: "ordos adds a job brief in English before this prompt.",
     standardInput: "standard input",
     notStarted: "Not started.",
     reading: "Reading this attempt's log…",
@@ -810,6 +812,7 @@ const messages = defineMessages({
       })[state],
     exit: (code) => `Code de sortie ${code}`,
     agentPrompt: (input) => `Prompt de l'agent · ${input}`,
+    afterBrief: "ordos présente le job en anglais avant ce prompt.",
     standardInput: "entrée standard",
     notStarted: "Non démarrée.",
     reading: "Lecture des logs de cette tentative…",

@@ -932,6 +932,7 @@ The server starts `ordosw` to run commands and report their result. File
 transfers are explicit CLI calls inside those commands. Workflow commands can call:
 
 ```sh
+ordosw brief
 ordosw context
 ordosw secret file gitlab-token token --mode 0400
 ordosw search "design"

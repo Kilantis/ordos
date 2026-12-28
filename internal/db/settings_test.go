@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 // Reject empty paths and bare :memory: before opening connections. The latter

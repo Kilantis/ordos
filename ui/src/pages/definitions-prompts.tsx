@@ -145,7 +145,7 @@ function nameProblems(prompts: Record<string, string>): boolean {
 
 // The prompts of the project, which every workflow of the draft or
 // version shown reads unless it declares one of the same name, and the
-// context every agent command receives first.
+// project context that agent commands inherit by default.
 export function DefinitionsPrompts({
   version,
 }: {

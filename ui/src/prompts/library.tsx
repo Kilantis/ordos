@@ -132,7 +132,7 @@ export function PromptLibrary({
         className={`prompt-library__grid${focused ? " prompt-library__grid--focused" : ""}`}
       >
         <nav className="prompt-library__list" aria-label={text.list(label)}>
-          <span className="prompt-library__group">{text.receivedFirst}</span>
+          <span className="prompt-library__group">{text.sharedContext}</span>
           <button
             type="button"
             className={`prompt-library__item prompt-library__item--context${current === CONTEXT ? " prompt-library__item--on" : ""}`}
@@ -414,7 +414,7 @@ function ContextDetail({
               />
             )}
             <div className="prompt-library__inherited">
-              <span>{keep ? text.inheritedFirst : text.notReceived}</span>
+              <span>{keep ? text.inheritedProject : text.notReceived}</span>
               {context.inherited.length === 0 ? (
                 <em>{text.nothing}</em>
               ) : (
@@ -526,7 +526,7 @@ function NameDialog({
 const messages = defineMessages({
   en: {
     list: (label: string) => `${label}: list`,
-    receivedFirst: "Received first by the agents",
+    sharedContext: "Shared agent context",
     prompts: (n: number) => `Prompts (${n})`,
     ownPrompts: (n: number) => `This workflow's (${n})`,
     fromProject: (n: number) => `From the project (${n})`,
@@ -562,7 +562,7 @@ const messages = defineMessages({
     inAgent: (command: number) => `agent instructions, command ${command}`,
     byVariable: (name: string) => `chosen by the variable ${name}`,
     keepProject: "Keep the project context",
-    inheritedFirst: "Project context, received first:",
+    inheritedProject: "Inherited project context:",
     notReceived: "Project context, not received:",
     nothing: "nothing",
     newTitle: "New prompt",
@@ -582,7 +582,7 @@ const messages = defineMessages({
   },
   fr: {
     list: (label) => `${label} : liste`,
-    receivedFirst: "Reçu en premier par les agents",
+    sharedContext: "Contexte partagé des agents",
     prompts: (n) => `Prompts (${n})`,
     ownPrompts: (n) => `Propres au workflow (${n})`,
     fromProject: (n) => `Du projet (${n})`,
@@ -617,7 +617,7 @@ const messages = defineMessages({
     inAgent: (command) => `instructions de l'agent, commande ${command}`,
     byVariable: (name) => `choisi par la variable ${name}`,
     keepProject: "Garder le contexte du projet",
-    inheritedFirst: "Contexte du projet, reçu en premier :",
+    inheritedProject: "Contexte hérité du projet :",
     notReceived: "Contexte du projet, non reçu :",
     nothing: "rien",
     newTitle: "Nouveau prompt",

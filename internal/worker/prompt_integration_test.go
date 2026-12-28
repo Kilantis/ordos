@@ -20,12 +20,14 @@ func TestRun_APromptIsData(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			body := "spaces ' \" $(touch injected) `touch injected`\nsecond line\n"
+			body += strings.Repeat("x", protocol.MaxPromptBytes-len(body))
 			command := "cat"
 			if mode == "env" {
-				command = "printf '%s' {{prompt}}"
+				command = `sh -c 'printf "%s" "$1"' sh {{prompt}}`
 			}
 			manifest := protocol.Job{
 				Name: "review", Attempt: 1, MaxRetryDelay: time.Second,
+				Brief:    "Brief: ' $(touch injected) `touch injected`\n",
 				Commands: []string{command},
 				Prompts:  []protocol.Prompt{{Command: 0, Input: mode, Body: body}},
 			}
@@ -34,8 +36,8 @@ func TestRun_APromptIsData(t *testing.T) {
 			if err := Run(t.Context(), manifest, IO{Out: &out, Errs: &errs}, host); err != nil {
 				t.Fatal(err)
 			}
-			if status := commandStatus(t, host); status != 0 || out.String() != body {
-				t.Fatalf("status=%d stdout=%q stderr=%q", status, out.String(), errs.String())
+			if status := commandStatus(t, host); status != 0 || out.String() != manifest.Brief+body {
+				t.Fatalf("status=%d stdout length=%d stderr=%q", status, out.Len(), errs.String())
 			}
 			if _, err := os.Stat("injected"); !os.IsNotExist(err) {
 				t.Fatalf("prompt evaluated as shell code: %v", err)
@@ -54,12 +56,12 @@ func TestRun_APromptIsData(t *testing.T) {
 	}
 }
 
-// A job's commands each carry their own instructions, and a command given none
-// runs with none: the one before it does not leak into it.
+// A job's commands each carry their own instructions after the job's brief, and
+// a command given none runs with none: the one before it does not leak into it.
 func TestRun_EachCommandReadsItsOwnPrompt(t *testing.T) {
 	t.Chdir(t.TempDir())
 	manifest := protocol.Job{
-		Name: "review", Attempt: 1, MaxRetryDelay: time.Second,
+		Name: "review", Attempt: 1, MaxRetryDelay: time.Second, Brief: "it's a job\n",
 		Commands: []string{
 			"printf 'first:%s\\n' {{prompt}}",
 			"printf 'plain:%s\\n' \"${ORDOS_PROMPT-none}\"",
@@ -75,7 +77,7 @@ func TestRun_EachCommandReadsItsOwnPrompt(t *testing.T) {
 	if err := Run(t.Context(), manifest, IO{Out: &out, Errs: &errs}, host); err != nil {
 		t.Fatal(err)
 	}
-	want := "first:one\nplain:none\nthird:three"
+	want := "first:it's a job\none\nplain:none\nthird:it's a job\nthree"
 	if out.String() != want {
 		t.Fatalf("stdout = %q, want %q (stderr %q)", out.String(), want, errs.String())
 	}

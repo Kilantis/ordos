@@ -125,6 +125,8 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 		return runCollection(ctx, client, corpus.Collection(args[0]), args[1:], os.Stdin, os.Stdout, errs)
 	case "search":
 		return runSearch(ctx, client, args[1:], os.Stdout, errs)
+	case "brief":
+		return showBrief(ctx, client, args[1:], os.Stdout, errs)
 	case "context":
 		return showContext(ctx, client, args[1:], os.Stdout, errs)
 	case "identity-token":
@@ -134,7 +136,7 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	case "tokens":
 		return sendTokens(ctx, client, args[1:], errs)
 	}
-	fmt.Fprintf(errs, "unknown subcommand %q; use context, input, output, memory, knowledge, files, scratch, resources, search, cache, elements, entries, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
+	fmt.Fprintf(errs, "unknown subcommand %q; use brief, context, input, output, memory, knowledge, files, scratch, resources, search, cache, elements, entries, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
 	return failureExitCode
 }
 
