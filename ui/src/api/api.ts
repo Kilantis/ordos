@@ -84,6 +84,7 @@ export type {
   MergeConflict,
   MergeResolution,
   DraftCheck,
+  DefinitionChange,
   DraftImport,
   DraftPresence,
   DraftPresenceTab,
@@ -434,7 +435,7 @@ export async function restoreDraftVersion(
   );
 }
 
-// importDraftArchive uploads a definitions folder archive's assets, then saves its
+// importDraftArchive uploads the assets of a project folder's archive, then saves its
 // definitions in the draft version named by etag, without publishing them.
 export async function importDraftArchive(
   id: string,

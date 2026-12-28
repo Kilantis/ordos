@@ -8,41 +8,44 @@ import (
 	"maps"
 	"slices"
 
+	"code.kilantis.com/ordos/internal/documents"
 	"gopkg.in/yaml.v3"
 )
 
 // Documents exports the selected subjects, or all subjects when none are
 // selected. Secret values and registry passwords become environment references.
-// Successful exports fit within the import limits.
+// Successful exports fit within the limit of a request.
 func Documents(ctx context.Context, store Store, subjects []string) (map[string][]byte, error) {
-	documents, err := configurationDocuments(ctx, store, subjects)
+	written, err := configurationDocuments(ctx, store, subjects)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDocumentSizes(documents); err != nil {
-		return nil, err
+	total := 0
+	for _, content := range written {
+		total += len(content)
 	}
-	return documents, nil
+	if total > MaxTotalBytes {
+		return nil, &documents.Error{Problems: []string{fmt.Sprintf("the configuration exceeds %d bytes", MaxTotalBytes)}}
+	}
+	return written, nil
 }
 
 func configurationDocuments(ctx context.Context, store Store, subjects []string) (map[string][]byte, error) {
 	if len(subjects) == 0 {
-		for _, one := range Subjects {
-			subjects = append(subjects, one.Kind)
-		}
+		subjects = documents.Configuration
 	}
-	documents := map[string][]byte{}
+	written := map[string][]byte{}
 	var settings json.RawMessage
-	for _, one := range Subjects {
-		if !slices.Contains(subjects, one.Kind) {
+	for _, kind := range documents.Configuration {
+		if !slices.Contains(subjects, kind) {
 			continue
 		}
-		if !store.available(one.Kind) {
-			return nil, &Error{Problems: []string{"this project has no " + one.Kind}}
+		if !store.available(kind) {
+			return nil, &documents.Error{Problems: []string{"this project has no " + kind}}
 		}
 		var content []byte
 		var err error
-		switch one.Kind {
+		switch kind {
 		case ParametersKind:
 			content, err = parametersDocument(ctx, store.Parameters)
 		case SecretsKind:
@@ -61,14 +64,14 @@ func configurationDocuments(ctx context.Context, store Store, subjects []string)
 					return nil, err
 				}
 			}
-			content, err = settingsDocument(settings, one.Kind)
+			content, err = settingsDocument(settings, kind)
 		}
 		if err != nil {
 			return nil, err
 		}
-		documents[one.File] = content
+		written[FileName(kind)] = content
 	}
-	return documents, nil
+	return written, nil
 }
 
 func parametersDocument(ctx context.Context, store Parameters) ([]byte, error) {

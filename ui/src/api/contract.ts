@@ -303,6 +303,62 @@ export interface Condition {
   prefix?: string;
 }
 
+export interface ConfigurationApply {
+  /**
+   * A ZIP or gzip-compressed tar archive of a project folder, whose documents are read in addition
+   * to files.
+   */
+  archive?: string;
+  /**
+   * Contents of the files {file: path} entries read, by path in the folder. The archive gives
+   * those it holds.
+   */
+  attachments?: { [key: string]: string };
+  /**
+   * Leave entry deletions for a later request after publication. Return the resulting revision for
+   * that request.
+   */
+  deferDeletes?: boolean;
+  /**
+   * Delete the entries the documents declare, and return the settings of the types they hold to
+   * their defaults. A parameter or a secret still used is kept.
+   */
+  delete?: boolean;
+  /** Report the changes without making them. */
+  dryRun?: boolean;
+  /** NAME=value lines, as in a .env file, taking precedence over environment. */
+  envFile?: string;
+  /** Values of the environment variables entries read, by name. */
+  environment?: { [key: string]: string };
+  /**
+   * Revision returned by the preview; a changed configuration is refused with 409 before any
+   * writes.
+   */
+  expectedRevision?: string;
+  /**
+   * YAML or JSON files by path in their folder. Each holds one or more documents, whose type tells
+   * what they declare; definition documents are ignored.
+   */
+  files?: { [key: string]: string };
+  /** Types, or type/name entries and type/dotted.path settings, left unchanged. */
+  ignore?: string[];
+  /**
+   * Change only the fields the documents declare, as a JSON merge patch. Otherwise the settings a
+   * document leaves out return to their defaults.
+   */
+  patch?: boolean;
+  /**
+   * Limits prune to the entries whose path starts with it, such as secrets/ or parameters/gitlab.,
+   * whether or not the documents hold that type.
+   */
+  prefix?: string;
+  /**
+   * Delete the parameters, secrets, registries and model prices no document declares, among the
+   * types the documents hold. A parameter or a secret still used is kept.
+   */
+  prune?: boolean;
+}
+
 export interface ConfigurationChange {
   /** A setting's declared value; unset when it has none. */
   after?: string;
@@ -311,8 +367,13 @@ export interface ConfigurationChange {
   change: "created" | "updated" | "unchanged" | "removed" | "sent" | "kept";
   /** Entry name, or the dotted path of a setting. */
   name: string;
-  /** parameters, secrets, registries, prices, execution, indexing or audit. */
+  /** parameters, secrets, registries, prices, execution, indexing, lifecycle or audit. */
   subject: string;
+  /**
+   * What still uses a parameter or a secret to delete, which is why it is kept: workflows/<id> and
+   * triggers/<id> of the published definitions, and runs/<id> for unfinished runs.
+   */
+  usedBy?: string[];
 }
 
 export interface ConfigurationFilesOutputBody {
@@ -326,40 +387,7 @@ export interface ConfigurationMissing {
   subject: string;
 }
 
-export interface ConfigurationSync {
-  /**
-   * A ZIP or gzip-compressed tar archive whose top-level .yaml, .yml and .json files are
-   * configuration files, read in addition to files.
-   */
-  archive?: string;
-  /** Contents of the files {file: path} entries read, by the path as written. */
-  attachments?: { [key: string]: string };
-  /** Report the changes without making them. */
-  dryRun?: boolean;
-  /** NAME=value lines, as in a .env file, taking precedence over environment. */
-  envFile?: string;
-  /** Values of the environment variables entries read, by name. */
-  environment?: { [key: string]: string };
-  /**
-   * Revision returned by the preview; a changed configuration is refused with 409 before any
-   * writes.
-   */
-  expectedRevision?: string;
-  /** Configuration files by name; their type field gives their subject. */
-  files?: { [key: string]: string };
-  /**
-   * Subjects, or subject/name entries and subject/dotted.path settings, left unchanged, also with
-   * replace.
-   */
-  ignore?: string[];
-  /**
-   * Make each selected subject exactly what its file declares: remove the entries it does not
-   * declare and reset its undeclared settings to their defaults.
-   */
-  replace?: boolean;
-}
-
-export interface ConfigurationSyncResult {
+export interface ConfigurationResult {
   /** The changes were made: false for a dry run or when values are missing. */
   applied: boolean;
   changes: ConfigurationChange[];
@@ -369,8 +397,8 @@ export interface ConfigurationSyncResult {
    */
   missing: ConfigurationMissing[];
   /**
-   * Revision of the selected subjects before application. Send it as expectedRevision to confirm a
-   * preview.
+   * Revision of the selected subjects before application, or after successful application with
+   * deferDeletes. Send it as expectedRevision to confirm a preview.
    */
   revision: string;
 }
@@ -495,6 +523,15 @@ export interface Decision {
   comment?: string;
 }
 
+export interface DefinitionChange {
+  change: "created" | "updated" | "unchanged" | "removed";
+  /**
+   * workflows/<id>, triggers/<id>, variables/<name>, experiments/<name>, prompts/<name>,
+   * elements/<type>, context, or resources/<key> for a file of the assets directory.
+   */
+  path: string;
+}
+
 export interface Definitions {
   /**
    * Prompt of the project that every agent command receives before its own, after which each
@@ -541,6 +578,18 @@ export interface Definitions {
     experiment: string;
   } };
   workflows: { [key: string]: WorkflowSpec };
+}
+
+export interface DefinitionsCandidate {
+  /** Keys of the files that differ from those of the current version, removed ones included. */
+  changedResources?: string[];
+  definitions: Definitions;
+  /** Names of parameters to consider as existing, because they are about to be created. */
+  parameters?: string[];
+  /** Keys of the files that would be published with the definitions. */
+  resources?: string[];
+  /** Names of secrets to consider as existing, because they are about to be created. */
+  secrets?: string[];
 }
 
 export interface DefinitionsDraft {
@@ -765,11 +814,15 @@ export interface DraftCheck {
    * of the definitions that none of them uses.
    */
   affected: AffectedPath[];
+  /** Names of the parameters the definitions use, which cannot be deleted once they are published. */
+  parameters: string[];
   /**
    * Roles the publication gives to workflows and jobs or withdraws from them. Publishing needs the
    * permission to update bindings only when there are some.
    */
   roleChanges: RoleChange[];
+  /** Names of the secrets the definitions use, which cannot be deleted once they are published. */
+  secrets: string[];
 }
 
 export interface DraftContents {
@@ -790,26 +843,12 @@ export interface DraftCreation {
 }
 
 export interface DraftImport {
-  /** Draft asset keys created or replaced, in upload order. */
-  assets: string[];
-  /** Whether the import changed the project context. */
-  context: boolean;
-  /** Element types by what the import did to their declarations. */
-  elements: ImportChanges;
+  /** Every object the archive declares and every one removed, definitions first. */
+  changes: DefinitionChange[];
   /** ETag of the draft after the import, for its next edit or its publication. */
   etag: string;
-  /** Experiment names by what the import did to them. */
-  experiments: ImportChanges;
   id: string;
-  /** Names of the project prompts by what the import did to them. */
-  prompts: ImportChanges;
-  /** Draft asset keys absent from the archive, removed because replace was requested. */
-  removedAssets: string[];
   revision: number;
-  triggers: ImportChanges;
-  /** Variable names by what the import did to them. */
-  variables: ImportChanges;
-  workflows: ImportChanges;
 }
 
 export interface DraftPatch {
@@ -1358,14 +1397,6 @@ export interface IdentityTokenOutputBody {
   expiresAt: string;
   issuer: string;
   token: string;
-}
-
-export interface ImportChanges {
-  created: string[];
-  /** Definitions absent from the archive, removed because replace was requested. */
-  removed: string[];
-  unchanged: string[];
-  updated: string[];
 }
 
 export interface IndexCount {
@@ -3166,6 +3197,7 @@ export interface WriteAccess {
  * route checks no single permission.
  */
 export const operationPermissions = {
+  "apply-configuration": null,
   "approve-cli-authorization": null,
   "approve-element-entry": "elements.entries.approve",
   "change-own-password": null,
@@ -3436,7 +3468,6 @@ export const operationPermissions = {
   "stop-run": "runs.stop",
   "stop-step": "runs.stop",
   "stop-workflow": "workflows.stop",
-  "sync-configuration": null,
   "update-element": "elements.update",
   "update-federation": "federations.update",
   "update-labels-of-context-files": "contexts.update",
@@ -3444,6 +3475,7 @@ export const operationPermissions = {
   "update-service-account": "iam.serviceAccounts.update",
   "update-settings": "settings.update",
   "update-user": "iam.users.update",
+  "validate-definitions": "definitions.drafts.update",
   "validate-definitions-draft": "definitions.drafts.update",
   "write-context-files": "contexts.update",
   "write-context-memories": "contexts.update",

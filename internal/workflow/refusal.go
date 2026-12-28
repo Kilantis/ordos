@@ -67,7 +67,7 @@ func isElementPart(part string, maxBytes int) bool {
 const IDSyntax = "lowercase letters, digits and single hyphens, in parts separated by slashes, at most 200 bytes, without a part named jobs or prompts after the first"
 
 // IsID reports whether id may identify a workflow: a path of slugs, such as
-// privileged/dreaming. A definitions folder keeps each workflow in the
+// privileged/dreaming. A project folder keeps each workflow in the
 // directory of its ID, beside its jobs and prompts directories, so a nested
 // workflow takes neither name.
 func IsID(id string) bool {

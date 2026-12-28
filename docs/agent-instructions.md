@@ -39,10 +39,10 @@ first on a new project.
 | Memory | Global memories, with what each element changed on top. Jobs read them by default and write them for their element with `access.write.memory`. Give agents the [memory skill](../skills/memory/SKILL.md). See [Knowledge and memory](knowledge-and-memory.md). |
 
 Prompts, skills and access are part of the published definitions. Keep the
-definitions folder in version control, review changes like code, and deploy
-it with `ordos deploy`. Each publication is a numbered definitions version,
+project folder in version control, review changes like code, and publish
+it with `ordos apply`. Each publication is a numbered definitions version,
 and a run keeps the version that started it. See
-[Deploy a definitions folder](operations.md#deploy-a-definitions-folder).
+[Apply a project folder](operations.md#apply-a-project-folder).
 
 ## Sorting examples
 
@@ -120,8 +120,8 @@ which copy is the reference. Keep one reviewed source for the team's skills
 and let projects take a chosen version of it:
 
 - Keep shared skills in one repository, changed through reviewed changes.
-- Copy a chosen version into each project's definitions folder under
-  `assets/skills/` and deploy it. Upgrading is a reviewed change to the folder.
+- Copy a chosen version into each project's folder under
+  `assets/skills/` and apply it. Upgrading is a reviewed change to the folder.
 - Keep repository-specific facts in each repository's `AGENTS.md`, not in
   skills.
 - When the traces show a skill improvement, make it in the shared source and

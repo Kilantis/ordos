@@ -123,15 +123,21 @@ type DefinitionsDrafts interface {
 	// CheckDraft runs the checks of a publication by the caller and describes
 	// what it would do.
 	CheckDraft(ctx context.Context, id string, caller access.Caller) (DraftCheck, error)
+	// CheckDefinitions makes the same checks for definitions no draft holds.
+	CheckDefinitions(ctx context.Context, candidate DefinitionsCandidate, caller access.Caller) (DraftCheck, error)
 	// PublishDraft publishes the draft read with etag, gives workflows and jobs
 	// their declared roles with the caller's rights, and returns the version
 	// it recorded.
 	PublishDraft(ctx context.Context, id, etag string, caller access.Caller, publication DraftPublication) (DefinitionsVersionSummary, error)
-	DeleteDraft(context.Context, string) error
+	DeleteDraft(ctx context.Context, id, etag string) error
 }
 
 type draftInput struct {
 	ID string `path:"id"`
+}
+type deleteDraftInput struct {
+	ID   string `path:"id"`
+	ETag string `query:"etag" doc:"If specified, discard the draft only if its revision still matches."`
 }
 type publishDraftInput struct {
 	ID   string `path:"id"`
@@ -140,10 +146,30 @@ type publishDraftInput struct {
 	Body *DraftPublication
 }
 
-// DraftCheck describes what publishing a valid draft would do.
+// DefinitionsCandidate is a set of definitions to check before writing them to a
+// draft.
+type DefinitionsCandidate struct {
+	Definitions      Definitions `json:"definitions"`
+	Resources        []string    `json:"resources,omitempty" doc:"Keys of the files that would be published with the definitions."`
+	ChangedResources []string    `json:"changedResources,omitempty" doc:"Keys of the files that differ from those of the current version, removed ones included."`
+	Secrets          []string    `json:"secrets,omitempty" doc:"Names of secrets to consider as existing, because they are about to be created."`
+	Parameters       []string    `json:"parameters,omitempty" doc:"Names of parameters to consider as existing, because they are about to be created."`
+}
+
+// Validation must reject the same unknown fields as a draft save.
+func (c *DefinitionsCandidate) UnmarshalJSON(data []byte) error {
+	type candidate DefinitionsCandidate
+	return decodeStrict(data, (*candidate)(c))
+}
+
+type definitionsCandidateInput struct{ Body DefinitionsCandidate }
+
+// DraftCheck describes what publishing valid definitions would do.
 type DraftCheck struct {
 	Affected    []AffectedPath      `json:"affected" doc:"What the publication affects: each workflow that would run differently, and each changed part of the definitions that none of them uses."`
 	RoleChanges []access.RoleChange `json:"roleChanges" doc:"Roles the publication gives to workflows and jobs or withdraws from them. Publishing needs the permission to update bindings only when there are some."`
+	Secrets     []string            `json:"secrets" doc:"Names of the secrets the definitions use, which cannot be deleted once they are published."`
+	Parameters  []string            `json:"parameters" doc:"Names of the parameters the definitions use, which cannot be deleted once they are published."`
 }
 
 // AffectedPath is a definition path a publication affects.
@@ -205,6 +231,7 @@ func (s *Server) mountDefinitions(group huma.API) {
 	s.mountDraftPatch(group)
 	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "rebase-definitions-draft", Summary: "Bring a draft up to the current version", Description: "Merge into the draft the changes from the version it started from to the current version: objects field by field, a workflow's steps by name, jobs, prompts, variables and trigger definitions by key, assets file by file. Without conflicts, or with every conflict settled by resolutions, the result is saved as a new revision that starts from the current version. Otherwise nothing is saved and the 409 answer lists the conflicts in a merge_conflicts detail.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:rebase", MaxBodyBytes: 16 << 20, Errors: refusals}, s.rebaseDraft)
 	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "validate-definitions-draft", Summary: "Validate a draft without publishing it", Description: "Run the publication checks against current dependencies and list the affected paths and role changes. Publication checks again.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:validate", Metadata: auditedAs(audit.Reads), Errors: refusals}, s.checkDraft)
+	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "validate-definitions", Summary: "Validate definitions that no draft holds", Description: "Run the publication checks on the definitions sent, as they would replace the current version, and list the affected paths and role changes. Nothing is saved.", Method: http.MethodPost, Path: "/definitions:validate", MaxBodyBytes: 16 << 20, SkipValidateBody: true, Metadata: auditedAs(audit.Reads), Errors: refusals}, s.checkDefinitions)
 	mountHolding(group, access.DefinitionsDraftsPublish, huma.Operation{OperationID: "publish-definitions-draft", Summary: "Atomically publish workflows and triggers", Description: "Reject invalid definitions, dependencies, name or metadata. A draft that started from another version than the current one is refused with 409 and the args baseVersion and currentVersion, unless asIs publishes it as it is. Existing runs retain their snapshots. Workflows and jobs receive the roles they declare, and lose the others, with the rights of the caller; the publication is refused when the caller may not make one of these changes. Successful publication consumes the draft, leaves the other drafts, and records the published definitions as a new version, with the caller as author and the supplied name and metadata. The response describes that version.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:publish", MaxBodyBytes: 64 << 10, Errors: refusals}, s.publishDraft)
 	mountHolding(group, access.DefinitionsDraftsDelete, huma.Operation{OperationID: "delete-definitions-draft", Summary: "Discard a draft", Method: http.MethodDelete, Path: "/definitions/drafts/{id}", DefaultStatus: http.StatusNoContent, Errors: refusals}, s.deleteDraft)
 	s.mountDefinitionsImport(group)
@@ -260,6 +287,14 @@ func (s *Server) saveDraft(ctx context.Context, in *saveDraftInput) (*draftOutpu
 	}
 	return &draftOutput{Body: draft}, nil
 }
+func (s *Server) checkDefinitions(ctx context.Context, in *definitionsCandidateInput) (*draftCheckOutput, error) {
+	caller, _ := CallerOf(ctx)
+	check, err := s.opts.DefinitionsDrafts.CheckDefinitions(ctx, in.Body, caller)
+	if err != nil {
+		return nil, translateError(ctx, s.opts.Log, "validate definitions", err)
+	}
+	return &draftCheckOutput{Body: check}, nil
+}
 func (s *Server) checkDraft(ctx context.Context, in *draftInput) (*draftCheckOutput, error) {
 	caller, _ := CallerOf(ctx)
 	check, err := s.opts.DefinitionsDrafts.CheckDraft(ctx, in.ID, caller)
@@ -281,8 +316,8 @@ func (s *Server) publishDraft(ctx context.Context, in *publishDraftInput) (*publ
 	audit.Changed(ctx, "/definitions/versions/"+strconv.FormatInt(version.Version, 10))
 	return &publishedVersionOutput{Body: version}, nil
 }
-func (s *Server) deleteDraft(ctx context.Context, in *draftInput) (*struct{}, error) {
-	if err := s.opts.DefinitionsDrafts.DeleteDraft(ctx, in.ID); err != nil {
+func (s *Server) deleteDraft(ctx context.Context, in *deleteDraftInput) (*struct{}, error) {
+	if err := s.opts.DefinitionsDrafts.DeleteDraft(ctx, in.ID, in.ETag); err != nil {
 		return nil, translateError(ctx, s.opts.Log, "delete definitions draft", err)
 	}
 	return nil, nil

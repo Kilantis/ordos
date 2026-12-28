@@ -1,17 +1,10 @@
 // All the definitions shown as one YAML text, one document per workflow,
 // endpoint, variables file and project file. A draft's text can be
 // edited: saving replaces its definitions with those of the text.
-import { readPromptsYAML } from "./definitions-prompts";
-import {
-  elementDeclarationsValue,
-  readElementDeclarations,
-} from "./project-elements";
-import { piecesOf, promptValue } from "../prompts/pieces";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { parseAllDocuments, stringify } from "yaml";
 import { getDraft, saveDraft } from "../api/api";
 import type { Definitions } from "../api/api";
 import { draftErrorMessage, errorMessage } from "../api/errors";
@@ -19,187 +12,16 @@ import { Note } from "../parts/note";
 import { useIdentityId, useAllowed } from "../shell/permissions";
 import { useEditorActions, useLeaveGuard } from "./definitions-actions";
 import { DefinitionsBar } from "./definitions-bar";
-import { workflowYAML } from "./definitions-diff";
 import { rememberDraft } from "./definitions-sync";
 import { DefinitionsTabBar } from "./definitions-tabs";
-import {
-  readVariables,
-  variableSetOf,
-  variablesYAML,
-} from "./definitions-variable-set";
-import { isTriggerDefinitions } from "./workflow-contract";
-import { applySource } from "./selection-source";
-import { workflowSpec } from "./workflow-contract";
-import { blank } from "./workflow-draft";
 import { useDefinitionsView, versionSearch } from "./definitions-versions";
 import type { VersionParam } from "./definitions-versions";
+import { definitionsYAML, readDefinitionsYAML } from "./definitions-yaml";
 import {
-  currentLanguage,
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
 import "./definitions-source.css";
-
-// The YAML documents of definitions: workflows, endpoints, variables and experiments, then
-// the project prompts.
-export function definitionsYAML(definitions: Definitions): string {
-  const documents = [
-    ...Object.keys(definitions.workflows)
-      .sort()
-      .map((id) => workflowYAML(id, definitions.workflows[id])),
-    ...Object.keys(definitions.triggers)
-      .sort()
-      .map((id) =>
-        stringify({
-          type: "trigger",
-          id,
-          definition: definitions.triggers[id],
-        }),
-      ),
-    ...(Object.keys(definitions.variables ?? {}).length > 0 ||
-    Object.keys(definitions.experiments ?? {}).length > 0
-      ? [variablesYAML(variableSetOf(definitions))]
-      : []),
-    ...(Object.keys(definitions.prompts ?? {}).length > 0 ||
-    definitions.context !== undefined ||
-    Object.keys(definitions.elements ?? {}).length > 0
-      ? [
-          stringify({
-            type: "project",
-            ...(definitions.prompts
-              ? { prompts: definitions.prompts }
-              : {}),
-            ...(definitions.context !== undefined
-              ? { context: definitions.context }
-              : {}),
-            ...(definitions.elements
-              ? { elements: elementDeclarationsValue(definitions.elements) }
-              : {}),
-          }),
-        ]
-      : []),
-  ];
-  return documents.join("---\n");
-}
-
-// The definitions a YAML text holds; throws on the first problem.
-export function readDefinitionsYAML(source: string): Definitions {
-  const text = messages[currentLanguage()];
-  const result: Definitions = { workflows: {}, triggers: {} };
-  const documents = parseAllDocuments(source, { uniqueKeys: true });
-  const list = Array.isArray(documents) ? documents : [documents];
-  list.forEach((document, index) => {
-    const at = index + 1;
-    if (document.errors.length)
-      throw new Error(text.documentError(at, document.errors[0].message));
-    const value: unknown = document.toJS({ maxAliasCount: 50 });
-    if (value === null || value === undefined) return;
-    if (typeof value !== "object" || Array.isArray(value))
-      throw new Error(text.documentError(at, text.expected));
-    const fragment = value as { type?: unknown; id?: unknown };
-    if (fragment.type === "project" || fragment.type === "prompts") {
-      try {
-        const { elements, ...promptFields } = value as Record<
-          string,
-          unknown
-        >;
-        const project = readPromptsYAML(stringify(promptFields));
-        if (elements !== undefined) {
-          const declarations = readElementDeclarations(elements);
-          for (const type of Object.keys(declarations)) {
-            if (Object.hasOwn(result.elements ?? {}, type))
-              throw new Error(text.twice(type));
-          }
-          result.elements = { ...result.elements, ...declarations };
-        }
-        for (const name of Object.keys(project.prompts))
-          if (Object.hasOwn(result.prompts ?? {}, name))
-            throw new Error(text.twice(name));
-        result.prompts = { ...result.prompts, ...project.prompts };
-        if (project.context.length)
-          result.context = promptValue([
-            ...piecesOf(result.context),
-            ...project.context,
-          ]);
-      } catch (error) {
-        throw new Error(
-          text.documentError(
-            at,
-            error instanceof Error ? error.message : text.expected,
-          ),
-        );
-      }
-      return;
-    }
-    if (fragment.type === "variables") {
-      try {
-        const set = readVariables(value);
-        for (const kind of ["variables", "experiments"] as const) {
-          for (const name of Object.keys(set[kind]))
-            if (Object.hasOwn(result[kind] ?? {}, name))
-              throw new Error(text.twice(name));
-        }
-        if (Object.keys(set.variables).length > 0)
-          result.variables = { ...result.variables, ...set.variables };
-        if (Object.keys(set.experiments).length > 0)
-          result.experiments = { ...result.experiments, ...set.experiments };
-      } catch (error) {
-        throw new Error(
-          text.documentError(
-            at,
-            error instanceof Error ? error.message : text.expected,
-          ),
-        );
-      }
-      return;
-    }
-    if (typeof fragment.id !== "string" || fragment.id.trim() === "")
-      throw new Error(text.documentError(at, text.expected));
-    const id = fragment.id;
-    if (fragment.type === "workflow") {
-      if (Object.hasOwn(result.workflows, id))
-        throw new Error(text.documentError(at, text.twice(id)));
-      try {
-        const draft = applySource(
-          { ...blank(), workflow: id },
-          { what: "workflow" },
-          document.toString(),
-        );
-        Object.defineProperty(result.workflows, id, {
-          value: workflowSpec(draft, true),
-          enumerable: true,
-        });
-      } catch (error) {
-        throw new Error(
-          text.documentError(
-            at,
-            error instanceof Error ? error.message : text.expected,
-          ),
-        );
-      }
-      return;
-    }
-    if (fragment.type === "trigger") {
-      const definition = (value as { definition?: unknown }).definition;
-      if (
-        Object.keys(value).some(
-          (key) => !["type", "id", "definition"].includes(key),
-        ) ||
-        !isTriggerDefinitions({ [id]: definition })
-      )
-        throw new Error(text.documentError(at, text.trigger(id)));
-      if (Object.hasOwn(result.triggers, id))
-        throw new Error(text.documentError(at, text.twice(id)));
-      Object.defineProperty(result.triggers, id, {
-        value: definition,
-        enumerable: true,
-      });
-      return;
-    }
-    throw new Error(text.documentError(at, text.expected));
-  });
-  return result;
-}
 
 export function DefinitionsSource({
   version,
@@ -253,7 +75,7 @@ export function DefinitionsSource({
     try {
       parsed = readDefinitionsYAML(value);
     } catch (error) {
-      problem = error instanceof Error ? error.message : text.expected;
+      problem = error instanceof Error ? error.message : String(error);
     }
 
   function reset(): void {
@@ -389,7 +211,7 @@ const messages = defineMessages({
   en: {
     title: "All as YAML",
     intro:
-      "Every workflow, endpoint, the variables, experiments and project prompts of the definitions shown, one YAML document each, as in a definitions folder.",
+      "Every workflow, endpoint, the variables, experiments and project prompts of the definitions shown, one YAML document each, as in a project folder.",
     introEdit:
       "Every workflow, endpoint, the variables, experiments and project prompts of the draft, one YAML document each. Saving replaces the draft's definitions with those of this text; its assets do not change.",
     reading: "Reading the definitions…",
@@ -398,17 +220,11 @@ const messages = defineMessages({
     draftGone: "The draft no longer exists.",
     changedMeanwhile:
       "The draft changed since this text was opened: reload the page, then apply your changes again.",
-    documentError: (at: number, problem: string) =>
-      `Document ${at}: ${problem}`,
-    expected:
-      "expected type: workflow or type: trigger with an id, type: variables or type: project.",
-    twice: (id: string) => `${id} is defined twice.`,
-    trigger: (id: string) => `the endpoint ${id} is not valid.`,
   },
   fr: {
     title: "Tout en YAML",
     intro:
-      "Tous les workflows, endpoints, variables, expériences et prompts du projet des définitions affichées, un document YAML chacun, comme dans un dossier de définitions.",
+      "Tous les workflows, endpoints, variables, expériences et prompts du projet des définitions affichées, un document YAML chacun, comme dans un dossier de projet.",
     introEdit:
       "Tous les workflows, endpoints, variables, expériences et prompts du projet du brouillon, un document YAML chacun. L'enregistrement remplace les définitions du brouillon par celles de ce texte ; ses assets ne changent pas.",
     reading: "Lecture des définitions…",
@@ -417,10 +233,5 @@ const messages = defineMessages({
     draftGone: "Le brouillon n'existe plus.",
     changedMeanwhile:
       "Le brouillon a changé depuis l'ouverture de ce texte : rechargez la page, puis refaites vos modifications.",
-    documentError: (at, problem) => `Document ${at} : ${problem}`,
-    expected:
-      "attendu type: workflow ou type: trigger avec un id, type: variables ou type: project.",
-    twice: (id) => `${id} est défini deux fois.`,
-    trigger: (id) => `l'endpoint ${id} n'est pas valide.`,
   },
 });

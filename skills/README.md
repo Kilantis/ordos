@@ -38,8 +38,8 @@ working on ordos, and workflows can give them to agents that change software.
 ## Publish skills to an ordos project
 
 Put the skills under `assets/skills/` in a
-[definitions folder](../docs/formats.md#definitions-folders) and publish it with
-[`ordos deploy`](../docs/operations.md#deploy-a-definitions-folder). A workflow,
+[project folder](../docs/formats.md#project-folders) and publish it with
+[`ordos apply`](../docs/operations.md#apply-a-project-folder). A workflow,
 a step or a job declares them to receive those of the run's version:
 
 ```yaml

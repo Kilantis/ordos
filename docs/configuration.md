@@ -394,7 +394,7 @@ attempt; it does not impose a global database quota or automatic expiry.
 
 The `lifecycle` [setting](#dynamic-settings) says what ordos deletes on its own,
 and how much it keeps at once. It has its own
-[configuration file](operations.md#configuration-as-code); these are the defaults:
+[configuration file](operations.md#configuration-documents); these are the defaults:
 
 ```yaml
 # lifecycle.yaml

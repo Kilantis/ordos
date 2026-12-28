@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -127,7 +128,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 		t.Fatalf("restored draft asset = %q at revision %d", got, restored.Revision)
 	}
 
-	// The export is a definitions folder that imports back to the same content.
+	// The export is a project folder that imports back to the same content.
 	exported := rawRequest(t, s, http.MethodGet, "/api/v1/definitions/versions/"+strconv.FormatInt(version, 10)+":export", "", nil, http.StatusOK)
 	files := map[string]string{}
 	archive, err := zip.NewReader(bytes.NewReader(exported), int64(len(exported)))
@@ -157,7 +158,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	if err := json.Unmarshal(rawRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+restored.ETag, "application/zip", exported, http.StatusOK), &imported); err != nil {
 		t.Fatal(err)
 	}
-	if len(imported.Workflows.Created) != 1 || len(imported.Variables.Created) != 2 || len(imported.Assets) != 1 {
+	if got := made(imported.Changes); !slices.Equal(got, []string{"created variables/channel", "created variables/notes", "created workflows/build", "created resources/skills/SKILL.md"}) {
 		t.Fatalf("import of the export = %+v", imported)
 	}
 	var after api.DefinitionsDraft
@@ -195,7 +196,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	if err := json.Unmarshal(rawRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+after.ETag, "application/zip", assetsOnly, http.StatusOK), &imported); err != nil {
 		t.Fatal(err)
 	}
-	if len(imported.Assets) != 1 {
+	if got := made(imported.Changes); !slices.Equal(got, []string{"created resources/skills/SKILL.md"}) {
 		t.Fatalf("import of the assets alone = %+v", imported)
 	}
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID, nil, http.StatusOK), &after); err != nil {

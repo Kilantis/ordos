@@ -447,6 +447,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,
 		Parameters:          s.vault,
+		CredentialUses:      s,
 		Registries:          s.vault,
 		SigningKeys:         &signingKeysPort{Vault: s.vault, signer: signer},
 		WorkloadKeys:        s.vault,

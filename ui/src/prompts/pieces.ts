@@ -100,7 +100,7 @@ export function inheritContext(
 // hyphens, and may end with an extension such as .md.
 export const promptName = /^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9]+)?$/;
 
-// The file a prompt is written to in a definitions folder.
+// The file a prompt is written to in a project folder.
 export function promptFile(name: string): string {
   return /\.[^./]+$/.test(name) ? name : `${name}.md`;
 }

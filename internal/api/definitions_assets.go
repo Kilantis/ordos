@@ -15,6 +15,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/definitions/folder"
+	"code.kilantis.com/ordos/internal/documents"
 	"code.kilantis.com/ordos/internal/objects"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -28,12 +29,12 @@ type restoreDraftInput struct {
 }
 
 var zipResponses = map[string]*huma.Response{"200": {
-	Description: "A definitions folder as a ZIP archive.",
+	Description: "A project folder as a ZIP archive.",
 	Content:     map[string]*huma.MediaType{"application/zip": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
 }}
 
 // mountDefinitionsAssets mounts the restoration of a version into the draft, and
-// the export of either as a definitions folder.
+// the export of either as a project folder.
 func (s *Server) mountDefinitionsAssets(group huma.API) {
 	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{
 		OperationID: "restore-definitions-version", Summary: "Restore a published version into the draft",
@@ -41,7 +42,7 @@ func (s *Server) mountDefinitionsAssets(group huma.API) {
 		Method:      http.MethodPost, Path: "/definitions/drafts/{id}:restore", Errors: refusals,
 	}, s.restoreDraft)
 	mount(group, access.DefinitionsDraftsGet, huma.Operation{
-		OperationID: "export-definitions-draft", Summary: "Export the draft as a definitions folder",
+		OperationID: "export-definitions-draft", Summary: "Export the draft as a project folder",
 		Description: exportDescription, Method: http.MethodGet, Path: "/definitions/drafts/{id}:export", Errors: refusals, Responses: zipResponses,
 	}, func(ctx context.Context, in *draftExportInput) (*huma.StreamResponse, error) {
 		draft, err := s.opts.DefinitionsDrafts.GetDraft(ctx, in.ID)
@@ -51,7 +52,7 @@ func (s *Server) mountDefinitionsAssets(group huma.API) {
 		return s.exportFolder(ctx, draft.Definitions, FileSet{Kind: DraftFiles, Draft: draft.ID}, "project-draft", exportPart{in.AssetsOnly, in.Prefix})
 	})
 	mount(group, access.DefinitionsVersionsGet, huma.Operation{
-		OperationID: "export-definitions-version", Summary: "Export a published version as a definitions folder",
+		OperationID: "export-definitions-version", Summary: "Export a published version as a project folder",
 		Description: exportDescription, Method: http.MethodGet, Path: "/definitions/versions/{version}:export", Errors: refusals, Responses: zipResponses,
 	}, func(ctx context.Context, in *versionExportInput) (*huma.StreamResponse, error) {
 		version, err := s.opts.DefinitionsDrafts.GetVersion(ctx, in.Version)
@@ -62,7 +63,7 @@ func (s *Server) mountDefinitionsAssets(group huma.API) {
 	})
 }
 
-const exportDescription = "Export a definitions folder ZIP: workflows/<id>/ contains workflow settings, steps, jobs and prompt texts; triggers/ contains trigger definitions. variables.yaml declares variables and experiments, and project.yaml project prompts, context and element declarations; prompts/ holds the prompt texts. Assets are under assets/; symbolic links are omitted. With assetsOnly, export only assets, filtered by prefix when supplied."
+const exportDescription = "Export a project folder ZIP: workflows/<id>/ contains workflow settings, steps, jobs and prompt texts; triggers/ contains trigger definitions. variables.yaml declares variables and experiments, and project.yaml project prompts, context and element declarations; prompts/ holds the prompt texts. Assets are under assets/; symbolic links are omitted. With assetsOnly, export only assets, filtered by prefix when supplied."
 
 // exportPart narrows an export to the assets, under a prefix when given.
 type exportPart struct {
@@ -116,11 +117,11 @@ func (s *Server) exportFolder(ctx context.Context, definitions Definitions, set 
 		if err != nil {
 			return nil, translateError(ctx, s.opts.Log, "encode workflow "+id, err)
 		}
-		documents, err := folder.WorkflowDocuments(id, body)
+		written, err := folder.WorkflowDocuments(id, body)
 		if err != nil {
 			return nil, translateError(ctx, s.opts.Log, "write workflow "+id, err)
 		}
-		maps.Copy(files, documents)
+		maps.Copy(files, written)
 	}
 	for _, id := range slices.Sorted(maps.Keys(definitions.Triggers)) {
 		body, err := json.Marshal(definitions.Triggers[id])
@@ -133,7 +134,7 @@ func (s *Server) exportFolder(ctx context.Context, definitions Definitions, set 
 	}
 	if len(definitions.Variables)+len(definitions.Experiments) > 0 {
 		var err error
-		if files[folder.VariablesFile], err = folder.VariablesDocument(folder.VariableSet{Variables: definitions.Variables, Experiments: definitions.Experiments}); err != nil {
+		if files[folder.VariablesFile], err = folder.VariablesDocument(definitions.Variables, definitions.Experiments); err != nil {
 			return nil, translateError(ctx, s.opts.Log, "write variables", err)
 		}
 	}
@@ -193,7 +194,7 @@ func (s *Server) exportFolder(ctx context.Context, definitions Definitions, set 
 			}
 		}
 		for _, asset := range assets {
-			header := &zip.FileHeader{Name: folder.AssetsDirectory + "/" + asset.Key, Method: zip.Deflate, Modified: asset.UpdatedAt}
+			header := &zip.FileHeader{Name: documents.AssetsDirectory + "/" + asset.Key, Method: zip.Deflate, Modified: asset.UpdatedAt}
 			header.SetMode(fs.FileMode(0o644 | asset.Mode&0o111))
 			writer, err := archive.CreateHeader(header)
 			if err != nil {

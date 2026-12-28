@@ -45,7 +45,6 @@ var commandGroups = map[string]string{
 	"project":               "Check the ordos installation.",
 	"trigger-calls":         "Inspect received trigger calls.",
 	"settings":              "Read and update runtime settings.",
-	"config":                "Export and synchronize the project's configuration as files.",
 }
 
 func (c *client) findGroup(args []string) (string, []string) {

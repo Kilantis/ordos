@@ -80,7 +80,7 @@ func TestListFilters(t *testing.T) {
 	start := time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)
 	for at, record := range []Record{
 		{Class: Writes, Principal: "alice", Operation: "put-secret", Path: "/secrets/Deploy"},
-		{Class: Writes, Principal: "bob", Operation: "sync-configuration", Path: "/configuration:sync", Objects: []string{"/secrets/deploy", "/settings"}},
+		{Class: Writes, Principal: "bob", Operation: "apply-configuration", Path: "/configuration:apply", Objects: []string{"/secrets/deploy", "/settings"}},
 		{Class: Reads, Principal: "alice", Operation: "list-runs", Path: "/runs"},
 		{Class: Refusals, Principal: "wf:nightly:import", Operation: "job-write-memory", Path: "/j1/memories/notes", RunID: "r1", JobRunID: "j1"},
 		{Class: Reads, Principal: "wf:nightly:import", Operation: "read-secret", Path: "/j2/secret", RunID: "r1", JobRunID: "j2"},
@@ -94,15 +94,15 @@ func TestListFilters(t *testing.T) {
 		filter Filter
 		want   []string // operations, newest first
 	}{
-		"all":       {Filter{}, []string{"read-secret", "job-write-memory", "list-runs", "sync-configuration", "put-secret"}},
-		"class":     {Filter{Class: Writes}, []string{"sync-configuration", "put-secret"}},
+		"all":       {Filter{}, []string{"read-secret", "job-write-memory", "list-runs", "apply-configuration", "put-secret"}},
+		"class":     {Filter{Class: Writes}, []string{"apply-configuration", "put-secret"}},
 		"principal": {Filter{Principal: "alice"}, []string{"list-runs", "put-secret"}},
 		"operation": {Filter{Operation: "list-runs"}, []string{"list-runs"}},
 		"run":       {Filter{RunID: "r1"}, []string{"read-secret", "job-write-memory"}},
 		"job":       {Filter{JobRunID: "j2"}, []string{"read-secret"}},
-		"text":      {Filter{Text: "SECRETS/dep"}, []string{"sync-configuration", "put-secret"}},
+		"text":      {Filter{Text: "SECRETS/dep"}, []string{"apply-configuration", "put-secret"}},
 		"literal":   {Filter{Text: "%"}, nil},
-		"dates":     {Filter{From: start.Add(time.Hour), To: start.Add(3 * time.Hour)}, []string{"list-runs", "sync-configuration"}},
+		"dates":     {Filter{From: start.Add(time.Hour), To: start.Add(3 * time.Hour)}, []string{"list-runs", "apply-configuration"}},
 	} {
 		var got []string
 		filter := test.filter

@@ -8,23 +8,24 @@ import type { ApiResult } from "../api/api";
 import { errorMessage } from "../api/errors";
 import type {
   ConfigurationChange,
-  ConfigurationSyncResult,
+  ConfigurationResult,
 } from "../api/configuration";
 import "./configuration-changes.css";
 
-// The changes a sync would make, each to keep or leave out, then applied with
-// the left-out ones ignored. Values the sync lacks are listed and left out.
+// The changes the documents would make, each to keep or leave out, then applied
+// with the left-out ones ignored. Entries without a value are listed and left
+// out, as are those that cannot be deleted because they are still used.
 export function ConfigurationChanges({
   planned,
   apply,
   close,
   applied,
 }: {
-  planned: ConfigurationSyncResult | undefined;
+  planned: ConfigurationResult | undefined;
   // Applies the changes, the given subject/name entries left unchanged.
-  apply: (ignored: string[]) => Promise<ApiResult<ConfigurationSyncResult>>;
+  apply: (ignored: string[]) => Promise<ApiResult<ConfigurationResult>>;
   close: () => void;
-  applied: (result: ConfigurationSyncResult) => void;
+  applied: (result: ConfigurationResult) => void;
 }): ReactElement {
   const text = useMessages(messages);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
@@ -39,6 +40,7 @@ export function ConfigurationChanges({
     (change) => change.change !== "unchanged" && change.change !== "kept",
   );
   const missing = planned?.missing ?? [];
+  const used = changes.filter((change) => change.usedBy?.length);
   const selectedChanges = actionable.filter(
     (change) => !excluded.has(changeKey(change)),
   );
@@ -51,6 +53,7 @@ export function ConfigurationChanges({
         ...actionable
           .filter((change) => excluded.has(changeKey(change)))
           .map(changeKey),
+        ...used.map(changeKey),
         ...missing.map((entry) => `${entry.subject}/${entry.name}`),
       ];
       const answer = await apply(ignored);
@@ -128,10 +131,24 @@ export function ConfigurationChanges({
           </ul>
         </div>
       )}
+      {used.length > 0 && (
+        <div className="configuration-changes__used">
+          <p>{text.used}</p>
+          <ul>
+            {used.map((change) => (
+              <li key={changeKey(change)}>
+                {text.subject(change.subject)} · <code>{change.name}</code> :{" "}
+                {change.usedBy!.join(", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="configuration-changes__rest">
         {text.rest(
           changes.filter((change) => change.change === "unchanged").length,
-          changes.filter((change) => change.change === "kept").length,
+          changes.filter((change) => change.change === "kept").length -
+            used.length,
         )}
       </p>
       {failure && (
@@ -178,6 +195,7 @@ const messages = defineMessages({
       })[change] ?? change,
     missing:
       "These entries need a value before they can be applied; they are left out:",
+    used: "These entries are not deleted, because they are still used:",
     rest: (unchanged: number, kept: number) =>
       `${unchanged} unchanged, ${kept} kept without a new value.`,
   },
@@ -211,6 +229,7 @@ const messages = defineMessages({
       })[change] ?? change,
     missing:
       "Ces éléments nécessitent une valeur avant leur application ; ils sont laissés de côté :",
+    used: "Ces éléments ne sont pas supprimés, car ils sont encore utilisés :",
     rest: (unchanged, kept) =>
       `${unchanged} inchangés, ${kept} conservés sans nouvelle valeur.`,
   },

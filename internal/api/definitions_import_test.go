@@ -88,7 +88,11 @@ func (a draftAssets) Open(context.Context, objects.Address, string, objects.Rang
 func (a *importAssets) List(context.Context, string, objects.ListOptions) (objects.Page, error) {
 	page := objects.Page{}
 	for _, key := range slices.Sorted(maps.Keys(a.stored)) {
-		page.Items = append(page.Items, objects.Object{Key: key})
+		etag, err := objects.ContentETag(strings.NewReader(a.stored[key]))
+		if err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, objects.Object{Key: key, Kind: "file", ETag: etag, Mode: 0o644})
 	}
 	return page, nil
 }
@@ -106,8 +110,13 @@ func (a *importAssets) Put(_ context.Context, address objects.Address, object ob
 	if address.Key == a.failOn {
 		return objects.Object{}, errors.New("storage unavailable")
 	}
+	previous, exists := a.stored[address.Key]
+	want := objects.Condition{Create: !exists}
+	if exists {
+		want.ETag, _ = objects.ContentETag(strings.NewReader(previous))
+	}
 	data, err := io.ReadAll(content)
-	if err != nil || int64(len(data)) != size || options != (objectstore.PutOptions{}) || object.Kind != "file" {
+	if err != nil || int64(len(data)) != size || options.Condition != want || object.Kind != "file" {
 		return objects.Object{}, errors.New("unexpected upload")
 	}
 	*a.journal = append(*a.journal, "put "+address.Key)
@@ -217,14 +226,7 @@ func TestImportDraft_UploadsAssetsThenSavesDefinitions(t *testing.T) {
 	}
 	want := api.DraftImport{
 		ID: "draft-1", Revision: 8, ETag: "8",
-		Workflows:     api.ImportChanges{Created: []string{"build"}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
-		Triggers:      api.ImportChanges{Created: []string{"source"}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
-		Variables:     api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
-		Experiments:   api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
-		Prompts:       api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
-		Elements:      api.ImportChanges{Created: []string{}, Updated: []string{}, Unchanged: []string{}, Removed: []string{}},
-		Assets:        []string{"demo/v1/schemas/review.yaml", "demo/v1/skills/SKILL.md"},
-		RemovedAssets: []string{},
+		Changes: made("created triggers/source", "created workflows/build", "created resources/demo/v1/schemas/review.yaml", "created resources/demo/v1/skills/SKILL.md"),
 	}
 	if string(mustMarshal(t, summary)) != string(mustMarshal(t, want)) {
 		t.Fatalf("summary = %s", mustMarshal(t, summary))
@@ -248,32 +250,43 @@ func TestImportDraft_UploadsAssetsThenSavesDefinitions(t *testing.T) {
 	}
 }
 
-func TestImportDraft_ReplaceAndUnchangedDefinitions(t *testing.T) {
+// made writes changes as "created workflows/build".
+func made(changes ...string) []api.DefinitionChange {
+	written := make([]api.DefinitionChange, len(changes))
+	for at, change := range changes {
+		written[at].Change, written[at].Path, _ = strings.Cut(change, " ")
+	}
+	return written
+}
+
+func TestImportDraft_PruneAndUnchangedDefinitions(t *testing.T) {
 	fixture := newImportFixture(t)
+	fixture.assets.stored["keep.txt"] = "untouched"
 	archive := zipArchive(t, map[string]string{
 		"old.yaml": "type: workflow\nid: old\nworkflow: {}\nsteps: [{name: keep}]\n",
 	})
 	status, summary, failure := importArchive(t, fixture.server, "etag=7", archive)
-	if status != http.StatusOK || !slices.Equal(summary.Workflows.Unchanged, []string{"old"}) || summary.ETag != "7" || len(fixture.journal) != 0 {
+	if status != http.StatusOK || !slices.Equal(summary.Changes, made("unchanged workflows/old")) || summary.ETag != "7" || len(fixture.journal) != 0 {
 		t.Fatalf("unchanged import: %d %+v %v, operations %v", status, summary, failure, fixture.journal)
 	}
-	status, summary, failure = importArchive(t, fixture.server, "etag=7&replace=true", zipArchive(t, map[string]string{
-		"new.yaml": "type: workflow\nid: new\nworkflow: {}\n",
+	status, summary, failure = importArchive(t, fixture.server, "etag=7&prune=true", zipArchive(t, map[string]string{
+		"new.yaml":        "type: workflow\nid: new\nworkflow: {}\n---\ntype: trigger\nid: source\ndefinition: {path: /api/v1/hooks/source}\n",
+		"parameters.yaml": "type: parameters\nparameters: {channel: '#builds'}\n",
 	}))
-	if status != http.StatusOK || !slices.Equal(summary.Workflows.Removed, []string{"old"}) || !slices.Equal(summary.Workflows.Created, []string{"new"}) {
-		t.Fatalf("replace: %d %+v %v", status, summary, failure)
+	if status != http.StatusOK || !slices.Equal(summary.Changes, made("created triggers/source", "created workflows/new", "removed workflows/old")) {
+		t.Fatalf("prune: %d %+v %v", status, summary, failure)
 	}
 	if _, kept := fixture.drafts.draft.Definitions.Workflows["old"]; kept || len(fixture.drafts.draft.Definitions.Workflows) != 1 {
-		t.Fatalf("replace kept %v", fixture.drafts.draft.Definitions.Workflows)
+		t.Fatalf("prune kept %v", fixture.drafts.draft.Definitions.Workflows)
 	}
-	fixture.assets.stored = map[string]string{"stale.txt": "old", "demo/v1/skills/SKILL.md": "# Old"}
+	fixture.assets.stored = map[string]string{"stale.txt": "old", "demo/v1/skills/SKILL.md": "# Old", "demo/v1/schemas/review.yaml": "type: object"}
 	fixture.drafts.draft.ETag = "8"
-	status, summary, failure = importArchive(t, fixture.server, "etag=8&replace=true", zipArchive(t, definitionsFiles()))
-	if status != http.StatusOK || !slices.Equal(summary.RemovedAssets, []string{"stale.txt"}) {
-		t.Fatalf("replace assets: %d %+v %v", status, summary, failure)
+	status, summary, failure = importArchive(t, fixture.server, "etag=8&prune=true&prefix=resources/", zipArchive(t, definitionsFiles()))
+	if status != http.StatusOK || !slices.Equal(summary.Changes, made("unchanged triggers/source", "created workflows/build", "unchanged resources/demo/v1/schemas/review.yaml", "updated resources/demo/v1/skills/SKILL.md", "removed resources/stale.txt")) {
+		t.Fatalf("prune assets: %d %+v %v", status, summary, failure)
 	}
 	if _, kept := fixture.assets.stored["stale.txt"]; kept || fixture.assets.stored["demo/v1/skills/SKILL.md"] != "# Skill" {
-		t.Fatalf("draft assets after replace = %v", fixture.assets.stored)
+		t.Fatalf("draft assets after prune = %v", fixture.assets.stored)
 	}
 }
 
@@ -351,7 +364,7 @@ func TestImportDraft_RefusesInvalidArchivesBeforeWriting(t *testing.T) {
 		{"not an archive", []byte("type: workflow\n"), http.StatusBadRequest, "ZIP file or a gzip-compressed tar file"},
 		{"escaping path", zipArchive(t, map[string]string{"../escape.yaml": "type: workflow\nid: x\nworkflow: {}\n"}), http.StatusBadRequest, "relative component"},
 		{"conflicting fragments", zipArchive(t, conflicting), http.StatusBadRequest, `build/more.yaml: job \"compile\" is also declared in build/jobs.yaml`},
-		{"misspelled field", zipArchive(t, misspelled), http.StatusBadRequest, `workflow \"build\" (build/jobs.yaml, build/workflow.yaml): json: unknown field \"imgae\"`},
+		{"misspelled field", zipArchive(t, misspelled), http.StatusBadRequest, `workflows/build (build/jobs.yaml, build/workflow.yaml): json: unknown field \"imgae\"`},
 		{"oversized asset", zipArchive(t, oversizedAsset), http.StatusBadRequest, "assets/big.bin: the file exceeds the 1048576-byte object size limit"},
 		{"too many entries", zipArchive(t, many), http.StatusRequestEntityTooLarge, "4096 entries"},
 	} {
@@ -420,7 +433,7 @@ func TestImportDraft_ReadsPromptFiles(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d: %v", status, failure)
 	}
-	if !slices.Equal(summary.Prompts.Created, []string{"vocabulary"}) || !summary.Context {
+	if !slices.Contains(summary.Changes, made("created prompts/vocabulary")[0]) || !slices.Contains(summary.Changes, made("created context")[0]) {
 		t.Fatalf("summary = %s", mustMarshal(t, summary))
 	}
 	saved := fixture.drafts.draft.Definitions
@@ -447,7 +460,7 @@ func TestImportDraft_FailureReportsRemovedAssets(t *testing.T) {
 			} else {
 				fixture.drafts.saveErr = definitions.ErrDraftChanged
 			}
-			status, _, failure := importArchive(t, fixture.server, "etag=7&replace=true", zipArchive(t, map[string]string{
+			status, _, failure := importArchive(t, fixture.server, "etag=7&prune=true&prefix=resources/", zipArchive(t, map[string]string{
 				"new.yaml": "type: workflow\nid: new\nworkflow: {}\n",
 			}))
 			shown := descriptions(failure)
@@ -468,8 +481,37 @@ func TestImportDraft_RefusedRemovalPreventsUploads(t *testing.T) {
 	fixture := newImportFixture(t)
 	fixture.assets.refused = "protected/"
 	fixture.assets.stored["protected/file"] = "keep"
-	status, _, failure := importArchive(t, fixture.server, "etag=7&replace=true", zipArchive(t, definitionsFiles()))
+	status, _, failure := importArchive(t, fixture.server, "etag=7&prune=true", zipArchive(t, definitionsFiles()))
 	if status != http.StatusForbidden || len(fixture.journal) != 0 {
 		t.Fatalf("refused removal: %d %v, operations %v", status, failure, fixture.journal)
+	}
+}
+
+func TestImportDraft_PatchChangesDeclaredFields(t *testing.T) {
+	fixture := newImportFixture(t)
+	if status, _, _ := importArchive(t, fixture.server, "etag=7&patch=true&prune=true", zipArchive(t, definitionsFiles())); status != http.StatusBadRequest || len(fixture.journal) != 0 {
+		t.Fatalf("patch and prune: %d %v", status, fixture.journal)
+	}
+	status, summary, failure := importArchive(t, fixture.server, "etag=7&patch=true", zipArchive(t, map[string]string{
+		"old.yaml": "type: workflow\nid: old\nworkflow: {name: Renamed}\njobs: {check: {image: alpine}}\n",
+	}))
+	if status != http.StatusOK || !slices.Equal(summary.Changes, made("updated workflows/old")) {
+		t.Fatalf("patch: %d %+v %v", status, summary, failure)
+	}
+	if old := fixture.drafts.draft.Definitions.Workflows["old"]; old.Name != "Renamed" || len(old.Steps) != 1 || old.Jobs["check"].Image != "alpine" {
+		t.Fatalf("patched workflow = %+v", old)
+	}
+	status, _, failure = importArchive(t, fixture.server, "etag=8&prefix=workflows/", zipArchive(t, definitionsFiles()))
+	if status != http.StatusBadRequest || !strings.Contains(descriptions(failure), "a prefix limits the deletion") {
+		t.Fatalf("prefix without prune: %d %v", status, failure)
+	}
+}
+
+func TestImportDraft_ConfigurationOnlyLeavesEverythingIntact(t *testing.T) {
+	fixture := newImportFixture(t)
+	fixture.assets.stored["keep"] = "keep"
+	status, summary, failure := importArchive(t, fixture.server, "etag=7&prune=true", zipArchive(t, map[string]string{"config.yaml": "type: parameters\n"}))
+	if status != http.StatusOK || summary.Changes == nil || len(summary.Changes) != 0 || len(fixture.journal) != 0 {
+		t.Fatalf("%d %+v %v %v", status, summary, failure, fixture.journal)
 	}
 }

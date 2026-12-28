@@ -55,7 +55,8 @@ and work that has become eligible without another notification.
 | `elements` and `elements/store` | Element records, counters, sections and entries associated with runs. |
 | `settings` | Installation configuration and secret-file parsing. |
 | `configuration` and `configuration/store` | Validated runtime settings and their SQL persistence. |
-| `configfiles` | Parse, export and plan synchronization of operator configuration files. |
+| `documents` | Read project folders and merge YAML and JSON documents. |
+| `configfiles` | Plan, apply and export configuration documents. |
 | `access` | Roles, permissions and token verification. |
 | `access/store` | Identities, sessions, encrypted secrets, attempt credentials and signing keys. |
 | `api` | HTTP validation, authorization and public representations. |

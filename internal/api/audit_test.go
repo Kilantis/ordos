@@ -50,8 +50,8 @@ func TestAuditRecordsRequestsByClass(t *testing.T) {
 		options.Audit, options.Parameters, options.Secrets, options.Registries, options.SigningKeys = log, store, store, store, store
 		options.ModelPrices, options.Settings = store, store
 	})
-	sync := func(dryRun bool) string {
-		return syncBody(t, api.ConfigurationSync{Files: map[string]string{
+	apply := func(dryRun bool) string {
+		return applyBody(t, api.ConfigurationApply{Files: map[string]string{
 			"p.yaml": "type: parameters\nparameters: {channel: '#builds'}\n",
 			"e.yaml": "type: execution\nmaxConcurrentJobs: 8\ncleanupTimeout: 1m\n",
 		}, DryRun: dryRun})
@@ -69,9 +69,9 @@ func TestAuditRecordsRequestsByClass(t *testing.T) {
 		"invalid write":   {access.RoleOperator, "PUT", "/secrets/deploy", `{}`, audit.Record{Class: audit.Writes, Operation: "put-secret", Path: "/secrets/deploy", Status: 422}},
 		"refused write":   {access.RoleViewer, "PUT", "/secrets/deploy", `{"value":"s3cret"}`, audit.Record{Class: audit.Refusals, Operation: "put-secret", Path: "/secrets/deploy", Status: 403}},
 		"refused read":    {access.RoleViewer, "GET", "/secrets", "", audit.Record{Class: audit.Refusals, Operation: "list-secrets", Path: "/secrets", Status: 403}},
-		"invalid dry run": {access.RoleOperator, "POST", "/configuration:sync", `{"dryRun":true}`, audit.Record{Class: audit.Reads, Operation: "sync-configuration", Path: "/configuration:sync", Status: 400}},
-		"dry run":         {access.RoleOperator, "POST", "/configuration:sync", sync(true), audit.Record{Class: audit.Reads, Operation: "sync-configuration", Path: "/configuration:sync", Status: 200}},
-		"several objects": {access.RoleOperator, "POST", "/configuration:sync", sync(false), audit.Record{Class: audit.Writes, Operation: "sync-configuration", Path: "/configuration:sync", Status: 200, Objects: []string{"/parameters/channel", "/settings"}}},
+		"invalid dry run": {access.RoleOperator, "POST", "/configuration:apply", `{"dryRun":true}`, audit.Record{Class: audit.Reads, Operation: "apply-configuration", Path: "/configuration:apply", Status: 400}},
+		"dry run":         {access.RoleOperator, "POST", "/configuration:apply", apply(true), audit.Record{Class: audit.Reads, Operation: "apply-configuration", Path: "/configuration:apply", Status: 200}},
+		"several objects": {access.RoleOperator, "POST", "/configuration:apply", apply(false), audit.Record{Class: audit.Writes, Operation: "apply-configuration", Path: "/configuration:apply", Status: 200, Objects: []string{"/parameters/channel", "/settings"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f.roles = []access.Role{test.role}

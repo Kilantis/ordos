@@ -3,7 +3,7 @@
 
   init    generate the ordos master key and store the account password, once, and
           write the ordos and board configurations from the environment
-  setup   configure ordos, ordos-board and Gitea, deploy the definitions
+  setup   configure ordos, ordos-board and Gitea, apply the project folder
 
 Environment (see .env.example): ORDOS_URL, BOARD_URL, GIT_URL and APP_URL are
 the addresses people open; ORDOS_PORT and BOARD_PORT the ports ordos and the
@@ -105,12 +105,6 @@ WEBHOOKS = [
     {"id": "ordos-brainstorming", "name": "ordos: brainstorming", "trigger": "topic.message",
      "body": {"event": "brainstorm", "topic": "{{topic.id}}", "comment": "{{comment.id}}"}},
 ]
-
-# Prices per million tokens of the default models, so ordos reports costs.
-PRICES = {
-    "anthropic/claude-sonnet-5.5": {"input": 2, "output": 10, "cached-input": 0.2},
-    "anthropic/claude-haiku-5.5": {"input": 0.1, "output": 0.5, "cached-input": 0.01},
-}
 
 
 def log(message):
@@ -325,21 +319,9 @@ def cli(*args, check=True):
     return result
 
 
-def deploy_definitions():
-    with tempfile.TemporaryDirectory() as directory:
-        prices = Path(directory) / "prices.yaml"
-        prices.write_text(json.dumps({"type": "prices", "models": {
-            model: {"currency": "USD", "prices": price} for model, price in PRICES.items()}}))
-        cli("config", "sync", str(prices))
-    preview = cli("deploy", str(DEFINITIONS), "--replace", "--dry-run").stdout
-    changes = [line.strip() for line in preview.splitlines()
-               if line.split()[-1:] and line.split()[-1] in ("created", "updated", "removed", "sent")]
-    if not changes:
-        log("ordos: definitions unchanged")
-        return
-    result = cli("deploy", str(DEFINITIONS), "--name", "factory", "--replace", "--publish", "--rebase")
-    published = [line.strip() for line in result.stdout.splitlines() if "published as" in line]
-    log(f"ordos: definitions deployed, {len(changes)} change(s)" + "".join("\n  " + line for line in published))
+def apply_project():
+    changes = cli("apply", str(DEFINITIONS), "--prune").stdout
+    log("ordos: project folder applied" + "".join("\n  " + line for line in changes.splitlines()))
 
 
 # --- board ------------------------------------------------------------------
@@ -506,7 +488,7 @@ def setup():
         put_parameter(ordos, name, value)
     log("ordos: secrets openrouter-api-key, gitea-token, gitea-hook; parameters " + ", ".join(parameters))
 
-    deploy_definitions()
+    apply_project()
     marker = STATE / "knowledge-started"
     if not marker.exists():
         cli("run", "start", "knowledge", "--element", "repository", "--id", REPOSITORY)

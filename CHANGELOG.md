@@ -121,15 +121,32 @@ No version has been released yet.
     `iam.bindings.replaceAll` become `iam.bindings.update`.
 - `POST /definitions/drafts/{id}:update` is `:rebase`, `ordos definitions
   update` is `ordos definitions rebase`, and the `--update` option of
-  `ordos deploy` and `ordos definitions publish` is `--rebase`.
+  `ordos definitions publish` is `--rebase`.
+- One folder holds the definitions and the configuration, and a YAML file can hold
+  several documents. `ordos apply` replaces `ordos deploy` and `ordos config
+  sync`, and `ordos export` replaces `ordos config export`. `apply` publishes the
+  definitions; with `--draft`, it saves them in a draft. `--prune` replaces
+  `--replace`, and can be limited to a prefix.
+- A settings document gives every setting of its type its declared value or its
+  default. `POST /configuration:apply` replaces `POST /configuration:sync`, with
+  `prune`, `patch` and `delete` instead of `replace`.
+- An import of definitions takes `prune` instead of `replace`, and answers one
+  list of `changes`. `ordos definitions sync` also sends the assets, and `ordos
+  definitions assemble` replaces `ordos deploy --dry-run --output`.
+- The files given to `ordos workflow` and `ordos trigger` state their `type` and `id`.
+  `type: prompts` is `type: project`.
+- Pruning keeps the parameters and secrets that published definitions or an
+  unfinished run use.
 
 ### Added
 
 - Workflows and jobs can declare `roles`. Such a job uses the API with the
   `ordos` command that every job now has. Publishing assigns the roles with the
   publisher's rights, and the run's activity records the requests.
+- `ordos patch` changes only the fields that documents declare, and `ordos delete`
+  deletes the objects they declare.
 - `POST /definitions/drafts/{id}:validate`, `ordos definitions check`, `ordos
-  deploy` and the publication dialog list the roles a publication changes. The
+  apply` and the publication dialog list the roles a publication changes. The
   route answers 200 instead of 204.
 - A role assignment can be limited to the keys starting with a prefix or to one
   type of element, for memory, knowledge and files, and to the names of

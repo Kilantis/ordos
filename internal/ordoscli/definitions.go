@@ -3,14 +3,10 @@ package ordoscli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
-
-	"code.kilantis.com/ordos/internal/definitions/folder"
 )
 
 func createWorkflow(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -42,30 +38,6 @@ func listTriggerDefinitions(ctx context.Context, c *client, out io.Writer, p *pa
 }
 func readTriggerDefinition(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	return readDefinition(ctx, c, out, p, []string{"definitions", "triggers"})
-}
-
-// Individual CLI definition files are limited to 1 MiB; complete drafts allow more.
-const maxDefinitionBytes = folder.MaxFileBytes
-
-func readDefinitionFile(name string, stdin io.Reader) (json.RawMessage, error) {
-	return readDefinitionInput(name, stdin, maxDefinitionBytes)
-}
-
-func readDefinitionInput(name string, stdin io.Reader, limit int) (json.RawMessage, error) {
-	input := stdin
-	if name != "-" {
-		file, err := os.Open(name)
-		if err != nil {
-			return nil, err
-		}
-		defer file.Close()
-		input = file
-	}
-	data, err := io.ReadAll(io.LimitReader(input, int64(limit)+1))
-	if err != nil {
-		return nil, fmt.Errorf("read definition: %w", err)
-	}
-	return folder.ToJSON(data, limit)
 }
 
 func readDefinition(ctx context.Context, c *client, out io.Writer, p *parser, collection []string) error {

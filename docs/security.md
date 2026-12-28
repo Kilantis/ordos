@@ -656,7 +656,7 @@ Project → Audit shows the same records. Both require `audit.list`. Of the
 built-in roles, only `operator` has it.
 
 Choose the classes under Configuration → Audit settings, or in
-[`audit.yaml`](operations.md#configuration-as-code). With `stdout: true`, the
+[`audit.yaml`](operations.md#configuration-documents). With `stdout: true`, the
 server also writes each record to its standard output, as `ORDOS-AUDIT ` followed
 by one line of JSON, for a log collector.
 

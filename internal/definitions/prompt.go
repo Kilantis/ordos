@@ -187,7 +187,7 @@ var promptName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9]+)?$`)
 
 const promptNameWant = "a name starting with a letter, followed by letters, digits or hyphens, and an optional extension such as .md"
 
-// PromptFile is the file a named prompt is written to in a definitions folder:
+// PromptFile is the file a named prompt is written to in a project folder:
 // its name, with .md when it has no extension.
 func PromptFile(name string) string {
 	if path.Ext(name) == "" {

@@ -165,7 +165,9 @@ func (s *Server) vaultError(ctx context.Context, err error) error {
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrNoSecret), errors.Is(err, access.ErrNoSigningKey):
 		return Refuse(NotFound, err.Error())
-	case errors.Is(err, access.ErrSecretInUse), errors.Is(err, access.ErrSigningKeyInUse):
+	case errors.Is(err, access.ErrSecretInUse):
+		return refuseUsed(ctx, err)
+	case errors.Is(err, access.ErrSigningKeyInUse):
 		return Refuse(Conflict, err.Error())
 	default:
 		return translateError(ctx, s.opts.Log, "manage secrets", err)

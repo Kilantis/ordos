@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -37,43 +35,19 @@ func checkDefinitionsParameterUse(ctx context.Context, definitions definitions.D
 	return nil
 }
 
-// checkParameterDelete shares the vault's write transaction. Published
-// definitions and unfinished run snapshots must retain every parameter needed
-// by future jobs.
-func (s *server) checkParameterDelete(ctx context.Context, tx *sql.Tx, name string) error {
-	snapshot, err := s.definitionsStore.SnapshotTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	for id, spec := range snapshot.Workflows {
-		if workflowParameterNames(spec)[name] {
-			return fmt.Errorf("%w: workflow %s", access.ErrParameterInUse, id)
-		}
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,workflow_spec FROM "+workflowTablePrefix+"workflow_runs WHERE state NOT IN ('succeeded','failed','cancelled')")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, data string
-		if err := rows.Scan(&id, &data); err != nil {
-			return err
-		}
-		var spec workflow.Spec[definitions.Job]
-		if err := json.Unmarshal([]byte(data), &spec); err != nil {
-			return err
-		}
-		if workflowParameterNames(spec)[name] {
-			return fmt.Errorf("%w: unfinished run %s", access.ErrParameterInUse, id)
-		}
-	}
-	return rows.Err()
-}
-
 func (s *server) parameterNamesTx(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	if s.vault == nil {
 		return []string{}, nil
 	}
-	return s.vault.ParameterNamesTx(ctx, tx)
+	names, err := s.vault.ParameterNamesTx(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	expected, _ := ctx.Value(expectedCredentialsKey{}).(expectedCredentials)
+	if len(expected.parameters) == 0 {
+		return names, nil
+	}
+	names = append(names, expected.parameters...)
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }

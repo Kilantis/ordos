@@ -150,31 +150,19 @@ func (s *Store) compareDraft(ctx context.Context, tx *sql.Tx, draft definitions.
 			return nil, err
 		}
 	}
-	if allow != nil {
-		change := definitions.Change{After: draft.Definitions}
-		if version > 0 {
-			change.Before, err = s.versionDefinitions(ctx, tx, version)
-			if err != nil {
-				return nil, err
-			}
+	var changed []string
+	for key, state := range published {
+		if drafted[key] != state {
+			changed = append(changed, key)
 		}
-		for key, state := range published {
-			if drafted[key] != state {
-				change.Resources = append(change.Resources, key)
-			}
+	}
+	for key := range drafted {
+		if _, exists := published[key]; !exists {
+			changed = append(changed, key)
 		}
-		for key := range drafted {
-			if _, exists := published[key]; !exists {
-				change.Resources = append(change.Resources, key)
-			}
-		}
-		paths, err := change.Paths()
-		if err != nil {
-			return nil, err
-		}
-		if err := allow(paths); err != nil {
-			return nil, err
-		}
+	}
+	if err := s.allowChange(ctx, tx, draft.Definitions, changed, version, allow); err != nil {
+		return nil, err
 	}
 	keys := make([]string, 0, len(drafted))
 	for key, state := range drafted {
@@ -183,6 +171,26 @@ func (s *Store) compareDraft(ctx context.Context, tx *sql.Tx, draft definitions.
 		}
 	}
 	return keys, nil
+}
+
+// allowChange asks whether the author of a change to a version, or to no
+// definitions when it is zero, may affect what it changes.
+func (s *Store) allowChange(ctx context.Context, tx *sql.Tx, after definitions.Definitions, resources []string, version int64, allow definitions.AllowPaths) error {
+	if allow == nil {
+		return nil
+	}
+	change := definitions.Change{After: after, Resources: resources}
+	if version > 0 {
+		var err error
+		if change.Before, err = s.versionDefinitions(ctx, tx, version); err != nil {
+			return err
+		}
+	}
+	paths, err := change.Paths()
+	if err != nil {
+		return err
+	}
+	return allow(paths)
 }
 
 func (s *Store) versionExists(ctx context.Context, tx *sql.Tx, number int64) error {
@@ -467,14 +475,17 @@ func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Def
 	return draft, nil
 }
 
-// DeleteDraft discards the draft. allow receives what it changes in the version
-// it started from.
-func (s *Store) DeleteDraft(ctx context.Context, id string, allow definitions.AllowPaths) error {
+// DeleteDraft discards the draft if revision is zero or still current.
+// allow receives the changes since the draft's base version.
+func (s *Store) DeleteDraft(ctx context.Context, id string, revision int64, allow definitions.AllowPaths) error {
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		if allow != nil {
+		if allow != nil || revision != 0 {
 			draft, err := s.readDraft(ctx, tx, id)
 			if err != nil {
 				return err
+			}
+			if revision != 0 && draft.Revision != revision {
+				return draft.Changed()
 			}
 			if _, err := s.compareDraft(ctx, tx, draft, draft.BaseVersion, allow); err != nil {
 				return err
@@ -504,10 +515,47 @@ var errDraftChecked = errors.New("draft validated; roll back candidate")
 // A later publication repeats these checks against the then-current dependencies.
 func (s *Store) CheckDraft(ctx context.Context, id string, checks definitions.PublicationChecks) error {
 	_, err := s.publishDraft(ctx, id, 0, nil, checks)
-	if errors.Is(err, errDraftChecked) {
+	// A joined error also reports a rollback failure.
+	if err == errDraftChecked {
 		return nil
 	}
 	return err
+}
+
+// CheckDefinitions makes the same checks for definitions that no draft holds.
+func (s *Store) CheckDefinitions(ctx context.Context, candidate definitions.Candidate, checks definitions.PublicationChecks) error {
+	if s.publishWorkflows == nil {
+		return errors.New("definitions publication requires a workflow publisher")
+	}
+	err := s.database.Write(ctx, func(tx *sql.Tx) error {
+		current, err := s.CurrentVersionTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := s.allowChange(ctx, tx, candidate.Definitions, candidate.Changed, current, checks.Allow); err != nil {
+			return err
+		}
+		if err := s.stage(ctx, tx, candidate.Definitions, candidate.Resources, checks); err != nil {
+			return err
+		}
+		return errDraftChecked
+	})
+	// A joined error also reports a rollback failure.
+	if err == errDraftChecked {
+		return nil
+	}
+	return err
+}
+
+// stage replaces the published definitions and their roles.
+func (s *Store) stage(ctx context.Context, tx *sql.Tx, defs definitions.Definitions, resources []string, checks definitions.PublicationChecks) error {
+	if err := s.stageDefinitions(ctx, tx, defs, resources); err != nil {
+		return err
+	}
+	if checks.Roles == nil {
+		return nil
+	}
+	return checks.Roles(ctx, tx, defs)
 }
 
 // PublishDraft consumes the draft after publication and records the published
@@ -551,13 +599,8 @@ func (s *Store) publishDraft(ctx context.Context, id string, revision int64, pub
 		if err != nil {
 			return err
 		}
-		if err := s.stageDefinitions(ctx, tx, draft.Definitions, resources); err != nil {
+		if err := s.stage(ctx, tx, draft.Definitions, resources, checks); err != nil {
 			return err
-		}
-		if checks.Roles != nil {
-			if err := checks.Roles(ctx, tx, definitions.DeclaredRoles(draft.Definitions.Workflows)); err != nil {
-				return err
-			}
 		}
 		if publication == nil {
 			return errDraftChecked

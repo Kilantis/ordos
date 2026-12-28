@@ -85,7 +85,7 @@ func (s *Server) parameterError(ctx context.Context, err error) error {
 	case errors.Is(err, access.ErrNoParameter):
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrParameterInUse):
-		return Refuse(Conflict, err.Error())
+		return refuseUsed(ctx, err)
 	default:
 		return translateError(ctx, s.opts.Log, "manage parameters", err)
 	}

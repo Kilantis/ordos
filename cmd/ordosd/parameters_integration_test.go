@@ -10,12 +10,14 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/configfiles"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/definitions"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
@@ -58,9 +60,12 @@ func TestParameters_ReadableThroughTheAPIAndProtectedWhileReferenced(t *testing.
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	definitionRequest(t, s, http.MethodDelete, "/api/v1/parameters/region", nil, http.StatusConflict)
-	definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:sync", api.ConfigurationSync{
-		Replace: true, Files: map[string]string{"parameters.yaml": "type: parameters\nparameters: {}\n"},
-	}, http.StatusConflict)
+	pruned := decode[api.ConfigurationResult](t, definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:apply", api.ConfigurationApply{
+		Prune: true, Files: map[string]string{"parameters.yaml": "type: parameters\nparameters: {}\n"},
+	}, http.StatusOK))
+	if len(pruned.Changes) == 0 || pruned.Changes[0].Change != configfiles.Kept || !slices.Equal(pruned.Changes[0].UsedBy, []string{"workflows/build"}) {
+		t.Fatalf("pruning a used parameter = %+v", pruned.Changes)
+	}
 
 	run, err := s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "build", Element: workflow.Element{Type: "repo", ID: "one"}})
 	if err != nil {
@@ -419,7 +424,7 @@ func TestParameterPrefixAcrossAPIAndConfiguration(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			sync := api.ConfigurationSync{Files: map[string]string{"parameters.yaml": "type: parameters\nparameters: {build-url: changed}\n"}}
+			request := api.ConfigurationApply{Files: map[string]string{"parameters.yaml": "type: parameters\nparameters: {build-url: changed}\n"}}
 			if !tc.fullRead {
 				for _, path := range []string{"/parameters", "/parameters?name=build-", "/parameters/other", "/configuration/files?subject=parameters", "/configuration:export"} {
 					definitionRequest(t, s, http.MethodGet, "/api/v1"+path, nil, http.StatusForbidden)
@@ -428,21 +433,21 @@ func TestParameterPrefixAcrossAPIAndConfiguration(t *testing.T) {
 				if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/parameters?prefix=build-", nil, http.StatusOK), &page); err != nil || len(page) != 1 || page[0].Name != "build-url" {
 					t.Fatalf("page %v: %v", page, err)
 				}
-				sync.DryRun = true
-				definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:sync", sync, http.StatusForbidden)
+				request.DryRun = true
+				definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:apply", request, http.StatusForbidden)
 				return
 			}
 			definitionRequest(t, s, http.MethodDelete, "/api/v1/parameters/other", nil, http.StatusForbidden)
 			definitionRequest(t, s, http.MethodPut, "/api/v1/parameters/other", map[string]string{"value": "changed"}, http.StatusForbidden)
-			sync.Replace = true
-			definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:sync", sync, http.StatusForbidden)
+			request.Prune = true
+			definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:apply", request, http.StatusForbidden)
 			if got, err := s.vault.GetParameter(t.Context(), "build-url"); err != nil || got.Value != "original" {
 				t.Fatalf("partial update %v: %v", got, err)
 			}
-			sync.Replace = false
-			definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:sync", sync, http.StatusOK)
-			sync.Files["parameters.yaml"] = "type: parameters\nparameters: {other: changed}\n"
-			definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:sync", sync, http.StatusForbidden)
+			request.Prune = false
+			definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:apply", request, http.StatusOK)
+			request.Files["parameters.yaml"] = "type: parameters\nparameters: {other: changed}\n"
+			definitionRequest(t, s, http.MethodPost, "/api/v1/configuration:apply", request, http.StatusForbidden)
 		})
 	}
 }

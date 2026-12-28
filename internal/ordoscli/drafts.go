@@ -6,17 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
 	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/definitions/folder"
+	"code.kilantis.com/ordos/internal/documents"
 )
 
 // Draft edits preserve untouched collections and definition fields. Only publish
@@ -242,7 +239,7 @@ func saveDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *pars
 	if *file == "" {
 		return &mistyped{err: fmt.Errorf("--file is required")}
 	}
-	body, err := readDefinitionInput(*file, os.Stdin, maxDefinitionsDraftBytes)
+	body, err := readDraftFile(*file)
 	if err != nil {
 		return err
 	}
@@ -255,6 +252,23 @@ func saveDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *pars
 	}
 	draft.ID = named[0]
 	return putDefinitionsDraft(ctx, c, out, draft)
+}
+
+func readDraftFile(name string) (json.RawMessage, error) {
+	input := io.Reader(os.Stdin)
+	if name != "-" {
+		file, err := os.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		input = file
+	}
+	content, err := readAtMost(input, name, maxDefinitionsDraftBytes)
+	if err != nil {
+		return nil, err
+	}
+	return documents.ToJSON(content, maxDefinitionsDraftBytes)
 }
 
 func checkDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -274,23 +288,7 @@ func checkDraft(ctx context.Context, c *client, out io.Writer, id string) error 
 	if err := c.call(ctx, http.MethodPost, path, nil, nil, &check); err != nil {
 		return err
 	}
-	for _, change := range check.RoleChanges {
-		var roles []string
-		for _, added := range change.Add {
-			roles = append(roles, "+"+added.String())
-		}
-		for _, removed := range change.Remove {
-			roles = append(roles, "-"+removed.String())
-		}
-		line := fmt.Sprintf("roles of %s: %s", change.Principal, strings.Join(roles, ", "))
-		if change.Refused != "" {
-			line += "; you may not publish this change: " + change.Refused
-		}
-		if err := writeLine(out, line); err != nil {
-			return err
-		}
-	}
-	return nil
+	return writeRoleChanges(out, check.RoleChanges)
 }
 
 func publishDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -324,6 +322,9 @@ func publishDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *p
 		draft.ETag = updated.ETag
 	}
 	version, err := publishDraft(ctx, c, draft.ID, draft.ETag, *versionName, metadata, *asIs)
+	if behind := behindOf(err); behind != nil {
+		return fmt.Errorf("draft %s started from version %s and the current version is %s: publish with --rebase to bring it up to date first, or with --as-is to replace the current version's contents", draft.ID, behind.Args["baseVersion"], behind.Args["currentVersion"])
+	}
 	if err != nil {
 		return err
 	}
@@ -340,11 +341,17 @@ func publishDraft(ctx context.Context, c *client, id, etag, name string, metadat
 	path := draftPath(id)
 	path[len(path)-1] += ":publish"
 	err := c.call(ctx, http.MethodPost, path, url.Values{"etag": {etag}}, publication, &version)
+	return version, err
+}
+
+// behindOf returns the refusal to publish a draft that started from another
+// version than the current one, nil for any other error.
+func behindOf(err error) *api.Failure {
 	var failure *api.Failure
 	if errors.As(err, &failure) && failure.ErrorCode == api.Conflict && failure.Args["baseVersion"] != "" {
-		return version, fmt.Errorf("draft %s started from version %s and the current version is %s: publish with --rebase to bring it up to date first, or with --as-is to replace the current version's contents", id, failure.Args["baseVersion"], failure.Args["currentVersion"])
+		return failure
 	}
-	return version, err
+	return nil
 }
 
 func deleteDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -417,46 +424,18 @@ func editDraftDefinition(ctx context.Context, c *client, out io.Writer, p *parse
 		return &mistyped{err: fmt.Errorf("--file is required")}
 	}
 	kind := strings.TrimSuffix(collection, "s")
-	var definition folder.Document
+	var id string
+	var body json.RawMessage
 	if operation != "delete" {
-		body, err := readDefinitionFile(file, os.Stdin)
-		if err != nil {
+		if id, body, err = readDefinitionObject(file, kind); err != nil {
 			return err
-		}
-		definition, err = folder.Decode(body)
-		if err != nil {
-			return fmt.Errorf("read definition: %w", err)
-		}
-		read := directoryReader(filepath.Dir(file))
-		if file == "-" {
-			read = func(string) ([]byte, error) {
-				return nil, errors.New("a prompt read from a file needs a definition file, not standard input")
-			}
-		}
-		if err := definition.ReadPromptFiles(filepath.Base(file), read); err != nil {
-			return fmt.Errorf("read definition: %w", err)
-		}
-		if definition.Type != "" && definition.Type != kind {
-			if _, err := folder.Collection(definition.Type); err != nil {
-				return err
-			}
-			return fmt.Errorf("definition type %q does not match this command", definition.Type)
 		}
 	}
 	if operation != "create" {
-		if definition.ID != "" && definition.ID != named[0] {
-			return fmt.Errorf("definition ID %q does not match %q", definition.ID, named[0])
+		if id != "" && id != named[0] {
+			return fmt.Errorf("%s: the file declares %s %q, not %q", file, kind, id, named[0])
 		}
-		definition.ID = named[0]
-	}
-	if definition.ID == "" {
-		return errors.New("definition requires an id")
-	}
-	var body json.RawMessage
-	if operation != "delete" {
-		if body, err = definition.Body(kind); err != nil {
-			return fmt.Errorf("read definition: %w", err)
-		}
+		id = named[0]
 	}
 	draft, err := getDefinitionsDraft(ctx, c, *draftID)
 	if err != nil {
@@ -466,17 +445,17 @@ func editDraftDefinition(ctx context.Context, c *client, out io.Writer, p *parse
 	if err != nil {
 		return err
 	}
-	_, exists := definitions[definition.ID]
+	_, exists := definitions[id]
 	if operation == "create" && exists {
-		return fmt.Errorf("definition %q already exists in draft %q", definition.ID, draft.ID)
+		return fmt.Errorf("%s %q already exists in draft %s", kind, id, *draftID)
 	}
 	if operation != "create" && !exists {
-		return fmt.Errorf("definition %q does not exist in draft %q", definition.ID, draft.ID)
+		return fmt.Errorf("%s %q does not exist in draft %s", kind, id, *draftID)
 	}
 	if operation == "delete" {
-		delete(definitions, definition.ID)
+		delete(definitions, id)
 	} else {
-		definitions[definition.ID] = body
+		definitions[id] = body
 	}
 	draft.Definitions[collection], err = json.Marshal(definitions)
 	if err != nil {
@@ -485,204 +464,21 @@ func editDraftDefinition(ctx context.Context, c *client, out io.Writer, p *parse
 	return putDefinitionsDraft(ctx, c, out, draft)
 }
 
-func syncDefinitions(ctx context.Context, c *client, out io.Writer, p *parser) error {
-	replace := p.flags.Bool("replace", false, "replace all draft definitions instead of merging by ID")
-	named, err := p.read(2)
+// readDefinitionObject reads a file whose documents declare one workflow or one
+// trigger, and nothing else.
+func readDefinitionObject(file, kind string) (string, json.RawMessage, error) {
+	project, err := readProject(file, os.Stdin)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	draft, err := getDefinitionsDraft(ctx, c, named[0])
+	declared, err := project.definitions(false)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	if *replace {
-		draft.Definitions = map[string]json.RawMessage{}
-	}
-	collections := make(map[string]map[string]json.RawMessage)
-	for _, name := range []string{"workflows", "triggers", "variables", "experiments", "prompts", "elements"} {
-		collections[name], err = draftCollection(draft, name)
-		if err != nil {
-			return err
+	for at, object := range declared {
+		if id, matches := strings.CutPrefix(at, kind+"s/"); matches && len(declared) == 1 && !project.hasConfiguration() {
+			return id, object.Value, nil
 		}
 	}
-	context, err := readDefinitionsDirectory(named[1], collections)
-	if err != nil {
-		return err
-	}
-	if context != nil {
-		draft.Definitions["context"] = context
-	}
-	for name, definitions := range collections {
-		draft.Definitions[name], err = json.Marshal(definitions)
-		if err != nil {
-			return err
-		}
-	}
-	return putDefinitionsDraft(ctx, c, out, draft)
-}
-
-// readVariablesFile adds the variables and experiments of a variables file to
-// their collections; a name already read from another file is refused.
-func readVariablesFile(path, name string, body []byte, collections map[string]map[string]json.RawMessage, seen map[string]string) error {
-	declared, err := folder.Variables(map[string][]byte{name: body})
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if err := addDeclared(path, "variable", declared.Variables, collections["variables"], seen); err != nil {
-		return err
-	}
-	return addDeclared(path, "experiment", declared.Experiments, collections["experiments"], seen)
-}
-
-func addDeclared[T any](path, kind string, declared map[string]T, collection map[string]json.RawMessage, seen map[string]string) error {
-	for _, name := range slices.Sorted(maps.Keys(declared)) {
-		identity := kind + "/" + name
-		if previous, exists := seen[identity]; exists {
-			return fmt.Errorf("%s: duplicate %s %q, also found in %s", path, kind, name, previous)
-		}
-		seen[identity] = path
-		encoded, err := json.Marshal(declared[name])
-		if err != nil {
-			return err
-		}
-		collection[name] = encoded
-	}
-	return nil
-}
-
-// readProjectFile adds prompts and element declarations, and returns the
-// declared project context. Duplicate prompt names and element types
-// across files are rejected.
-func readProjectFile(path, name string, body []byte, read folder.Reader, prompts, declared map[string]json.RawMessage, seen map[string]string) ([]json.RawMessage, error) {
-	project, err := folder.ReadProject(map[string][]byte{name: body}, read)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	for _, typ := range slices.Sorted(maps.Keys(project.Elements)) {
-		identity := "elements/" + typ
-		if previous, exists := seen[identity]; exists {
-			return nil, fmt.Errorf("%s: duplicate element type %q, also found in %s", path, typ, previous)
-		}
-		seen[identity] = path
-		if declared == nil {
-			return nil, fmt.Errorf("%s: element declarations need a draft collection", path)
-		}
-		if declared[typ], err = json.Marshal(project.Elements[typ]); err != nil {
-			return nil, err
-		}
-	}
-	for _, prompt := range slices.Sorted(maps.Keys(project.Prompts)) {
-		identity := "prompts/" + prompt
-		if previous, exists := seen[identity]; exists {
-			return nil, fmt.Errorf("%s: duplicate prompt %q, also found in %s", path, prompt, previous)
-		}
-		seen[identity] = path
-		if prompts[prompt], err = json.Marshal(project.Prompts[prompt]); err != nil {
-			return nil, err
-		}
-	}
-	var parts []json.RawMessage
-	if project.Context != nil {
-		if err := json.Unmarshal(project.Context, &parts); err != nil {
-			return nil, err
-		}
-	}
-	return parts, nil
-}
-
-// directoryReader resolves prompt file paths relative to directory.
-func directoryReader(directory string) folder.Reader {
-	return definitionsFolder{root: directory}.read
-}
-
-// readDefinitionsDirectory merges the directory's definition files into
-// collections and returns their project context, or nil when absent.
-func readDefinitionsDirectory(directory string, collections map[string]map[string]json.RawMessage) (json.RawMessage, error) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return nil, err
-	}
-	read := directoryReader(directory)
-	var context []json.RawMessage
-	seen := map[string]string{}
-	encodedBytes := 0
-	for _, definitions := range collections {
-		for id, body := range definitions {
-			encodedBytes += len(id) + len(body)
-		}
-	}
-	for _, entry := range entries {
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
-		if entry.IsDir() || (ext != ".json" && ext != ".yaml" && ext != ".yml") {
-			continue
-		}
-		path := filepath.Join(directory, entry.Name())
-		if !entry.Type().IsRegular() {
-			return nil, fmt.Errorf("%s: sync requires a regular file, not a link or device", path)
-		}
-		body, err := readDefinitionFile(path, nil)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		var envelope struct {
-			Type string `json:"type"`
-		}
-		if err := json.Unmarshal(body, &envelope); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if envelope.Type == folder.VariablesKind {
-			if err := readVariablesFile(path, entry.Name(), body, collections, seen); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if envelope.Type == folder.ProjectKind || envelope.Type == folder.PromptsKind {
-			declared, err := readProjectFile(path, entry.Name(), body, read, collections["prompts"], collections["elements"], seen)
-			if err != nil {
-				return nil, err
-			}
-			if declared != nil {
-				if context == nil {
-					context = []json.RawMessage{}
-				}
-				context = append(context, declared...)
-			}
-			continue
-		}
-		definition, err := folder.Decode(body)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		collection, err := folder.Collection(definition.Type)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if definition.ID == "" {
-			return nil, fmt.Errorf("%s: definition requires an id", path)
-		}
-		if err := definition.ReadPromptFiles(entry.Name(), read); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		value, err := definition.Body(definition.Type)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		identity := collection + "/" + definition.ID
-		if previous, exists := seen[identity]; exists {
-			return nil, fmt.Errorf("%s: duplicate %s definition %q, also found in %s", path, collection, definition.ID, previous)
-		}
-		seen[identity] = path
-		if _, exists := collections[collection][definition.ID]; exists {
-			encodedBytes -= len(definition.ID)
-		}
-		encodedBytes += len(definition.ID) + len(value) - len(collections[collection][definition.ID])
-		if encodedBytes > maxDefinitionsDraftBytes {
-			return nil, fmt.Errorf("draft exceeds the %d-byte API request limit", maxDefinitionsDraftBytes)
-		}
-		collections[collection][definition.ID] = value
-	}
-	if context == nil {
-		return nil, nil
-	}
-	return json.Marshal(context)
+	return "", nil, fmt.Errorf("%s: the file must declare one %s and nothing else", file, kind)
 }

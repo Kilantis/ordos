@@ -16,6 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/activity"
+	"code.kilantis.com/ordos/internal/configfiles"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/layers"
 	"github.com/danielgtaylor/huma/v2"
@@ -85,6 +86,9 @@ type Options struct {
 	// Parameters manages non-secret configuration values. Optional: nil
 	// disables the /parameters routes.
 	Parameters Parameters
+	// CredentialUses tells which parameters and secrets the definitions and the
+	// unfinished runs use. Optional.
+	CredentialUses configfiles.Uses
 	// Registries manages image-pull credentials.
 	Registries          Registries
 	SigningKeys         SigningKeys

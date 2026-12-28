@@ -1,22 +1,23 @@
-// Package configfiles writes the project's configuration as YAML files and
-// brings an ordos project to the values such files declare: project parameters,
-// secret names, registry credentials, model prices and runtime settings.
+// Package configfiles applies the configuration that the documents of a project
+// folder declare, and writes the project's configuration as such documents:
+// parameters, secret names, registry credentials, model prices and runtime
+// settings.
 package configfiles
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
+	"code.kilantis.com/ordos/internal/documents"
 	"gopkg.in/yaml.v3"
 )
 
-// The types of configuration files, each holding one subject of the
-// project's configuration.
+// The types of configuration documents. A subject of the project's
+// configuration is named like its type.
 const (
 	ParametersKind = "parameters"
 	SecretsKind    = "secrets"
@@ -28,54 +29,23 @@ const (
 	AuditKind      = "audit"
 )
 
-// Subjects lists the subjects in the order a sync applies them, with the
-// file an export writes for each. A subject is named like its type.
-var Subjects = []struct{ Kind, File string }{
-	{ParametersKind, "parameters.yaml"},
-	{SecretsKind, "secrets.yaml"},
-	{RegistriesKind, "registries.yaml"},
-	{PricesKind, "prices.yaml"},
-	{ExecutionKind, "execution.yaml"},
-	{IndexingKind, "indexing.yaml"},
-	{LifecycleKind, "lifecycle.yaml"},
-	{AuditKind, "audit.yaml"},
-}
+// FileName is the file an export writes for a type.
+func FileName(kind string) string { return kind + ".yaml" }
 
-// IndexingSettings are the runtime settings an indexing file holds. Lifecycle
-// and audit files hold the fields of the setting named like them, and an
-// execution file all the other settings.
+// IndexingSettings are the runtime settings an indexing document holds.
+// Lifecycle and audit documents hold the fields of the setting named like them,
+// and an execution document all the other settings.
 var IndexingSettings = []string{"languages", "indexConcurrency"}
 
-// entriesField names the field holding the entries of a file that is not a
-// settings file.
+// entriesField names the field holding the entries of the types that are not
+// settings.
 var entriesField = map[string]string{ParametersKind: "parameters", SecretsKind: "secrets", RegistriesKind: "registries", PricesKind: "models"}
 
-const (
-	// MaxFileBytes bounds one configuration file.
-	MaxFileBytes = MaxTotalBytes
-	// MaxTotalBytes bounds the uncompressed configuration accepted by sync and export.
-	MaxTotalBytes = 8 << 20
-)
+// MaxTotalBytes bounds the configuration documents a request or an export
+// holds.
+const MaxTotalBytes = 8 << 20
 
-// Error lists the problems of configuration files or of a sync, each naming
-// its file or entry.
-type Error struct{ Problems []string }
-
-func (e *Error) Error() string { return strings.Join(e.Problems, "; ") }
-
-func known(kind string) bool {
-	return slices.ContainsFunc(Subjects, func(one struct{ Kind, File string }) bool { return one.Kind == kind })
-}
-
-func kinds() string {
-	names := make([]string, len(Subjects))
-	for at, one := range Subjects {
-		names[at] = one.Kind
-	}
-	return strings.Join(names, ", ")
-}
-
-// SettingsSubject names the file of a runtime setting.
+// SettingsSubject names the type holding a runtime setting.
 func SettingsSubject(field string) string {
 	if slices.Contains(IndexingSettings, field) {
 		return IndexingKind
@@ -86,146 +56,35 @@ func SettingsSubject(field string) string {
 	return ExecutionKind
 }
 
-// settingsKinds are the types that hold runtime settings, in the order of
-// Subjects.
+// settingsKinds are the types that hold runtime settings, in the order they
+// apply.
 var settingsKinds = []string{ExecutionKind, IndexingKind, LifecycleKind, AuditKind}
 
-// holdsOneSetting reports whether files of the type hold the fields of the
+// holdsOneSetting reports whether documents of the type hold the fields of the
 // setting named like it.
 func holdsOneSetting(kind string) bool { return kind == LifecycleKind || kind == AuditKind }
 
-// file is one configuration file: its type and the fields beside it.
-type file struct {
-	name   string
-	kind   string
-	fields map[string]*yaml.Node
-	// order keeps the fields in the order the file writes them.
-	order []string
-}
-
-// readFiles reads configuration files by name. Each subject comes from one
-// file.
-func readFiles(contents map[string][]byte) (map[string]*file, error) {
-	if err := checkDocumentSizes(contents); err != nil {
-		return nil, err
-	}
-	files := map[string]*file{}
+// ofType returns the documents of a type, after checking their fields when the
+// type holds entries.
+func ofType(declared []documents.Document, kind string) ([]documents.Document, error) {
+	var found []documents.Document
 	var problems []string
-	for _, name := range slices.Sorted(maps.Keys(contents)) {
-		read, err := readFile(name, contents[name])
-		if err != nil {
-			problems = append(problems, name+": "+err.Error())
+	for _, document := range declared {
+		if document.Type != kind {
 			continue
 		}
-		if previous, found := files[read.kind]; found {
-			problems = append(problems, fmt.Sprintf("%s: type %s is already declared in %s", name, read.kind, previous.name))
-			continue
+		found = append(found, document)
+		field, listed := entriesField[kind]
+		for at := 0; listed && at < len(document.Root.Content); at += 2 {
+			if key := document.Root.Content[at].Value; key != "type" && key != field {
+				problems = append(problems, fmt.Sprintf("%s: unknown field %q in a %s document; it holds %s", document.Place, key, kind, field))
+			}
 		}
-		files[read.kind] = read
 	}
 	if len(problems) > 0 {
-		return nil, &Error{Problems: problems}
+		return nil, &documents.Error{Problems: problems}
 	}
-	return files, nil
-}
-
-func readFile(name string, data []byte) (*file, error) {
-	if len(data) > MaxFileBytes {
-		return nil, fmt.Errorf("a configuration file holds at most %d bytes", MaxFileBytes)
-	}
-	var document yaml.Node
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	if err := decoder.Decode(&document); err != nil {
-		return nil, err
-	}
-	if document.Kind != yaml.DocumentNode || len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
-		return nil, errors.New("a configuration file is an object stating its type")
-	}
-	var extra yaml.Node
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return nil, errors.New("a configuration file must contain exactly one YAML document")
-	}
-	if err := checkNode(&document); err != nil {
-		return nil, err
-	}
-	root := document.Content[0]
-	read := &file{name: name, fields: map[string]*yaml.Node{}}
-	for at := 0; at+1 < len(root.Content); at += 2 {
-		key, value := root.Content[at].Value, root.Content[at+1]
-		if key == "type" {
-			read.kind = value.Value
-			continue
-		}
-		read.fields[key] = value
-		read.order = append(read.order, key)
-	}
-	if !known(read.kind) {
-		return nil, fmt.Errorf("type must be one of %s, got %q", kinds(), read.kind)
-	}
-	if field, listed := entriesField[read.kind]; listed {
-		for _, key := range read.order {
-			if key != field {
-				return nil, fmt.Errorf("unknown field %q in a %s file; it holds %s", key, read.kind, field)
-			}
-		}
-	}
-	return read, nil
-}
-
-// checkNode rejects ambiguous keys and aliases before fields are read into maps.
-func checkNode(node *yaml.Node) error {
-	if node.Kind == yaml.AliasNode {
-		return errors.New("YAML aliases are not supported in configuration files")
-	}
-	if node.Kind == yaml.MappingNode {
-		seen := map[string]bool{}
-		for at := 0; at < len(node.Content); at += 2 {
-			key := node.Content[at]
-			if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {
-				return fmt.Errorf("line %d: mapping keys must be text", key.Line)
-			}
-			if seen[key.Value] {
-				return fmt.Errorf("line %d: duplicate field %q", key.Line, key.Value)
-			}
-			seen[key.Value] = true
-		}
-	}
-	for _, child := range node.Content {
-		if err := checkNode(child); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Ignore holds the subjects and entries a sync leaves unchanged.
-type Ignore map[string][]string
-
-// ParseIgnore reads subjects or subject/name values; a value can list several,
-// separated by commas.
-func ParseIgnore(values []string) (Ignore, error) {
-	ignored := Ignore{}
-	for _, value := range values {
-		for _, one := range strings.Split(value, ",") {
-			one = strings.TrimSpace(one)
-			if one == "" {
-				continue
-			}
-			subject, name, _ := strings.Cut(one, "/")
-			if !known(subject) {
-				return nil, fmt.Errorf("%q: ignore a subject among %s, or subject/name", one, kinds())
-			}
-			ignored[subject] = append(ignored[subject], name)
-		}
-	}
-	return ignored, nil
-}
-
-// Whole reports whether the subject is ignored entirely.
-func (i Ignore) Whole(subject string) bool { return slices.Contains(i[subject], "") }
-
-func (i Ignore) entry(subject, name string) bool {
-	return i.Whole(subject) || slices.Contains(i[subject], name)
+	return found, nil
 }
 
 // EnvironmentName is the variable an entry reads when its file names no
@@ -267,9 +126,10 @@ func (s source) describe() string {
 	}
 }
 
-// readSource reads an entry's source: null for the default variable, text
-// when allowed, or {env: NAME} or {file: path}.
-func readSource(node *yaml.Node, fallback string, textAllowed bool) (source, error) {
+// readSource reads the source of an entry declared in file: null for the
+// default variable, text when allowed, or {env: NAME} or {file: path}, a path
+// relative to the directory of that file.
+func readSource(file string, node *yaml.Node, fallback string, textAllowed bool) (source, error) {
 	if node == nil || node.Tag == "!!null" {
 		return source{env: fallback}, nil
 	}
@@ -283,7 +143,7 @@ func readSource(node *yaml.Node, fallback string, textAllowed bool) (source, err
 		text := node.Value
 		return source{text: &text}, nil
 	}
-	if node.Kind != yaml.MappingNode || len(node.Content) != 2 || node.Content[1].Kind != yaml.ScalarNode {
+	if node.Kind != yaml.MappingNode || len(node.Content) != 2 || node.Content[1].Tag != "!!str" {
 		return source{}, errors.New("a value is text, {env: NAME} or {file: path}")
 	}
 	switch key, value := node.Content[0].Value, node.Content[1].Value; key {
@@ -296,14 +156,17 @@ func readSource(node *yaml.Node, fallback string, textAllowed bool) (source, err
 		if value == "" {
 			return source{}, errors.New("file names a path")
 		}
+		if !path.IsAbs(value) {
+			value = path.Join(path.Dir(file), value)
+		}
 		return source{file: value}, nil
 	default:
 		return source{}, errors.New("a value is text, {env: NAME} or {file: path}")
 	}
 }
 
-// Values are the values a sync reads its sources from: environment variables
-// and the files {file: path} names, by the path as written.
+// Values are the values entries read: environment variables, and the files
+// {file: path} names, by the paths References returns.
 type Values struct {
 	Environment map[string]string
 	Files       map[string]string
@@ -322,31 +185,61 @@ func (v Values) resolve(s source) (string, bool) {
 	}
 }
 
-// entry is one named entry of a parameters, secrets or registries file.
+// entry is one named entry of a parameters, secrets or registries document.
 type entry struct {
 	name   string
+	place  string
 	source source
-	// username is a registry's account.
+	// username is a registry's account, empty when a document does not state it.
 	username string
 }
 
-// readEntries reads the entries of a parameters, secrets or registries file.
-// Secrets may also be a list of names.
-func readEntries(read *file) ([]entry, error) {
-	field := entriesField[read.kind]
-	node := read.fields[field]
+// readEntries reads the entries that documents of one type declare. The value
+// of the secrets field may also be a list of names.
+func readEntries(declared []documents.Document, kind string) ([]entry, error) {
+	found, err := ofType(declared, kind)
+	if err != nil {
+		return nil, err
+	}
+	var entries []entry
+	var problems []string
+	places := map[string]string{}
+	for _, document := range found {
+		read, err := documentEntries(document)
+		if err != nil {
+			problems = append(problems, document.Place+": "+err.Error())
+		}
+		for _, one := range read {
+			if first, twice := places[one.name]; twice {
+				problems = append(problems, fmt.Sprintf("%s: %s/%s is also declared in %s", document.Place, kind, one.name, first))
+				continue
+			}
+			places[one.name] = document.Place
+			one.place = document.Place
+			entries = append(entries, one)
+		}
+	}
+	if len(problems) > 0 {
+		return nil, &documents.Error{Problems: problems}
+	}
+	return entries, nil
+}
+
+func documentEntries(document documents.Document) ([]entry, error) {
+	field := entriesField[document.Type]
+	node := document.Field(field)
 	if node == nil || node.Tag == "!!null" {
 		return nil, nil
 	}
 	var entries []entry
-	if node.Kind == yaml.SequenceNode && read.kind == SecretsKind {
+	if node.Kind == yaml.SequenceNode && document.Type == SecretsKind {
 		for _, item := range node.Content {
-			if item.Kind != yaml.ScalarNode || item.Value == "" {
+			if item.Tag != "!!str" || item.Value == "" {
 				return nil, errors.New("secrets lists names")
 			}
 			entries = append(entries, entry{name: item.Value, source: source{env: EnvironmentName(item.Value)}})
 		}
-		return uniqueEntries(entries)
+		return entries, nil
 	}
 	if node.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("%s maps names to values", field)
@@ -355,14 +248,14 @@ func readEntries(read *file) ([]entry, error) {
 		name, value := node.Content[at].Value, node.Content[at+1]
 		var one entry
 		var err error
-		switch read.kind {
+		switch document.Type {
 		case ParametersKind:
-			one.source, err = readSource(value, EnvironmentName(name), true)
+			one.source, err = readSource(document.File, value, EnvironmentName(name), true)
 		case SecretsKind:
-			one.source, err = readSource(value, EnvironmentName(name), false)
+			one.source, err = readSource(document.File, value, EnvironmentName(name), false)
 		case RegistriesKind:
 			name = strings.ToLower(strings.TrimSpace(name))
-			one, err = readRegistry(name, value)
+			one, err = readRegistry(document.File, name, value)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s %s: %w", field, name, err)
@@ -370,21 +263,10 @@ func readEntries(read *file) ([]entry, error) {
 		one.name = name
 		entries = append(entries, one)
 	}
-	return uniqueEntries(entries)
-}
-
-func uniqueEntries(entries []entry) ([]entry, error) {
-	seen := map[string]bool{}
-	for _, one := range entries {
-		if seen[one.name] {
-			return nil, fmt.Errorf("%s is declared twice", one.name)
-		}
-		seen[one.name] = true
-	}
 	return entries, nil
 }
 
-func readRegistry(host string, node *yaml.Node) (entry, error) {
+func readRegistry(file, host string, node *yaml.Node) (entry, error) {
 	read := entry{source: source{env: RegistryEnvironmentName(host)}}
 	if node.Kind != yaml.MappingNode {
 		return read, errors.New("a registry states its username and, optionally, where its password is read")
@@ -393,12 +275,12 @@ func readRegistry(host string, node *yaml.Node) (entry, error) {
 		key, value := node.Content[at].Value, node.Content[at+1]
 		switch key {
 		case "username":
-			if value.Kind != yaml.ScalarNode || value.Value == "" {
+			if value.Tag != "!!str" || value.Value == "" {
 				return read, errors.New("username is text")
 			}
 			read.username = value.Value
 		case "password":
-			password, err := readSource(value, RegistryEnvironmentName(host), false)
+			password, err := readSource(file, value, RegistryEnvironmentName(host), false)
 			if err != nil {
 				return read, fmt.Errorf("password: %w", err)
 			}
@@ -407,30 +289,23 @@ func readRegistry(host string, node *yaml.Node) (entry, error) {
 			return read, fmt.Errorf("unknown field %q; a registry has username and password", key)
 		}
 	}
-	if read.username == "" {
-		return read, errors.New("username is required")
-	}
 	return read, nil
 }
 
 // References lists the environment variables and the files the entries of
-// configuration files read their values from, so that a client sends those
-// values alone.
-func References(contents map[string][]byte) (environment, paths []string, err error) {
-	files, err := readFiles(contents)
-	if err != nil {
-		return nil, nil, err
-	}
+// documents read their values from, so that a client sends those values alone.
+// Files are given by path relative to the folder, or absolute.
+func References(declared []documents.Document, selection documents.Selection) (environment, paths []string, err error) {
 	environmentNames, filePaths := map[string]bool{}, map[string]bool{}
 	for _, kind := range []string{ParametersKind, SecretsKind, RegistriesKind} {
-		if files[kind] == nil {
-			continue
-		}
-		entries, err := readEntries(files[kind])
+		entries, err := readEntries(declared, kind)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", files[kind].name, err)
+			return nil, nil, err
 		}
 		for _, one := range entries {
+			if selection.Ignores(kind + "/" + one.name) {
+				continue
+			}
 			switch {
 			case one.source.file != "":
 				filePaths[one.source.file] = true
@@ -531,16 +406,4 @@ func doubleQuoted(text string) (string, int, bool) {
 		}
 	}
 	return "", 0, false
-}
-
-// checkDocumentSizes keeps successful exports within the import limits.
-func checkDocumentSizes(documents map[string][]byte) error {
-	total := 0
-	for _, content := range documents {
-		total += len(content)
-	}
-	if total > MaxTotalBytes {
-		return &Error{Problems: []string{fmt.Sprintf("configuration exceeds the %d-byte total limit", MaxTotalBytes)}}
-	}
-	return nil
 }

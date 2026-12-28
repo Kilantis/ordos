@@ -3,16 +3,13 @@
 package ordoscli
 
 import (
-	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/definitions/folder"
 	"encoding/json"
-	"gopkg.in/yaml.v3"
 	"net/http"
-	"os"
-	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
+
+	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/documents"
 )
 
 func TestDefinitionCommands_ReadPublishedDefinitions(t *testing.T) {
@@ -48,18 +45,6 @@ func TestDefinitionCommands_ReadPublishedDefinitions(t *testing.T) {
 	}
 }
 
-func TestDefinitionFile_StdinAndInvalidInput(t *testing.T) {
-	data, err := readDefinitionFile("-", strings.NewReader(`{"id":"gitlab","definition":{}}`))
-	if err != nil || string(data) != `{"id":"gitlab","definition":{}}` {
-		t.Fatalf("stdin = %s, %v", data, err)
-	}
-	for _, input := range []string{"", `{} {}`, strings.Repeat(" ", maxDefinitionBytes+1)} {
-		if _, err := readDefinitionFile("-", strings.NewReader(input)); err == nil {
-			t.Fatal("invalid or oversized input was accepted")
-		}
-	}
-}
-
 func TestDefinitionCommands_RequireDraft(t *testing.T) {
 	for _, args := range [][]string{
 		{"workflow", "create"}, {"trigger", "update", "gitlab"},
@@ -72,35 +57,44 @@ func TestDefinitionCommands_RequireDraft(t *testing.T) {
 	}
 }
 
-func TestDefinitionFile_YAMLUsesJSONFields(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "definition.yaml")
-	if err := os.WriteFile(file, []byte("id: build\nworkflow:\n  priority: 0\n  paused: false\n  commands: [echo hello]\n  env:\n    DATE: 2026-09-08\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	body, err := readDefinitionFile(file, nil)
+func TestProject_ReadsStandardInput(t *testing.T) {
+	project, err := readProject("-", strings.NewReader("type: workflow\nid: build\nworkflow:\n  priority: 0\n  paused: false\n  env: {DATE: 2026-09-08}\n---\ntype: secrets\nsecrets: [token]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var actual map[string]any
-	if err := json.Unmarshal(body, &actual); err != nil {
+	declared, err := project.definitions(false)
+	if err != nil {
 		t.Fatal(err)
 	}
-	definition := actual["workflow"].(map[string]any)
-	if actual["id"] != "build" || definition["priority"] != float64(0) || definition["paused"] != false || definition["env"].(map[string]any)["DATE"] != "2026-09-08" {
-		t.Fatalf("converted definition = %s", body)
+	var workflow struct {
+		Priority *int
+		Paused   *bool
+		Env      map[string]string
 	}
-	for _, invalid := range []string{
-		"id: first\nid: second\n", "definition:\n  1: value\n", "id: a\n---\nid: b\n",
-		"definition: !custom value\n", "definition: !custom {}\n", "definition: !custom []\n", "definition: [.nan]\n",
+	if err := json.Unmarshal(declared["workflows/build"].Value, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	if len(declared) != 1 || !project.hasConfiguration() || workflow.Priority == nil || workflow.Paused == nil || workflow.Env["DATE"] != "2026-09-08" {
+		t.Fatalf("declared = %+v", declared)
+	}
+	for _, input := range []string{
+		`{} {}`, "type: workflow\nid: a\nid: b\n", "type: trigger\nid: a\ndefinition:\n  1: value\n",
+		"type: trigger\nid: a\ndefinition: !custom {}\n", "type: trigger\nid: a\ndefinition: {at: [.nan]}\n",
+		"type: workflow\nid: a\nprompts: {context: {file: context.md}}\n",
+		strings.Repeat(" ", documents.MaxFileBytes+1),
 	} {
-		if _, err := readDefinitionFile("-", strings.NewReader(invalid)); err == nil {
-			t.Fatalf("accepted ambiguous YAML: %q", invalid)
+		project, err := readProject("-", strings.NewReader(input))
+		if err == nil {
+			_, err = project.definitions(false)
+		}
+		if err == nil {
+			t.Errorf("accepted %.80q", input)
 		}
 	}
 }
 
-func TestDefinitionFile_EnvironmentAndFilesRoundTrip(t *testing.T) {
-	const input = `type: workflow
+func TestProject_EnvironmentAndFilesOfAWorkflow(t *testing.T) {
+	project, err := readProject("-", strings.NewReader(`type: workflow
 id: build
 workflow:
   env:
@@ -120,42 +114,19 @@ steps:
 jobs:
   build:
     files: {empty: ""}
-`
-	encoded, err := readDefinitionFile("-", strings.NewReader(input))
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	document, err := folder.Decode(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := document.Body("workflow")
+	declared, err := project.definitions(false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var spec api.WorkflowSpec
-	if err := json.Unmarshal(body, &spec); err != nil {
+	if err := json.Unmarshal(declared["workflows/build"].Value, &spec); err != nil {
 		t.Fatal(err)
 	}
 	if spec.Env["ORDOS_BOARD_URL"].Variable == nil || *spec.Env["ORDOS_BOARD_URL"].Variable != "ordos-board-url" || spec.Env["GITLAB_TOKEN"].Secret == nil || *spec.Env["GITLAB_TOKEN"].Secret != "gitlab-token" || spec.Files["~/.gitconfig"].Literal != "[user]\n  name = Demo\n" || spec.Files["~/.ssh/id_ed25519"].Secret == nil || *spec.Files["~/.ssh/id_ed25519"].Secret != "git-key" {
-		t.Fatalf("values lost on import: %+v", spec)
-	}
-	var output map[string]any
-	if err := json.Unmarshal(encoded, &output); err != nil {
-		t.Fatal(err)
-	}
-	yamlData, err := yaml.Marshal(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, data := range []string{string(encoded), string(yamlData)} {
-		again, err := readDefinitionFile("-", strings.NewReader(data))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var restored map[string]any
-		if err := json.Unmarshal(again, &restored); err != nil || !reflect.DeepEqual(restored, output) {
-			t.Fatalf("round trip changed the definition: %s, %v", again, err)
-		}
+		t.Fatalf("values lost: %+v", spec)
 	}
 }

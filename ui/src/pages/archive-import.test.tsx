@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { importDefinitionFiles } from "./definition-upload";
-import { ArchiveImport, importLines } from "./archive-import";
+import { ArchiveImport } from "./archive-import";
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
@@ -33,25 +33,15 @@ const summary = {
   id: "draft-1",
   revision: 5,
   etag: "5",
-  workflows: {
-    created: ["build"],
-    updated: [],
-    unchanged: ["old"],
-    removed: [],
-  },
-  triggers: {
-    created: [],
-    updated: ["source"],
-    unchanged: [],
-    removed: [],
-  },
-  variables: { created: [], updated: [], unchanged: [], removed: [] },
-  experiments: { created: ["depth"], updated: [], unchanged: [], removed: [] },
-  prompts: { created: [], updated: [], unchanged: [], removed: [] },
-  elements: { created: [], updated: [], unchanged: [], removed: [] },
-  context: false,
-  removedAssets: [],
-  assets: ["demo/v1/skills/SKILL.md", "demo/v1/schema.yaml"],
+  changes: [
+    { path: "workflows/build", change: "created" },
+    { path: "workflows/old", change: "unchanged" },
+    { path: "triggers/source", change: "updated" },
+    { path: "experiments/depth", change: "created" },
+    { path: "context", change: "updated" },
+    { path: "resources/demo/v1/skills/SKILL.md", change: "created" },
+    { path: "resources/demo/v1/schema.yaml", change: "created" },
+  ],
 };
 
 // setup imports into the draft shown, then answers the import with the
@@ -104,7 +94,7 @@ test("imports the archive into the draft shown and lists every change", async ()
   });
   expect(imports).toHaveLength(1);
   expect(imports[0].url.searchParams.get("etag")).toBe("4");
-  expect(imports[0].url.searchParams.has("replace")).toBe(false);
+  expect(imports[0].url.searchParams.has("prune")).toBe(false);
   expect(imports[0].body).toBe(archive);
   expect(
     within(dialog)
@@ -115,7 +105,8 @@ test("imports the archive into the draft shown and lists every change", async ()
     "Workflows unchanged: old",
     "Endpoints updated: source",
     "Experiments created: depth",
-    "Draft assets uploaded: demo/v1/skills/SKILL.md, demo/v1/schema.yaml",
+    "Project context updated",
+    "Assets created: demo/v1/skills/SKILL.md, demo/v1/schema.yaml",
   ]);
   expect(imported).toHaveBeenCalledOnce();
   const closing = within(dialog).getAllByRole("button", { name: "Close" });
@@ -211,24 +202,6 @@ test("refuses an archive over the size limit without uploading it", async () => 
   expect(imports).toHaveLength(0);
 });
 
-test("lists only the kinds of change that occurred", () => {
-  expect(
-    importLines({
-      ...summary,
-      workflows: {
-        created: [],
-        updated: [],
-        unchanged: [],
-        removed: ["gone"],
-      },
-      triggers: { created: [], updated: [], unchanged: [], removed: [] },
-      experiments: { created: [], updated: [], unchanged: [], removed: [] },
-      assets: [],
-      removedAssets: [],
-    }),
-  ).toEqual(["Workflows removed: gone"]);
-});
-
 test("importing a definition file preserves project settings", async () => {
   const definitions = {
     workflows: {},
@@ -266,22 +239,4 @@ test("importing a definition file preserves project settings", async () => {
       },
     },
   });
-});
-
-test("import summaries include project prompts and context", () => {
-  expect(
-    importLines({
-      ...summary,
-      prompts: {
-        created: ["rules"],
-        updated: [],
-        removed: [],
-        unchanged: [],
-      },
-      context: true,
-    }),
-  ).toContain("Prompts created: rules");
-  expect(importLines({ ...summary, context: true })).toContain(
-    "Project context updated.",
-  );
 });

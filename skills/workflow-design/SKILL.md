@@ -287,7 +287,7 @@ project prompts or context rather than copying it into each job.
 ## Project layout
 
 The project folder follows the layout `ordos definitions export` writes, so that
-deploying and exporting give the same definitions:
+applying and exporting give the same definitions:
 
 ```text
 <project>/
@@ -315,12 +315,12 @@ step. A job declares only what is its own. An inherited `env` or `files` entry
 is replaced by name, an access list is replaced whole, a write allowed above stays
 allowed, and contexts add up.
 
-`ordos deploy` reads YAML and JSON files outside `assets/` as definitions,
+`ordos apply` reads YAML and JSON files outside `assets/` as documents,
 except dot-files and files under dot-directories. Keep tool sources and tests
 under `assets/` when jobs need them, or outside the project folder otherwise.
 
 Put what differs between ordos projects, such as URLs and certificates, in
-parameters, so that the same folder deploys on a lab and at a client. Put what
+parameters, so that the same folder applies on a lab and at a client. Put what
 several workflows share, such as the model of each role, in variables.
 
 The repository's history versions the sources; ordos numbers each
@@ -332,19 +332,20 @@ side by side.
 ## Test and publish
 
 Test the scripts and the job commands locally with fake `ordosw` and external
-tools, read the assembled definitions from `ordos deploy . --dry-run --output
+tools, read the assembled definitions from `ordos definitions assemble . --output
 ../assembled`, then run a test element on a lab project. Give long or heavy jobs a
 `timeout` and `compute` limits.
 
 ```sh
 ordos definitions history
-ordos deploy . --dry-run
-ordos deploy . --publish --version-name "<short name>" \
+ordos apply . --dry-run
+ordos apply . --version-name "<short name>" \
   --meta git.commit="$(git rev-parse --short HEAD)"
 ```
 
 Before publishing, check that the current version comes from this repository
 (its `git.commit`) and read the dry run: someone may have published from
 elsewhere or edited in the interface. When the repository holds all the
-definitions, add `--replace` so that removed workflows, variables and assets
-disappear too.
+definitions, use `--prune` to remove undeclared objects of the types present.
+Use `--prune=workflows/team/` to prune that prefix even when the folder
+contains no workflows.

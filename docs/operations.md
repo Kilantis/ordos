@@ -260,220 +260,182 @@ including a retry of an existing attempt. See
 [registry credentials](security.md#registry-credentials) for what each runtime
 does with them, including the Kubernetes permissions it requires.
 
-## Configuration as code
+## Apply a project folder
 
-`ordos config` keeps the project's configuration in files that can be committed
-beside the definitions folder: parameters, the names of secrets, registry
-credentials, model prices, and the runtime settings of execution, indexing, the
-lifecycle and the audit.
-Users, roles and service accounts are not part of it.
+A [project folder](formats.md#project-folders) holds the definitions of a
+project and its configuration as files that can be committed. `ordos apply`
+brings the project to what the folder declares:
 
 ```sh
-ordos config export --output config
-ordos config sync config --env-file .env --dry-run
-ordos config sync config --env-file .env
+ordos apply ./project --dry-run
+ordos apply ./project --env-file .env --version-name "Cypress 15" --meta intent=FAC-12
+ordos apply ./project --prune
+ordos apply ./project --draft
+ordos patch priority.yaml
+ordos delete old-workflows.yaml
+ordos export --output ./project
 ```
 
-`export` writes one file per subject into an empty or new directory:
+| Command | Effect |
+|---|---|
+| `apply` | Gives each declared object exactly the declared state: a field the document leaves out returns to its default, even when it was set through the interface or the API. Objects no document declares stay unchanged, unless `--prune` deletes them. |
+| `patch` | Changes only the declared fields, as a JSON merge patch: an object merges field by field, a list is replaced whole, and `null` removes a field. |
+| `delete` | Deletes the declared objects, whatever their contents, and returns the settings of a declared settings type to their defaults. Objects that do not exist are not an error. Deleted workflows keep their runs. |
+| `export` | Writes the current definitions and the configuration to an empty or new directory. |
 
-| File | Type | Content |
+`apply`, `patch` and `delete` take a folder, a file, or `-` for standard input.
+They work in this order:
+
+1. Read the documents. A problem in one stops the command before any request.
+2. Compare them with the configuration and the current definitions version,
+   check the new definitions as a publication does, and list each
+   [object](#object-paths) that changes, with the
+   [roles](security.md#job-roles) that workflows and jobs gain or lose.
+   With `--dry-run`, the command stops here.
+3. Apply the configuration, which the definitions can use.
+4. Copy the current version to a new draft, change it, send the assets whose
+   content or executable permission differs, and publish it as one version.
+   Nothing is published when no definition or asset changes.
+5. Delete the configuration entries that `--prune` or `delete` chose, once the
+   published definitions no longer use them. If the selected configuration
+   changed in the meantime, deletion stops. Review the changes and run the
+   command again.
+
+An invalid definition, a missing value or a refused permission found in step 2
+changes nothing. The later steps are not one transaction: when a publication
+fails, the configuration stays applied, and the command says so. It discards the
+draft it created only if its revision still matches. If another version is published meanwhile, the publication is
+refused: run the command again.
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Lists the changes without making them. |
+| `--prune` | Deletes undeclared objects only for document types present. A `variables` document covers variables and experiments. A `project` document covers prompts, context and element declarations. Resources are pruned only if the folder contains assets. Settings are never pruned. |
+| `--prune=PREFIX` | Deletes undeclared objects under a prefix such as `workflows/team/` or `secrets/`, even if the corresponding type is absent. |
+| `--ignore PATH` | Leaves an object unchanged, such as `secrets/legacy-token` or `execution/limits.job`, or every object of a kind, such as `prices`. Repeat it for several. |
+| `--env-file FILE` | Reads [values](#values-of-the-configuration) from `NAME=value` lines before the environment. |
+| `--draft` | Saves the definitions in a new [draft](#publish-definitions) instead of publishing them, to review or [try](#try-a-draft) it. The configuration has no draft: it is applied, except for its deletions. |
+| `--name NAME` | With `--draft`, names the draft; the folder's name by default. |
+| `--version-name NAME` | Gives the published [version](#definitions-versions) a short name of at most 24 characters. |
+| `--meta KEY=VALUE` | Records this metadata with the published version. Repeat it for several keys. |
+
+A parameter or a secret that a published definition or an unfinished run still
+uses is kept. The list identifies its users when you can read them.
+
+### Object paths
+
+`--prune`, `--ignore` and the lists of changes name objects by path:
+
+| Path | Object |
+|---|---|
+| `workflows/<id>`, `triggers/<id>` | A workflow, a trigger |
+| `variables/<name>`, `experiments/<name>` | A definitions variable, an experiment |
+| `prompts/<name>`, `context`, `elements/<type>` | A project prompt, the project context, an element declaration |
+| `resources/<key>` | A file of `assets/` |
+| `parameters/<name>`, `secrets/<name>`, `registries/<host>`, `prices/<model>` | An entry of the configuration |
+| `execution/<field>`, `indexing/<field>`, `lifecycle/<field>`, `audit/<field>` | A setting, such as `execution/limits.job` |
+
+### Configuration documents
+
+| Type | File written by an export | Content |
 |---|---|---|
-| `parameters.yaml` | `parameters` | Parameters and their values. |
-| `secrets.yaml` | `secrets` | Secret names, each with where `sync` reads its value. |
-| `registries.yaml` | `registries` | Registry hosts and usernames, with where `sync` reads each password. |
-| `prices.yaml` | `prices` | Each model's currency and prices per million tokens. |
-| `execution.yaml` | `execution` | Every runtime setting except those of the next three files. |
-| `indexing.yaml` | `indexing` | Languages, and concurrency of the search index. |
-| `lifecycle.yaml` | `lifecycle` | What ordos [deletes](configuration.md#lifecycle), and how much it keeps at once. |
-| `audit.yaml` | `audit` | Requests the [audit](security.md#audit) records, and whether it writes them to the server's output. |
+| `parameters` | `parameters.yaml` | Parameters and their values. |
+| `secrets` | `secrets.yaml` | Secret names, each with where its value is read. |
+| `registries` | `registries.yaml` | Registry hosts and usernames, with where each password is read. |
+| `prices` | `prices.yaml` | Each model's currency and prices per million tokens. |
+| `execution` | `execution.yaml` | Every runtime setting except those of the next three types. |
+| `indexing` | `indexing.yaml` | Languages, and concurrency of the search index. |
+| `lifecycle` | `lifecycle.yaml` | What ordos [deletes](configuration.md#lifecycle), and how much it keeps at once. |
+| `audit` | `audit.yaml` | Requests the [audit](security.md#audit) records, and whether it writes them to the server's output. |
+
+Users, roles and service accounts are not part of the folder.
 
 ```yaml
-# secrets.yaml
+type: parameters
+parameters:
+  board-url: https://board.example.com
+  region: {env: PROJECT_REGION}
+---
 type: secrets
 secrets:
   gitlab-token:                     # read from GITLAB_TOKEN
   board-token: {env: BOARD_API_TOKEN}
   signing-key: {file: keys/signing.pem}
-```
-
-```yaml
-# registries.yaml
+---
 type: registries
 registries:
   registry.gitlab.com:
     username: deploy-bot            # password read from REGISTRY_GITLAB_COM_PASSWORD
-```
-
-```yaml
-# prices.yaml
+---
 type: prices
 models:
   anthropic/claude-sonnet-5.5:
     currency: USD
     prices: {input: 2, output: 10, cached-input: 0.1}
-```
-
-```yaml
-# execution.yaml
+---
 type: execution
 maxConcurrentJobs: 8
 limits:
   job: 2h
-```
-
-```yaml
-# lifecycle.yaml
+---
 type: lifecycle
 rules:
   - {kind: context, elementClosedFor: 30d}
   - {kind: runs, runEndedFor: 180d}
-```
-
-```yaml
-# audit.yaml
+---
 type: audit
 classes: [writes, refusals]
 stdout: true
 ```
 
-`sync` reads the given directories and files, one file per subject, and gives
-each declared entry or setting its declared value. Entries and settings the
-files do not declare, and subjects without a selected file, stay unchanged. A
-settings file uses the field names of `ordos settings read`; `lifecycle.yaml` and
-`audit.yaml` hold the fields of `lifecycle` and `audit`. The declared rules
-replace all the current ones. `secrets` can also be a list of names. Each file contains one YAML or JSON document, with
-unique mapping keys; YAML aliases are not supported. Configuration files are
-limited to 8 MiB in total, before archive compression. Export uses the same
-limit and refuses larger configurations instead of producing files that sync
-cannot read. The API allows a 64 MiB JSON request to accommodate escaping,
-archive encoding and supplied credentials.
+Settings use the field names of `ordos settings read`; `lifecycle` and `audit`
+documents hold the fields of the settings of that name. The declared lifecycle
+rules replace all the current ones. `secrets` can also be a list of names.
+Files containing configuration documents total at most 8 MiB, including mixed files.
 
-A parameter's value is text in the file, quoted when it looks like a number or
-a boolean, or `{env: NAME}` or `{file: path}`. A secret or registry password is
-never written in a configuration file: `{env: NAME}` reads an environment
-variable, `{file: path}` reads a file relative to the configuration file, and without
-either, `sync` reads the variable named after the entry in capitals, other
-characters becoming underscores: `gitlab-token` from `GITLAB_TOKEN`, and the
-password of `registry.gitlab.com` from `REGISTRY_GITLAB_COM_PASSWORD`.
-`--env-file` reads `NAME=value` lines, which take precedence over the
-environment; keep that file out of version control. Single-quoted values are
-literal. Double-quoted values support multiline text and `\n`, `\t`, `\"`
-and `\\` escapes; other backslash sequences stay literal. After a closing
-quote, only whitespace or a `#` comment is allowed. Use distinct file
-references when selecting several directories: the request cannot carry two
-different files under the same reference. The CLI sends only referenced values.
+### Values of the configuration
 
-Secret values cannot be read back, so `sync` sends each secret and registry
-password whose value it finds and reports it `sent`, or `created`. A declared
-entry without a local value is `kept` when ordos already has it; when the
-project lacks it as well, or when a registry's username changes without its
-password, `sync` lists those values and changes nothing. Parameters and model
-prices are compared with the project's values and reported `created`,
-`updated` or `unchanged`;
-settings changes are listed field by field with their old and new values.
+A parameter's value is text in the document, quoted when it looks like a number
+or a boolean, or `{env: NAME}` or `{file: path}`. A secret or a registry password
+is never written in a document: `{env: NAME}` reads an environment variable,
+`{file: path}` a file relative to the one holding the document, of at most
+64 KiB. Without either, the command reads the variable named after the entry in
+capitals, other characters becoming underscores: `gitlab-token` from
+`GITLAB_TOKEN`, and the password of `registry.gitlab.com` from
+`REGISTRY_GITLAB_COM_PASSWORD`. Only the values the documents reference are sent.
 
-| Option | Effect |
+The lines of `--env-file` take precedence over the environment; keep that file
+out of version control. Single-quoted values are literal. Double-quoted values
+support multiline text and `\n`, `\t`, `\"` and `\\` escapes; other backslash
+sequences stay literal. After a closing quote, only whitespace or a `#` comment
+is allowed.
+
+Secret values cannot be read back, so each secret and registry password whose
+value is found is sent and listed as `sent`, or `created`. A declared entry
+without a value stays unchanged when ordos has it. When ordos lacks it, or when a
+registry's username changes without its password, the command lists the missing
+values and changes nothing.
+
+The interface imports and exports the same documents: definitions in
+[the Definitions bar](interface.md#importing-definitions), the configuration in
+Configuration → Status.
+
+### Permissions to apply
+
+| Operation | Permissions |
 |---|---|
-| `--dry-run` | Lists changes and the configuration revision, without applying them. |
-| `--expected-revision REVISION` | Refuses the sync if a selected subject changed since that preview. |
-| `--replace` | Makes each selected subject exactly what its file declares: removes the parameters, secrets, registries and model prices it does not declare, and resets the settings it does not declare to their defaults. |
-| `--ignore SUBJECT[/NAME]` | Leaves a subject (`parameters`, `secrets`, `registries`, `prices`, `execution`, `indexing`, `lifecycle`, `audit`) or one of its entries unchanged, also with `--replace`: `secrets/legacy-token`, `prices/openai/gpt-6-sol`, `execution/limits.job`. Repeat it or separate values with commas. |
-| `--env-file FILE` | Reads values from `NAME=value` lines; see above. |
+| Compare the definitions | `definitions.versions.list`, `definitions.versions.get`, `definitions.drafts.update` |
+| Publish them | `definitions.drafts.create`, `definitions.drafts.update`, `definitions.drafts.publish`, `definitions.drafts.delete`, and `iam.bindings.update` when roles change |
+| Compare the configuration | The read permissions of each type the documents hold: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
+| Change it | `parameters`, `secrets`, `registries` and `models` have an `.update` and a `.delete` permission; settings need `settings.update` |
+| Export | `definitions.versions.list`, `definitions.versions.get` and every read permission of the configuration |
 
-The interface confirms a preview using its revision. If a selected subject
-changed, confirmation returns a conflict without applying anything; review
-again before confirming. For the same protection in the CLI, pass the revision
-printed by `--dry-run` as `--expected-revision`. Without it, a CLI sync applies
-the files to the configuration current at execution time.
-
-The server serializes configuration API writes through revision checking and
-application. It validates all declared entries first, but changes across
-subjects are not one database transaction: a storage failure or a dependency
-that prevents deletion can still leave earlier changes applied.
-
-Configuration → Status in the interface exports and imports the same files;
-see [the interface](interface.md).
-
-`export` requires `parameters.list`, `parameters.get`, `secrets.list`,
-`registries.list`, `models.list` and `settings.get`. `sync` requires the read
-permissions of the selected subjects and, for what it changes,
-`parameters.update`, `parameters.delete`,
-`secrets.update`, `secrets.delete`, `registries.update`, `registries.delete`,
-`models.update`, `models.delete` and `settings.update`.
-When parameters are selected, the file and its revision cover all names.
-Reading them requires unrestricted `parameters.list` and `parameters.get`.
-The server checks update and delete permissions against each changed name
-before it applies any changes.
-
-## Deploy a definitions folder
-
-`ordos deploy` writes a [definitions folder](formats.md#definitions-folders) into a new
-draft: its workflow and trigger fragments and its variables files, wherever they
-are in the tree, and the files of its top-level `assets/` directory. It never changes another
-draft.
-
-```sh
-ordos deploy ./project --dry-run
-ordos deploy ./project
-ordos deploy ./project --replace --publish --meta intent=FAC-12 --meta git.commit=4f2a9c1
-ordos deploy ./project --from 12 --name rollback --publish --as-is
-ordos deploy ./project --dry-run --output ./assembled
-```
-
-The command assembles the folder locally first; an invalid fragment or a merge
-conflict stops it before any request, with an error naming the files. Then:
-
-1. A new draft copies the current version, definitions and assets, or the
-   version named by `--from`. It takes the `--name` given, or the folder's
-   name; the command prints its ID.
-2. The folder's definitions are added to the draft or replace those with the
-   same type and ID, its variables, experiments, project prompts and element declarations those
-   with the same name, and the project context it declares replaces the draft's. Prompts
-   written as `{file: path}` carry the text of that file.
-3. The command computes the ETag of each asset file and sends, one file per
-   request, only those the draft lacks or holds with other content or other
-   executable permissions.
-4. It checks the draft and, with `--publish`, publishes it.
-
-It prints each definition, variable, experiment, project prompt and element declaration with its change
-(`created`, `updated`, `unchanged` or `removed`), the project context when it
-is `updated` or `removed`, each asset as `sent`, `unchanged` or `removed`, and
-with `--publish` the number of the version it published.
-
-| Option | Effect |
-|---|---|
-| none | Adds or replaces the folder's definitions, variables, experiments, project prompts, element declarations and assets in the draft, keeps the others, and checks the draft without publishing it. |
-| `--name NAME` | Names the new draft; the folder's name by default. |
-| `--from VERSION` | Starts from that published version instead of the current one. |
-| `--replace` | Also removes the definitions, variables, experiments, project prompts, element declarations and assets the folder does not hold, and the project context when it declares none. |
-| `--publish` | Publishes the draft once checked. A draft that started from an earlier version than the current one, because of `--from` or a publication meanwhile, also needs `--rebase` or `--as-is`. |
-| `--rebase` | With `--publish`, first [brings the draft up to the current version](#parallel-drafts); a conflict stops the command and leaves the draft. |
-| `--as-is` | With `--publish`, publishes the draft as it is: its contents replace the current version's. |
-| `--version-name NAME` | With `--publish`, gives the published [definitions version](#definitions-versions) a short name of at most 24 characters. |
-| `--meta KEY=VALUE` | With `--publish`, records this metadata with the published [definitions version](#definitions-versions); repeat it for several keys. Invalid metadata stops the command before any request. |
-| `--dry-run` | Reads the server without changing anything and prints what the deployment would change, compared with the version it would start from. |
-| `--dry-run --output DIR` | Assembles locally and contacts no server. Writes one complete definition file per definition, `workflow.<id>.json` or `trigger.<id>.json` (slashes become dots in filenames), its variables in `variables.json` and project prompts and context in `project.json`, in `DIR`, which must be empty or absent, and lists the assets with their sizes. `ordos definitions sync` accepts these files. |
-
-Each exported definition must fit the 1 MiB definition file limit, including
-JSON formatting. If one exceeds it, the dry run fails before writing any files.
-Deploy the source folder directly or reduce the definition size.
-
-Only publication or `ordos definitions delete` removes a draft.
-
-Publication makes the draft's assets those of the new version; a job uses
-those of its run's version.
-
-If a step fails, the draft keeps what was done before it: correct the folder
-and deploy again to create a new draft from the selected published version.
-That new deployment resends assets that differ from that version,
-including assets uploaded only to the failed draft. Delete the failed draft
-with `ordos definitions delete DRAFT` when it is no longer needed.
-
-A definition file holds at most 1 MiB, the draft at most 16 MiB, and an asset
-at most the `artifactMaxMiB` setting. Deploying requires
-`definitions.drafts.create`, `definitions.drafts.get` and
-`definitions.drafts.update`; `--dry-run` requires `definitions.versions.list`
-and `definitions.versions.get`, and `--publish` `definitions.drafts.publish`.
+Permissions on definitions can be [limited to some
+paths](security.md#limit-a-role). Applying parameters requires `parameters.list`
+and `parameters.get` without a condition, since the comparison covers every name;
+each configuration request checks all required write permissions before its first write.
+A person who may not publish a change can save it with `--draft` for someone who
+may.
 
 ## Publish definitions
 
@@ -501,20 +463,20 @@ repeats the checks, makes both collections visible and records them as a new
 `--version-name` gives that version a short name, and each `--meta` adds a key
 and value to it. The command prints the number of the version it recorded.
 
-Sync reads direct regular `.json`, `.yaml` and `.yml` files from one directory,
-containing complete workflow or trigger declarations, variables, experiments, or project
-prompts, context and element declarations. Each file declares its `type`;
-workflows and triggers also declare their `id`. Missing or unknown types are
-rejected before saving. Use `deploy` for folders with definition fragments or
-assets.
+`sync` applies the definitions and the assets of a
+[project folder](formats.md#project-folders), a file or standard input to the
+draft, as `ordos apply` does to the published version. The definitions are saved
+as one revision. Objects the folder does not declare stay in the draft; `--prune`,
+`--prune=PREFIX` and `--ignore` work as [for `apply`](#apply-a-project-folder).
+Configuration documents are ignored. Asset uploads follow the draft save.
+If an upload fails, the draft retains that revision and earlier uploads.
 
-The default adds or replaces the supplied IDs and keeps everything else.
-`--replace` makes all draft definitions match the directory, removing absent
-workflows, triggers, variables, experiments, project prompts and element declarations, and
-clearing the project context when none is supplied. An empty directory with
-`--replace` clears these definitions; it does not remove draft assets.
-One request saves the result; a local parsing error sends no modification.
-See [Formats](formats.md) for field names and examples.
+`ordos definitions assemble ./project --output ./assembled` writes the
+definitions of a folder without contacting a server: one complete document per
+workflow and trigger, `workflow.<id>.json` and `trigger.<id>.json` (slashes
+become dots), the variables and experiments in `variables.json`, and the project
+prompts, context and element declarations in `project.json`, with the text of
+prompt files in place. Each must fit in 1 MiB.
 
 For individual edits or a complete draft document:
 
@@ -530,11 +492,12 @@ ordos definitions save DRAFT --file draft.json
 ordos definitions delete DRAFT
 ```
 
-`--file -` reads stdin. Saving a complete draft accepts the output of
+`--file -` reads stdin. The file of a workflow or a trigger declares that object
+alone, with its `type` and `id`. Saving a complete draft accepts the output of
 `definitions read DRAFT`, including its `etag`. A save replaces the draft
 contents only if that revision is still current; a concurrent edit returns
 409. Read the draft again and reconcile the changes before retrying.
-Definition requests are limited to 16 MiB; individual import files to 1 MiB.
+Definition requests are limited to 16 MiB, and each document to 1 MiB.
 
 Mutually dependent workflows can be introduced together. Removing a workflow
 requires removing or updating its remaining links in the same draft. Unfinished
@@ -618,7 +581,7 @@ is behind. `publish` refuses it and asks for a choice:
 
 ### Definitions versions
 
-Each publication, including one by `ordos deploy`, records a numbered version of
+Each publication, including one by `ordos apply`, records a numbered version of
 all the published workflows and triggers, with its date, its author and its
 metadata. Versions are never changed or removed.
 
@@ -645,12 +608,12 @@ started from: check and publish it as usual to bring version N back as a new
 version.
 
 `export` writes the current version, version N with `--version N`, or a draft
-with `--draft ID`, as a [definitions folder](formats.md#definitions-folders) in an empty
+with `--draft ID`, as a [project folder](formats.md#project-folders) in an empty
 or new directory: `workflows/<id>/` with `workflow.yaml`, `steps.yaml`,
 `jobs/<name>.yaml` and the prompt texts in `prompts/`, then
 `triggers/<id>.yaml`, `variables.yaml`, `project.yaml` with the project
 prompt texts in `prompts/`, and `assets/`.
-The folder can be committed, and `ordos deploy --publish` publishes it again.
+It leaves out the configuration, which `ordos export` adds.
 
 When an installation upgraded with published definitions, version 1 holds the
 definitions published at upgrade time, with the author `migration`. Each run

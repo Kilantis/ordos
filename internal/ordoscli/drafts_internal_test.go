@@ -6,11 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/definitions/folder"
 )
 
 const draftResponse = `{"id":"draft-1","etag":"1","revision":1,"definitions":{"workflows":{"existing":{"steps":[]}},"triggers":{"incoming":{"path":"/api/v1/hooks/incoming"}}}}`
@@ -100,7 +105,7 @@ func TestDefinitionCommands_EditOnlyDraft(t *testing.T) {
 		if command == "trigger" {
 			field = "definition"
 		}
-		file := writeDraftFile(t, t.TempDir(), "definition.yaml", "id: existing\n"+field+":\n  priority: 4\n")
+		file := writeDraftFile(t, t.TempDir(), "definition.yaml", "type: "+command+"\nid: existing\n"+field+":\n  priority: 4\n")
 		collection := "workflows"
 		if command == "trigger" {
 			collection = "triggers"
@@ -145,78 +150,8 @@ func TestDefinitionCommands_EditOnlyDraft(t *testing.T) {
 	}
 }
 
-func TestSyncDefinitions_OneSaveReplacesOrMergesBothCollections(t *testing.T) {
-	directory := t.TempDir()
-	writeDraftFile(t, directory, "one.yaml", "type: workflow\nid: imported\nworkflow:\n  priority: 3\nsteps: []\n")
-	writeDraftFile(t, directory, "two.json", `{"type":"trigger","id":"second","definition":{"path":"/api/v1/hooks/second"}}`)
-	writeDraftFile(t, directory, "ignored.txt", "not a definition")
-	if err := os.Mkdir(filepath.Join(directory, "nested.yaml"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, replace := range []bool{false, true} {
-		args := []string{"definitions", "sync", "draft-1", directory}
-		if replace {
-			args = append(args, "--replace")
-		}
-		transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}, {status: 200, body: draftResponse}}, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(transport.requests) != 2 || transport.requests[1].Method != http.MethodPut || transport.requests[1].URL.Path != "/api/v1/definitions/drafts/draft-1" {
-			t.Fatalf("sync requests = %+v", transport.requests)
-		}
-		var saved definitionsDraft
-		if err := json.Unmarshal([]byte(transport.bodies[1]), &saved); err != nil {
-			t.Fatal(err)
-		}
-		for _, collection := range []struct{ name, existing, added string }{
-			{"workflows", "existing", "imported"},
-			{"triggers", "incoming", "second"},
-		} {
-			definitions, err := draftCollection(saved, collection.name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, kept := definitions[collection.existing]
-			if kept == replace || definitions[collection.added] == nil {
-				t.Fatalf("%s replace=%t: saved = %s", collection.name, replace, transport.bodies[1])
-			}
-		}
-	}
-}
-
-func TestSyncDefinitions_EmptyDirectoriesClearBothCollections(t *testing.T) {
-	transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}, {status: 200, body: draftResponse}},
-		"definitions", "sync", "draft-1", t.TempDir(), "--replace")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved definitionsDraft
-	if err := json.Unmarshal([]byte(transport.bodies[1]), &saved); err != nil {
-		t.Fatal(err)
-	}
-	for _, collection := range []string{"workflows", "triggers"} {
-		definitions, err := draftCollection(saved, collection)
-		if err != nil || len(definitions) != 0 {
-			t.Fatalf("replacement retained %s: %s", collection, transport.bodies[1])
-		}
-	}
-}
-
-func TestSyncDefinitions_InvalidFileNeverSavesPartialDraft(t *testing.T) {
-	for _, invalid := range []string{"type: workflow\nid: broken\nworkflow: [", "type: workflow\nid: good\nworkflow: {}\nsteps: []", "type: workflow\nworkflow: {}", "type: workflow\nid: broken\nworkflow: null", "type: workflow\nid: typo\nworkflow: {}\nstpes: []"} {
-		directory := t.TempDir()
-		writeDraftFile(t, directory, "a.json", `{"type":"workflow","id":"good","workflow":{},"steps":[]}`)
-		writeDraftFile(t, directory, "b.yaml", invalid)
-		transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}}, "definitions", "sync", "draft-1", directory)
-		if err == nil || len(transport.requests) != 1 || transport.requests[0].Method != http.MethodGet {
-			t.Fatalf("invalid sync saved partial state: error=%v, requests=%+v", err, transport.requests)
-		}
-	}
-}
-
 func TestDraftMutation_MissingDraftDoesNotRetryOrPublish(t *testing.T) {
-	file := writeDraftFile(t, t.TempDir(), "definition.json", `{"id":"new","workflow":{}}`)
+	file := writeDraftFile(t, t.TempDir(), "definition.json", `{"type":"workflow","id":"new","workflow":{}}`)
 	transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}, {status: 404, body: `{"errorCode":"NOT_FOUND","message":"draft does not exist"}`}},
 		"workflow", "create", "--draft", "draft-1", "--file", file)
 	if err == nil || len(transport.requests) != 2 {
@@ -227,7 +162,7 @@ func TestDraftMutation_MissingDraftDoesNotRetryOrPublish(t *testing.T) {
 func TestDefinitionsSave_BulkBudgetAndEditablePayload(t *testing.T) {
 	for _, body := range []string{
 		`{"definitions":{"workflows":{},"triggers":{}}}`,
-		`{"definitions":{"workflows":{"large":{"description":"` + strings.Repeat("x", maxDefinitionBytes) + `"}},"triggers":{}}}`,
+		`{"definitions":{"workflows":{"large":{"description":"` + strings.Repeat("x", 9*folder.MaxFileBytes) + `"}},"triggers":{}}}`,
 	} {
 		file := writeDraftFile(t, t.TempDir(), "draft.json", body)
 		transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}}, "definitions", "save", "draft-1", "--file", file)
@@ -241,90 +176,6 @@ func TestDefinitionsSave_BulkBudgetAndEditablePayload(t *testing.T) {
 	}}
 	if err := putDefinitionsDraft(context.Background(), &client{}, io.Discard, draft); err == nil || !strings.Contains(err.Error(), "draft exceeds") {
 		t.Fatalf("oversized draft was not rejected before HTTP: %v", err)
-	}
-}
-
-func TestSyncDefinitions_RejectsSymbolicLinks(t *testing.T) {
-	directory := t.TempDir()
-	file := writeDraftFile(t, t.TempDir(), "source.json", `{"type":"workflow","id":"outside","workflow":{}}`)
-	if err := os.Symlink(file, filepath.Join(directory, "linked.json")); err != nil {
-		t.Fatal(err)
-	}
-	transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}}, "definitions", "sync", "draft-1", directory)
-	if err == nil || !strings.Contains(err.Error(), "regular file, not a link or device") || len(transport.requests) != 1 {
-		t.Fatalf("linked sync: error=%v, requests=%d", err, len(transport.requests))
-	}
-}
-
-func TestSyncDefinitions_RequiresDirectory(t *testing.T) {
-	transport, _, err := callOrdos(t, nil, "definitions", "sync", "draft-1")
-	if err == nil || len(transport.requests) != 0 {
-		t.Fatal("sync accepted a missing directory")
-	}
-}
-
-func TestSyncDefinitions_OneKindOnlyPreservesOtherUnlessReplacing(t *testing.T) {
-	for _, replace := range []bool{false, true} {
-		directory := t.TempDir()
-		writeDraftFile(t, directory, "workflow.json", `{"type":"workflow","id":"existing","workflow":{"priority":4},"steps":[]}`)
-		args := []string{"definitions", "sync", "draft-1", directory}
-		if replace {
-			args = append(args, "--replace")
-		}
-		transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}, {status: 200, body: draftResponse}}, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var saved definitionsDraft
-		if err := json.Unmarshal([]byte(transport.bodies[1]), &saved); err != nil {
-			t.Fatal(err)
-		}
-		hooks, err := draftCollection(saved, "triggers")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if (len(hooks) == 0) != replace {
-			t.Fatalf("replace=%t hooks=%v", replace, hooks)
-		}
-		workflows, err := draftCollection(saved, "workflows")
-		if err != nil || string(workflows["existing"]) != `{"priority":4,"steps":[]}` {
-			t.Fatalf("existing workflow not updated: %v %v", workflows, err)
-		}
-	}
-}
-
-func TestSyncDefinitions_RequiresExplicitType(t *testing.T) {
-	for _, document := range []string{
-		`{"id":"entry","definition":{"steps":[]}}`,
-		`{"id":"entry","definition":{"path":"/hook"}}`,
-		`{"type":"unknown","id":"entry","definition":{}}`,
-	} {
-		directory := t.TempDir()
-		writeDraftFile(t, directory, "definition.json", document)
-		transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}}, "definitions", "sync", "draft-1", directory)
-		if err == nil || !strings.Contains(err.Error(), "type must be workflow or trigger") || len(transport.requests) != 1 {
-			t.Fatalf("invalid type: requests=%d err=%v", len(transport.requests), err)
-		}
-	}
-}
-
-func TestSyncDefinitions_ExplicitTypeAllowsIncompleteDefinitions(t *testing.T) {
-	directory := t.TempDir()
-	writeDraftFile(t, directory, "workflow.json", `{"type":"workflow","id":"new","workflow":{}}`)
-	writeDraftFile(t, directory, "trigger.yaml", "type: trigger\nid: new\ndefinition: {}\n")
-	transport, _, err := callOrdos(t, []answer{{status: 200, body: draftResponse}, {status: 200, body: draftResponse}}, "definitions", "sync", "draft-1", directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved definitionsDraft
-	if err := json.Unmarshal([]byte(transport.bodies[1]), &saved); err != nil {
-		t.Fatal(err)
-	}
-	for _, collection := range []string{"workflows", "triggers"} {
-		definitions, err := draftCollection(saved, collection)
-		if err != nil || string(definitions["new"]) != "{}" {
-			t.Fatalf("typed definition missing from %s: %v, %v", collection, definitions, err)
-		}
 	}
 }
 
@@ -368,32 +219,108 @@ func TestDefinitionsRead_PublishedUsesSeparateRoute(t *testing.T) {
 }
 
 func TestWorkflowFileUnknownFieldDoesNotSave(t *testing.T) {
-	file := writeDraftFile(t, t.TempDir(), "workflow.json", `{"id":"new","workflow":{},"stpes":[]}`)
+	file := writeDraftFile(t, t.TempDir(), "workflow.json", `{"type":"workflow","id":"new","workflow":{},"stpes":[]}`)
 	transport, _, err := callOrdos(t, nil, "workflow", "create", "--draft", "draft-1", "--file", file)
 	if err == nil || !strings.Contains(err.Error(), `unknown field "stpes"`) || len(transport.requests) != 0 {
 		t.Fatalf("unknown field was not rejected before HTTP: %v, %v", err, transport.requests)
 	}
 }
 
-func TestDefinitionPromptCannotEscapeThroughDirectorySymlink(t *testing.T) {
-	inside := writeFolder(t, "prompts/context.txt", "local prompt")
-	content, err := directoryReader(inside)("prompts/context.txt")
-	if err != nil || string(content) != "local prompt" {
-		t.Fatalf("local nested prompt rejected: content=%q err=%v", content, err)
+func TestDefinitionFile_DeclaresOneObject(t *testing.T) {
+	for _, document := range []string{
+		"id: new\nworkflow: {}\n",
+		"type: workflow\nworkflow: {}\n",
+		"type: workflow\nid: new\nworkflow: {}\n---\ntype: workflow\nid: other\nworkflow: {}\n",
+		"type: workflow\nid: new\nworkflow: {}\n---\ntype: secrets\nsecrets: [token]\n",
+		"type: workflow\nid: new\nworkflow: [",
+	} {
+		file := writeDraftFile(t, t.TempDir(), "workflow.yaml", document)
+		transport, _, err := callOrdos(t, nil, "workflow", "create", "--draft", "draft-1", "--file", file)
+		if err == nil || len(transport.requests) != 0 {
+			t.Errorf("accepted %q: %v after %d requests", document, err, len(transport.requests))
+		}
+	}
+	file := writeDraftFile(t, t.TempDir(), "workflow.yaml", "type: workflow\nid: other\nworkflow: {}\n")
+	if transport, _, err := callOrdos(t, nil, "workflow", "update", "existing", "--draft", "draft-1", "--file", file); err == nil || len(transport.requests) != 0 {
+		t.Errorf("replaced a workflow with another: %v", err)
+	}
+}
+
+func TestSyncDefinitions_SavesTheDraftOnce(t *testing.T) {
+	folder := writeFolder(t,
+		"imported.yaml", "type: workflow\nid: imported\nworkflow:\n  priority: 3\nsteps: []\n---\ntype: trigger\nid: second\ndefinition: {path: /api/v1/hooks/second}\n",
+		"assets/notes.txt", "new notes\n",
+		"ignored.txt", "not a definition",
+	)
+	for _, test := range []struct {
+		prune               []string
+		workflows, triggers []string
+	}{
+		{nil, []string{"existing", "imported"}, []string{"incoming", "second"}},
+		{[]string{"--prune"}, []string{"imported"}, []string{"second"}},
+		{[]string{"--prune=workflows/"}, []string{"imported"}, []string{"incoming", "second"}},
+		{[]string{"--prune", "--ignore", "workflows/existing"}, []string{"existing", "imported"}, []string{"second"}},
+	} {
+		transport, output, err := callOrdos(t, ok(draftResponse, noAssets, savedDraft, `{}`), append([]string{"definitions", "sync", "draft-1", folder}, test.prune...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{
+			"GET /api/v1/definitions/drafts/draft-1",
+			"GET /api/v1/definitions/drafts/draft-1/assets/objects?pageSize=1000",
+			"PUT /api/v1/definitions/drafts/draft-1",
+			"PUT /api/v1/definitions/drafts/draft-1/assets/objects/" + key64("notes.txt") + "?mode=420",
+		}; !slices.Equal(calls(transport), want) {
+			t.Fatalf("%v: requests = %q, want %q", test.prune, calls(transport), want)
+		}
+		var saved api.DraftContents
+		if err := json.Unmarshal([]byte(transport.bodies[2]), &saved); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Sorted(maps.Keys(saved.Definitions.Workflows)); saved.ETag != "1" || !slices.Equal(got, test.workflows) {
+			t.Errorf("%v: workflows = %v, want %v", test.prune, got, test.workflows)
+		}
+		if got := slices.Sorted(maps.Keys(saved.Definitions.Triggers)); !slices.Equal(got, test.triggers) {
+			t.Errorf("%v: triggers = %v, want %v", test.prune, got, test.triggers)
+		}
+		shows(t, output, "draft draft-1 revision 3 saved, not published")
+	}
+}
+
+func TestSyncDefinitions_ProblemsOfTheFolderContactNoServer(t *testing.T) {
+	linked := t.TempDir()
+	if err := os.Symlink(writeDraftFile(t, t.TempDir(), "source.json", `{"type":"workflow","id":"outside","workflow":{}}`), filepath.Join(linked, "linked.json")); err != nil {
+		t.Fatal(err)
 	}
 	outside := t.TempDir()
 	writeDraftFile(t, outside, "private.txt", "must not upload")
-	directory := t.TempDir()
-	file := writeDraftFile(t, directory, "workflow.json", `{"type":"workflow","id":"new","workflow":{},"prompts":{"context":{"file":"linked/private.txt"}}}`)
-	if err := os.Symlink(outside, filepath.Join(directory, "linked")); err != nil {
+	escaping := writeFolder(t, "workflow.json", `{"type":"workflow","id":"new","workflow":{},"prompts":{"context":{"file":"linked/private.txt"}}}`)
+	if err := os.Symlink(outside, filepath.Join(escaping, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	transport, _, err := callOrdos(t, nil, "workflow", "create", "--draft", "draft-1", "--file", file)
-	if err == nil || len(transport.requests) != 0 {
-		t.Fatalf("external prompt accepted: err=%v requests=%d", err, len(transport.requests))
+	inside := writeFolder(t, "prompts/context.txt", "local prompt")
+	if content, err := (projectFolder{root: inside}).prompt("prompts/context.txt"); err != nil || string(content) != "local prompt" {
+		t.Fatalf("local nested prompt rejected: content=%q err=%v", content, err)
 	}
-	transport, _, err = callOrdos(t, []answer{{status: 200, body: draftResponse}}, "definitions", "sync", "draft-1", directory)
-	if err == nil || len(transport.requests) != 1 {
-		t.Fatalf("external prompt synchronized: err=%v requests=%d", err, len(transport.requests))
+	if content, err := (projectFolder{root: escaping}).prompt("linked/private.txt"); err == nil {
+		t.Fatalf("read a prompt outside the folder: %q", content)
+	}
+	for name, folder := range map[string]string{
+		"a link":             linked,
+		"a linked directory": escaping,
+		"invalid YAML":       writeFolder(t, "a.json", `{"type":"workflow","id":"good","workflow":{}}`, "b.yaml", "type: workflow\nid: broken\nworkflow: ["),
+		"a repeated field":   writeFolder(t, "a.json", `{"type":"workflow","id":"good","workflow":{"image":"golang"}}`, "b.yaml", "type: workflow\nid: good\nworkflow: {image: alpine}"),
+		"no ID":              writeFolder(t, "a.yaml", "type: workflow\nworkflow: {}"),
+		"no type":            writeFolder(t, "a.yaml", "id: entry\ndefinition: {}"),
+		"an unknown type":    writeFolder(t, "a.yaml", "type: unknown\nid: entry\ndefinition: {}"),
+		"an unknown field":   writeFolder(t, "a.yaml", "type: workflow\nid: typo\nworkflow: {}\nstpes: []"),
+	} {
+		transport, _, err := callOrdos(t, nil, "definitions", "sync", "draft-1", folder)
+		if err == nil || len(transport.requests) != 0 {
+			t.Errorf("%s: error=%v, requests=%d", name, err, len(transport.requests))
+		}
+	}
+	if transport, _, err := callOrdos(t, nil, "definitions", "sync", "draft-1"); err == nil || len(transport.requests) != 0 {
+		t.Error("sync accepted a missing folder")
 	}
 }

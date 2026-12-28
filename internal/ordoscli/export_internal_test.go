@@ -49,3 +49,35 @@ func TestDefinitionsExport_WritesTheCurrentVersionAsAFolder(t *testing.T) {
 		t.Fatalf("export into a non-empty directory: %v", err)
 	}
 }
+
+func TestExport_ProjectAppliesBackWithConfigurationAndAssets(t *testing.T) {
+	var archive bytes.Buffer
+	writer := zip.NewWriter(&archive)
+	for name, text := range map[string]string{"trigger.yaml": "type: trigger\nid: source\ndefinition: {path: /api/v1/hooks/source}\n", "assets/skills/SKILL.md": "# Skill\n"} {
+		file, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = file.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	files := `{"files":{"parameters.yaml":"type: parameters\nparameters: {region: west}\n"}}`
+	transport, _, err := callOrdos(t, ok(currentVersion, archive.String(), files), "export", "--output", root)
+	if err != nil || !slices.Equal(calls(transport), []string{"GET /api/v1/definitions/versions?limit=1", "GET /api/v1/definitions/versions/4:export", "GET /api/v1/configuration/files"}) {
+		t.Fatalf("%v %v", err, calls(transport))
+	}
+	preview := `{"changes":[{"subject":"parameters","name":"region","change":"unchanged"}],"revision":"1","applied":false}`
+	transport, output, err := callOrdos(t, ok(preview, currentVersion, versionFour, versionAssets(t)), "apply", root)
+	if err != nil || len(transport.requests) != 4 {
+		t.Fatalf("%v %v", err, calls(transport))
+	}
+	if got := sentConfiguration(t, transport.bodies[0]); !got.DryRun || got.Files["parameters.yaml"] != "type: parameters\nparameters: {region: west}\n" {
+		t.Fatalf("preview = %+v", got)
+	}
+	shows(t, output, "3 objects unchanged")
+}

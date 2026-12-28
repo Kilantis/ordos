@@ -172,12 +172,13 @@ Try it:
 
 ## The definitions
 
-[`definitions/`](definitions/) is an ordos [definitions folder](../../docs/formats.md#definitions-folders):
+[`definitions/`](definitions/) is an ordos [project folder](../../docs/formats.md#project-folders):
 
 | Path | Content |
 |---|---|
 | `project.yaml`, `prompts/` | The context every agent receives, and the element pages of intents and topics. |
 | `variables.yaml` | The models, the Gitea owner and the repository. |
+| `prices.yaml` | The price of each model, from which ordos computes the cost of runs. |
 | `triggers/board.yaml` | The board's webhooks, authenticated with the board's signed token. |
 | `triggers/gitea.yaml` | Gitea's pull request comments, signed with the shared secret `gitea-hook`. It finds the intent from the branch `intent/rooms-n`, or from a title starting with `ROOMS-n:`, and ignores the `factory` account. |
 | `workflows/` | `brainstorming`, `refine`, `intent-comments`, `develop`, `review-comments`, `deliver`, `dreaming` and `knowledge`, each with its prompts. |
@@ -208,7 +209,7 @@ Each task has its variable in [`definitions/variables.yaml`](definitions/variabl
 
 opencode takes any OpenRouter model id with the prefix `openrouter/`. Claude
 Code takes an Anthropic model id from OpenRouter, without prefix. Edit the
-file, then deploy again:
+file, then apply it:
 
 ```sh
 docker compose up -d
@@ -216,9 +217,9 @@ docker compose up -d
 
 The setup publishes the changed definitions as a new version. You can also
 edit the variables in ordos under **Definitions**, in a draft, then publish it;
-the next `up` replaces them with the file's values. The setup records the
-prices of the default models in ordos, so runs show their cost; add the prices
-of other models under **Model prices**.
+the next `up` replaces them with the file's values. Runs show their cost when
+their model has a price: add those of other models to
+[`definitions/prices.yaml`](definitions/prices.yaml). For each type present in the folder, setup removes undeclared objects.
 
 ## Addresses and ports
 
@@ -325,7 +326,7 @@ The images stay; `docker compose down -v --rmi all` removes them too.
 | Jobs calling the board with `ordosw identity-token` | [Outgoing job identity](../../docs/security.md#outgoing-job-identity) |
 | The `gitea` trigger with an `hmac` proof | [Triggers](../../docs/formats.md#triggers), [Webhook senders](../../docs/security.md#webhook-senders) |
 | Secrets and parameters set by the setup | [Named secrets](../../docs/security.md#named-secrets), [Parameters](../../docs/formats.md#parameters) |
-| `ordos deploy definitions --publish` | [Deploy a definitions folder](../../docs/operations.md#deploy-a-definitions-folder) |
+| `ordos apply definitions --prune` | [Apply a project folder](../../docs/operations.md#apply-a-project-folder) |
 | `memory.sh`: knowledge and memory | [Knowledge and memory](../../docs/operations.md#knowledge-and-memory) |
 | Element pages: entries and counters | [Element declarations](../../docs/formats.md#element-declarations) |
 | `deliver` → `dreaming` | [Transitions and loops](../../docs/workflows.md#transitions-and-loops) |

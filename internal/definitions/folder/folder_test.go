@@ -3,6 +3,7 @@ package folder_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/definitions/folder"
+	"code.kilantis.com/ordos/internal/documents"
 )
 
 // tree builds an in-memory folder from paths and texts.
@@ -21,13 +23,31 @@ func tree(entries ...string) map[string][]byte {
 	return files
 }
 
-func assembled(t *testing.T, files map[string][]byte) []folder.Definition {
-	t.Helper()
-	definitions, err := folder.Assemble(files, folder.MapReader(files))
+// read returns the objects the files of a folder declare.
+func read(files map[string][]byte, partial bool) (map[string]folder.Object, error) {
+	declared, err := documents.Read(files)
 	if err != nil {
-		t.Fatalf("assemble: %v", err)
+		return nil, err
 	}
-	return definitions
+	return folder.Read(declared, documents.MapReader(files), partial)
+}
+
+func mustRead(t *testing.T, files map[string][]byte) map[string]folder.Object {
+	t.Helper()
+	objects, err := read(files, false)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return objects
+}
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }
 
 func sameJSON(t *testing.T, got any, want string) {
@@ -44,7 +64,7 @@ func sameJSON(t *testing.T, got any, want string) {
 	}
 }
 
-func TestAssemble_MergesFragmentsInPathOrder(t *testing.T) {
+func TestRead_MergesDocumentsInPathOrder(t *testing.T) {
 	files := tree(
 		"build/workflow.yaml", `type: workflow
 id: build
@@ -86,21 +106,18 @@ jobs:
 `,
 		"source.json", `{"type":"trigger","id":"source","definition":{"path":"/api/v1/hooks/source"}}`,
 	)
-	definitions := assembled(t, files)
-	if len(definitions) != 2 || definitions[0].Type != "trigger" || definitions[1].ID != "build" {
-		t.Fatalf("definitions = %+v", definitions)
+	objects := mustRead(t, files)
+	if len(objects) != 2 {
+		t.Fatalf("objects = %+v", objects)
 	}
-	build := definitions[1]
-	if want := []string{"build/jobs/compile.yaml", "build/jobs/test.yaml", "build/steps.yaml", "build/workflow.yaml"}; !slices.Equal(build.Files, want) {
-		t.Fatalf("files = %v, want %v", build.Files, want)
+	build := objects["workflows/build"]
+	if want := []string{"build/jobs/compile.yaml", "build/jobs/test.yaml", "build/steps.yaml", "build/workflow.yaml"}; !slices.Equal(build.Places, want) {
+		t.Fatalf("places = %v, want %v", build.Places, want)
 	}
-	sameJSON(t, build.Document, `{
-		"type": "workflow", "id": "build",
-		"workflow": {
-			"image": "golang",
-			"env": {"GOFLAGS": "-mod=readonly", "CGO_ENABLED": "0"},
-			"triggers": [{"endpoint": "source", "trigger": "tag"}, {"endpoint": "source", "trigger": "push"}]
-		},
+	sameJSON(t, build.Value, `{
+		"image": "golang",
+		"env": {"GOFLAGS": "-mod=readonly", "CGO_ENABLED": "0"},
+		"triggers": [{"endpoint": "source", "trigger": "tag"}, {"endpoint": "source", "trigger": "push"}],
 		"steps": [{"name": "test", "jobs": ["test"]}, {"name": "compile", "jobs": ["compile"]}],
 		"jobs": {
 			"compile": {"commands": [{"run": "go build ./..."}]},
@@ -108,30 +125,68 @@ jobs:
 		},
 		"prompts": {"review": "Read the change"}
 	}`)
-	sameJSON(t, definitions[0].Document, `{"type":"trigger","id":"source","definition":{"path":"/api/v1/hooks/source"}}`)
+	sameJSON(t, objects["triggers/source"].Value, `{"path":"/api/v1/hooks/source"}`)
 }
 
-func TestAssemble_CompleteFileMatchesItsDraftBody(t *testing.T) {
-	text := `{"type":"workflow","id":"build","workflow":{"priority":12345678901234567890},"steps":[],"jobs":{}}`
-	definitions := assembled(t, tree("build.json", text))
-	got, err := definitions[0].Body("workflow")
-	if err != nil {
-		t.Fatal(err)
+func TestRead_OneFileHoldsDocumentsOfAnyType(t *testing.T) {
+	objects := mustRead(t, tree("project.yaml", `type: parameters
+parameters: {region: eu}
+---
+type: workflow
+id: build
+workflow: {image: golang}
+---
+type: workflow
+id: build
+jobs: {compile: {}}
+---
+type: variables
+variables: {channel: "#builds"}
+---
+# A document without content is skipped.
+`))
+	if got := slices.Sorted(maps.Keys(objects)); !slices.Equal(got, []string{"variables/channel", "workflows/build"}) {
+		t.Fatalf("objects = %v", got)
 	}
-	document, err := folder.Decode([]byte(text))
-	if err != nil {
-		t.Fatal(err)
+	if got := objects["workflows/build"].Places; !slices.Equal(got, []string{"project.yaml:4", "project.yaml:8"}) {
+		t.Fatalf("places = %v", got)
 	}
-	want, err := document.Body("workflow")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) || !strings.Contains(string(got), "12345678901234567890") {
-		t.Fatalf("assembled body %s, single-file body %s", got, want)
+	sameJSON(t, objects["workflows/build"].Value, `{"image":"golang","jobs":{"compile":{}}}`)
+}
+
+func TestRead_KeepsTheDigitsOfNumbers(t *testing.T) {
+	objects := mustRead(t, tree(
+		"json.json", `{"type":"workflow","id":"json","workflow":{"priority":12345678901234567890},"steps":[],"jobs":{}}`,
+		"yaml.yaml", "type: workflow\nid: yaml\nworkflow: {priority: 12345678901234567890}\nsteps: []\njobs: {}\n",
+	))
+	for _, at := range []string{"workflows/json", "workflows/yaml"} {
+		if got := string(objects[at].Value); got != `{"jobs":{},"priority":12345678901234567890,"steps":[]}` {
+			t.Errorf("%s = %s", at, got)
+		}
 	}
 }
 
-func TestAssemble_IgnoresFilesOtherThanFragments(t *testing.T) {
+func TestRead_PartialDocuments(t *testing.T) {
+	files := tree(
+		"a.yaml", "type: workflow\nid: build\njobs: {compile: {image: golang}}\nprompts: {old: null}\n",
+		"b.yaml", "type: trigger\nid: source\n",
+		"c.yaml", "type: project\nprompts: {tone: null}\nelements: {intent: null}\n",
+	)
+	if _, err := read(files, false); err == nil {
+		t.Fatal("incomplete documents were read as complete ones")
+	}
+	objects, err := read(files, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, want := range map[string]string{"workflows/build": `{"jobs":{"compile":{"image":"golang"}},"prompts":{"old":null}}`, "triggers/source": `{}`, "prompts/tone": `null`, "elements/intent": `null`} {
+		if got := string(objects[at].Value); got != want {
+			t.Errorf("%s = %s, want %s", at, got, want)
+		}
+	}
+}
+
+func TestRead_IgnoresOtherFiles(t *testing.T) {
 	files := tree(
 		"README.md", "# notes",
 		"build.sh", "#!/bin/sh",
@@ -143,16 +198,16 @@ func TestAssemble_IgnoresFilesOtherThanFragments(t *testing.T) {
 		"assets/config.json", `{"models": []}`,
 		"build/WORKFLOW.YAML", "type: workflow\nid: build\nworkflow: {}\n",
 	)
-	definitions := assembled(t, files)
-	if len(definitions) != 1 || definitions[0].ID != "build" || !slices.Equal(definitions[0].Files, []string{"build/WORKFLOW.YAML"}) {
-		t.Fatalf("definitions = %+v", definitions)
+	objects := mustRead(t, files)
+	if len(objects) != 1 || !slices.Equal(objects["workflows/build"].Places, []string{"build/WORKFLOW.YAML"}) {
+		t.Fatalf("objects = %+v", objects)
 	}
-	if definitions, err := folder.Assemble(tree("README.md", "text"), nil); err != nil || len(definitions) != 0 {
-		t.Fatalf("folder without fragments: %v, %v", definitions, err)
+	if objects := mustRead(t, tree("README.md", "text")); len(objects) != 0 {
+		t.Fatalf("folder without documents: %v", objects)
 	}
 }
 
-func TestAssemble_NamesBothFilesOfAConflict(t *testing.T) {
+func TestRead_NamesBothFilesOfAConflict(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		files map[string][]byte
@@ -205,42 +260,53 @@ func TestAssemble_NamesBothFilesOfAConflict(t *testing.T) {
 		{"missing workflow object", tree(
 			"jobs/a.yaml", "type: workflow\nid: biuld\njobs: {compile: {}}\n",
 			"jobs/b.yaml", "type: workflow\nid: biuld\njobs: {test: {}}\n",
-		), `workflow "biuld": no fragment declares its workflow object (jobs/a.yaml, jobs/b.yaml)`},
+		), `workflow "biuld": no document declares its workflow object (jobs/a.yaml, jobs/b.yaml)`},
 		{"missing definition object", tree(
 			"source.yaml", "type: trigger\nid: source\n",
-		), `trigger "source": no fragment declares its definition object (source.yaml)`},
+		), `trigger "source": no document declares its definition object (source.yaml)`},
+		{"variable", tree(
+			"a.yaml", "type: variables\nvariables: {x: one}\n",
+			"b.yaml", "type: variables\nvariables: {x: two}\n",
+		), "b.yaml: variables/x is also declared in a.yaml"},
+		{"project prompt", tree(
+			"a.yaml", "type: project\nprompts: {tone: one}\n",
+			"b.yaml", "type: project\nprompts: {tone: two}\n",
+		), "b.yaml: prompts/tone is also declared in a.yaml"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			definitions, err := folder.Assemble(test.files, folder.MapReader(test.files))
-			var problems *folder.Error
+			objects, err := read(test.files, false)
+			var problems *documents.Error
 			if !errors.As(err, &problems) || !slices.Contains(problems.Problems, test.want) {
-				t.Fatalf("assemble = %v, %v; want problem %q", definitions, err, test.want)
+				t.Fatalf("read = %v, %v; want problem %q", objects, err, test.want)
 			}
 		})
 	}
 }
 
-func TestAssemble_NamesEachInvalidFile(t *testing.T) {
+func TestRead_NamesEachInvalidFile(t *testing.T) {
 	for _, test := range []struct{ text, want string }{
-		{"workflow: {}\nsteps: []\n", "must state type and id"},
-		{"type: workflow\nworkflow: {}\n", "must state type and id"},
-		{"type: workflow\nid: \"\"\nworkflow: {}\n", "must state type and id"},
-		{"type: hook\nid: build\n", `definition type must be workflow or trigger, got "hook"`},
-		{"[1, 2]", "must be an object stating type and id"},
-		{"type: workflow\nid: build\nworkflow: {}\nstpes: []\n", `unknown field "stpes" in a workflow definition`},
-		{"type: trigger\nid: source\ndefinition: {}\nsteps: []\n", `unknown field "steps" in a trigger definition`},
+		{"workflow: {}\nsteps: []\n", "type must be one of workflow, trigger"},
+		{"type: workflow\nworkflow: {}\n", "a workflow states its id"},
+		{"type: workflow\nid: \"\"\nworkflow: {}\n", "a workflow states its id"},
+		{"type: hook\nid: build\n", `got "hook"`},
+		{"[1, 2]", "must be an object stating its type"},
+		{"# nothing\n", "holds no document"},
+		{"type: workflow\nid: build\nworkflow: {}\nstpes: []\n", `unknown field "stpes" in a workflow document`},
+		{"type: trigger\nid: source\ndefinition: {}\nsteps: []\n", `unknown field "steps" in a trigger document`},
 		{"type: workflow\nid: build\nworkflow: {steps: []}\n", "belong at the document root"},
 		{"type: workflow\nid: build\nworkflow: {}\nsteps: {}\n", "steps must be a list"},
 		{"type: workflow\nid: build\nworkflow: {}\nsteps:\n", "steps must be a list"},
 		{"type: workflow\nid: build\nworkflow: []\n", "workflow must be an object"},
 		{"type: workflow\nid: build\nworkflow: {}\njobs: []\n", "jobs must be an object"},
 		{"type: trigger\nid: source\ndefinition: null\n", "definition must be an object"},
-		{"type: workflow\nid: build\nworkflow: &settings {}\njobs: {a: *settings}\n", "unsupported"},
-		{"type: workflow\nid: build\nworkflow: {}\n---\ntype: workflow\n", "exactly one YAML document"},
-		{"type: workflow\nid: build\nworkflow: {description: \"" + strings.Repeat("x", folder.MaxFileBytes) + "\"}\n", "byte request limit"},
+		{"type: workflow\nid: build\nworkflow: &settings {}\njobs: {a: *settings}\n", "aliases are not supported"},
+		{"type: variables\nid: x\nvariables: {x: one}\n", `unknown field "id" in a variables document`},
+		{"type: variables\nvariables: [x]\n", "variables must be an object"},
+		{"type: project\nprompts: {tone: null}\n", `prompt "tone" must be text`},
+		{"type: workflow\nid: build\nworkflow: {description: \"" + strings.Repeat("x", folder.MaxFileBytes) + "\"}\n", "holds at most 1048576 bytes"},
 	} {
-		_, err := folder.Assemble(tree("good.yaml", "type: workflow\nid: good\nworkflow: {}\n", "dir/bad.yaml", test.text), nil)
-		var problems *folder.Error
+		_, err := read(tree("good.yaml", "type: workflow\nid: good\nworkflow: {}\n", "dir/bad.yaml", test.text), false)
+		var problems *documents.Error
 		if !errors.As(err, &problems) || len(problems.Problems) != 1 ||
 			!strings.HasPrefix(problems.Problems[0], "dir/bad.yaml: ") || !strings.Contains(problems.Problems[0], test.want) {
 			t.Errorf("%q: error %v, want dir/bad.yaml: …%s", test.text, err, test.want)
@@ -248,147 +314,77 @@ func TestAssemble_NamesEachInvalidFile(t *testing.T) {
 	}
 }
 
-func TestAssemble_ReportsEveryInvalidFile(t *testing.T) {
-	_, err := folder.Assemble(tree(
-		"one.yaml", "workflow: {}\n",
+func TestRead_ReportsEveryInvalidFile(t *testing.T) {
+	_, err := read(tree(
+		"one.yaml", "type: workflow\nworkflow: {}\n",
 		"two.json", `{"type":"workflow"}`,
 		"three.yaml", "type: workflow\nid: three\nworkflow: {}\n",
-	), nil)
-	var problems *folder.Error
+	), false)
+	var problems *documents.Error
 	if !errors.As(err, &problems) || len(problems.Problems) != 2 ||
 		!strings.HasPrefix(problems.Problems[0], "one.yaml: ") || !strings.HasPrefix(problems.Problems[1], "two.json: ") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestAssemble_SeparatesTypesSharingAnID(t *testing.T) {
-	definitions := assembled(t, tree(
+func TestRead_SeparatesTypesSharingAnID(t *testing.T) {
+	objects := mustRead(t, tree(
 		"build.yaml", "type: workflow\nid: build\nworkflow: {}\n",
 		"build-trigger.yaml", "type: trigger\nid: build\ndefinition: {path: /api/v1/hooks/build}\n",
 	))
-	if len(definitions) != 2 || definitions[0].Type != "trigger" || definitions[1].Type != "workflow" {
-		t.Fatalf("definitions = %+v", definitions)
+	if len(objects) != 2 || objects["workflows/build"].Value == nil || objects["triggers/build"].Value == nil {
+		t.Fatalf("objects = %+v", objects)
 	}
 }
 
-func TestAssets_KeysArePathsBelowTheAssetsDirectory(t *testing.T) {
-	assets := folder.Assets(tree(
-		"assets/intent-delivery/v2/skills/x/SKILL.md", "skill",
-		"assets/.DS_Store", "finder",
-		"assets/skills/.cache/entry", "cache",
-		"assets", "a file, not the directory",
-		"jobs/assets/tool", "not top-level",
-		"workflow.yaml", "type: workflow\n",
-	))
-	if want := map[string][]byte{"intent-delivery/v2/skills/x/SKILL.md": []byte("skill")}; !reflect.DeepEqual(assets, want) {
-		t.Fatalf("assets = %v", assets)
-	}
-}
-
-func TestUnwrap_FindsTheFolderInsideAnArchive(t *testing.T) {
-	keys := func(files map[string][]byte) []string {
-		names := make([]string, 0, len(files))
-		for name := range files {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		return names
-	}
-	for _, test := range []struct {
-		name  string
-		files map[string][]byte
-		want  []string
-	}{
-		{"root", tree("workflow.yaml", "", "assets/a.md", ""), []string{"assets/a.md", "workflow.yaml"}},
-		{"single directory", tree("project/workflow.yaml", "", "project/assets/a.md", "", "__MACOSX/project/._workflow.yaml", "", ".DS_Store", ""), []string{"assets/a.md", "workflow.yaml"}},
-		{"file beside the directory", tree("project/workflow.yaml", "", "README.md", ""), []string{"README.md", "project/workflow.yaml"}},
-		{"two directories", tree("one/a.yaml", "", "two/b.yaml", ""), []string{"one/a.yaml", "two/b.yaml"}},
-		{"assets only", tree("assets/a.md", "", "assets/b.md", ""), []string{"assets/a.md", "assets/b.md"}},
-		{"empty", tree(), []string{}},
-	} {
-		if got := keys(folder.Unwrap(test.files)); !slices.Equal(got, test.want) {
-			t.Errorf("%s: unwrapped %v, want %v", test.name, got, test.want)
-		}
-	}
-}
-
-func TestAssemble_ReadsPromptFilesRelativeToTheirFragment(t *testing.T) {
+func TestRead_PromptFilesRelativeToTheirDocument(t *testing.T) {
 	files := tree(
 		"workflows/build/workflow.yaml", "type: workflow\nid: build\nworkflow: {}\nprompts:\n  plan: {file: prompts/plan.md}\n  short: Be brief.\n",
 		"workflows/build/jobs/check.yaml", "type: workflow\nid: build\nprompts:\n  shared: {file: ../../../shared/rules.md}\n",
 		"workflows/build/prompts/plan.md", "# Plan\nWrite the plan.\n",
 		"shared/rules.md", "Rules.",
 	)
-	definitions := assembled(t, files)
-	var prompts map[string]string
-	if err := json.Unmarshal(definitions[0].Prompts, &prompts); err != nil {
+	var build struct{ Prompts map[string]string }
+	if err := json.Unmarshal(mustRead(t, files)["workflows/build"].Value, &build); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{"plan": "# Plan\nWrite the plan.\n", "short": "Be brief.", "shared": "Rules."}
-	if !reflect.DeepEqual(prompts, want) {
-		t.Fatalf("prompts = %v", prompts)
+	if !reflect.DeepEqual(build.Prompts, want) {
+		t.Fatalf("prompts = %v", build.Prompts)
 	}
 	for _, test := range []struct{ reference, problem string }{
 		{"{file: absent.md}", `file "absent.md" does not exist`},
 		{"{file: ../outside.md}", "not a path inside the folder"},
 		{"{file: /etc/passwd}", "not a path inside the folder"},
-		{"{file: other.yaml}", "a definition file"},
+		{"{file: other.yaml}", "a file of documents"},
 		{"{file: assets/skill.md}", "an asset"},
 		{"{path: plan.md}", "must be text or {file: path}"},
 	} {
 		files := tree("build.yaml", "type: workflow\nid: build\nworkflow: {}\nprompts:\n  plan: "+test.reference+"\n", "other.yaml", "type: workflow\nid: other\nworkflow: {}\n", "assets/skill.md", "x")
-		_, err := folder.Assemble(files, folder.MapReader(files))
+		_, err := read(files, false)
 		if err == nil || !strings.Contains(err.Error(), test.problem) {
 			t.Errorf("%s: error = %v, want %q", test.reference, err, test.problem)
 		}
 	}
 }
 
-func TestReadProject_MergesTheProjectFragments(t *testing.T) {
-	files := tree(
+func TestRead_ConcatenatesTheContexts(t *testing.T) {
+	objects := mustRead(t, tree(
 		"project.yaml", "type: project\ncontext: [{prompt: vocabulary}]\nprompts:\n  vocabulary: {file: prompts/vocabulary.md}\n",
-		// The type prompts reads as project.
-		"more/prompts.yaml", "type: prompts\ncontext: Answer in French.\nprompts:\n  tone: Be brief.\n",
+		"more/project.yaml", "type: project\ncontext: Answer in French.\n",
 		"prompts/vocabulary.md", "Say knowledge base.",
-	)
-	project, err := folder.ReadProject(files, folder.MapReader(files))
-	if err != nil {
-		t.Fatal(err)
+	))
+	if got := objects["context"]; string(got.Value) != `["Answer in French.",{"prompt":"vocabulary"}]` || !slices.Equal(got.Places, []string{"more/project.yaml", "project.yaml"}) {
+		t.Fatalf("context = %s %v", got.Value, got.Places)
 	}
-	if want := map[string]string{"vocabulary": "Say knowledge base.", "tone": "Be brief."}; !reflect.DeepEqual(project.Prompts, want) {
-		t.Fatalf("prompts = %v", project.Prompts)
-	}
-	if string(project.Context) != `["Answer in French.",{"prompt":"vocabulary"}]` {
-		t.Fatalf("context = %s", project.Context)
-	}
-	if definitions := assembled(t, files); len(definitions) != 0 {
-		t.Fatalf("a project file assembled as a definition: %v", definitions)
-	}
-	files["again.yaml"] = []byte("type: project\nprompts:\n  tone: Be thorough.\n")
-	if _, err := folder.ReadProject(files, folder.MapReader(files)); err == nil || !strings.Contains(err.Error(), `prompt "tone" is declared in again.yaml and more/prompts.yaml`) {
-		t.Fatalf("duplicate prompt: %v", err)
-	}
-	none, err := folder.ReadProject(tree("build.yaml", "type: workflow\nid: build\nworkflow: {}\n"), nil)
-	if err != nil || none.Context != nil || len(none.Prompts) != 0 {
-		t.Fatalf("a folder without project files: %+v, %v", none, err)
+	if got := string(objects["prompts/vocabulary"].Value); got != `"Say knowledge base."` {
+		t.Fatalf("prompt = %s", got)
 	}
 }
 
-func TestReadProjectWithoutReaderResolvesFilesOrReportsMissing(t *testing.T) {
-	files := tree("project.yaml", "type: project\nprompts: {rules: {file: rules.md}}\n", "rules.md", "Be brief.")
-	project, err := folder.ReadProject(files, nil)
-	if err != nil || project.Prompts["rules"] != "Be brief." {
-		t.Fatalf("project: %+v, %v", project, err)
-	}
-	delete(files, "rules.md")
-	if _, err := folder.ReadProject(files, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Fatalf("missing prompt file: %v", err)
-	}
-}
-
-// Element declarations keep the order the project file gives their
-// counters, sections and entries, through reading and writing.
-func TestReadProject_ElementDeclarationsKeepTheirOrder(t *testing.T) {
+// Element declarations keep the order the document gives their counters,
+// sections and entries, through reading and writing.
+func TestRead_ElementDeclarationsKeepTheirOrder(t *testing.T) {
 	project := []byte(`type: project
 elements:
   intent:
@@ -403,10 +399,15 @@ elements:
       recette-client: {title: Recette client, section: acceptance, state: open, who: person}
       guide: {title: Delivery guide, link: "https://wiki.example/delivery"}
 `)
-	read, err := folder.ReadProject(map[string][]byte{"project.yaml": project}, nil)
-	if err != nil {
-		t.Fatal(err)
+	declaration := func(files map[string][]byte) definitions.ElementDeclaration {
+		t.Helper()
+		read, err := folder.ReadElement("intent", mustRead(t, files)["elements/intent"].Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return read
 	}
+	got := declaration(map[string][]byte{"project.yaml": project})
 	want := definitions.ElementDeclaration{
 		Counters: []definitions.CounterDeclaration{{Key: "review-findings", Title: "Review findings", Mode: "sum"}, {Key: "coverage", Title: "Coverage", Mode: "last", Unit: "%"}},
 		Sections: []definitions.SectionDeclaration{{Key: "merge-requests", Title: "Merge requests"}, {Key: "acceptance", Title: "Acceptance"}, {Key: "links", Title: "Links"}},
@@ -415,32 +416,29 @@ elements:
 			{Key: "guide", Title: "Delivery guide", Link: "https://wiki.example/delivery"},
 		},
 	}
-	if !reflect.DeepEqual(read.Elements["intent"], want) {
-		t.Fatalf("read %+v, want %+v", read.Elements["intent"], want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("read %+v, want %+v", got, want)
 	}
-	written, err := folder.ProjectDocuments(nil, nil, read.Elements)
+	written, err := folder.ProjectDocuments(nil, nil, map[string]definitions.ElementDeclaration{"intent": got})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := folder.ReadProject(written, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(again.Elements, read.Elements) {
-		t.Fatalf("written %s read back as %+v", written[folder.ProjectFile], again.Elements)
+	if again := declaration(written); !reflect.DeepEqual(again, want) || strings.ReplaceAll(string(written[folder.ProjectFile]), "'", `"`) != string(project) {
+		t.Fatalf("written %s read back as %+v", written[folder.ProjectFile], again)
 	}
 	for _, invalid := range []string{
 		"type: project\nelements: [intent]\n",
 		"type: project\nelements:\n  intent:\n    tiles: {}\n",
 		"type: project\nelements:\n  intent:\n    sections:\n      a: {title: A, colour: red}\n",
+		"type: project\nelements:\n  intent:\n    sections:\n      a: {title: A, key: b}\n",
 		"type: project\nelements:\n  intent:\n    entries:\n      a: {title: A, owner: lea}\n",
 	} {
-		if _, err := folder.ReadProject(map[string][]byte{"project.yaml": []byte(invalid)}, nil); err == nil {
+		if _, err := read(map[string][]byte{"project.yaml": []byte(invalid)}, false); err == nil {
 			t.Errorf("accepted %q", invalid)
 		}
 	}
 	twice := map[string][]byte{"a/project.yaml": project, "b/project.yaml": project}
-	if _, err := folder.ReadProject(twice, nil); err == nil || !strings.Contains(err.Error(), `element type "intent" is declared in a/project.yaml and b/project.yaml`) {
+	if _, err := read(twice, false); err == nil || !strings.Contains(err.Error(), "b/project.yaml: elements/intent is also declared in a/project.yaml") {
 		t.Fatalf("an element type declared twice: %v", err)
 	}
 }

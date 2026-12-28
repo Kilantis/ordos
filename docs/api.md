@@ -203,7 +203,7 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `GET /definitions` | Read all published workflows, triggers, variables, experiments, project prompts, context and element declarations together. | `definitions.get` |
 | `GET /definitions/versions` | Page the [definitions versions](#definitions-versions), most recent first, without their definitions. | `definitions.versions.list` |
 | `GET /definitions/versions/{version}` | Read one version's workflows, triggers, variables, experiments, project prompts, context and element declarations, with its number, date, author and metadata. | `definitions.versions.get` |
-| `GET /definitions/versions/{version}:export` | Download the version as a [definitions folder](formats.md#definitions-folders) ZIP archive, `project-v<version>.zip`, with its assets. With `assetsOnly=true`, the archive, `project-v<version>-assets.zip`, holds only the assets, those whose keys start with `prefix` when given; importing it without `replace` changes only those assets. | `definitions.versions.get` |
+| `GET /definitions/versions/{version}:export` | Download the version as a [project folder](formats.md#project-folders) ZIP archive, `project-v<version>.zip`, with its assets. With `assetsOnly=true`, the archive, `project-v<version>-assets.zip`, holds only the assets, those whose keys start with `prefix` when given; importing it without `prune` changes only those assets. | `definitions.versions.get` |
 | `GET /definitions/versions/{version}/assets/objects` | List the [assets of a version](#definitions-assets), like [files](#files). | `definitions.versions.get` |
 | `HEAD`/`GET /definitions/versions/{version}/assets/objects/{key}` | Read one asset of a version. Versions are read-only. | `definitions.versions.get` |
 | `GET /definitions/workflows` | List published workflow definitions. `summary=true` returns each with its name and description only, empty steps and jobs and no settings. | `definitions.get` |
@@ -217,16 +217,17 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `GET /definitions/drafts/{id}` | Read a draft by ID. | `definitions.drafts.get` |
 | `PUT /definitions/drafts/{id}` | Replace draft contents using the last read `etag`; stale writes return 409. | `definitions.drafts.update` |
 | `PATCH /definitions/drafts/{id}` | Set or remove some workflows, triggers, variables, experiments, project prompts or element declarations, by name, and leave the others; see [patching a draft](#patching-a-draft). | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:import?etag=…` | Import a definitions folder archive: upload its assets into the draft's assets, then save its definitions in that draft version. `replace=true` removes the definitions, variables, experiments, project prompts, context, element declarations and draft assets absent from the archive. | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:import?etag=…` | Apply the definitions and assets of a project folder's archive to that draft version; see [importing a folder](#importing-a-folder). | `definitions.drafts.update` |
+| `POST /definitions:validate` | Validate definitions as a publication replacing the current version would, without a draft. The body holds the `definitions`, the keys of their `resources`, the `changedResources` among them, and the `secrets` and `parameters` about to be created. The response is that of `:validate` on a draft. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:restore` | Replace the definitions and assets of the draft revision named by `etag` in the body with those of `version`, as a new revision. The draft keeps the version it started from, so publishing it brings `version` back. Nothing is published. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:rebase` | Bring the draft up to the current version; see [rebasing a draft](#rebasing-a-draft). | `definitions.drafts.update` |
-| `GET /definitions/drafts/{id}:export` | Download the draft as a definitions folder ZIP archive, `project-draft.zip`, with its assets; `assetsOnly` and `prefix` narrow it to assets as for a version. | `definitions.drafts.get` |
+| `GET /definitions/drafts/{id}:export` | Download the draft as a project folder ZIP archive, `project-draft.zip`, with its assets; `assetsOnly` and `prefix` narrow it to assets as for a version. | `definitions.drafts.get` |
 | `GET /definitions/drafts/{id}/assets/objects` | List the draft's assets, like [files](#files). | `definitions.drafts.get` |
 | `HEAD`/`GET /definitions/drafts/{id}/assets/objects/{key}` | Read one draft asset. | `definitions.drafts.get` |
 | `PUT`/`DELETE /definitions/drafts/{id}/assets/objects/{key}`, `POST …/{key}:rename` | Create, replace, delete or rename a draft asset, with the [conditions of files](#memory-knowledge-and-files-conditional-writes). A change to the draft revision during the transfer returns 409. | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. A successful response (200) lists the [paths](security.md#definition-paths) its publication affects in `affected`, with `refused: true` on those the caller may not publish, and the `roleChanges` it would make to [workflows and jobs](security.md#job-roles), with the reason in `refused` when the caller may not make one. | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. A successful response (200) lists the [paths](security.md#definition-paths) its publication affects in `affected`, with `refused: true` on those the caller may not publish, and the `roleChanges` it would make to [workflows and jobs](security.md#job-roles), with the reason in `refused` when the caller may not make one. `secrets` and `parameters` name those the definitions use. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:publish?etag=…` | Publish exactly the saved draft revision; a stale revision returns 409, and so does a draft that started from another version than the current one unless the body sets `asIs`. Consumes the draft, leaves the other drafts, and records a definitions version, with optional metadata in the body; the response describes that version: `version`, `publishedAt`, `author`, `name` and `metadata`. Role changes also need `iam.bindings.update`. | `definitions.drafts.publish` |
-| `DELETE /definitions/drafts/{id}` | Discard a draft. | `definitions.drafts.delete` |
+| `DELETE /definitions/drafts/{id}` | Discard a draft. With `etag`, a changed revision returns 409 and the draft is kept. | `definitions.drafts.delete` |
 
 | Route | Purpose | Permission |
 |---|---|---|
@@ -373,35 +374,45 @@ save, and unknown fields return 422.
 }
 ```
 
-An import sends a [definitions folder](formats.md#definitions-folders) as the request
+#### Importing a folder
+
+An import sends a [project folder](formats.md#project-folders) as the request
 body, a ZIP or gzip-compressed tar archive, with the draft's `etag` as a query
-parameter. Before uploading assets, the server checks the draft version,
+parameter. Its configuration documents are ignored. The declared objects are
+created or replaced and the others are kept:
+
+| Query parameter | Effect |
+|---|---|
+| `patch=true` | Change only the fields the documents declare, as a JSON merge patch. |
+| `prune=true` | Delete undeclared objects of the [types present](operations.md#apply-a-project-folder) in the archive. Cannot be combined with `patch`. |
+| `prefix` | Limit `prune` to the [paths](operations.md#object-paths) starting with it, such as `workflows/team/`. |
+
+Before uploading assets, the server checks the draft version,
 assembles the definitions and checks the archive paths (no absolute path, `..`
-or symbolic link), asset keys and size limits. It then uploads the assets into
-the draft's assets in key order, creating or replacing them; with
-`replace=true` it then removes the draft's assets absent from the archive. It
+or symbolic link), asset keys and size limits. It then uploads the assets that
+differ into the draft's assets in key order, and deletes the pruned ones. It
 saves the definitions as one new draft version, unless they are all unchanged.
 A failed upload stops the import before the
 definitions are saved; the error's `assets` field violation lists the assets
-already uploaded.
+already uploaded or removed.
 Saving the draft can still fail, for example if another edit changed its version
 or the caller lacks permission to use a referenced secret. These errors also
-report the assets already uploaded.
+report the assets already uploaded or removed.
 
 | Limit | Value | Refusal |
 |---|---|---|
 | Archive | 1 GiB | 413 |
 | Entries | 4,096 | 413 |
 | Uncompressed content | 1 GiB | 413 |
-| Fragment | 1 MiB | 400 |
+| Workflow or trigger document | 1 MiB | 400 |
 | Resulting draft | 16 MiB | 413 |
 | Asset | `artifactMaxMiB` setting | 400 |
 
-Invalid fragments return 400 with one field violation per problem, each naming
-its files. The response lists the workflow and trigger IDs `created`,
-`updated`, `unchanged` and `removed`, the uploaded `assets`, the
-`removedAssets`, and the draft's `etag` and `revision` after the import, to
-publish that version.
+Invalid documents return 400 with one field violation per problem, each naming
+its files. The response lists in `changes` the [path](operations.md#object-paths)
+of each declared or removed object with its `change`: `created`, `updated`,
+`unchanged` or `removed`. It also gives the draft's `etag` and `revision` after
+the import, to publish that version.
 
 Draft revisions start at 1 and number each saved change. Publishing or
 discarding a draft removes its revisions; definitions versions, published
@@ -419,7 +430,7 @@ The worker places the [resources declared in files](formats.md#resources-in-file
 before running commands. Jobs can also read any resource of their run's version
 with [`ordosw resources`](files.md#resources).
 
-An export is a ZIP archive of a definitions folder: a directory per workflow,
+An export is a ZIP archive of a project folder: a directory per workflow,
 `workflows/<id>/`, with its settings, steps and jobs in separate files and its
 prompt texts in `prompts/`, a file per trigger, `triggers/<id>.yaml`, the
 variables and experiments in `variables.yaml`, the project prompts in `project.yaml` with
@@ -766,9 +777,9 @@ period. `operation` is an operation's identifier in the OpenAPI document.
 | `GET /settings` | Read effective runtime settings. | `settings.get` |
 | `PATCH /settings` | Merge validated changes; last update of a field wins under concurrency. | `settings.update` |
 | `POST /settings:previewLifecycle` | Count what each [lifecycle rule](configuration.md#lifecycle) of the body matches now, without deleting or saving. | `settings.get` |
-| `GET /configuration/files?subject=…` | Write parameters with their values, secret names, registries without passwords, model prices and settings as the configuration files `ordos config` reads, those of the subjects given, all by default. | The read permission of each subject: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
+| `GET /configuration/files?subject=…` | Write parameters with their values, secret names, registries without passwords, model prices and settings as the documents `ordos apply` reads, those of the types given in `subject`, all by default. | The read permission of each subject: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
 | `GET /configuration:export` | Every configuration file in a ZIP archive. | The read permissions of every subject |
-| `POST /configuration:sync` | Give the entries and settings of configuration files, sent as `files` or as a ZIP or tar.gz `archive`, their declared values. `environment`, `envFile` and `attachments` carry the values of secrets and registry passwords; `replace` removes undeclared entries and resets undeclared settings; `ignore` leaves subjects or entries unchanged; `dryRun` only reports. The answer includes `revision`, `changes` and `missing`. Send the preview revision as `expectedRevision` to reject a changed configuration with 409 before writes. Nothing is applied while a value is missing. Configuration files total at most 8 MiB; the JSON request is bounded to 64 MiB. | The read permissions of the selected subjects, and the update and delete permissions of the changes |
+| `POST /configuration:apply` | Apply the [configuration documents](operations.md#configuration-documents) sent as `files`, by path, or as a ZIP or tar.gz `archive` of a project folder, whose definitions are ignored; see [applying configuration](#applying-configuration). | The read permissions of the types the documents hold, and the update and delete permissions of the changes |
 | `GET /models` | List current model tariffs. | `models.list` |
 | `PUT /models/{name}` | Create (`?allowMissing=true` required) or replace a model's full category price map. | `models.update` |
 | `GET /models/{name}` | Read one tariff. | `models.get` |
@@ -776,6 +787,31 @@ period. `operation` is an operation's identifier in the OpenAPI document.
 | `GET /statistics/usage` | Aggregate measurements, tokens and historical costs; repeatable `runState` selects reports by their run's current state, and `groupBy=run` gives one group per run. | `statistics.usage.get` |
 | `GET /statistics/runs` | Aggregate run states and active durations, with medians and 95th percentiles; `time=ended` selects and groups runs by end time. | `statistics.runs.get` |
 | `GET /statistics/jobs` | Aggregate attempt states, retries and durations, with medians and 95th percentiles. | `statistics.jobs.get` |
+
+#### Applying configuration
+
+`POST /configuration:apply` gives each declared entry its declared value, and
+each declared settings type its declared fields and the defaults of the others.
+
+| Field | Meaning |
+|---|---|
+| `environment`, `envFile`, `attachments` | Values of the variables and files that entries [read](operations.md#values-of-the-configuration). An `attachments` key is a path in the folder. |
+| `patch` | Change only the declared fields. Cannot be combined with `prune` or `delete`. |
+| `deferDeletes` | Apply values and settings now and return the resulting revision. After publication, repeat the request without this flag or credential values, using that revision to guard deletions. |
+| `delete` | Delete the declared entries, and return the declared settings types to their defaults. |
+| `prune`, `prefix` | Delete the undeclared entries of the types the documents hold, or only those whose path starts with `prefix`. Settings are not deleted. |
+| `ignore` | Leave the types, entries or settings at these [paths](operations.md#object-paths) unchanged. |
+| `dryRun` | Report the changes without making them. |
+| `expectedRevision` | The `revision` returned by a dry run or a successful request with `deferDeletes`. When the configuration has changed since, the request is refused with 409 before any write. |
+
+The answer lists `changes`, with `usedBy` on a parameter or a secret kept because
+something still uses it, and `missing`, the entries whose value was found neither
+in the request nor in ordos. Nothing is applied while one is missing. The server
+applies one request at a time and validates every entry first, but the changes are
+not one transaction: a storage failure leaves the earlier ones applied.
+Files containing configuration documents total at most 8 MiB, including mixed
+files. A request is limited to 64 MiB. Without permission to read the relevant
+definitions or runs, `usedBy` shows `definitions` or `runs/*` in place of IDs.
 
 Reporting routes (including the [element list](#elements)) exist only when
 `Options.Reporting` is set.

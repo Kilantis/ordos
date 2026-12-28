@@ -6,9 +6,9 @@ import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { errorMessage } from "../api/errors";
 import {
   configurationFiles,
-  syncConfiguration,
+  applyConfiguration,
   type ConfigurationSubject,
-  type ConfigurationSyncResult,
+  type ConfigurationResult,
 } from "../api/configuration";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
@@ -42,7 +42,7 @@ export function ConfigurationSource({
     ? (Object.entries(answer.value.files)[0] ?? ["", ""])
     : ["", ""];
   const [edited, setEdited] = useState<string>();
-  const [planned, setPlanned] = useState<ConfigurationSyncResult>();
+  const [planned, setPlanned] = useState<ConfigurationResult>();
   const [reviewed, setReviewed] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
@@ -62,9 +62,9 @@ export function ConfigurationSource({
     setMessage(undefined);
     const content = shown;
     try {
-      const preview = await syncConfiguration({
+      const preview = await applyConfiguration({
         files: { [file]: content },
-        replace: true,
+        prune: true,
         dryRun: true,
       });
       if (!preview.ok) {
@@ -153,9 +153,9 @@ export function ConfigurationSource({
         apply={async (ignore) => {
           setBusy(true);
           try {
-            return await syncConfiguration({
+            return await applyConfiguration({
               files: { [file]: reviewed! },
-              replace: true,
+              prune: true,
               ignore,
               expectedRevision: planned!.revision,
             });
@@ -192,7 +192,7 @@ const messages = defineMessages({
     noClipboard: "Clipboard unavailable. Download the file instead.",
     readOnly: (subject: string): string =>
       subject === "secrets" || subject === "registries"
-        ? "Read only: values cannot be read back or written here. ordos config sync and Import read them from the environment or a .env file."
+        ? "Read only: values cannot be read back or written here. Use ordos apply or supply a .env file during import."
         : "Read only: changing this configuration requires its update permission.",
     saved: "Configuration applied.",
     notApplied: "Nothing was applied.",
@@ -208,7 +208,7 @@ const messages = defineMessages({
     noClipboard: "Presse-papiers indisponible. Téléchargez plutôt le fichier.",
     readOnly: (subject) =>
       subject === "secrets" || subject === "registries"
-        ? "Lecture seule : les valeurs ne peuvent être ni relues ni saisies ici. ordos config sync et l'import les lisent dans l'environnement ou un fichier .env."
+        ? "Lecture seule : les valeurs ne peuvent être ni relues ni saisies ici. Utilisez ordos apply ou fournissez un fichier .env lors de l'import."
         : "Lecture seule : modifier cette configuration demande sa permission de mise à jour.",
     saved: "Configuration appliquée.",
     notApplied: "Rien n'a été appliqué.",

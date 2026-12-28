@@ -295,8 +295,29 @@ func shortList(paths []string) string {
 }
 
 func (p *definitionsPort) CheckDraft(ctx context.Context, id string, caller access.Caller) (api.DraftCheck, error) {
-	check := api.DraftCheck{Affected: []api.AffectedPath{}}
-	err := p.server.definitionsStore.CheckDraft(ctx, id, definitions.PublicationChecks{
+	check, checks := p.publicationCheck(caller)
+	err := p.server.definitionsStore.CheckDraft(ctx, id, checks)
+	return *check, err
+}
+
+func (p *definitionsPort) CheckDefinitions(ctx context.Context, sent api.DefinitionsCandidate, caller access.Caller) (api.DraftCheck, error) {
+	defs, err := draftDefinitions(ctx, sent.Definitions)
+	if err != nil {
+		return api.DraftCheck{}, err
+	}
+	check, checks := p.publicationCheck(caller)
+	ctx = context.WithValue(ctx, expectedCredentialsKey{}, expectedCredentials{secrets: sent.Secrets, parameters: sent.Parameters})
+	// Nil resources would not be checked.
+	candidate := definitions.Candidate{Definitions: defs, Resources: append([]string{}, sent.Resources...), Changed: sent.ChangedResources}
+	err = p.server.definitionsStore.CheckDefinitions(ctx, candidate, checks)
+	return *check, err
+}
+
+// publicationCheck returns the checks of a publication by the caller, and the
+// description they fill.
+func (p *definitionsPort) publicationCheck(caller access.Caller) (*api.DraftCheck, definitions.PublicationChecks) {
+	check := &api.DraftCheck{Affected: []api.AffectedPath{}}
+	return check, definitions.PublicationChecks{
 		Allow: func(paths []string) error {
 			for _, path := range paths {
 				refused := caller.Allow(access.DefinitionsDraftsPublish, access.Condition{Prefix: path}) != nil
@@ -304,12 +325,13 @@ func (p *definitionsPort) CheckDraft(ctx context.Context, id string, caller acce
 			}
 			return nil
 		},
-		Roles: func(ctx context.Context, tx *sql.Tx, declared []access.Binding) (err error) {
-			check.RoleChanges, err = p.server.identities.WorkflowRoleChangesTx(ctx, tx, declared, caller)
+		Roles: func(ctx context.Context, tx *sql.Tx, defs definitions.Definitions) (err error) {
+			uses := usesOf(defs)
+			check.Secrets, check.Parameters = configuredNames(uses.secrets), configuredNames(uses.parameters)
+			check.RoleChanges, err = p.server.identities.WorkflowRoleChangesTx(ctx, tx, definitions.DeclaredRoles(defs.Workflows), caller)
 			return refuseDeclaredRoles(err)
 		},
-	})
-	return check, err
+	}
 }
 
 // refuseDeclaredRoles reports a role that does not exist, or that grants
@@ -329,8 +351,8 @@ func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag string, cal
 	publication := definitions.Publication{Author: caller.ID, Name: published.Name, Metadata: published.Metadata, At: time.Now().UTC(), AsIs: published.AsIs,
 		PublicationChecks: definitions.PublicationChecks{
 			Allow: allowPaths(caller, access.DefinitionsDraftsPublish),
-			Roles: func(ctx context.Context, tx *sql.Tx, declared []access.Binding) error {
-				return refuseDeclaredRoles(p.server.identities.PublishWorkflowRolesTx(ctx, tx, declared, caller))
+			Roles: func(ctx context.Context, tx *sql.Tx, defs definitions.Definitions) error {
+				return refuseDeclaredRoles(p.server.identities.PublishWorkflowRolesTx(ctx, tx, definitions.DeclaredRoles(defs.Workflows), caller))
 			},
 		}}
 	number, err := p.server.definitionsStore.PublishDraft(ctx, id, revision, publication)
@@ -340,9 +362,17 @@ func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag string, cal
 	p.server.wake()
 	return api.VersionSummary(definitions.Version{Number: number, PublishedAt: publication.At, Author: caller.ID, Name: published.Name, Metadata: published.Metadata}), nil
 }
-func (p *definitionsPort) DeleteDraft(ctx context.Context, id string) error {
+func (p *definitionsPort) DeleteDraft(ctx context.Context, id, etag string) error {
+	var revision int64
+	if etag != "" {
+		var err error
+		revision, err = strconv.ParseInt(etag, 10, 64)
+		if err != nil || revision < 1 {
+			return api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
+		}
+	}
 	caller, _ := api.CallerOf(ctx)
-	return p.server.definitionsStore.DeleteDraft(ctx, id, allowPaths(caller, access.DefinitionsDraftsDelete))
+	return p.server.definitionsStore.DeleteDraft(ctx, id, revision, allowPaths(caller, access.DefinitionsDraftsDelete))
 }
 func (p *definitionsPort) GetPublishedDefinitions(ctx context.Context) (api.Definitions, error) {
 	snapshot, err := p.server.definitionsStore.Snapshot(ctx)

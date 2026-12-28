@@ -1,5 +1,4 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { parseDocument } from "yaml";
 import { getDraft, saveDraft } from "../api/api";
 import type { Definitions } from "../api/api";
 import {
@@ -9,67 +8,62 @@ import {
   refusedRevision,
 } from "../api/errors";
 import { rememberDraft } from "./definitions-sync";
-import { applySource } from "./selection-source";
-import { blank } from "./workflow-draft";
-import { workflowSpec } from "./workflow-contract";
-import { isTriggerDefinitions } from "./workflow-contract";
+import { readDefinitionsYAML } from "./definitions-yaml";
 import {
   currentLanguage,
   defineMessages,
 } from "../../../design-system/src/i18n";
 
+const collections = [
+  "workflows",
+  "triggers",
+  "variables",
+  "experiments",
+  "prompts",
+  "elements",
+] as const;
+
+// The definitions with those added, whose names must all be new. `refused`
+// makes the error for a name both hold.
+function withDefinitions(
+  definitions: Definitions,
+  added: Definitions,
+  refused: (name: string) => Error,
+): Definitions {
+  const result = { ...definitions } as Record<string, unknown>;
+  for (const collection of collections) {
+    const [held, more] = [definitions[collection], added[collection]];
+    if (!more) continue;
+    for (const name of Object.keys(more))
+      if (Object.hasOwn(held ?? {}, name)) throw refused(name);
+    result[collection] = { ...held, ...more };
+  }
+  if (added.context !== undefined) {
+    if (definitions.context !== undefined) throw refused("context");
+    result.context = added.context;
+  }
+  return result as unknown as Definitions;
+}
+
+// The definitions that YAML or JSON files declare, one or more documents each.
 export async function readDefinitions(
   files: readonly File[],
-  triggersOnly = false,
 ): Promise<Definitions> {
-  const errors = messages[currentLanguage()];
-  const result: Definitions = { workflows: {}, triggers: {} };
+  const text = messages[currentLanguage()];
+  let result: Definitions = { workflows: {}, triggers: {} };
   for (const file of files) {
-    if (file.size > 1024 * 1024) throw new Error(errors.tooLarge(file.name));
+    if (file.size > 1024 * 1024) throw new Error(text.tooLarge(file.name));
     try {
-      const text = await file.text();
-      const document = parseDocument(text, { uniqueKeys: true });
-      if (document.errors.length) throw document.errors[0];
-      const value = document.toJS({ maxAliasCount: 50 });
-      if (
-        !value ||
-        typeof value !== "object" ||
-        Array.isArray(value) ||
-        typeof value.id !== "string" ||
-        !value.id.trim()
-      )
-        throw new Error(errors.expectedDefinition);
-      if (value.type === "workflow" && !triggersOnly) {
-        if (Object.hasOwn(result.workflows, value.id))
-          throw new Error(errors.duplicateWorkflow(value.id));
-        const draft = applySource(blank(), { what: "workflow" }, text);
-        Object.defineProperty(result.workflows, value.id, {
-          value: workflowSpec(draft, true),
-          enumerable: true,
-        });
-      } else if (value.type === "trigger") {
-        if (
-          Object.keys(value).some(
-            (key) => !["type", "id", "definition"].includes(key),
-          ) ||
-          !isTriggerDefinitions({ [value.id]: value.definition })
-        )
-          throw new Error(errors.expectedTrigger);
-        if (Object.hasOwn(result.triggers, value.id))
-          throw new Error(errors.duplicateTrigger(value.id));
-        Object.defineProperty(result.triggers, value.id, {
-          value: value.definition,
-          enumerable: true,
-        });
-      } else
-        throw new Error(
-          triggersOnly ? errors.expectedTriggerType : errors.expectedType,
-        );
+      result = withDefinitions(
+        result,
+        readDefinitionsYAML(await file.text()),
+        (name) => new Error(text.twice(name)),
+      );
     } catch (error) {
       throw new Error(
-        errors.fileError(
+        text.fileError(
           file.name,
-          error instanceof Error ? error.message : errors.invalidDefinition,
+          error instanceof Error ? error.message : text.invalidDefinition,
         ),
       );
     }
@@ -91,19 +85,13 @@ export async function importDefinitionFiles(
   if (!read.ok) throw new Error(errorMessage(read.error));
   if (!read.value) throw new Error(text.draftGone);
   const draft = read.value;
-  const current = draft.definitions;
-  for (const kind of ["workflows", "triggers"] as const) {
-    for (const id of Object.keys(incoming[kind])) {
-      if (Object.hasOwn(current[kind], id)) throw new Error(text.exists(id));
-    }
-  }
   const saved = await saveDraft(
     draft.id,
-    {
-      ...current,
-      workflows: { ...current.workflows, ...incoming.workflows },
-      triggers: { ...current.triggers, ...incoming.triggers },
-    },
+    withDefinitions(
+      draft.definitions,
+      incoming,
+      (name) => new Error(text.exists(name)),
+    ),
     draft.etag,
   );
   if (!saved.ok) {
@@ -121,37 +109,19 @@ export async function importDefinitionFiles(
 const messages = defineMessages({
   en: {
     tooLarge: (name: string) => `${name}: file exceeds 1 MiB.`,
-    expectedDefinition: "Expected a definition with type and id.",
-    duplicateWorkflow: (id: string) => `Duplicate workflow ${id}.`,
-    expectedTrigger:
-      "Expected a trigger definition with path, proof and triggers.",
-    duplicateTrigger: (id: string) => `Duplicate trigger ${id}.`,
-    expectedTriggerType: "Expected type: trigger.",
-    expectedType: "Expected type: workflow or type: trigger.",
+    twice: (name: string) => `${name} is defined twice.`,
     invalidDefinition: "Invalid definition.",
     fileError: (name: string, message: string) => `${name}: ${message}`,
     exists: (id: string) => `${id} already exists. Edit its draft instead.`,
-    imported: (count: number) =>
-      `${count} file${count === 1 ? "" : "s"} imported into draft.`,
     uploadAgain: "Nothing was imported: upload the files again.",
     draftGone: "The draft no longer exists: nothing was imported.",
   },
   fr: {
     tooLarge: (name) => `${name} : le fichier dépasse 1 Mio.`,
-    expectedDefinition: "Une définition avec type et id est attendue.",
-    duplicateWorkflow: (id) => `Workflow ${id} en double.`,
-    expectedTrigger:
-      "Une définition de déclencheur avec path, proof et triggers est attendue.",
-    duplicateTrigger: (id) => `Déclencheur ${id} en double.`,
-    expectedTriggerType: "Attendu : type: trigger.",
-    expectedType: "Attendu : type: workflow ou type: trigger.",
+    twice: (name) => `${name} est défini deux fois.`,
     invalidDefinition: "Définition invalide.",
     fileError: (name, message) => `${name} : ${message}`,
     exists: (id) => `${id} existe déjà. Modifiez plutôt son brouillon.`,
-    imported: (count) =>
-      count <= 1
-        ? `${count} fichier importé dans le brouillon.`
-        : `${count} fichiers importés dans le brouillon.`,
     uploadAgain: "Rien n'a été importé : importez de nouveau les fichiers.",
     draftGone: "Le brouillon n'existe plus : rien n'a été importé.",
   },

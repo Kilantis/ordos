@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { parseDocument, stringify } from "yaml";
 import { IconButton } from "../../../design-system/src/components/IconButton";
 import { Close } from "../../../design-system/src/components/icons";
 import type { Definitions } from "../api/api";
@@ -16,14 +15,13 @@ import {
   type EditorHandle,
 } from "./definitions-sync";
 import { DefinitionsTabs } from "./definitions-tabs";
-import { promptPiece } from "./workflow-contract";
 import { useDefinitionsView, versionSearch } from "./definitions-versions";
 import type { VersionParam } from "./definitions-versions";
+import { promptsYAML, readPromptsYAML } from "./definitions-yaml";
 import { ReadOnlyContext } from "../parts/read-only";
 import { CONTEXT, PromptLibrary } from "../prompts/library";
 import { projectUses } from "../prompts/usages";
 import {
-  pieceOf,
   piecesOf,
   promptFile,
   promptName,
@@ -77,61 +75,6 @@ function projectOf(definitions: Definitions | undefined): Project {
     context: piecesOf(definitions?.context),
     renames: [],
   };
-}
-
-// The YAML form of the project prompts, as in a definitions folder's
-// project.yaml, with each text written in place.
-export function promptsYAML(
-  project: Pick<Project, "prompts" | "context">,
-): string {
-  return stringify({
-    type: "project",
-    ...(project.context.length
-      ? { context: promptValue(project.context) }
-      : {}),
-    ...(Object.keys(project.prompts).length
-      ? { prompts: project.prompts }
-      : {}),
-  });
-}
-
-export function readPromptsYAML(source: string): Omit<Project, "renames"> {
-  const document = parseDocument(source, { uniqueKeys: true });
-  if (document.errors.length) throw document.errors[0];
-  const value = document.toJS({ maxAliasCount: 50 }) as unknown;
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Error("type: project");
-  const fragment = value as {
-    type?: unknown;
-    prompts?: unknown;
-    context?: unknown;
-  };
-  // The type prompts reads as project.
-  if (fragment.type !== "project" && fragment.type !== "prompts")
-    throw new Error("type: project");
-  for (const key of Object.keys(fragment))
-    if (!["type", "prompts", "context"].includes(key)) throw new Error(key);
-  const prompts = fragment.prompts ?? {};
-  if (typeof prompts !== "object" || Array.isArray(prompts))
-    throw new Error("prompts");
-  const result = Object.fromEntries(
-    Object.entries(prompts as object).map(([name, value]) => {
-      if (typeof value !== "string") throw new Error(name);
-      return [name, value];
-    }),
-  );
-  const pieces = (
-    fragment.context === undefined
-      ? []
-      : Array.isArray(fragment.context)
-        ? fragment.context
-        : [fragment.context]
-  ) as unknown[];
-  const context = pieces.map((piece): PromptPiece => {
-    if (promptPiece(piece)) return pieceOf(piece);
-    throw new Error("context");
-  });
-  return { prompts: result, context };
 }
 
 // Why the server would refuse a prompt name or two names of one file.

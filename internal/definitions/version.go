@@ -11,8 +11,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"code.kilantis.com/ordos/internal/access"
 )
 
 // Version records the definitions in effect after one publication. Versions are
@@ -42,6 +40,14 @@ type Publication struct {
 	PublicationChecks
 }
 
+// Candidate is a set of definitions to check before a draft holds them.
+type Candidate struct {
+	Definitions Definitions
+	// Resources are the keys of the files published with the definitions, and
+	// Changed those that differ from the current version.
+	Resources, Changed []string
+}
+
 // PublicationChecks are what publishing and checking a draft ask of the caller.
 type PublicationChecks struct {
 	Allow AllowPaths
@@ -50,9 +56,9 @@ type PublicationChecks struct {
 	Roles SettleRoles
 }
 
-// SettleRoles receives the declared roles in the transaction that publishes or
-// checks the definitions. An error refuses the publication.
-type SettleRoles func(ctx context.Context, tx *sql.Tx, declared []access.Binding) error
+// SettleRoles receives the definitions, whose DeclaredRoles it settles, in the
+// transaction that publishes or checks them. An error refuses the publication.
+type SettleRoles func(ctx context.Context, tx *sql.Tx, published Definitions) error
 
 // VersionQuery pages versions from the most recent. Cursor is the position
 // returned with the previous page.

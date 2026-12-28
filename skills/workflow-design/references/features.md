@@ -116,9 +116,9 @@ command.
 - **Versions**: each publication is numbered, with an optional name and
   metadata; a version can be restored or exported. operations.md, Definitions
   versions.
-- **Definitions folders**: `ordos deploy` assembles split files, sends the assets and
-  can publish; `--dry-run` shows the changes. operations.md, Deploy an ordos project
-  folder.
+- **Project folders**: `ordos apply` publishes the definitions and assets of a
+  folder and applies its configuration; `--dry-run` shows the changes.
+  operations.md, Apply a project folder.
 
 ## Following runs
 

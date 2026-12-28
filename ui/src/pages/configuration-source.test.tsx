@@ -31,12 +31,18 @@ const plan = {
     { subject: "parameters", name: "channel", change: "updated" },
     { subject: "parameters", name: "stale", change: "removed" },
     { subject: "parameters", name: "region", change: "unchanged" },
+    {
+      subject: "parameters",
+      name: "image",
+      change: "kept",
+      usedBy: ["workflows/build"],
+    },
   ],
   missing: [],
 };
 
-// Serves the configuration API, recording each sync request.
-function serve(syncs: unknown[]) {
+// Serves the configuration API, recording each request to apply.
+function serve(requests: unknown[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, options?: RequestInit) => {
@@ -47,9 +53,9 @@ function serve(syncs: unknown[]) {
               "type: parameters\nparameters:\n  channel: '#old'\n  stale: x\n",
           },
         });
-      if (url.endsWith("/configuration:sync")) {
+      if (url.endsWith("/configuration:apply")) {
         const body = JSON.parse(String(options?.body));
-        syncs.push(body);
+        requests.push(body);
         return Response.json(body.dryRun ? plan : { ...plan, applied: true });
       }
       throw new Error(`Unexpected request ${url}`);
@@ -70,8 +76,8 @@ function shown(element: ReactElement) {
 }
 
 test("saving a page's YAML reviews the changes and leaves out the unchecked ones", async () => {
-  const syncs: unknown[] = [];
-  serve(syncs);
+  const requests: unknown[] = [];
+  serve(requests);
   let refreshed = 0;
   shown(
     <ConfigurationSource
@@ -87,21 +93,26 @@ test("saving a page's YAML reviews the changes and leaves out the unchecked ones
   const dialog = within(
     await screen.findByRole("dialog", { name: "Changes to apply" }),
   );
-  expect(syncs[0]).toEqual({
+  expect(requests[0]).toEqual({
     files: { "parameters.yaml": edited },
-    replace: true,
+    prune: true,
     dryRun: true,
   });
   expect(
     dialog.getByText("1 unchanged, 0 kept without a new value."),
   ).toBeDefined();
+  expect(
+    dialog
+      .getByText("These entries are not deleted, because they are still used:")
+      .parentElement?.textContent,
+  ).toContain("Parameter · image : workflows/build");
   fireEvent.click(dialog.getByRole("checkbox", { name: "Parameter · stale" }));
   fireEvent.click(dialog.getByRole("button", { name: "Apply 1 change" }));
   await screen.findByText("Configuration applied.");
-  expect(syncs[1]).toEqual({
+  expect(requests[1]).toEqual({
     files: { "parameters.yaml": edited },
-    replace: true,
-    ignore: ["parameters/stale"],
+    prune: true,
+    ignore: ["parameters/stale", "parameters/image"],
     expectedRevision: "preview-revision",
   });
   expect(refreshed).toBe(1);
@@ -121,8 +132,8 @@ test("secrets show their file read only", async () => {
 });
 
 test("an import sends its files and .env, then applies the reviewed changes", async () => {
-  const syncs: unknown[] = [];
-  serve(syncs);
+  const requests: unknown[] = [];
+  serve(requests);
   shown(<ConfigurationTransfer />);
   expect(
     screen
@@ -138,7 +149,7 @@ test("an import sends its files and .env, then applies the reviewed changes", as
   const yaml = new File(["type: parameters\nparameters: {}\n"], "parameters.yaml");
   const env = new File(["GITLAB_TOKEN=glpat-1\n"], ".env");
   fireEvent.change(
-    importing.getByLabelText("Configuration files (ZIP or YAML)"),
+    importing.getByLabelText("Configuration files (ZIP, tar.gz, YAML or JSON)"),
     {
       target: { files: [yaml] },
     },
@@ -146,38 +157,38 @@ test("an import sends its files and .env, then applies the reviewed changes", as
   fireEvent.change(importing.getByLabelText(".env file (optional)"), {
     target: { files: [env] },
   });
-  fireEvent.click(importing.getByRole("checkbox", { name: /^Replace/ }));
+  fireEvent.click(importing.getByRole("checkbox", { name: /^Also delete/ }));
   fireEvent.click(
     importing.getByRole("button", { name: "Review the changes" }),
   );
   const review = within(
     await screen.findByRole("dialog", { name: "Changes to apply" }),
   );
-  expect(syncs[0]).toEqual({
+  expect(requests[0]).toEqual({
     files: { "parameters.yaml": "type: parameters\nparameters: {}\n" },
     envFile: "GITLAB_TOKEN=glpat-1\n",
-    replace: true,
+    prune: true,
     dryRun: true,
   });
   fireEvent.click(review.getByRole("button", { name: "Apply 2 changes" }));
-  await waitFor(() => expect(syncs).toHaveLength(2));
-  expect(syncs[1]).toEqual({
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests[1]).toEqual({
     files: { "parameters.yaml": "type: parameters\nparameters: {}\n" },
     envFile: "GITLAB_TOKEN=glpat-1\n",
-    replace: true,
-    ignore: [],
+    prune: true,
+    ignore: ["parameters/image"],
     expectedRevision: "preview-revision",
   });
   await screen.findByText("Configuration imported.");
 });
 
-test("a sync that applies nothing preserves the edited configuration", async () => {
+test("an apply that changes nothing preserves the edited configuration", async () => {
   serve([]);
   const original = globalThis.fetch;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, options?: RequestInit) => {
-      if (url.endsWith("/configuration:sync")) {
+      if (url.endsWith("/configuration:apply")) {
         const body = JSON.parse(String(options?.body));
         if (!body.dryRun)
           return Response.json({
@@ -222,7 +233,7 @@ test("a file read failure stays in the import dialog", async () => {
     throw new Error("The selected file could not be read.");
   };
   fireEvent.change(
-    importing.getByLabelText("Configuration files (ZIP or YAML)"),
+    importing.getByLabelText("Configuration files (ZIP, tar.gz, YAML or JSON)"),
     { target: { files: [file] } },
   );
   fireEvent.click(
@@ -232,4 +243,30 @@ test("a file read failure stays in the import dialog", async () => {
     "textContent",
     "The selected file could not be read.",
   );
+});
+
+test("two files with the same name cannot overwrite each other before review", async () => {
+  const requests: unknown[] = [];
+  serve(requests);
+  shown(<ConfigurationTransfer />);
+  fireEvent.click(screen.getByRole("button", { name: "Import a configuration" }));
+  const importing = within(
+    await screen.findByRole("dialog", { name: "Import a configuration" }),
+  );
+  fireEvent.change(
+    importing.getByLabelText("Configuration files (ZIP, tar.gz, YAML or JSON)"),
+    {
+      target: {
+        files: [
+          new File(["type: secrets"], "project.yaml"),
+          new File(["type: parameters"], "project.yaml"),
+        ],
+      },
+    },
+  );
+  fireEvent.click(importing.getByRole("button", { name: "Review the changes" }));
+  expect((await importing.findByRole("alert")).textContent).toContain(
+    "Two files are named project.yaml",
+  );
+  expect(requests).toEqual([]);
 });

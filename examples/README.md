@@ -33,9 +33,9 @@ ordos trial start resource-access --draft DRAFT --element issue --id 42 --event 
 workflow, step and job levels. Create its named parameters and secrets before
 publishing it. Import it into a definitions draft with `ordos workflow create`.
 
-`definitions/` is a small definitions folder: the `review` workflow split into two
-fragments, `review/workflow.yaml` and `review/jobs.yaml`, the `demo-source`
+`definitions/` is a small project folder: the `review` workflow split into two
+files, `review/workflow.yaml` and `review/jobs.yaml`, the `demo-source`
 trigger, and a skill under `assets/skills/review/`. Its job receives the skills of
 its run's version through `files`. Preview the assembled definitions with
-`ordos deploy examples/definitions --dry-run --output ./assembled`, then deploy and
-publish it with `ordos deploy examples/definitions --publish`.
+`ordos definitions assemble examples/definitions --output ./assembled`, then
+publish them with `ordos apply examples/definitions`.

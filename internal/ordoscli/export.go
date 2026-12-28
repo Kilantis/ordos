@@ -6,25 +6,69 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
-	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions/folder"
+	"code.kilantis.com/ordos/internal/documents"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
+// exportProject writes the current definitions and the configuration as a
+// project folder, which ordos apply reads back.
+func exportProject(ctx context.Context, c *client, out io.Writer, p *parser) error {
+	output := p.flags.String("output", "", "empty or new `DIRECTORY` receiving the project folder")
+	if _, err := p.read(0); err != nil {
+		return err
+	}
+	if *output == "" {
+		return &mistyped{err: errors.New("--output is required")}
+	}
+	if err := emptyDirectory(*output); err != nil {
+		return err
+	}
+	version, err := latestVersion(ctx, c)
+	if err != nil {
+		return err
+	}
+	if version > 0 {
+		if err := exportFolder(ctx, c, out, versionPath(version), "version "+strconv.FormatInt(version, 10), *output); err != nil {
+			return err
+		}
+	}
+	var exported struct {
+		Files map[string]string `json:"files"`
+	}
+	if err := c.call(ctx, http.MethodGet, []string{"configuration", "files"}, nil, nil, &exported); err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(exported.Files)) {
+		if filepath.Base(name) != name || strings.HasPrefix(name, ".") {
+			return fmt.Errorf("the server named an unsafe file %q", name)
+		}
+		target, err := os.OpenFile(filepath.Join(*output, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = target.WriteString(exported.Files[name])
+		if err := errors.Join(err, target.Close()); err != nil {
+			return err
+		}
+	}
+	return writeLine(out, fmt.Sprintf("configuration written to %s; apply reads the secrets and the registry passwords from the environment or --env-file", *output))
+}
+
 // exportDefinitions writes a published version, the current one by default,
-// or a draft as a definitions folder into an empty or new directory, which
-// ordos deploy publishes again.
+// or a draft as a project folder into an empty or new directory.
 func exportDefinitions(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	version := p.flags.Int64("version", 0, "published `version` to export; the current one by default")
 	draft := p.flags.String("draft", "", "`draft` to export instead of a published version")
-	output := p.flags.String("output", "", "empty or new `DIRECTORY` receiving the definitions folder")
+	output := p.flags.String("output", "", "empty or new `DIRECTORY` receiving the definitions")
 	if _, err := p.read(0); err != nil {
 		return err
 	}
@@ -39,24 +83,24 @@ func exportDefinitions(ctx context.Context, c *client, out io.Writer, p *parser)
 	if err := emptyDirectory(*output); err != nil {
 		return err
 	}
-	var path []string
-	exported := "draft " + *draft
 	if *draft != "" {
-		path = draftPath(*draft)
-	} else {
-		if *version == 0 {
-			var page api.DefinitionsVersionPage
-			if err := c.call(ctx, http.MethodGet, []string{"definitions", "versions"}, url.Values{"limit": {"1"}}, nil, &page); err != nil {
-				return err
-			}
-			if len(page.Items) == 0 {
-				return errors.New("no version is published yet; export a draft with --draft")
-			}
-			*version = page.Items[0].Version
-		}
-		path = versionPath(*version)
-		exported = "version " + strconv.FormatInt(*version, 10)
+		return exportFolder(ctx, c, out, draftPath(*draft), "draft "+*draft, *output)
 	}
+	if *version == 0 {
+		var err error
+		if *version, err = latestVersion(ctx, c); err != nil {
+			return err
+		}
+		if *version == 0 {
+			return errors.New("no version is published yet; export a draft with --draft")
+		}
+	}
+	return exportFolder(ctx, c, out, versionPath(*version), "version "+strconv.FormatInt(*version, 10), *output)
+}
+
+// exportFolder writes the export of the version or the draft at path into an
+// empty directory.
+func exportFolder(ctx context.Context, c *client, out io.Writer, path []string, exported, directory string) error {
 	path[len(path)-1] += ":export"
 	response, err := c.stream(ctx, http.MethodGet, path, nil, nil, nil, 0)
 	if err != nil {
@@ -73,11 +117,11 @@ func exportDefinitions(ctx context.Context, c *client, out io.Writer, p *parser)
 	if err != nil {
 		return fmt.Errorf("download the export: %w", err)
 	}
-	counts, err := extractFolder(archive, size, *output)
+	counts, err := extractFolder(archive, size, directory)
 	if err != nil {
 		return err
 	}
-	return writeLine(out, fmt.Sprintf("%s written to %s: %d workflows, %d triggers, %d project prompts, %d assets", exported, *output, counts[folder.WorkflowsDirectory], counts[folder.TriggersDirectory], counts[folder.PromptsDirectory], counts[folder.AssetsDirectory]))
+	return writeLine(out, fmt.Sprintf("%s written to %s: %d workflows, %d triggers, %d project prompts, %d assets", exported, directory, counts[folder.WorkflowsDirectory], counts[folder.TriggersDirectory], counts[folder.PromptsDirectory], counts[documents.AssetsDirectory]))
 }
 
 // emptyDirectory creates directory or checks that it holds nothing.

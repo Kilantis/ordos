@@ -5,14 +5,12 @@ The CLI sends them to a draft through the [operator API](operations.md).
 The server does not read these files at startup. YAML is a notation for the JSON
 document below.
 
-Each sync file contains `type` and `id`. Workflow files carry their complete
+Each document contains `type` and `id`. Workflow documents carry their complete
 settings under `workflow`, an ordered `steps` list, a `jobs` map and optional
-`prompts`, all at the document root. Trigger files use `definition`. A workflow
-file is self-contained; its step and job names refer to declarations in that file.
-In a [definitions folder](#definitions-folders), a definition can instead be split into
-fragments that are merged before saving.
-Individual CLI commands can omit `type` because the command selects it; an
-explicit type must match that command. A draft groups definitions by ID
+`prompts`, all at the document root. Trigger documents use `definition`. A
+[project folder](#project-folders) can split a workflow or a trigger into several
+documents, which are merged before saving. Step and job names refer to
+declarations of the same workflow. A draft groups definitions by ID
 under `definitions.workflows` and `definitions.triggers`. It may have unresolved
 references while editing. `check` reports integrity errors; `publish` requires
 all definitions and dependencies to be valid and publishes them atomically.
@@ -288,10 +286,10 @@ jobs:
             Write the test plan of the intent.
 ```
 
-In a definitions folder, a prompt is written in place or as `{file: path}`, a
-file relative to the directory of the definition file declaring it, inside
+In a project folder, a prompt is written in place or as `{file: path}`, a
+file relative to the directory of the file declaring it, inside
 the folder and outside `assets/`; its text is read when the folder is
-deployed or imported. Validation reports unknown prompt references at their
+applied or imported. Validation reports unknown prompt references at their
 declaration and rejects a joined prompt over 64 KiB. Publication resolves
 each job: its agents' prompts carry their context and named prompts as text,
 and its prompt files become text files.
@@ -742,19 +740,20 @@ alter it. A received entry fires the [entries triggers](workflows.md#entries-tri
 watching it as a created entry. If an element already has 1,000 entries, remaining
 declared entries wait until a later run with room for them.
 
-## Definitions folders
+## Project folders
 
-A definitions folder contains workflow definitions, trigger definitions and the
-assets published with them. `ordos deploy` creates a draft from it (see
-[Operations](operations.md#deploy-a-definitions-folder)), the Workflows page imports
-it as an archive, and `ordos definitions export` and the Workflows page's **Export**
-write one. Files can be arranged freely:
+A project folder holds the definitions of a project, the files published with
+them and its configuration. `ordos apply` brings the project to it (see
+[Operations](operations.md#apply-a-project-folder)), the Workflows page imports its
+definitions as an archive, and `ordos export` writes one. Files can be arranged
+freely:
 
 ```text
 intent-delivery/
 ├── README.md
 ├── assets/
 │   └── skills/review/SKILL.md
+├── configuration.yaml
 ├── intent-code/
 │   ├── workflow.yaml
 │   ├── steps.yaml
@@ -767,20 +766,28 @@ intent-delivery/
 
 | Path | Role |
 |---|---|
-| `assets/…` | An asset of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs receive with `{resource: skills/review/SKILL.md}` in [`files`](#resources-in-files). |
-| A `.yaml`, `.yml` or `.json` file with `type: variables` | Variables and experiments of the definitions; see [Definitions variables](#definitions-variables). |
-| A `.yaml`, `.yml` or `.json` file with `type: project` | Prompts, context and element declarations of the project; see [Prompts and context](#prompts-and-context) and [Element declarations](#element-declarations). |
-| Other `.yaml`, `.yml` or `.json` file | A definition fragment. It must state `type` and `id`; a file without them is an error naming it. |
+| A `.yaml`, `.yml` or `.json` file outside `assets/` | One or more documents. |
+| `assets/…` | A file of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs receive with `{resource: skills/review/SKILL.md}` in [`files`](#resources-in-files). |
 | A name starting with `.` | Ignored, for files and directories, including inside `assets/`. |
 | A file a prompt names with `{file: path}` | The text of that prompt. |
 | Any other file | Ignored, such as READMEs, scripts and tests. |
 
-Symbolic links are refused. Fragments with the same `type` and `id` form one
-definition, so a complete definition file is also a valid fragment. A fragment
-can contain `workflow`, `steps`, `jobs` and `prompts`
-for a workflow, `definition` for a trigger. At least one fragment of a workflow
-declares `workflow`, even empty, and at least one fragment of a trigger declares
-`definition`. Duplicate object keys are rejected in both JSON and YAML files.
+Symbolic links are refused. A YAML file can hold several documents separated by
+`---`, without anchors or aliases. The `type` of a document tells what it
+declares, wherever the file is; a document without a known `type` is an error.
+
+| `type` | Declares |
+|---|---|
+| `workflow`, with `id` | A workflow: `workflow`, `steps`, `jobs` and `prompts` |
+| `trigger`, with `id` | A trigger: `definition` |
+| `variables` | [Variables and experiments of the definitions](#definitions-variables) |
+| `project` | [Prompts and context](#prompts-and-context) of the project, and [element declarations](#element-declarations) |
+| `parameters`, `secrets`, `registries`, `prices`, `execution`, `indexing`, `lifecycle`, `audit` | The [configuration](operations.md#configuration-documents) |
+
+Documents of the same `type` and `id` form one workflow or trigger. At least one
+document of a workflow declares `workflow`, even empty, and at least one of a
+trigger declares `definition`. `ordos patch` and `ordos delete` accept documents
+without them. Duplicate object keys are rejected in both JSON and YAML files.
 
 ```yaml
 # intent-code/workflow.yaml
@@ -808,60 +815,49 @@ jobs:
       - run: ls .agents/skills
 ```
 
-The fragments of a definition are merged in the byte order of their paths in
+The documents of one object are merged in the byte order of their paths in
 the folder, so `intent-code/jobs/plan.yaml` comes before `intent-code/steps.yaml`
-and `intent-code/workflow.yaml`:
+and `intent-code/workflow.yaml`, then in their order in the file:
 
-| Value declared by several fragments | Result |
+| Value declared by several documents | Result |
 |---|---|
 | Object | Merged key by key, recursively. |
-| List | Concatenated in fragment order. This order sets the order of `steps` split across files. |
+| List | Concatenated in document order. This order sets the order of `steps` split across files. |
 | Text, number, boolean or `null` | Refused, even when the values are equal. The error names both files. |
 
 Each step, job and prompt name is declared once per workflow: a job in two
-fragments is refused rather than merged. The assembled definition is then
-saved like a single file, and `check` validates it as a whole. Errors name the
-files involved, for example
+documents is refused rather than merged. The assembled workflow is then
+checked as a whole. Errors name the files involved, for example
 `intent-code/jobs/plan.yaml: job "plan" is also declared in intent-code/jobs/code.yaml`.
 
-Variables files state `type: variables`, without `id`, and a `variables`
-object, an `experiments` object or both. Several merge into one set; a name
-declared in two files is an error naming both, and variable values must be text.
-Quote numbers and booleans in values. Leave arm weights unquoted. A deployment or an import adds or replaces the
-folder's variables and experiments in the draft; with replace, it also removes
-those the folder does not declare.
+Documents of any other type merge into one set too: a variable, a prompt, an
+element type, a parameter or a setting declared twice is an error naming both
+places. The contexts of several `project` documents are concatenated. Variable
+values must be text: quote numbers and booleans, but leave the weights of
+experiment arms unquoted.
 
-Project files state `type: project`, without `id`, and a `prompts`
-object, a `context`, an `elements` object, or several of these;
-`type: prompts` is read the same way. Several merge in path order: a prompt
-name or an element type declared in two files is an error naming both, and
-their contexts are concatenated. A deployment or an import adds or replaces
-the folder's project prompts and element declarations like variables; a
-folder declaring a context replaces the draft's, and with replace, a folder
-declaring none removes it.
+[Applying or importing](operations.md#apply-a-project-folder) a folder creates or
+replaces the objects it declares and keeps the others, except when they are
+pruned. Its assets become those of the published version, which every workflow
+of the version shares. A job uses the assets of its run's version, whatever is
+published later. [`examples/definitions`](../examples/definitions) is a small
+complete folder.
 
-A deployment or an import puts the folder's assets into the draft's assets,
-creating or replacing files; with replace, it also removes the draft's assets
-the folder does not hold. A new draft starts with the assets of the version it
-copies, and publication makes the draft's assets those of the new version,
-which every workflow of the version shares. A job uses the assets of its
-run's version, whatever is published later.
-[`examples/definitions`](../examples/definitions) is a small complete folder.
-
-An export writes a published version or a draft as a definitions folder. Each
-workflow has a directory, `workflows/<id>/`, inside that of `team` for an ID
-such as `team/review`: its settings and its prompts in
+An export gives each workflow a directory, `workflows/<id>/`, inside that of
+`team` for an ID such as `team/review`: its settings and its prompts in
 `workflow.yaml`, its steps in `steps.yaml`, each job in `jobs/<name>.yaml`,
 and the text of each prompt in `prompts/`, under its name, with `.md` when
 the name has no extension, declared as `{file: prompts/<file>}`. A job or
 prompt whose name cannot name such a file stays in `workflow.yaml`. Each
-trigger is a complete definition in `triggers/<id>.yaml`, the variables and
-experiments are in `variables.yaml`, the project prompts, context and element declarations
-in `project.yaml` with the prompt texts in `prompts/`, and the assets under
-`assets/`, symbolic links aside. Deploying or importing it gives back the same definitions and assets.
+trigger is in `triggers/<id>.yaml`, the variables and experiments are in
+`variables.yaml`, the project prompts, context and element declarations in
+`project.yaml` with the prompt texts in `prompts/`, and the assets under
+`assets/`, symbolic links aside. `ordos export` adds a file for each type of
+configuration. Applying the folder again sends any secret values or registry
+passwords supplied by the environment, files or `--env-file`.
 
-An archive of a definitions folder is a ZIP or gzip-compressed tar file. Its root
-is the definitions folder, unless all its files, dot-files aside, are in a single
+An archive of a project folder is a ZIP or gzip-compressed tar file. Its root
+is the project folder, unless all its files, dot-files aside, are in a single
 top-level directory other than `assets`: that directory is then the folder, as
 when a file manager compresses a folder. Paths in errors are relative to the
 folder.
@@ -877,7 +873,7 @@ and its key under `definitions.workflows` or `definitions.triggers`:
   `team/review`. Roles can be [limited to a
   prefix](security.md#limit-a-role), for example `workflows/team/`. Only the
   first part can be `jobs` or `prompts`, the directories of a workflow in a
-  definitions folder.
+  project folder.
 - In the address of a request, write the slash as `%2F`:
   `/definitions/workflows/team%2Freview`.
 
@@ -1040,7 +1036,7 @@ references the parameter.
 ## Definitions variables
 
 Definitions variables are text values shared by all workflows. Each run uses
-the values of its published version. Declare them in a definitions folder as follows:
+the values of its published version. Declare them in a project folder as follows:
 
 ```yaml
 # variables.yaml

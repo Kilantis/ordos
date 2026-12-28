@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { definitionsYAML, readDefinitionsYAML } from "./definitions-source";
+import { definitionsYAML, readDefinitionsYAML } from "./definitions-yaml";
 
 test("the project prompts and context travel through the YAML of all definitions", () => {
   const definitions = {
@@ -29,7 +29,7 @@ type: project
 prompts: {rules: Be brief.}
 context: First.
 ---
-type: prompts
+type: project
 prompts: {tone: Be direct.}
 context: Second.
 `);

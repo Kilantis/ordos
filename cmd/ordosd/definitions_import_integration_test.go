@@ -20,7 +20,7 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 )
 
-// importedFolder is a definitions folder split into fragments, archived under its own name.
+// importedFolder is a project folder whose workflow is split into files, archived under its own name.
 var importedFolder = map[string]string{
 	"project/build/workflow.yaml": `type: workflow
 id: build
@@ -74,6 +74,15 @@ func zipFolder(t *testing.T, files map[string]string) []byte {
 	return content.Bytes()
 }
 
+// made writes changes as "created workflows/build".
+func made(changes []api.DefinitionChange) []string {
+	written := make([]string, len(changes))
+	for at, change := range changes {
+		written[at] = change.Change + " " + change.Path
+	}
+	return written
+}
+
 func importFolder(t *testing.T, s *server, token string, draft api.DefinitionsDraft, etag string, archive []byte, status int) api.DraftImport {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+etag, bytes.NewReader(archive))
@@ -98,8 +107,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 	draft := createDraft(t, s)
 	archive := zipFolder(t, importedFolder)
 	imported := importFolder(t, s, "test-operator", draft, draft.ETag, archive, http.StatusOK)
-	if !slices.Equal(imported.Workflows.Created, []string{"build"}) || !slices.Equal(imported.Triggers.Created, []string{"source"}) ||
-		!slices.Equal(imported.Assets, []string{"tools/check.sh"}) || imported.Revision != draft.Revision+1 {
+	if got := made(imported.Changes); !slices.Equal(got, []string{"created triggers/source", "created workflows/build", "created resources/tools/check.sh"}) || imported.Revision != draft.Revision+1 {
 		t.Fatalf("summary = %+v", imported)
 	}
 	content := definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+key64("tools/check.sh"), nil, http.StatusOK)
@@ -118,7 +126,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 
 	// The same folder again changes no definition and keeps the draft version.
 	again := importFolder(t, s, "test-operator", draft, imported.ETag, archive, http.StatusOK)
-	if !slices.Equal(again.Workflows.Unchanged, []string{"build"}) || !slices.Equal(again.Triggers.Unchanged, []string{"source"}) || again.ETag != imported.ETag {
+	if got := made(again.Changes); !slices.Equal(got, []string{"unchanged triggers/source", "unchanged workflows/build", "unchanged resources/tools/check.sh"}) || again.ETag != imported.ETag {
 		t.Fatalf("second import = %+v", again)
 	}
 	// The draft version it was read with is now stale.
@@ -148,7 +156,7 @@ func TestDefinitionsImport_AssetsGoToTheDraft(t *testing.T) {
 	s := definitionServer(t, func(options *api.Options) { options.Authenticator = draftEditor{} })
 	draft := createDraft(t, s)
 	imported := importFolder(t, s, "draft-editor", draft, draft.ETag, zipFolder(t, importedFolder), http.StatusOK)
-	if !slices.Equal(imported.Assets, []string{"tools/check.sh"}) {
+	if !slices.Contains(made(imported.Changes), "created resources/tools/check.sh") {
 		t.Fatalf("summary = %+v", imported)
 	}
 	definitionRequest(t, s, http.MethodGet, "/api/v1/files/"+key64("tools/check.sh"), nil, http.StatusNotFound)
@@ -176,8 +184,7 @@ func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
 	s := definitionServer(t)
 	draft := createDraft(t, s)
 	imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, files), http.StatusOK)
-	if !slices.Equal(imported.Workflows.Created, []string{"review"}) || !slices.Equal(imported.Triggers.Created, []string{"demo-source"}) ||
-		!slices.Equal(imported.Assets, []string{"skills/review/SKILL.md"}) {
+	if got := made(imported.Changes); !slices.Equal(got, []string{"created triggers/demo-source", "created workflows/review", "created resources/skills/review/SKILL.md"}) {
 		t.Fatalf("summary = %+v", imported)
 	}
 	published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}

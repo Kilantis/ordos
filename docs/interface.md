@@ -60,7 +60,7 @@ automatically.
 | **Cancel** | Discard the open editor's unsaved changes. |
 | **Reload** | Fetch the saved draft and versions again; confirm first if local edits would be lost. |
 | **Compare** | Compare two drafts or versions; details below. |
-| **Import** / **Export** | Import definitions or download a [definitions folder](formats.md#definitions-folders) with assets. Import never publishes. |
+| **Import** / **Export** | Import definitions or download a [project folder](formats.md#project-folders) with assets. Import never publishes. |
 | **Try** | Run the draft without publishing it; see [Trying a draft](#trying-a-draft). |
 | **Publish** | Read the draft again, review its changes and publish a new version. Save or cancel local edits first. |
 | **… → Delete the draft** | Delete the draft and its assets after confirmation. Published versions and other drafts remain. |
@@ -107,21 +107,21 @@ if needed.
 
 ### Importing definitions
 
-**Import** in the Definitions bar takes either definition files or a whole
-definitions folder. One or more YAML/JSON definition files using the documented
-`type`/`id` envelopes are added to the draft shown, which is never published by an import. While a published version is
+**Import** in the Definitions bar takes either files of definitions or the archive
+of a whole project folder. One or more YAML or JSON files, each holding one or more
+[documents](formats.md#project-folders), are added to the draft shown, which is never published by an import. While a published version is
 shown, an import first creates a draft from the current version, named after
 the file, and shows it. Existing names and duplicate
 names within the selected files are rejected without replacing their contents.
 Correct malformed files before retrying the import.
 
-A [definitions folder](formats.md#definitions-folders) is imported compressed as
+A [project folder](formats.md#project-folders) is imported compressed as
 a `.zip` or `.tar.gz` file, up to 1 GiB, such as one made by **Export**. The server uploads the
-folder's assets to the draft's assets, then adds or replaces its workflows and
-triggers in the draft shown, or in a new draft as above, keeping the others;
-existing names are updated.
-A dialog lists each workflow and trigger created, updated or unchanged and each
-uploaded asset, or the problems found, each naming its files. When an upload
+folder's assets to the draft's assets, then adds or replaces its definitions
+in the draft shown, or in a new draft as above, keeping the others. Its
+configuration is ignored: import it from Configuration → Status.
+A dialog lists each definition and asset created, updated or unchanged,
+or the problems found, each naming its files. When an upload
 fails, the dialog lists the assets already uploaded and the definitions of the
 draft are unchanged. The import never publishes: use **Publish** as for other edits.
 
@@ -413,27 +413,28 @@ See [registry credentials](security.md#registry-credentials).
 
 Project → Parameters, Secrets and Registries, and Configuration → Execution
 settings, Search index, Audit settings and Model prices offer **Form** | **YAML** on the right
-of their action bar. **YAML** shows the page as the file `ordos config sync`
+of their action bar. **YAML** shows the page as the document `ordos apply`
 reads, with **Copy** and **Download**. With the page's update permission, the
 YAML of parameters, model prices and settings can be edited: **Review the
 changes** applies the file to the whole page, so an entry taken out is removed
 and a setting taken out returns to its default, after a confirmation that lists
 each change with a checkbox; an unchecked change is left out. Secrets and
 registries stay read only, their passwords shown as the environment variables
-sync reads them from. Switching from YAML to Form or leaving the page asks
+they are read from. Switching from YAML to Form or leaving the page asks
 before discarding unsaved edits. During application, leaving is blocked.
 Confirmation checks the preview's revision: if the selected configuration has
 changed, it is refused and the edited text remains available for another review.
 
 Configuration → Status has a **Configuration** card. **Export the
 configuration** downloads every configuration file as `configuration.zip`.
-**Import a configuration** takes that archive or YAML files, an optional `.env`
-file with the values of secrets and registry passwords, and **Replace**, which
-removes what the files do not declare. It lists the changes the same way before
-applying them; entries without a value that ordos lacks are listed and
-left out. Confirmation also checks that the preview is current. Exports and
+**Import a configuration** takes that archive, the archive of a
+[project folder](formats.md#project-folders) or YAML files, and an optional `.env`
+file with the values of secrets and registry passwords. A checkbox also deletes the
+entries these files do not declare, among the types they hold. The changes are
+listed the same way before they are applied; entries without a value that ordos
+lacks are listed and left out, and entries still used are kept. Confirmation also checks that the preview is current. Exports and
 imports share an 8 MiB limit for uncompressed configuration files. See
-[configuration as code](operations.md#configuration-as-code).
+[configuration documents](operations.md#configuration-documents).
 
 ## Assets
 

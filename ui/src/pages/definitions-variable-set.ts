@@ -51,7 +51,7 @@ export function variableValues(
         .map(([arm, value]) => ({ arm, value }));
 }
 
-// The YAML form of a set, as in a definitions folder.
+// The YAML form of a set, as in a project folder.
 export function variablesYAML({ variables, experiments }: VariableSet): string {
   return stringify({
     type: "variables",

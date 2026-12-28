@@ -1,15 +1,15 @@
 import { apiUrl, get, mutate } from "./http";
 import type {
+  ConfigurationApply,
   ConfigurationChange,
   ConfigurationMissing,
-  ConfigurationSync,
-  ConfigurationSyncResult,
+  ConfigurationResult,
 } from "./contract";
 export type {
+  ConfigurationApply,
   ConfigurationChange,
   ConfigurationMissing,
-  ConfigurationSync,
-  ConfigurationSyncResult,
+  ConfigurationResult,
 };
 
 // The subjects of the configuration files, each with its own page.
@@ -30,8 +30,8 @@ export function configurationFiles(subjects: ConfigurationSubject[]) {
   });
 }
 
-export function syncConfiguration(body: ConfigurationSync) {
-  return mutate<ConfigurationSyncResult>("POST", "/configuration:sync", {
+export function applyConfiguration(body: ConfigurationApply) {
+  return mutate<ConfigurationResult>("POST", "/configuration:apply", {
     body,
   });
 }
