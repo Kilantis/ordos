@@ -657,7 +657,7 @@ func TestSelftest_CleanupReleasesObjectActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratch := s.objects.Bind(objectstore.Binding{Caller: activity.Caller{RunID: run.ID, JobRunID: "probe", API: activity.Context}, Resource: activity.Scratch})
-	address := objects.Address{Namespace: scratchNamespace(run.ID), Key: "selftest/probe.txt"}
+	address := objects.Address{Namespace: objects.Scratch(run.ID), Key: "selftest/probe.txt"}
 	if _, err := scratch.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, strings.NewReader("probe"), 5, objectstore.PutOptions{}); err != nil {
 		t.Fatal(err)
 	}

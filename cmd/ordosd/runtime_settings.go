@@ -16,6 +16,8 @@ type runtimeSettings struct {
 	current atomic.Pointer[configuration.Settings]
 	store   *configurationstore.Store
 	server  *server
+	// A replacement must stop the current sweep before committing new rules.
+	cancelSweep context.CancelFunc
 }
 
 func (r *runtimeSettings) Get(ctx context.Context) (configuration.Settings, error) {
@@ -24,6 +26,9 @@ func (r *runtimeSettings) Get(ctx context.Context) (configuration.Settings, erro
 func (r *runtimeSettings) Patch(ctx context.Context, patch configuration.Patch) (configuration.Settings, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if patch.Lifecycle != nil && patch.Lifecycle.Rules != nil && r.cancelSweep != nil {
+		r.cancelSweep()
+	}
 	next, err := r.store.Patch(ctx, patch)
 	if err != nil {
 		return configuration.Settings{}, err
@@ -61,4 +66,14 @@ func (s *server) logLimit() int64 {
 		return s.runtimeSettings.current.Load().MaxRunLogBytes()
 	}
 	return configuration.Defaults().MaxRunLogBytes()
+}
+
+// beginSweep registers the single maintenance worker while reading its settings,
+// so a replacement cannot race the start of a sweep.
+func (r *runtimeSettings) beginSweep(ctx context.Context) (context.Context, context.CancelFunc, *configuration.Settings) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	r.cancelSweep = cancel
+	return ctx, cancel, r.current.Load()
 }

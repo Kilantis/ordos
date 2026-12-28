@@ -24,6 +24,7 @@ const (
 	PricesKind     = "prices"
 	ExecutionKind  = "execution"
 	IndexingKind   = "indexing"
+	LifecycleKind  = "lifecycle"
 	AuditKind      = "audit"
 )
 
@@ -36,13 +37,14 @@ var Subjects = []struct{ Kind, File string }{
 	{PricesKind, "prices.yaml"},
 	{ExecutionKind, "execution.yaml"},
 	{IndexingKind, "indexing.yaml"},
+	{LifecycleKind, "lifecycle.yaml"},
 	{AuditKind, "audit.yaml"},
 }
 
-// IndexingSettings are the runtime settings an indexing file holds. An audit
-// file holds the fields of the audit setting, and an execution file all the
-// other settings.
-var IndexingSettings = []string{"languages", "memoryEntryKiB", "knowledgeEntryKiB", "indexConcurrency"}
+// IndexingSettings are the runtime settings an indexing file holds. Lifecycle
+// and audit files hold the fields of the setting named like them, and an
+// execution file all the other settings.
+var IndexingSettings = []string{"languages", "indexConcurrency"}
 
 // entriesField names the field holding the entries of a file that is not a
 // settings file.
@@ -86,11 +88,11 @@ func SettingsSubject(field string) string {
 
 // settingsKinds are the types that hold runtime settings, in the order of
 // Subjects.
-var settingsKinds = []string{ExecutionKind, IndexingKind, AuditKind}
+var settingsKinds = []string{ExecutionKind, IndexingKind, LifecycleKind, AuditKind}
 
 // holdsOneSetting reports whether files of the type hold the fields of the
 // setting named like it.
-func holdsOneSetting(kind string) bool { return kind == AuditKind }
+func holdsOneSetting(kind string) bool { return kind == LifecycleKind || kind == AuditKind }
 
 // file is one configuration file: its type and the fields beside it.
 type file struct {

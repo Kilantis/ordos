@@ -4,8 +4,10 @@ import { Disclosure } from "../../../design-system/src/components/Disclosure";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { errorMessage } from "../api/errors";
 import {
+  filePage,
   inputFiles,
   outputFiles,
+  scratchFiles,
   type FileSet,
   type StoredFile,
 } from "../api/files";
@@ -16,6 +18,7 @@ import {
   type Output,
 } from "../api/run-inputs";
 import { formatBytes, formatDateTime } from "../format";
+import { Pagination, usePageCursor } from "../parts/pagination";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
 import { PreviewPanel } from "./file-panels";
@@ -61,6 +64,39 @@ export function RunOutputs({ run, active }: RunItems): ReactElement {
       answer={answer}
       files={outputFiles}
     />
+  );
+}
+
+// What the jobs of a run shared, as long as the project keeps it. Most runs have
+// nothing to show.
+export function RunScratch({ run, active }: RunItems): ReactElement | null {
+  const text = useMessages(messages);
+  const set = scratchFiles(run);
+  const position = usePageCursor(set.path);
+  const answer = useApiQuery(
+    ["run-scratch", run, position.cursor, position.limit],
+    () =>
+      filePage(set, { orderBy: "updated", order: "desc" }, position.cursor, position.limit),
+    () => active,
+  );
+  if (!answer || (answer.ok && !position.cursor && answer.value.items.length === 0)) return null;
+  return (
+    <section className="run-items" aria-label={text.scratch}>
+      <h2>{text.scratch}</h2>
+      {!answer.ok ? (
+        <Note error>{errorMessage(answer.error)}</Note>
+      ) : (
+        <div className="run-item">
+          <FileList set={set} files={answer.value.items} />
+        </div>
+      )}
+      {(position.cursor || (answer.ok && answer.value.nextPageToken)) && (
+        <Pagination
+          position={position}
+          next={answer.ok ? answer.value.nextPageToken : undefined}
+        />
+      )}
+    </section>
   );
 }
 
@@ -110,7 +146,6 @@ function Item({
   set: FileSet;
 }): ReactElement {
   const text = useMessages(messages);
-  const [shown, setShown] = useState<StoredFile>();
   const { origin, data, files } = item;
   return (
     <article className="run-item" aria-label={item.name}>
@@ -134,24 +169,14 @@ function Item({
             {text.state(item.state)}
           </span>
         )}
+        {!("state" in item) && item.removed && (
+          <span title={text.stateDetail("removed")}>
+            {text.state("removed")}
+          </span>
+        )}
         <time dateTime={item.at}>{formatDateTime(item.at)}</time>
       </header>
-      {files.length > 0 && (
-        <ul className="run-item__files" aria-label={text.files}>
-          {files.map((file) => (
-            <li key={file.key}>
-              <button
-                type="button"
-                className="file-name"
-                onClick={() => setShown(file)}
-              >
-                {file.key}
-              </button>
-              <span>{formatBytes(file.size)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {files.length > 0 && <FileList set={set} files={files} />}
       {data !== undefined && (
         <Disclosure title={text.content}>
           <pre>
@@ -159,6 +184,35 @@ function Item({
           </pre>
         </Disclosure>
       )}
+    </article>
+  );
+}
+
+function FileList({
+  set,
+  files,
+}: {
+  set: FileSet;
+  files: StoredFile[];
+}): ReactElement {
+  const text = useMessages(messages);
+  const [shown, setShown] = useState<StoredFile>();
+  return (
+    <>
+      <ul className="run-item__files" aria-label={text.files}>
+        {files.map((file) => (
+          <li key={file.key}>
+            <button
+              type="button"
+              className="file-name"
+              onClick={() => setShown(file)}
+            >
+              {file.key}
+            </button>
+            <span>{formatBytes(file.size)}</span>
+          </li>
+        ))}
+      </ul>
       {shown && (
         <PreviewPanel
           set={set}
@@ -166,7 +220,7 @@ function Item({
           close={() => setShown(undefined)}
         />
       )}
-    </article>
+    </>
   );
 }
 
@@ -177,6 +231,7 @@ const messages = defineMessages({
     loading: "Loading…",
     noInput: "Nothing was given to this run.",
     noOutput: "No job added an output.",
+    scratch: "Temporary files",
     files: "Files",
     content: "Content",
     state: (state: Output["state"]): string =>
@@ -185,6 +240,7 @@ const messages = defineMessages({
         pending: "Pending",
         discarded: "Discarded",
         unretained: "Not retained",
+        removed: "Deleted",
       })[state],
     stateDetail: (state: Output["state"]): string =>
       ({
@@ -192,6 +248,7 @@ const messages = defineMessages({
         pending: "The later steps read it once its job succeeds.",
         discarded: "Its job did not succeed: no step reads it.",
         unretained: "Its job is not allowed to write outputs: no step reads it.",
+        removed: "The project's lifecycle deleted its content.",
       })[state],
   },
   fr: {
@@ -200,6 +257,7 @@ const messages = defineMessages({
     loading: "Chargement…",
     noInput: "Ce run n'a rien reçu.",
     noOutput: "Aucun job n'a ajouté de sortie.",
+    scratch: "Fichiers temporaires",
     files: "Fichiers",
     content: "Contenu",
     state: (state) =>
@@ -208,6 +266,7 @@ const messages = defineMessages({
         pending: "En attente",
         discarded: "Abandonnée",
         unretained: "Non retenue",
+        removed: "Supprimée",
       })[state],
     stateDetail: (state) =>
       ({
@@ -216,6 +275,7 @@ const messages = defineMessages({
         discarded: "Son job n'a pas réussi : aucune étape ne la lit.",
         unretained:
           "Son job n'a pas le droit d'écrire des sorties : aucune étape ne la lit.",
+        removed: "Le cycle de vie du projet a supprimé son contenu.",
       })[state],
   },
 });

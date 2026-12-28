@@ -128,8 +128,9 @@ dependency is not wired in `Options`.
 | `GET /runs/{run}/events` | Page engine events oldest-first: run and step entries, transitions, job-run lifecycle, timeouts and operator pause/resume/cancel. No job output. | `runs.get` |
 | `GET /runs/{run}/workflow` | Read the workflow definition captured for a run. | `runs.get` |
 | `GET /runs/{run}/input` | Read [what started the run](files.md#inputs): its events and, when another run's step handed over to it, what that step produced. | `runs.get` |
-| `GET /runs/{run}/outputs` | Read [what the run's jobs added](files.md#outputs), whatever became of each item: `available`, `pending`, `discarded` or `unretained`. | `runs.get` |
+| `GET /runs/{run}/outputs` | Read [what the run's jobs added](files.md#outputs), whatever became of each item: `available`, `pending`, `discarded`, `unretained` or `removed`. | `runs.get` |
 | `HEAD`/`GET /runs/{run}/input/{item}/files/{key}`, `/runs/{run}/outputs/{item}/files/{key}` | Read a file of one of these items. | `runs.get` |
+| `GET /runs/{run}/scratch`, `HEAD`/`GET /runs/{run}/scratch/{key}` | List and read the [scratch files](files.md#scratch) of a run, as long as the lifecycle keeps them. | `runs.get` |
 | `POST /runs/{run}:stop` | Cancel an unfinished run. | `runs.stop` |
 | `POST /runs/{run}:pause` | Pause progression; active jobs finish. | `runs.pause` |
 | `POST /runs/{run}:resume` | Resume a paused run. | `runs.resume` |
@@ -764,6 +765,7 @@ period. `operation` is an operation's identifier in the OpenAPI document.
 |---|---|---|
 | `GET /settings` | Read effective runtime settings. | `settings.get` |
 | `PATCH /settings` | Merge validated changes; last update of a field wins under concurrency. | `settings.update` |
+| `POST /settings:previewLifecycle` | Count what each [lifecycle rule](configuration.md#lifecycle) of the body matches now, without deleting or saving. | `settings.get` |
 | `GET /configuration/files?subject=…` | Write parameters with their values, secret names, registries without passwords, model prices and settings as the configuration files `ordos config` reads, those of the subjects given, all by default. | The read permission of each subject: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
 | `GET /configuration:export` | Every configuration file in a ZIP archive. | The read permissions of every subject |
 | `POST /configuration:sync` | Give the entries and settings of configuration files, sent as `files` or as a ZIP or tar.gz `archive`, their declared values. `environment`, `envFile` and `attachments` carry the values of secrets and registry passwords; `replace` removes undeclared entries and resets undeclared settings; `ignore` leaves subjects or entries unchanged; `dryRun` only reports. The answer includes `revision`, `changes` and `missing`. Send the preview revision as `expectedRevision` to reject a changed configuration with 409 before writes. Nothing is applied while a value is missing. Configuration files total at most 8 MiB; the JSON request is bounded to 64 MiB. | The read permissions of the selected subjects, and the update and delete permissions of the changes |

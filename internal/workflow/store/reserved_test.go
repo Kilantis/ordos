@@ -128,80 +128,69 @@ func TestPutReservedWorkflow_KeepsRevisionWhenUnchanged(t *testing.T) {
 	}
 }
 
-// Deleting a finished reserved run removes its attempts and history with it, so
-// a check leaves nothing behind.
-func TestDeleteReservedRun_RemovesAttemptsAndHistory(t *testing.T) {
-	store, _ := openReservedStore(t)
+// Deleting a finished run removes its attempts and history with it, so nothing
+// is left behind.
+func TestDeleteRun_RemovesAttemptsAndHistory(t *testing.T) {
+	store, database := openReservedStore(t)
 	spec := workflowSpec("reserved")
 	if err := store.PutReservedWorkflow(t.Context(), "build", spec); err != nil {
 		t.Fatalf("publish the reserved workflow: %v", err)
 	}
-	run := queuedRun("run-one", "build", "482", 0)
-	if err := store.CreateRun(t.Context(), run, spec); err != nil {
-		t.Fatalf("create the run: %v", err)
-	}
-	if err := store.CreateJobRuns(t.Context(), []workflow.JobRun[job]{attempt("first", run.ID)}); err != nil {
-		t.Fatalf("create the attempt: %v", err)
-	}
-	if err := store.AppendHistory(t.Context(), run.ID, workflow.HistoryEntry{At: began, Kind: workflow.HistoryRunCreated}); err != nil {
-		t.Fatalf("append history: %v", err)
-	}
-	if err := store.EndRun(t.Context(), run.ID, workflow.RunSucceeded, workflow.Result{}, began); err != nil {
-		t.Fatalf("end the run: %v", err)
-	}
-
-	if err := store.DeleteReservedRun(t.Context(), run.ID); err != nil {
-		t.Fatalf("delete the reserved run: %v", err)
+	for id, element := range map[string]string{"run-one": "482", "run-two": "483"} {
+		run := queuedRun(id, "build", element, 0)
+		if err := store.CreateRun(t.Context(), run, spec); err != nil {
+			t.Fatalf("create the run: %v", err)
+		}
+		if err := store.CreateJobRuns(t.Context(), []workflow.JobRun[job]{attempt("first-"+id, run.ID)}); err != nil {
+			t.Fatalf("create the attempt: %v", err)
+		}
+		if err := store.AppendHistory(t.Context(), run.ID, workflow.HistoryEntry{At: began, Kind: workflow.HistoryRunCreated}); err != nil {
+			t.Fatalf("append history: %v", err)
+		}
+		if err := store.EndRun(t.Context(), run.ID, workflow.RunSucceeded, workflow.Result{}, began); err != nil {
+			t.Fatalf("end the run: %v", err)
+		}
 	}
 
-	if _, err := store.GetRun(t.Context(), run.ID); !errors.Is(err, workflow.ErrNoRun) {
+	if err := deleteRun(t, store, database, "run-one"); err != nil {
+		t.Fatalf("delete the run: %v", err)
+	}
+
+	if _, err := store.GetRun(t.Context(), "run-one"); !errors.Is(err, workflow.ErrNoRun) {
 		t.Errorf("read a deleted run: got %v, want ErrNoRun", err)
 	}
-	if _, err := store.GetJobRun(t.Context(), "first"); !errors.Is(err, workflow.ErrNoJobRun) {
+	if _, err := store.GetJobRun(t.Context(), "first-run-one"); !errors.Is(err, workflow.ErrNoJobRun) {
 		t.Errorf("read a deleted attempt: got %v, want ErrNoJobRun", err)
 	}
-	history, err := store.ListHistory(t.Context(), run.ID, workflow.HistoryQuery{Limit: 10})
-	if err != nil {
-		t.Fatalf("read history: %v", err)
-	}
-	if len(history.Items) != 0 {
-		t.Errorf("history after deletion: got %d entries, want none", len(history.Items))
+	for id, want := range map[string]int{"run-one": 0, "run-two": 1} {
+		history, err := store.ListHistory(t.Context(), id, workflow.HistoryQuery{Limit: 10})
+		if err != nil {
+			t.Fatalf("read history: %v", err)
+		}
+		if len(history.Items) != want {
+			t.Errorf("history of %s after the deletion: got %d entries, want %d", id, len(history.Items), want)
+		}
 	}
 }
 
-// Ordinary runs are operational history an installation keeps. Only the
-// server's own checks disappear, and only once they have ended.
-func TestDeleteReservedRun_RefusesOrdinaryAndUnfinishedRuns(t *testing.T) {
-	store, _ := openReservedStore(t)
-	spec := workflowSpec("ci")
-	if err := store.CreateWorkflow(t.Context(), "build", spec); err != nil {
-		t.Fatalf("publish an operator workflow: %v", err)
-	}
-	ordinary := queuedRun("ordinary", "build", "482", 0)
-	if err := store.CreateRun(t.Context(), ordinary, spec); err != nil {
-		t.Fatalf("create the run: %v", err)
-	}
-	if err := store.EndRun(t.Context(), ordinary.ID, workflow.RunSucceeded, workflow.Result{}, began); err != nil {
-		t.Fatalf("end the run: %v", err)
-	}
-	if err := store.DeleteReservedRun(t.Context(), ordinary.ID); err == nil {
-		t.Error("deleting an operator run: got no error, want a refusal")
-	}
-	if _, err := store.GetRun(t.Context(), ordinary.ID); err != nil {
-		t.Errorf("the refused run was removed: %v", err)
-	}
-
-	if err := store.PutReservedWorkflow(t.Context(), "checks", workflowSpec("reserved")); err != nil {
-		t.Fatalf("publish the reserved workflow: %v", err)
+func TestDeleteRun_RefusesUnfinishedRuns(t *testing.T) {
+	store, database := openReservedStore(t)
+	if err := store.CreateWorkflow(t.Context(), "checks", workflowSpec("ci")); err != nil {
+		t.Fatalf("publish the workflow: %v", err)
 	}
 	unfinished := queuedRun("unfinished", "checks", "483", 0)
-	if err := store.CreateRun(t.Context(), unfinished, workflowSpec("reserved")); err != nil {
-		t.Fatalf("create the reserved run: %v", err)
+	if err := store.CreateRun(t.Context(), unfinished, workflowSpec("ci")); err != nil {
+		t.Fatalf("create the run: %v", err)
 	}
-	if err := store.DeleteReservedRun(t.Context(), unfinished.ID); err == nil {
-		t.Error("deleting an unfinished reserved run: got no error, want a refusal")
+	if err := deleteRun(t, store, database, unfinished.ID); err == nil {
+		t.Error("deleting an unfinished run: got no error, want a refusal")
 	}
 	if _, err := store.GetRun(t.Context(), unfinished.ID); err != nil {
 		t.Errorf("the unfinished run was removed: %v", err)
 	}
+}
+
+func deleteRun(t *testing.T, store *workflowstore.Store[job], database *db.Database, id string) error {
+	t.Helper()
+	return database.Write(t.Context(), func(tx *sql.Tx) error { return store.DeleteRunTx(t.Context(), tx, id) })
 }

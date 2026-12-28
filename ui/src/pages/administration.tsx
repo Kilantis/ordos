@@ -1,4 +1,5 @@
 import { AuditSettings } from "./audit-settings";
+import { LifecycleSettings } from "./lifecycle-settings";
 import { SearchIndexSettings } from "./search-index-settings";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
@@ -14,7 +15,12 @@ import { Execution, InstallationCheck, Scheduling } from "./execution-settings";
 import { ConfigurationTransfer } from "./configuration-transfer";
 
 export type AdminSection =
-  "overview" | "execution" | "access" | "search-index" | "audit";
+  | "overview"
+  | "execution"
+  | "access"
+  | "search-index"
+  | "lifecycle"
+  | "audit";
 
 // The sidebar routes to each section directly; the page adds no navigation of
 // its own. "access" is kept because links to it exist: it only says where
@@ -37,6 +43,8 @@ export function Administration({
         <SearchIndexSettings />
       ) : section === "execution" ? (
         <Execution />
+      ) : section === "lifecycle" ? (
+        <LifecycleSettings />
       ) : section === "audit" ? (
         <AuditSettings />
       ) : section === "access" ? (

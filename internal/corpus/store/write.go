@@ -399,3 +399,43 @@ func (s *Store) CopyLayerTx(ctx context.Context, tx *sql.Tx, from, to string) er
 	}
 	return nil
 }
+
+// RemoveLayerTx forgets the memories an element changed, which sees the global
+// ones again. The recorded calls keep the content they cite.
+func (s *Store) RemoveLayerTx(ctx context.Context, tx *sql.Tx, element string) error {
+	if err := corpus.CheckElement(element); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id FROM "+table+" WHERE collection='memory' AND element=?", element)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var entries []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		entries = append(entries, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, id := range entries {
+		for _, statement := range []string{
+			"UPDATE ordos_corpus_revisions SET text=d.text FROM " + table + " d WHERE d.id=?1 AND entry=d.id AND ordos_corpus_revisions.revision=d.revision",
+			// Cleanup already dropped the text of the revisions no call cites.
+			"DELETE FROM ordos_corpus_revisions WHERE entry=? AND text IS NULL",
+			"DELETE FROM " + table + " WHERE id=?",
+		} {
+			if _, err := tx.ExecContext(ctx, statement, id); err != nil {
+				return err
+			}
+		}
+		if err := s.index.Forget(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

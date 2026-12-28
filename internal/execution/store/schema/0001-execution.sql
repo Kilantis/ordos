@@ -16,6 +16,8 @@ CREATE TABLE {{prefix}}job_progress (
     artifact_error TEXT NOT NULL DEFAULT '',
     log_closed INTEGER NOT NULL DEFAULT 0,
     log_archived INTEGER NOT NULL DEFAULT 0,
+    -- Set once the lifecycle has deleted the archive.
+    log_removed INTEGER NOT NULL DEFAULT 0,
     actions_closed INTEGER NOT NULL DEFAULT 0,
     run_id TEXT,
     last_batch INTEGER NOT NULL DEFAULT 0,
@@ -69,3 +71,8 @@ CREATE INDEX {{prefix}}job_usage_execution ON {{prefix}}job_usage(job_run, seque
 CREATE INDEX {{prefix}}job_usage_time ON {{prefix}}job_usage(recorded_at, sequence);
 
 CREATE INDEX {{prefix}}log_progress_by_run ON {{prefix}}job_progress(run_id);
+
+-- A committed removal must survive a restart or an unavailable object store.
+CREATE TABLE {{prefix}}log_deletions (
+    job_run TEXT PRIMARY KEY
+);

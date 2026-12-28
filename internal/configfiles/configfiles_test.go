@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/execution"
+	"code.kilantis.com/ordos/internal/lifecycle"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -305,7 +307,7 @@ func TestDocuments_SyncBackWithoutChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(maps.Keys(documents)); !slices.Equal(got, []string{"audit.yaml", "execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}) {
+	if got := slices.Sorted(maps.Keys(documents)); !slices.Equal(got, []string{"audit.yaml", "execution.yaml", "indexing.yaml", "lifecycle.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}) {
 		t.Fatalf("files = %v", got)
 	}
 	if got := string(documents["secrets.yaml"]); got != "type: secrets\nsecrets:\n  gitlab-token: {env: GITLAB_TOKEN}\n" {
@@ -358,6 +360,33 @@ func TestSync_AuditFileHoldsTheFieldsOfOneSetting(t *testing.T) {
 
 	for _, content := range []string{"type: audit\naudit: {stdout: true}\n", "type: audit\nlogs: {stdout: true}\n", "type: execution\naudit: {stdout: true}\n", "type: audit\nclasses: [writes, writes]\n", "type: audit\nclasses: [everything]\n"} {
 		if _, err := sync(t, m, Request{Files: files("a.yaml", content)}); err == nil {
+			t.Errorf("%q was accepted", content)
+		}
+	}
+}
+
+func TestSync_LifecycleFileReplacesRulesAndMergesLimits(t *testing.T) {
+	m := newMemory()
+	plan, err := sync(t, m, Request{Files: files("lifecycle.yaml", "type: lifecycle\nrules:\n  - {kind: runs, runEndedFor: 90d}\nlimits:\n  scratch: {runGiB: 5}\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.settings.Lifecycle; len(got.Rules) != 1 || got.Rules[0].RunEndedFor.String() != "90d" || got.Limits.Scratch.RunGiB != 5 || got.Limits.Memory != lifecycle.Defaults().Limits.Memory {
+		t.Fatalf("lifecycle = %+v", got)
+	}
+	contains(t, plan, "lifecycle limits.scratch.runGiB updated 10 → 5")
+	documents, err := Documents(context.Background(), m.store(), []string{LifecycleKind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(documents["lifecycle.yaml"]); got != "type: lifecycle\nrules:\n  - kind: runs\n    runEndedFor: 90d\nlimits:\n  memory:\n    entryKiB: 64\n  knowledge:\n    entryKiB: 1024\n  scratch:\n    runGiB: 5\n" {
+		t.Fatalf("lifecycle.yaml = %q", got)
+	}
+	if _, err = sync(t, m, Request{Files: files("lifecycle.yaml", "type: lifecycle\n"), Replace: true}); err != nil || !reflect.DeepEqual(m.settings.Lifecycle, lifecycle.Defaults()) {
+		t.Fatalf("lifecycle = %+v, %v", m.settings.Lifecycle, err)
+	}
+	for _, content := range []string{"rules: [{kind: runs, endedFor: 90d, elementClosedFor: 1d}]", "rules: [{kind: runs}]", "rules: [{kind: runs, runEndedFor: 90}]", "limits: {scratch: {runGiB: 0}}", "limits: {files: {entryKiB: 1}}"} {
+		if _, err := sync(t, m, Request{Files: files("a.yaml", "type: lifecycle\n"+content+"\n")}); err == nil {
 			t.Errorf("%q was accepted", content)
 		}
 	}
@@ -537,5 +566,20 @@ func TestParseEnvPreservesSpacesInsideMultilineValue(t *testing.T) {
 	}
 	if values["MESSAGE"] != "first  \n  second" || values["NEXT"] != "ok" {
 		t.Fatalf("parsed values = %#v", values)
+	}
+}
+
+func TestExecutionFileLeavesLifecycleAlone(t *testing.T) {
+	m := newMemory()
+	m.settings.Lifecycle.Rules = nil
+	docs, err := Documents(context.Background(), m.store(), []string{ExecutionKind})
+	if err != nil || strings.Contains(string(docs["execution.yaml"]), "lifecycle") {
+		t.Fatalf("execution export: %s, %v", docs, err)
+	}
+	if _, err := sync(t, m, Request{Files: files("execution.yaml", "type: execution\nlifecycle: {rules: []}\n")}); err == nil {
+		t.Fatal("execution file accepted lifecycle rules")
+	}
+	if _, err := sync(t, m, Request{Files: files("execution.yaml", "type: execution\n"), Replace: true}); err != nil || len(m.settings.Lifecycle.Rules) != 0 {
+		t.Fatalf("replace changed lifecycle: %v, %v", m.settings.Lifecycle, err)
 	}
 }

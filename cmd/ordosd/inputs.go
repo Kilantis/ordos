@@ -189,7 +189,7 @@ func (s *server) producedIn(ctx context.Context, runID string, spec workflow.Spe
 
 func producedItem(attempt workflow.JobRun[definitions.Job], item outputs.Item) inputItem {
 	return inputItem{namespace: outputs.Namespace(item.JobRunID, item.ID),
-		Input: api.Input{ID: item.ID, Name: item.Name, At: item.At, Data: api.JSONValue(item.Data), Origin: originOf(attempt, api.FromOutput)}}
+		Input: api.Input{ID: item.ID, Name: item.Name, At: item.At, Data: api.JSONValue(item.Data), Origin: originOf(attempt, api.FromOutput), Removed: item.Removed}}
 }
 
 func originOf(attempt workflow.JobRun[definitions.Job], kind string) api.Origin {
@@ -272,9 +272,11 @@ func (p *filesPort) RunOutputs(ctx context.Context, runID string) ([]api.Output,
 		byID[attempt.ID] = attempt
 	}
 	items := make([]inputItem, len(added))
+	states := make([]string, len(added))
 	for i, item := range added {
-		items[i] = producedItem(byID[item.JobRunID], item)
-		if state := outputState(item, byID[item.JobRunID].Status.State); state == api.OutputDiscarded || state == api.OutputUnretained {
+		items[i], states[i] = producedItem(byID[item.JobRunID], item), outputState(item, byID[item.JobRunID].Status.State)
+		items[i].Removed = states[i] == api.OutputRemoved
+		if states[i] != api.OutputAvailable && states[i] != api.OutputPending {
 			items[i].Data = nil
 			items[i].namespace = ""
 		}
@@ -284,8 +286,8 @@ func (p *filesPort) RunOutputs(ctx context.Context, runID string) ([]api.Output,
 		return nil, err
 	}
 	shown := make([]api.Output, len(added))
-	for i, item := range added {
-		shown[i] = api.Output{Input: inputs[i], State: outputState(item, byID[item.JobRunID].Status.State)}
+	for i := range added {
+		shown[i] = api.Output{Input: inputs[i], State: states[i]}
 	}
 	return shown, nil
 }
@@ -294,6 +296,8 @@ func outputState(item outputs.Item, job workflow.JobRunState) string {
 	switch {
 	case item.Outcome != activity.Retained:
 		return api.OutputUnretained
+	case job == workflow.JobRunSucceeded && item.Removed:
+		return api.OutputRemoved
 	case job == workflow.JobRunSucceeded:
 		return api.OutputAvailable
 	case job.IsTerminal():

@@ -22,6 +22,8 @@ type Input struct {
 	Origin Origin           `json:"origin"`
 	Data   JSONValue        `json:"data,omitempty" doc:"Inline content: its value when it is JSON, a string otherwise."`
 	Files  []objects.Object `json:"files" doc:"Files to read with the item's ID."`
+	// Removed is true for what an output held before the lifecycle deleted it.
+	Removed bool `json:"removed,omitempty" doc:"The project's lifecycle deleted the content of this output."`
 }
 
 // Origin tells where an item comes from: the source of an event, or the job
@@ -65,7 +67,7 @@ func InlineData(content string) JSONValue {
 // Output is an item one of the run's jobs added.
 type Output struct {
 	Input
-	State string `json:"state" enum:"available,pending,discarded,unretained" doc:"available is an input of the later steps. pending waits for its job to succeed, and discarded is what a job that did not succeed left. unretained was added without the job's access granting it."`
+	State string `json:"state" enum:"available,pending,discarded,unretained,removed" doc:"available is an input of the later steps. pending waits for its job to succeed, and discarded is what a job that did not succeed left. unretained was added without the job's access granting it. removed was available until the lifecycle deleted its content."`
 }
 
 const (
@@ -73,6 +75,7 @@ const (
 	OutputPending    = "pending"
 	OutputDiscarded  = "discarded"
 	OutputUnretained = "unretained"
+	OutputRemoved    = "removed"
 )
 
 // NewOutput is an item a job adds.

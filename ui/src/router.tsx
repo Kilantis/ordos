@@ -785,6 +785,7 @@ const administration = createRoute({
     section:
       search.section === "execution" ||
       search.section === "access" ||
+      search.section === "lifecycle" ||
       search.section === "audit" ||
       search.section === "search-index"
         ? search.section
@@ -799,7 +800,9 @@ const administration = createRoute({
               "read-search-index",
             ],
           }
-        : search.section === "execution" || search.section === "audit"
+        : search.section === "execution" ||
+            search.section === "lifecycle" ||
+            search.section === "audit"
           ? "read-settings"
           : search.section === "access"
             ? undefined

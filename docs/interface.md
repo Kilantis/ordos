@@ -396,6 +396,14 @@ caller in the list. The address keeps the filters. A job's request links to its
 run. Configuration → Audit settings chooses what is recorded. See
 [the audit](security.md#audit).
 
+## Lifecycle
+
+Configuration → Lifecycle lists the rules that delete what the project no longer
+needs, with how many items each one matches now. Saving a rule that matches
+something asks for a confirmation. The page also sets the size limits of a
+memory, a knowledge entry and a run's temporary files. See
+[the lifecycle](configuration.md#lifecycle).
+
 ## Registries
 
 Project → Registries lists configured registries, usernames and modification
@@ -464,9 +472,11 @@ its own version.
 
 A run's page shows its **Inputs**, the events that started it with their files,
 and its **Outputs**, the items its jobs added for the later steps. An output says
-when it is pending, was discarded because its job failed, or was not retained
-because the job's access does not allow outputs. Only the run's activity
-keeps the submitted content of discarded or unretained outputs.
+when it is pending, was discarded because its job failed, was not retained
+because the job's access does not allow outputs, or was deleted by the
+[lifecycle](configuration.md#lifecycle). Only the run's activity keeps the
+submitted content of discarded or unretained outputs. **Temporary files** lists
+the scratch files of the run while the lifecycle keeps them.
 
 ## What a job may access
 
@@ -530,5 +540,4 @@ cite require `runs.activity.get`. See [Run activity](files.md#run-activity).
 
 **Configuration → Search index** (`/administration?section=search-index`) shows
 state of the index of memory and knowledge: counts, model, size and rebuild
-progress. It also edits languages, the size limits of memories and knowledge
-entries, and indexing concurrency. Available actions follow the permissions returned by the server.
+progress. It also edits languages and indexing concurrency. Available actions follow the permissions returned by the server.

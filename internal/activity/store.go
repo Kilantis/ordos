@@ -206,8 +206,10 @@ func (s *Store) Forget(ctx context.Context, runID string) error {
 	if runID == "" {
 		return fmt.Errorf("a run is required: %w", ErrInvalid)
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM ordos_activity WHERE run_id=?", runID)
-		return err
-	})
+	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.ForgetTx(ctx, tx, runID) })
+}
+
+func (s *Store) ForgetTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM ordos_activity WHERE run_id=?", runID)
+	return err
 }

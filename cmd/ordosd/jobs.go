@@ -264,13 +264,25 @@ func (s *server) records(ctx context.Context, attempt workflow.JobRun[definition
 	if err != nil {
 		return api.LogPage{}, err
 	}
-	result := api.LogPage{Records: page.Records, First: page.First, Next: page.Next, Closed: page.Closed, Archived: page.LogArchived}
-	if !page.LogArchived {
+	result := api.LogPage{Records: page.Records, First: page.First, Next: page.Next, Closed: page.Closed, Archived: page.LogArchived, Removed: page.LogRemoved}
+	if !page.LogArchived || page.LogRemoved {
 		return result, nil
 	}
 	store := logfiles.NewStore(s.launcher.files, attempt.ID)
 	archive, err := store.ReadArchive(ctx)
 	if err != nil {
+		// The lifecycle can commit between reading progress and opening the archive.
+		current, readErr := log.ReadPage(ctx, q.After, q.Limit)
+		if readErr != nil {
+			return api.LogPage{}, errors.Join(err, readErr)
+		}
+		if current.LogRemoved {
+			result.Removed = true
+			return result, nil
+		}
+		if !current.LogArchived {
+			return api.LogPage{}, workflow.ErrNoJobRun
+		}
 		return api.LogPage{}, err
 	}
 	defer archive.Close()

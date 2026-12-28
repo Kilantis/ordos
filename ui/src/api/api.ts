@@ -1039,7 +1039,7 @@ export function followLogs(
   run: string,
   id: string,
   from: number,
-  onRecords: (records: LogRecord[], closed: boolean) => void,
+  onRecords: (records: LogRecord[], closed: boolean, removed: boolean) => void,
   onError?: (error: import("./http").ApiError) => void,
 ): () => void {
   let cursor = from;
@@ -1055,6 +1055,7 @@ export function followLogs(
       onRecords(
         answer.value.records,
         answer.value.closed && answer.value.records.length === 0,
+        answer.value.removed,
       );
       if (answer.value.closed && answer.value.records.length === 0) return;
     }

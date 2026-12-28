@@ -12,19 +12,19 @@ import (
 	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/corpus"
+	"code.kilantis.com/ordos/internal/lifecycle"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
 var ErrInvalid = errors.New("invalid runtime settings")
 
 type Settings struct {
-	Languages         corpus.Languages `json:"languages"`
-	MemoryEntryKiB    int              `json:"memoryEntryKiB" minimum:"1" maximum:"65536" doc:"Maximum size of a memory's content, in KiB."`
-	KnowledgeEntryKiB int              `json:"knowledgeEntryKiB" minimum:"1" maximum:"65536" doc:"Maximum size of a knowledge entry's content, in KiB."`
-	IndexConcurrency  int              `json:"indexConcurrency" minimum:"1" maximum:"256" doc:"Entries the search index embeds at once."`
+	Languages        corpus.Languages `json:"languages"`
+	IndexConcurrency int              `json:"indexConcurrency" minimum:"1" maximum:"256" doc:"Entries the search index embeds at once."`
 
-	Audit audit.Settings `json:"audit"`
-	Logs  Logs           `json:"logs"`
+	Lifecycle lifecycle.Settings `json:"lifecycle"`
+	Audit     audit.Settings     `json:"audit"`
+	Logs      Logs               `json:"logs"`
 
 	TechnicalRetry     workflow.RetryPolicy `json:"technicalRetry"`
 	MaxConcurrentJobs  int                  `json:"maxConcurrentJobs" minimum:"1"`
@@ -57,8 +57,7 @@ func Defaults() Settings {
 			MaximumDelay: new(workflow.Duration(30 * time.Second)),
 		},
 		Languages:         corpus.DefaultLanguages(),
-		MemoryEntryKiB:    64,
-		KnowledgeEntryKiB: 1024,
+		Lifecycle:         lifecycle.Defaults(),
 		IndexConcurrency:  1,
 		Audit:             audit.Settings{Classes: []audit.Class{audit.Writes, audit.Refusals}},
 		LogFlushInterval:  workflow.Duration(3 * time.Second),
@@ -86,15 +85,12 @@ func (s Settings) Check() error {
 	if _, err := s.Languages.Normalize(); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	for _, field := range []struct {
-		name           string
-		value, maximum int
-	}{{"memoryEntryKiB", s.MemoryEntryKiB, maxEntryKiB}, {"knowledgeEntryKiB", s.KnowledgeEntryKiB, maxEntryKiB}, {"indexConcurrency", s.IndexConcurrency, maxIndexConcurrency}} {
-		if field.value < 1 || field.value > field.maximum {
-			return fmt.Errorf("%w: %s must be between 1 and %d", ErrInvalid, field.name, field.maximum)
-		}
+	if s.IndexConcurrency < 1 || s.IndexConcurrency > maxIndexConcurrency {
+		return fmt.Errorf("%w: indexConcurrency must be between 1 and %d", ErrInvalid, maxIndexConcurrency)
 	}
-
+	if err := s.Lifecycle.Check(); err != nil {
+		return fmt.Errorf("%w: lifecycle: %w", ErrInvalid, err)
+	}
 	for at, class := range s.Audit.Classes {
 		if !class.Valid() || slices.Contains(s.Audit.Classes[:at], class) {
 			return fmt.Errorf("%w: audit.classes lists reads, writes or refusals, each once", ErrInvalid)
@@ -153,11 +149,7 @@ func (s Settings) Check() error {
 	return nil
 }
 
-const (
-	// maxEntryKiB bounds what one request holds in memory.
-	maxEntryKiB         = 64 << 10
-	maxIndexConcurrency = 256
-)
+const maxIndexConcurrency = 256
 
 // maxImageBytes bounds a stored image reference. Registry, repository and tag
 // or digest fit well within it; the exact limit is naming policy.
@@ -174,17 +166,18 @@ func (s Settings) MaxArtifactBytes() int64 { return s.ArtifactMaxMiB << 20 }
 
 func (s Settings) MaxFileLabelsBytes() int64 { return s.FileLabelsKiB << 10 }
 
+func (s Settings) MaxScratchBytes() int64 { return int64(s.Lifecycle.Limits.Scratch.RunGiB) << 30 }
+
 func (s Settings) MaxRunLogBytes() int64 { return s.LogMaxRunMiB << 20 }
 func (s Settings) MaxCacheBytes() int64  { return s.CacheMaxMiB << 20 }
 
 type Patch struct {
-	Languages         *LanguagesPatch `json:"languages,omitempty"`
-	MemoryEntryKiB    *int            `json:"memoryEntryKiB,omitempty" minimum:"1" maximum:"65536"`
-	KnowledgeEntryKiB *int            `json:"knowledgeEntryKiB,omitempty" minimum:"1" maximum:"65536"`
-	IndexConcurrency  *int            `json:"indexConcurrency,omitempty" minimum:"1" maximum:"256"`
+	Languages        *LanguagesPatch `json:"languages,omitempty"`
+	IndexConcurrency *int            `json:"indexConcurrency,omitempty" minimum:"1" maximum:"256"`
 
-	Audit *AuditPatch `json:"audit,omitempty"`
-	Logs  *LogsPatch  `json:"logs,omitempty"`
+	Lifecycle *LifecyclePatch `json:"lifecycle,omitempty"`
+	Audit     *AuditPatch     `json:"audit,omitempty"`
+	Logs      *LogsPatch      `json:"logs,omitempty"`
 
 	TechnicalRetry     *RetryPatch        `json:"technicalRetry,omitempty"`
 	MaxConcurrentJobs  *int               `json:"maxConcurrentJobs,omitempty" minimum:"1"`
@@ -202,6 +195,45 @@ type Patch struct {
 	CacheMaxMiB        *int64             `json:"cacheMaxMiB,omitempty" minimum:"1"`
 	CacheMaxAge        *workflow.Duration `json:"cacheMaxAge,omitempty"`
 	SelftestImage      *string            `json:"selftestImage,omitempty"`
+}
+
+// LifecyclePatch replaces the rules as a whole, and each limit on its own.
+type LifecyclePatch struct {
+	Rules  *lifecycle.Rules      `json:"rules,omitempty" maxItems:"100"`
+	Limits *LifecycleLimitsPatch `json:"limits,omitempty"`
+}
+
+type LifecycleLimitsPatch struct {
+	Memory    *EntryLimitPatch   `json:"memory,omitempty"`
+	Knowledge *EntryLimitPatch   `json:"knowledge,omitempty"`
+	Scratch   *ScratchLimitPatch `json:"scratch,omitempty"`
+}
+
+type EntryLimitPatch struct {
+	EntryKiB *int `json:"entryKiB,omitempty" minimum:"1" maximum:"65536"`
+}
+
+type ScratchLimitPatch struct {
+	RunGiB *int `json:"runGiB,omitempty" minimum:"1" maximum:"1048576"`
+}
+
+func (p LifecyclePatch) apply(s lifecycle.Settings) lifecycle.Settings {
+	if p.Rules != nil {
+		s.Rules = p.Rules.Clone()
+	}
+	if p.Limits == nil {
+		return s
+	}
+	if memory := p.Limits.Memory; memory != nil && memory.EntryKiB != nil {
+		s.Limits.Memory.EntryKiB = *memory.EntryKiB
+	}
+	if knowledge := p.Limits.Knowledge; knowledge != nil && knowledge.EntryKiB != nil {
+		s.Limits.Knowledge.EntryKiB = *knowledge.EntryKiB
+	}
+	if scratch := p.Limits.Scratch; scratch != nil && scratch.RunGiB != nil {
+		s.Limits.Scratch.RunGiB = *scratch.RunGiB
+	}
+	return s
 }
 
 type AuditPatch struct {
@@ -310,14 +342,11 @@ func (p Patch) Apply(s Settings) (Settings, error) {
 		return Settings{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	s.Languages = normalized
-	if p.MemoryEntryKiB != nil {
-		s.MemoryEntryKiB = *p.MemoryEntryKiB
-	}
-	if p.KnowledgeEntryKiB != nil {
-		s.KnowledgeEntryKiB = *p.KnowledgeEntryKiB
-	}
 	if p.IndexConcurrency != nil {
 		s.IndexConcurrency = *p.IndexConcurrency
+	}
+	if p.Lifecycle != nil {
+		s.Lifecycle = p.Lifecycle.apply(s.Lifecycle)
 	}
 	if p.Audit != nil {
 		if p.Audit.Classes != nil {
@@ -397,6 +426,7 @@ func (p Patch) Apply(s Settings) (Settings, error) {
 func (s Settings) Clone() Settings {
 	s.Languages = s.Languages.Clone()
 	s.Audit.Classes = slices.Clone(s.Audit.Classes)
+	s.Lifecycle = s.Lifecycle.Clone()
 	if s.TechnicalRetry.MaximumDelay != nil {
 		s.TechnicalRetry.MaximumDelay = new(*s.TechnicalRetry.MaximumDelay)
 	}

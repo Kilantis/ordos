@@ -59,7 +59,7 @@ func (s *server) jobLifetimeGuard(attempt string) func(context.Context, *sql.Tx)
 func (s *server) corpusLimits() corpusstore.Limits {
 	settings := s.runtimeSettings.current.Load()
 	return corpusstore.Limits{
-		EntryBytes: map[corpus.Collection]int{corpus.Memory: settings.MemoryEntryKiB << 10, corpus.Knowledge: settings.KnowledgeEntryKiB << 10},
+		EntryBytes: map[corpus.Collection]int{corpus.Memory: settings.Lifecycle.Limits.Memory.EntryKiB << 10, corpus.Knowledge: settings.Lifecycle.Limits.Knowledge.EntryKiB << 10},
 		Language:   settings.Languages.Documentation,
 	}
 }

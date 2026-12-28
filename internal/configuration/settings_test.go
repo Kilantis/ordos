@@ -75,21 +75,21 @@ func TestFileLabelsLimitPatch(t *testing.T) {
 func TestCorpusSettingsPatch(t *testing.T) {
 	current := configuration.Defaults()
 	var patch configuration.Patch
-	if err := json.Unmarshal([]byte(`{"languages":{"exchange":"FR-fr","additional":["de"]},"memoryEntryKiB":2}`), &patch); err != nil {
+	if err := json.Unmarshal([]byte(`{"languages":{"exchange":"FR-fr","additional":["de"]},"lifecycle":{"limits":{"memory":{"entryKiB":2}}}}`), &patch); err != nil {
 		t.Fatal(err)
 	}
 	next, err := patch.Apply(current)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.Languages.Exchange != "fr-FR" || next.Languages.Documentation != "en" || next.MemoryEntryKiB != 2 || next.KnowledgeEntryKiB != current.KnowledgeEntryKiB {
+	if next.Languages.Exchange != "fr-FR" || next.Languages.Documentation != "en" || next.Lifecycle.Limits.Memory.EntryKiB != 2 || next.Lifecycle.Limits.Knowledge != current.Lifecycle.Limits.Knowledge || len(next.Lifecycle.Rules) != len(current.Lifecycle.Rules) {
 		t.Fatalf("patch: %+v", next)
 	}
 	(*patch.Languages.Additional)[0] = "es"
 	if next.Languages.Additional[0] != "de" || len(current.Languages.Additional) != 0 {
 		t.Fatal("settings alias patch or original")
 	}
-	for _, body := range []string{`{"languages":{"documentation":"!"}}`, `{"memoryEntryKiB":0}`, `{"knowledgeEntryKiB":65537}`, `{"indexConcurrency":0}`, `{"languages":{"additional":["en"]}}`} {
+	for _, body := range []string{`{"languages":{"documentation":"!"}}`, `{"lifecycle":{"limits":{"memory":{"entryKiB":0}}}}`, `{"lifecycle":{"limits":{"knowledge":{"entryKiB":65537}}}}`, `{"lifecycle":{"rules":[{"kind":"runs"}]}}`, `{"indexConcurrency":0}`, `{"languages":{"additional":["en"]}}`} {
 		var invalid configuration.Patch
 		if err := json.Unmarshal([]byte(body), &invalid); err != nil {
 			t.Fatal(err)

@@ -44,6 +44,7 @@ export const destinationNames = defineMessages({
     status: "Status",
     execution: "Execution settings",
     searchIndex: "Search index",
+    lifecycle: "Lifecycle",
     auditSettings: "Audit settings",
     modelPrices: "Model prices",
     signingKeys: "Signing keys",
@@ -77,6 +78,7 @@ export const destinationNames = defineMessages({
     status: "État",
     execution: "Exécution",
     searchIndex: "Indexation",
+    lifecycle: "Cycle de vie",
     auditSettings: "Réglages de l'audit",
     modelPrices: "Prix des modèles",
     signingKeys: "Clés de signature",
@@ -165,6 +167,12 @@ export const destinations: Destination[] = [
     path: "/administration",
     search: { section: "search-index" },
     label: "searchIndex",
+    group: "configuration",
+  },
+  {
+    path: "/administration",
+    search: { section: "lifecycle" },
+    label: "lifecycle",
     group: "configuration",
   },
   {

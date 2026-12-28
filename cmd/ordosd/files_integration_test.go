@@ -245,7 +245,7 @@ func TestJobReachesTheFilesOfGrantedKnowledge(t *testing.T) {
 	}
 	rawRequest(t, s, http.MethodDelete, "/api/v1/knowledge/"+key64("guides/deploy"), "", nil, http.StatusOK, anyVersion)
 	rawRequest(t, s, http.MethodGet, file, "", nil, http.StatusNotFound)
-	if files, err := s.listFiles(t.Context(), knowledgeNamespace("guides/deploy"), ""); err != nil || len(files) != 0 {
+	if files, err := s.listFiles(t.Context(), objects.Attachments("guides/deploy"), ""); err != nil || len(files) != 0 {
 		t.Errorf("a deleted entry keeps %+v, %v", files, err)
 	}
 }
@@ -477,10 +477,10 @@ func TestScratchEndsWithRun(t *testing.T) {
 	if err := s.workflows.EndRun(t.Context(), run.ID, workflow.RunSucceeded, workflow.Result{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	s.objectCleanupOnce(t.Context())
 	if _, err := s.objects.Head(t.Context(), address); !errors.Is(err, objects.ErrNotFound) {
 		t.Errorf("scratch after run: %v", err)
 	}
-	s.objectCleanupOnce(t.Context())
 	if _, err := s.objects.Recorded(t.Context(), run.ID, activity.Version{Item: file.ID, Revision: file.Revision}); err != nil {
 		t.Fatal(err)
 	}

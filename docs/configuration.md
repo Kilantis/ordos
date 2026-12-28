@@ -350,13 +350,11 @@ attempt. Lowering it never removes accepted reports.
 | `cacheMaxAge` | `336h` | Maximum time a cache archive is kept since its last write (14 days), regardless of total size. |
 | `selftestImage` | `""` | Image the installation check runs. Empty uses `busybox:latest`. Set it to an image from your own registry or mirror; like any image ordos runs, it needs a shell and `curl` or `wget`. See [Check the installation](operations.md#check-the-installation). |
 
-Language, memory and knowledge settings use the same settings API and partial updates:
+Languages and indexing use the same settings API and partial updates:
 
 ```json
 {
   "languages": {"exchange": "fr", "documentation": "en", "additional": []},
-  "memoryEntryKiB": 64,
-  "knowledgeEntryKiB": 1024,
   "indexConcurrency": 1
 }
 ```
@@ -368,15 +366,8 @@ documentation language, and may contain
 at most 64 entries. Each run captures languages at creation; later edits affect
 new runs. ordos does not translate text.
 
-| Field | Default | Meaning |
-|---|---:|---|
-| `memoryEntryKiB` | 64 | Maximum text of a memory, in KiB of UTF-8; 1–65536. |
-| `knowledgeEntryKiB` | 1024 | Maximum text of a knowledge entry, in KiB of UTF-8; 1–65536. |
-| `indexConcurrency` | 1 | Entries the search index embeds at once; 1–256. |
-
-Reducing a size does not delete existing entries. The other bounds are fixed: a
-key has at most 200 bytes, a summary 300 characters, a search query 1,024
-characters, and an entry 64 references.
+`indexConcurrency` is the number of entries the search index embeds at once, from
+1 to 256.
 
 Runtime retries admit at most five attempts within a fixed 30-second budget.
 That budget does not interrupt an in-flight call; its caller context controls
@@ -398,6 +389,92 @@ The usage limit counts serialized report and tariff bytes, not SQLite file
 allocation. Its initial 16 MiB value is an operational default, not a provider
 quota or a bound on model consumption. It bounds retained measurements for one
 attempt; it does not impose a global database quota or automatic expiry.
+
+## Lifecycle
+
+The `lifecycle` [setting](#dynamic-settings) says what ordos deletes on its own,
+and how much it keeps at once. It has its own
+[configuration file](operations.md#configuration-as-code); these are the defaults:
+
+```yaml
+# lifecycle.yaml
+type: lifecycle
+rules:
+  - {kind: context, elementClosedFor: 30d}
+  - {kind: scratch, runEndedFor: 0s}
+  - {kind: trials, runEndedFor: 30d}
+  - {kind: audit, entryUnchangedFor: 365d}
+limits:
+  memory: {entryKiB: 64}
+  knowledge: {entryKiB: 1024}
+  scratch: {runGiB: 10}
+```
+
+### Rules
+
+A rule deletes the items of its kind that meet all its conditions. ordos applies
+the rules every five minutes, and keeps what no rule matches. The list you set
+replaces the previous one. An empty list deletes nothing. Each rule needs at
+least one condition. A project can have up to 100 rules.
+
+| Kind | Deletes | Conditions |
+|---|---|---|
+| `context` | What an element changed in memory and files, and the outputs of its finished runs. | `elementClosedFor`, `elementOlderThan` |
+| `memory` | A global memory. | `entryUnchangedFor`, `sizeOver` |
+| `knowledge` | A knowledge entry with its files. | `entryUnchangedFor`, `sizeOver` |
+| `files` | A global file. | `entryUnchangedFor`, `sizeOver` |
+| `scratch` | The scratch files of a run. | `runEndedFor`, `elementClosedFor`, `elementOlderThan`, `sizeOver` |
+| `runs` | A run with its jobs, logs, activity, inputs, outputs and scratch files. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `trials` | A [trial](workflows.md#trials), with the context it had. | `runEndedFor` |
+| `logs` | The logs of a run's jobs. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `audit` | A record of the [audit](security.md#audit). | `entryUnchangedFor` |
+
+| Condition | Meets it |
+|---|---|
+| `elementClosedFor` | An element closed for that long. An open element never does. |
+| `elementOlderThan` | An element ordos has known for that long. |
+| `runEndedFor` | A run that ended that long ago. `0s` selects every finished run. |
+| `entryUnchangedFor` | An entry or a file last written that long ago, or a record of that age. |
+| `sizeOver` | A content larger than that size. The size of a knowledge entry includes its files, and that of scratch adds up the run's files. |
+
+Write a time as a whole number of days, hours, minutes or seconds, such as `30d`
+or `12h`, and a size with `B`, `KiB`, `MiB`, `GiB` or `TiB`, such as `5GiB`.
+
+Times are limited to 36,500 days and sizes to 1,024 TiB. Only `runEndedFor`
+and `elementClosedFor` accept zero as a duration.
+
+ordos protects an unfinished run, the context of its element and the outputs of
+the run it replays or that started it. It waits for
+the logs of a finished run to be [archived](logs.md) before deleting the run or
+its logs.
+
+- After a `context` or `logs` rule, the run stays. Its page and the API say that
+  the outputs or the logs were deleted. A trial can no longer replay a run whose
+  outputs it would need.
+- A deleted run leaves the statistics, with its usage. A webhook delivery sent
+  again after its run was deleted starts another run.
+- The memories and files an element changed outlive the run that wrote them:
+  only a `context` rule deletes them. Rules on `memory` and `files` cover global
+  ones.
+- The contents nothing uses any more leave the storage in the background.
+
+Configuration → Lifecycle in the interface shows how many items each rule
+matches, and asks before saving a new or changed rule with matches.
+`POST /api/v1/settings:previewLifecycle` takes `{"rules": [...]}` and
+returns `{"counts": [...]}` in the same order. Rules can overlap. Each count
+uses the same snapshot, so adding them can count an item more than once.
+
+### Limits
+
+| Field | Default | Meaning |
+|---|---:|---|
+| `limits.memory.entryKiB` | 64 | Maximum text of a memory, in KiB of UTF-8; 1–65536. |
+| `limits.knowledge.entryKiB` | 1024 | Maximum text of a knowledge entry, in KiB of UTF-8; 1–65536. |
+| `limits.scratch.runGiB` | 10 | Maximum total size of the scratch files of a run, in GiB. ordos refuses a file that exceeds it. |
+
+Reducing a limit does not delete anything. The other bounds are fixed: a key has
+at most 200 bytes, a summary 300 characters, a search query 1,024 characters, and
+an entry 64 references.
 
 ## Search index
 

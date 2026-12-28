@@ -15,9 +15,11 @@ import (
 type Page struct {
 	Records     []protocol.Record
 	LogArchived bool
-	First       int
-	Next        int
-	Closed      bool
+	// LogRemoved means the lifecycle deleted the archive.
+	LogRemoved bool
+	First      int
+	Next       int
+	Closed     bool
 }
 
 // ReadPage reads from after, or First if older records were trimmed. The archive
@@ -32,7 +34,7 @@ func (l *Log) ReadPage(ctx context.Context, after, limit int) (Page, error) {
 	}
 	var page Page
 	err := l.database.Read(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT log_archived, first_record, log_closed FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&page.LogArchived, &page.First, &page.Closed)
+		err := tx.QueryRowContext(ctx, "SELECT log_archived, log_removed, first_record, log_closed FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&page.LogArchived, &page.LogRemoved, &page.First, &page.Closed)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("read attempt %s archive status: %w", l.jobRun, err)
 		}

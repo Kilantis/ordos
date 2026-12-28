@@ -40,6 +40,7 @@ import (
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 	"code.kilantis.com/ordos/internal/hooks"
 	"code.kilantis.com/ordos/internal/layers"
+	"code.kilantis.com/ordos/internal/lifecycle"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/outputs"
@@ -171,10 +172,12 @@ type server struct {
 	stdout io.Writer
 	corpus *corpusstore.Store
 	// searchEngine embeds the entries. It is nil in a build without a model.
-	searchEngine     *corpus.Engine
-	objects          *objectstore.Store
-	outputs          *outputs.Store
-	layers           *layers.Store
+	searchEngine *corpus.Engine
+	objects      *objectstore.Store
+	outputs      *outputs.Store
+	layers       *layers.Store
+	// items finds what the lifecycle rules match.
+	items            *lifecycle.Items
 	executions       *executionstore.Store
 	definitionsStore *definitionsstore.Store
 	elementRecords   *elementstore.Store
@@ -198,6 +201,9 @@ type server struct {
 	// server's own reserved definitions and removing their runs.
 	workflows *workflowstore.Store[definitions.Job]
 	checker   *checker
+
+	// archives serializes the publication of log archives with their removal.
+	archives sync.Mutex
 
 	// rounds coalesces requests to run the scheduler before its next tick.
 	rounds chan struct{}
@@ -437,6 +443,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Layers:              s.layers,
 		Activity:            s.activity,
 		Audit:               s.audit,
+		Lifecycle:           s.items,
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,
 		Parameters:          s.vault,

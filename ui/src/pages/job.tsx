@@ -437,6 +437,7 @@ export function ExecutionLog({
   const [error, setError] = useState("");
   const [records, setRecords] = useState<LogRecord[]>([]);
   const [closed, setClosed] = useState(true);
+  const [removed, setRemoved] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const logRef = useRef<HTMLDivElement>(null);
@@ -452,6 +453,7 @@ export function ExecutionLog({
         return;
       }
       setRecords(answer.value.records);
+      setRemoved(answer.value.removed);
       const complete = answer.value.closed && answer.value.records.length === 0;
       setClosed(complete);
       if (!complete) {
@@ -459,10 +461,13 @@ export function ExecutionLog({
           attempt.run,
           attempt.id,
           answer.value.next,
-          (more, done) => {
+          (more, done, deleted) => {
             if (stopped) return;
             setError("");
-            if (more.length > 0) setRecords((all) => [...all, ...more]);
+            if (deleted) {
+              setRemoved(true);
+              setRecords([]);
+            } else if (more.length > 0) setRecords((all) => [...all, ...more]);
             if (done) setClosed(true);
           },
           (error) => setError(errorMessage(error)),
@@ -680,11 +685,13 @@ export function ExecutionLog({
       )}
       {!loading && error === "" && (
         <div className="watch__f">
-          {closed
-            ? records.length
-              ? text.closedWithRecords
-              : text.closed
-            : text.waiting}
+          {removed
+            ? text.logRemoved
+            : closed
+              ? records.length
+                ? text.closedWithRecords
+                : text.closed
+              : text.waiting}
         </div>
       )}
     </div>
@@ -757,6 +764,7 @@ const messages = defineMessages({
     noOutputYet: "No log output yet.",
     closedWithRecords: "Log closed. All retained records are displayed.",
     closed: "Log closed.",
+    logRemoved: "The project's lifecycle deleted this log.",
     waiting: "Waiting for more output…",
   },
   fr: {
@@ -821,6 +829,7 @@ const messages = defineMessages({
     closedWithRecords:
       "Log fermé. Tous les enregistrements conservés sont affichés.",
     closed: "Log fermé.",
+    logRemoved: "Le cycle de vie du projet a supprimé ce log.",
     waiting: "En attente de sortie supplémentaire…",
   },
 });

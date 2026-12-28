@@ -146,6 +146,7 @@ var fileFamilies = []fileFamily{
 		list: access.DefinitionsVersionsGet, get: access.DefinitionsVersionsGet, listed: true},
 	{kind: InputFiles, path: "/runs/{run}/input/{item}/files", name: "run-input-files", noun: "file of a run's input", get: access.RunsGet},
 	{kind: OutputFiles, path: "/runs/{run}/outputs/{item}/files", name: "run-output-files", noun: "file of a run's output", get: access.RunsGet},
+	{kind: ScratchFiles, path: "/runs/{run}/scratch", name: "run-scratch-files", noun: "file the jobs of a run share", list: access.RunsGet, get: access.RunsGet, listed: true},
 }
 
 var contextFileFamilies = []fileFamily{

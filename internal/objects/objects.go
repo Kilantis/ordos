@@ -33,6 +33,12 @@ func Layer(element string) string { return layerPrefix + element }
 
 const layerPrefix = "element/"
 
+// Scratch is the namespace of the files the jobs of a run share.
+func Scratch(runID string) string { return "run/" + runID + "/scratch" }
+
+// Attachments is the namespace of the files of a knowledge entry.
+func Attachments(key string) string { return "knowledge/" + key }
+
 // LayerElement returns the element whose layer a namespace holds, or nothing.
 func LayerElement(namespace string) string {
 	if element, ok := strings.CutPrefix(namespace, layerPrefix); ok {

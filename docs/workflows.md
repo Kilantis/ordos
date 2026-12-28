@@ -465,6 +465,9 @@ Another trial cannot supply them.
 With `copyContext`, the trial copies memory and files at launch. Replay selects
 historical inputs only.
 
+A replay is refused once the project's [lifecycle](configuration.md#lifecycle)
+deleted the outputs it needs. ordos keeps them while the trial runs.
+
 In an [experiment](formats.md#experiments), a trial takes the arm you name, or
 that of the element, or a drawn one. It leaves the element's arm unchanged and
 does not count in the comparison of the arms.

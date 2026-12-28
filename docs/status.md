@@ -36,14 +36,14 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
   sessions currently use the same origin as the API.
 - **Masking:** fragmented secrets can cross record boundaries, and short patterns
   can hide ordinary text. Runtime logs are unmasked. See [security](security.md#log-redaction).
-- **Data growth:** unreferenced object content is collected in the background.
-  All run references remain protected, even after completion. Logs and events
-  have no age-based retention or global quota.
+- **Data growth:** by default, runs, their logs, global memory, knowledge and
+  global files are kept until a [lifecycle rule](configuration.md#lifecycle)
+  deletes them. There is no global quota.
   Usage has a configurable byte limit per attempt, preserving accepted reports
   and refusing additional ones at the limit; no global usage quota is imposed.
 - **Log storage:** run logs remain in SQL until the run ends and all its logs
   close. Failed archives are retried in the background. Changing the byte limit
-  does not rewrite existing archives, and there is no age-based retention.
+  does not rewrite existing archives.
   Buffered worker logs are sent at the configured interval (default three seconds)
   during commands. Incomplete lines can wait until command completion; a forced
   kill can lose unsent output.

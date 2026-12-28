@@ -39,7 +39,9 @@ func TestDeleteRun_RemovesBoundAttemptsMissingFromCaller(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := store.DeleteRun(t.Context(), "target", []string{"listed", "unbound"}); err != nil {
+		if err := database.Write(t.Context(), func(tx *sql.Tx) error {
+			return store.DeleteRunTx(t.Context(), tx, "target", []string{"listed", "unbound"})
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if err := database.Read(t.Context(), func(tx *sql.Tx) error {

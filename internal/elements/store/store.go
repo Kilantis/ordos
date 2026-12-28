@@ -123,6 +123,25 @@ func (s *Store) CloseTx(ctx context.Context, tx *sql.Tx, typ, id string, author 
 	return err
 }
 
+// RemoveTx deletes an element with its entries and their history. Its runs must
+// be gone.
+func (s *Store) RemoveTx(ctx context.Context, tx *sql.Tx, typ, id string) error {
+	t := s.tables
+	for _, statement := range []string{
+		"DELETE FROM " + t.calls + " WHERE type=? AND element_id=?",
+		"DELETE FROM " + t.changes + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.entries + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.statuses + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.arms + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.elements + " WHERE type=? AND id=?",
+	} {
+		if _, err := tx.ExecContext(ctx, statement, typ, id); err != nil {
+			return fmt.Errorf("deleting element %s/%s: %w", typ, id, err)
+		}
+	}
+	return nil
+}
+
 func (s *Store) openRecordTx(ctx context.Context, tx *sql.Tx, start RunStart) error {
 	author := elements.RunAuthor(start.Run, start.Workflow, "")
 	encoded, err := json.Marshal(author)

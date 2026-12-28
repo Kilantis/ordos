@@ -23,12 +23,18 @@ func (s *server) runObjectCleanup(ctx context.Context) <-chan struct{} {
 	return done
 }
 
-// objectCleanupOnce runs one maintenance sweep over unused files, unused
-// memory and knowledge revisions and cache eviction. A nil store (as in a test
-// server) skips its sweep.
+// cleanupPage bounds the unused files and revisions examined per sweep.
+const cleanupPage = 1000
+
+// objectCleanupOnce runs one maintenance sweep: what the lifecycle rules match,
+// then unused files, unused memory and knowledge revisions and cache eviction.
+// A nil store (as in a test server) skips its sweep.
 func (s *server) objectCleanupOnce(ctx context.Context) {
+	if s.items != nil {
+		s.applyLifecycle(ctx)
+	}
 	if s.objects != nil {
-		removed, err := s.objects.CollectUnused(ctx, 100)
+		removed, err := s.objects.CollectUnused(ctx, cleanupPage)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("cleaning unused files failed", "reason", err)
 		} else if removed > 0 {
@@ -36,7 +42,7 @@ func (s *server) objectCleanupOnce(ctx context.Context) {
 		}
 	}
 	if s.corpus != nil {
-		dropped, err := s.corpus.CollectUnusedRevisions(ctx, 100)
+		dropped, err := s.corpus.CollectUnusedRevisions(ctx, cleanupPage)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("cleaning unused memory and knowledge revisions failed", "reason", err)
 		} else if dropped > 0 {

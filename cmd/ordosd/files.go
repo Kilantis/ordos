@@ -18,6 +18,7 @@ import (
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/layers"
+	"code.kilantis.com/ordos/internal/lifecycle"
 	"code.kilantis.com/ordos/internal/objects"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/outputs"
@@ -29,29 +30,18 @@ import (
 func (s *server) openContext(files *blobstore.Files) {
 	s.activity = activity.New(s.database)
 	s.objects = objectstore.New(s.database, files, s.activity)
-	s.workflows.SetRunFinalizer(func(ctx context.Context, tx *sql.Tx, runID string) error {
-		if err := s.objects.Remove(ctx, tx, scratchNamespace(runID)); err != nil {
-			return err
-		}
-		return s.endTrialTx(ctx, tx, runID)
-	})
+	s.workflows.SetRunFinalizer(s.endTrialTx)
 	s.outputs = outputs.New(s.database, s.objects, s.activity)
 	s.workflows.SetJobFinalizer(func(ctx context.Context, tx *sql.Tx, attempt string, state workflow.JobRunState) error {
 		return s.outputs.Finish(ctx, tx, attempt, state == workflow.JobRunSucceeded)
 	})
 	s.corpus = corpusstore.New(corpusstore.Options{Database: s.database, Activity: s.activity, Limits: s.corpusLimits, ElementState: s.elementRecords.StatusCondition,
 		RemoveFiles: func(ctx context.Context, tx *sql.Tx, key string) error {
-			return s.objects.Remove(ctx, tx, knowledgeNamespace(key))
+			return s.objects.Remove(ctx, tx, objects.Attachments(key))
 		}})
 	s.layers = layers.New(s.database, s.elementRecords.StatusCondition)
+	s.items = lifecycle.NewItems(s.database, workflowTablePrefix, executionTablePrefix)
 }
-
-// The namespaces of the files, apart from the global ones and the elements'
-// layers. They are stored with the files.
-
-func scratchNamespace(runID string) string { return "run/" + runID + "/scratch" }
-
-func knowledgeNamespace(key string) string { return "knowledge/" + key }
 
 // payloadNamespace holds the body of a received event, under payloadKey. Equal
 // bodies share it.
@@ -81,7 +71,7 @@ func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.File
 	case api.KnowledgeFiles:
 		exists := s.entryGuard(corpusstore.View{Collection: corpus.Knowledge}, set.Entry)
 		binding.Resource, binding.KeyPrefix, binding.Guard = activity.Attachments, set.Entry+"/", allGuards(running, exists)
-		session.Files, session.Namespace = s.objects.Bind(binding), knowledgeNamespace(set.Entry)
+		session.Files, session.Namespace = s.objects.Bind(binding), objects.Attachments(set.Entry)
 		return session, s.database.Read(ctx, func(tx *sql.Tx) error { return exists(ctx, tx) })
 	case api.DraftFiles:
 		draft, err := s.definitionsStore.GetDraft(ctx, set.Draft)
@@ -142,6 +132,10 @@ func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.File
 			return session, objects.ErrNotFound
 		}
 		session.Namespace = outputs.Namespace(items[at].JobRunID, items[at].ID)
+	case api.ScratchFiles:
+		session.Namespace = objects.Scratch(set.Run)
+		_, err := s.engine.GetRun(ctx, set.Run)
+		return session, err
 	default:
 		return session, errors.New("the standard API does not serve the files of kind " + string(set.Kind))
 	}
@@ -167,10 +161,11 @@ func (p *filesPort) OpenForJob(ctx context.Context, job access.Job, set api.File
 		session.Namespace = objects.Layer(attempt.Spec.Element.Type + "/" + attempt.Spec.Element.ID)
 		session.Reads, session.Writes = granted.ReadsFiles(), granted.Write.Files
 	case api.ScratchFiles:
-		binding.Resource, session.Namespace = activity.Scratch, scratchNamespace(attempt.Spec.RunID)
+		binding.Resource, session.Namespace = activity.Scratch, objects.Scratch(attempt.Spec.RunID)
+		binding.MaxTotal = s.operational().MaxScratchBytes()
 		session.Reads, session.Writes = granted.ReadsScratch(), granted.Write.Scratch
 	case api.KnowledgeFiles:
-		binding.Resource, binding.KeyPrefix, session.Namespace = activity.Attachments, set.Entry+"/", knowledgeNamespace(set.Entry)
+		binding.Resource, binding.KeyPrefix, session.Namespace = activity.Attachments, set.Entry+"/", objects.Attachments(set.Entry)
 		session.Reads = corpusstore.View{Prefixes: granted.KnowledgeRead()}.Covers(set.Entry)
 		session.Writes = corpusstore.View{Prefixes: granted.KnowledgeWrite()}.Covers(set.Entry)
 		// Refused reads and unretained writes must not probe the entry.
@@ -258,7 +253,7 @@ func (s *server) entryGuard(view corpusstore.View, key string) func(context.Cont
 }
 
 func (p *filesPort) OfKnowledge(ctx context.Context, key string) ([]objects.Object, error) {
-	return p.server.listFiles(ctx, knowledgeNamespace(key), "")
+	return p.server.listFiles(ctx, objects.Attachments(key), "")
 }
 
 // listFiles returns every file of a namespace under a prefix, without recording

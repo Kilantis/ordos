@@ -14,6 +14,7 @@ type Log struct {
 	Closed   bool              `json:"closed" doc:"No new log batches are accepted. Read remaining pages, then stop following even if archival is pending."`
 	Next     int               `json:"next" doc:"Absolute record offset to use as after for the next page; offsets do not restart after retention removes records."`
 	Archived bool              `json:"archived" doc:"Whether archival is complete and no more records will arrive. Job completion alone does not set this; failed archiving leaves database records readable."`
+	Removed  bool              `json:"removed" doc:"Whether the project's lifecycle deleted the archived log. No record remains."`
 }
 
 type logInput struct {
@@ -36,7 +37,7 @@ func (s *Server) readLog(ctx context.Context, in *logInput) (*logOutput, error) 
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read the job's log", err)
 	}
-	shown := Log{Records: page.Records, First: page.First, Next: page.Next, Closed: page.Closed, Archived: page.Archived}
+	shown := Log{Records: page.Records, First: page.First, Next: page.Next, Closed: page.Closed, Archived: page.Archived, Removed: page.Removed}
 	if shown.Records == nil {
 		shown.Records = []protocol.Record{}
 	}

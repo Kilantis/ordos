@@ -76,6 +76,15 @@ export const outputFiles = (run: string, item: string): FileSet => ({
   operations: { read: "read-run-output-files" },
 });
 
+// What the jobs of a run shared.
+export const scratchFiles = (run: string): FileSet => ({
+  path: `/runs/${encodeURIComponent(run)}/scratch`,
+  operations: {
+    list: "list-run-scratch-files",
+    read: "read-run-scratch-files",
+  },
+});
+
 export interface FileFilters {
   prefix?: string;
   // Text the key or a label contains.

@@ -210,7 +210,7 @@ func NewPlan(ctx context.Context, store Store, request Request) (*Plan, error) {
 		switch one.Kind {
 		case PricesKind:
 			err = planPrices(ctx, store.Prices, read, request, plan)
-		case ExecutionKind, IndexingKind, AuditKind:
+		case ExecutionKind, IndexingKind, LifecycleKind, AuditKind:
 			continue
 		default:
 			err = planEntries(ctx, store, read, request, plan)

@@ -79,7 +79,9 @@ type Options struct {
 	// Activity is the journal of the calls the runs' jobs make.
 	Activity *activity.Store
 	Settings Settings
-	Secrets  Secrets
+	// Lifecycle previews rules. Optional: nil does not mount the preview.
+	Lifecycle Lifecycle
+	Secrets   Secrets
 	// Parameters manages non-secret configuration values. Optional: nil
 	// disables the /parameters routes.
 	Parameters Parameters
@@ -350,6 +352,7 @@ func schemaName(t reflect.Type, hint string) string {
 	for _, family := range []struct{ path, prefix string }{
 		{"internal/compute", "Compute"},
 		{"internal/audit", "Audit"},
+		{"internal/lifecycle", "Lifecycle"},
 	} {
 		if strings.Contains(identity, family.path) && !strings.HasPrefix(name, family.prefix) {
 			return family.prefix + name

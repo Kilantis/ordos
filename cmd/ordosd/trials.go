@@ -262,6 +262,9 @@ func (s *server) prepareTrialTx(ctx context.Context, tx *sql.Tx, runID string, l
 	if err := s.definitionsStore.CheckDraftRevisionTx(ctx, tx, trial.Draft, trial.DraftRevision); err != nil {
 		return err
 	}
+	if err := s.checkReplayedTx(ctx, tx, run); err != nil {
+		return err
+	}
 	if err := s.objects.Snapshot(ctx, tx, draftAssetsNamespace(trial.Draft), trialAssetsNamespace(runID)); err != nil {
 		return err
 	}
@@ -275,6 +278,67 @@ func (s *server) prepareTrialTx(ctx context.Context, tx *sql.Tx, runID string, l
 		}
 	}
 	return s.identities.BindTrialRolesTx(ctx, tx, access.TrialRoles{Run: runID, Workflow: run.Spec.WorkflowID, Jobs: launch.roles, Own: trial.OwnRoles}, launch.caller)
+}
+
+// checkReplayedTx refuses a replay whose inputs the lifecycle deleted: those of
+// the past run, or what the run that started it had produced. Once the trial
+// exists, the lifecycle keeps them.
+func (s *server) checkReplayedTx(ctx context.Context, tx *sql.Tx, run workflow.Run) error {
+	if run.Spec.Trial.Replay == nil {
+		return nil
+	}
+	replay := *run.Spec.Trial.Replay
+	check := func(source string, selected func(int, string, string) bool) error {
+		_, err := s.workflows.GetRunTx(ctx, tx, source)
+		if err != nil && !errors.Is(err, workflow.ErrNoRun) {
+			return err
+		}
+		removed := err != nil
+		if !removed && selected != nil {
+			if removed, err = s.items.RemovedOutputTx(ctx, tx, source, selected); err != nil {
+				return err
+			}
+		}
+		if removed {
+			return trialFault("replay.run", "a run whose inputs are kept", quote(replay.RunID)+", as the lifecycle deleted what the run "+quote(source)+" produced")
+		}
+		return nil
+	}
+	// The events come from the past run, whatever the visit.
+	var selected func(int, string, string) bool
+	if replay.StepEntry != 0 {
+		phase := 0
+		var steps []workflow.Step[definitions.Job]
+		if run.Spec.Trial.Job != "" {
+			trial, err := s.workflows.GetRunWorkflowTx(ctx, tx, run.ID)
+			if err != nil {
+				return err
+			}
+			phase = phaseOf(trial.Spec.Steps[0], run.Spec.Trial.Job)
+			source, err := s.workflows.GetRunWorkflowTx(ctx, tx, replay.RunID)
+			if err != nil && !errors.Is(err, workflow.ErrNoRun) {
+				return err
+			}
+			steps = source.Spec.Steps
+		}
+		selected = func(entry int, step, job string) bool {
+			if entry != replay.StepEntry {
+				return entry < replay.StepEntry
+			}
+			return slices.ContainsFunc(steps, func(one workflow.Step[definitions.Job]) bool { return one.Name == step && phaseOf(one, job) < phase })
+		}
+	}
+	if err := check(replay.RunID, selected); err != nil {
+		return err
+	}
+	for _, event := range run.Spec.Events {
+		if event.Source.RunID != "" && event.Source.StepEntry != 0 {
+			if err := check(event.Source.RunID, func(entry int, _, _ string) bool { return entry == event.Source.StepEntry }); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // endTrialTx removes the roles of a trial that ended and closes its element. It

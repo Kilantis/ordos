@@ -91,8 +91,8 @@ and [local embedding files](configuration.md#local-embedding-files).
   [check the installation](operations.md#check-the-installation).
 - ordosd writes text logs to standard error. With Compose, read them with
   `docker compose logs`; with Kubernetes, with `kubectl logs`.
-- Logs and events have no age-based retention. Watch disk or bucket usage. See
-  [current limits](status.md#current-limits).
+- By default, ordos keeps runs and their logs. Watch disk or bucket usage, and
+  add [lifecycle rules](configuration.md#lifecycle) to delete the old ones.
 
 ## Upgrades and rollback
 

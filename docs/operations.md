@@ -264,8 +264,8 @@ does with them, including the Kubernetes permissions it requires.
 
 `ordos config` keeps the project's configuration in files that can be committed
 beside the definitions folder: parameters, the names of secrets, registry
-credentials, model prices, and the runtime settings of execution, indexing and
-the audit.
+credentials, model prices, and the runtime settings of execution, indexing, the
+lifecycle and the audit.
 Users, roles and service accounts are not part of it.
 
 ```sh
@@ -282,8 +282,9 @@ ordos config sync config --env-file .env
 | `secrets.yaml` | `secrets` | Secret names, each with where `sync` reads its value. |
 | `registries.yaml` | `registries` | Registry hosts and usernames, with where `sync` reads each password. |
 | `prices.yaml` | `prices` | Each model's currency and prices per million tokens. |
-| `execution.yaml` | `execution` | Every runtime setting except those of the next two files. |
-| `indexing.yaml` | `indexing` | Languages, entry size limits and concurrency for the shared search index. |
+| `execution.yaml` | `execution` | Every runtime setting except those of the next three files. |
+| `indexing.yaml` | `indexing` | Languages, and concurrency of the search index. |
+| `lifecycle.yaml` | `lifecycle` | What ordos [deletes](configuration.md#lifecycle), and how much it keeps at once. |
 | `audit.yaml` | `audit` | Requests the [audit](security.md#audit) records, and whether it writes them to the server's output. |
 
 ```yaml
@@ -321,6 +322,14 @@ limits:
 ```
 
 ```yaml
+# lifecycle.yaml
+type: lifecycle
+rules:
+  - {kind: context, elementClosedFor: 30d}
+  - {kind: runs, runEndedFor: 180d}
+```
+
+```yaml
 # audit.yaml
 type: audit
 classes: [writes, refusals]
@@ -330,8 +339,9 @@ stdout: true
 `sync` reads the given directories and files, one file per subject, and gives
 each declared entry or setting its declared value. Entries and settings the
 files do not declare, and subjects without a selected file, stay unchanged. A
-settings file uses the field names of `ordos settings read`; `audit.yaml` holds
-the fields of `audit`. `secrets` can also be a list of names. Each file contains one YAML or JSON document, with
+settings file uses the field names of `ordos settings read`; `lifecycle.yaml` and
+`audit.yaml` hold the fields of `lifecycle` and `audit`. The declared rules
+replace all the current ones. `secrets` can also be a list of names. Each file contains one YAML or JSON document, with
 unique mapping keys; YAML aliases are not supported. Configuration files are
 limited to 8 MiB in total, before archive compression. Export uses the same
 limit and refuses larger configurations instead of producing files that sync
@@ -367,7 +377,7 @@ settings changes are listed field by field with their old and new values.
 | `--dry-run` | Lists changes and the configuration revision, without applying them. |
 | `--expected-revision REVISION` | Refuses the sync if a selected subject changed since that preview. |
 | `--replace` | Makes each selected subject exactly what its file declares: removes the parameters, secrets, registries and model prices it does not declare, and resets the settings it does not declare to their defaults. |
-| `--ignore SUBJECT[/NAME]` | Leaves a subject (`parameters`, `secrets`, `registries`, `prices`, `execution`, `indexing`, `audit`) or one of its entries unchanged, also with `--replace`: `secrets/legacy-token`, `prices/openai/gpt-6-sol`, `execution/limits.job`. Repeat it or separate values with commas. |
+| `--ignore SUBJECT[/NAME]` | Leaves a subject (`parameters`, `secrets`, `registries`, `prices`, `execution`, `indexing`, `lifecycle`, `audit`) or one of its entries unchanged, also with `--replace`: `secrets/legacy-token`, `prices/openai/gpt-6-sol`, `execution/limits.job`. Repeat it or separate values with commas. |
 | `--env-file FILE` | Reads values from `NAME=value` lines; see above. |
 
 The interface confirms a preview using its revision. If a selected subject

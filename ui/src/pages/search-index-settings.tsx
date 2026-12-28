@@ -245,14 +245,8 @@ function IndexCard({
 }
 
 const languageFields = ["exchange", "documentation", "additional"] as const;
-const numberFields = [
-  "memoryEntryKiB",
-  "knowledgeEntryKiB",
-  "indexConcurrency",
-] as const;
 type LanguageField = (typeof languageFields)[number];
-type NumberField = (typeof numberFields)[number];
-type Field = LanguageField | NumberField;
+type Field = LanguageField | "indexConcurrency";
 
 const isLanguage = (field: Field): field is LanguageField =>
   languageFields.some((one) => one === field);
@@ -377,21 +371,8 @@ function SearchPolicy({
           )}
         </fieldset>
         <fieldset className="settings-section">
-          <legend>{text.limits}</legend>
+          <legend>{text.indexing}</legend>
           <div className="settings-fields">
-            <Text
-              label={text.memorySize}
-              value={current("memoryEntryKiB")}
-              set={(text) => set("memoryEntryKiB", text)}
-              hint={text.memorySizeHint}
-              inputMode="numeric"
-            />
-            <Text
-              label={text.knowledgeSize}
-              value={current("knowledgeEntryKiB")}
-              set={(text) => set("knowledgeEntryKiB", text)}
-              inputMode="numeric"
-            />
             <Text
               label={text.concurrency}
               value={current("indexConcurrency")}
@@ -445,17 +426,13 @@ const messages = defineMessages({
     passages: "Passages",
     reindexRequest: (id: string) => `Reindex request ${id}:`,
     rebuild: "Rebuild search index",
-    limits: "Limits",
-    memorySize: "Size of a memory (KiB)",
-    memorySizeHint: "Short memories are easier for jobs to find and to read.",
-    knowledgeSize: "Size of a knowledge entry (KiB)",
+    indexing: "Indexing",
     concurrency: "Entries indexed at once",
     concurrencyHint: "More entries at once use more CPU and memory.",
     wholeNumbers: "Numeric settings must be positive whole numbers.",
     updated: "Search settings updated.",
     searchSettings: "Search settings",
-    searchIntro:
-      "Language changes apply to new runs. Existing knowledge entries and memories are retained when limits change.",
+    searchIntro: "Language changes apply to new runs.",
     exchangeLanguage: "Exchange language",
     documentationLanguage: "Documentation language",
     additionalLanguages: "Additional documentation languages",
@@ -494,11 +471,7 @@ const messages = defineMessages({
     passages: "Passages",
     reindexRequest: (id) => `Demande de réindexation ${id} :`,
     rebuild: "Reconstruire l'index de recherche",
-    limits: "Limites",
-    memorySize: "Taille d'une mémoire (Kio)",
-    memorySizeHint:
-      "Des mémoires courtes sont plus faciles à trouver et à lire pour les jobs.",
-    knowledgeSize: "Taille d'une connaissance (Kio)",
+    indexing: "Indexation",
     concurrency: "Entrées indexées en même temps",
     concurrencyHint:
       "Plus d'entrées en même temps utilisent plus de CPU et de mémoire.",
@@ -506,8 +479,7 @@ const messages = defineMessages({
       "Les paramètres numériques doivent être des nombres entiers positifs.",
     updated: "Paramètres de recherche mis à jour.",
     searchSettings: "Paramètres de recherche",
-    searchIntro:
-      "Les changements de langue s'appliquent aux nouveaux runs. Les entrées de connaissance et les mémoires existantes sont conservées quand les limites changent.",
+    searchIntro: "Les changements de langue s'appliquent aux nouveaux runs.",
     exchangeLanguage: "Langue d'échange",
     documentationLanguage: "Langue de la documentation",
     additionalLanguages: "Langues de documentation supplémentaires",

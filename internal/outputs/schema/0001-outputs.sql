@@ -9,6 +9,8 @@ CREATE TABLE ordos_outputs (
     name TEXT NOT NULL,
     data TEXT NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('retained', 'unretained')),
+    -- Set once the lifecycle has dropped the data and the files.
+    removed INTEGER NOT NULL DEFAULT 0,
     at TEXT NOT NULL
 );
 CREATE INDEX ordos_outputs_by_run ON ordos_outputs(run, sequence);

@@ -51,9 +51,13 @@ No version has been released yet.
   permissions `files.*` and `contexts.*` replace `*.objects.*` and `objects.*`,
   and the `user` role no longer deletes an element's files. Update custom roles.
 - The activity of a run is one list of calls, with an outcome for each.
-- `memoryEntryKiB`, `knowledgeEntryKiB` and `indexConcurrency` replace the
-  settings `memoryLimits`, `knowledgeLimits`, `memoryIndexConcurrency` and
+- `lifecycle.limits` and `indexConcurrency` replace the settings
+  `memoryLimits`, `knowledgeLimits`, `memoryIndexConcurrency` and
   `knowledgeIndexConcurrency`.
+- Lifecycle rules delete what a project no longer needs, by age, size or the
+  state of the element. By default, ordos deletes the context of an element
+  closed for 30 days, scratch files at the end of the run, trials after 30 days
+  and audit records after a year. It keeps runs, logs and global entries.
 - Memory and knowledge share one search index, in the database instead of
   separate directories. The `knowledge` and `memory` sections of `config.yaml`
   no longer exist. A database created before this change refuses to start;

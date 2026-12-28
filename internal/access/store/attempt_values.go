@@ -119,17 +119,15 @@ func (v *Vault) AttemptSecrets(ctx context.Context, id string) (map[string]strin
 	return out, err
 }
 
-// DeleteAttemptValues removes the captured values of the named attempts.
-// Attempts that captured nothing are ignored, so a retried cleanup succeeds.
-func (v *Vault) DeleteAttemptValues(ctx context.Context, executionIDs []string) error {
-	return v.database.Write(ctx, func(tx *sql.Tx) error {
-		for _, id := range executionIDs {
-			for _, table := range []string{"auth_attempt_secrets", "auth_attempt_parameters"} {
-				if _, err := tx.ExecContext(ctx, "DELETE FROM "+v.prefix+table+" WHERE execution_id=?", id); err != nil {
-					return fmt.Errorf("deleting captured values of attempt %s: %w", id, err)
-				}
+// DeleteAttemptValuesTx removes the captured values of the named attempts.
+// Attempts that captured nothing are ignored.
+func (v *Vault) DeleteAttemptValuesTx(ctx context.Context, tx *sql.Tx, executionIDs []string) error {
+	for _, id := range executionIDs {
+		for _, table := range []string{"auth_attempt_secrets", "auth_attempt_parameters"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+v.prefix+table+" WHERE execution_id=?", id); err != nil {
+				return fmt.Errorf("deleting captured values of attempt %s: %w", id, err)
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }

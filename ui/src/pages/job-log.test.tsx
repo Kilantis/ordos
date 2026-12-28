@@ -31,7 +31,7 @@ const attempt: Execution = {
   element: { type: "change", id: "1" },
   commands: [{ run: "build" }, { run: "test" }],
 };
-let receive: (records: LogRecord[], closed: boolean) => void;
+let receive: (records: LogRecord[], closed: boolean, removed?: boolean) => void;
 const stop = vi.fn();
 afterEach(() => {
   cleanup();
@@ -43,6 +43,7 @@ beforeEach(() => {
     ok: true,
     value: {
       archived: false,
+      removed: false,
       first: 0,
       records: [
         { type: "job", commands: ["build", "test"] },
@@ -54,7 +55,7 @@ beforeEach(() => {
     },
   });
   vi.mocked(followLogs).mockImplementation((_run, _id, _cursor, callback) => {
-    receive = callback;
+    receive = (records, done, removed = false) => callback(records, done, removed);
     return stop;
   });
 });
@@ -120,6 +121,7 @@ test("ended attempt still drains final records and stops following on unmount", 
     ok: true,
     value: {
       archived: false,
+      removed: false,
       first: 0,
       records: [{ type: "command" }],
       next: 1,
@@ -202,6 +204,7 @@ test("fallback command titles follow the language without reopening the log", as
     ok: true,
     value: {
       archived: false,
+      removed: false,
       first: 0,
       records: [{ type: "output", text: "result" }],
       next: 1,
@@ -228,8 +231,23 @@ test("fallback command titles follow the language without reopening the log", as
 test("variable commands retain their title when no job header is retained", async () => {
   vi.mocked(log).mockResolvedValue({
     ok: true,
-    value: { archived: false, first: 1, records: [{ type: "command" }], next: 2, closed: true },
+    value: {
+      archived: false,
+      removed: false,
+      first: 1,
+      records: [{ type: "command" }],
+      next: 2,
+      closed: true,
+    },
   });
   render(<ExecutionLog attempt={{ ...attempt, commands: [{ variable: "get region" }] }} attempts={[]} open={() => {}} />);
   expect(await screen.findByText("$ ordosw variable get region")).toBeDefined();
+});
+
+test("a removal while following clears the records already displayed", async () => {
+  render(<ExecutionLog attempt={attempt} attempts={[]} open={() => {}} />);
+  await screen.findByText("masked ***");
+  act(() => receive([], true, true));
+  screen.getByText("The project's lifecycle deleted this log.");
+  expect(screen.queryByText("masked ***")).toBeNull();
 });

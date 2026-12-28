@@ -44,12 +44,15 @@ until the corresponding SQL rows are deleted.
 Operators read `GET /api/v1/runs/{run}/jobs/{job}/logs`, where job is the
 unique job execution ID listed by `ordos run jobs <run>`. `after` is a nonnegative
 record offset; `limit` defaults to 50 and accepts 1–200. The response contains
-`records`, `first`, `next`, `closed` and `archived`. `first` is the earliest
+`records`, `first`, `next`, `closed`, `archived` and `removed`. `first` is the earliest
 retained offset. Requests behind it start there; `next` advances from the actual
 starting offset by the number of returned records. Offsets never restart at
 zero after pruning, and a request beyond the end does not move backwards.
 `closed` ends following once all remaining pages are read; `archived` indicates
-that the content has moved to object storage.
+that the content has moved to object storage, and `removed` that a
+[lifecycle rule](configuration.md#lifecycle) made it unavailable. The same
+transaction queues the archive for deletion. If storage is unavailable, the next
+sweep retries. A run or trial takes its logs with it when deleted.
 
 Live reads select a bounded page from SQLite batch arrays with `json_each`,
 `LIMIT` and `OFFSET`. Progress and records share a read snapshot so archival

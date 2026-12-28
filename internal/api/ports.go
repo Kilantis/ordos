@@ -178,6 +178,8 @@ type LogPage struct {
 	Closed bool
 	// Archived means the log is stored as an object and no more records will arrive.
 	Archived bool
+	// Removed means the lifecycle deleted the log.
+	Removed bool
 }
 
 // TriggerCallQuery selects a page of received trigger calls.

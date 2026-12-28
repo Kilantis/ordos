@@ -251,7 +251,7 @@ func TestConfigurationFiles_ReadAndExport(t *testing.T) {
 	for _, entry := range archive.File {
 		names = append(names, entry.Name)
 	}
-	if want := []string{"audit.yaml", "execution.yaml", "indexing.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}; !slices.Equal(names, want) {
+	if want := []string{"audit.yaml", "execution.yaml", "indexing.yaml", "lifecycle.yaml", "parameters.yaml", "prices.yaml", "registries.yaml", "secrets.yaml"}; !slices.Equal(names, want) {
 		t.Fatalf("archive = %v", names)
 	}
 }

@@ -261,20 +261,26 @@ func (s *Store[J]) GetRunTx(ctx context.Context, tx *sql.Tx, id string) (workflo
 func (s *Store[J]) GetRunWorkflow(ctx context.Context, runID string) (workflow.Workflow[J], error) {
 	var definition workflow.Workflow[J]
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx,
-			"SELECT r.workflow, r.workflow_revision, r.workflow_spec, COALESCE(w.paused, 0) AND NOT "+onTrial("r")+", COALESCE(w.reserved, 0) FROM "+s.tables.runs+" r"+
-				" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", runID)
-		loaded, err := scanWorkflow[J](row)
-		if errors.Is(err, sql.ErrNoRows) {
-			return workflow.ErrNoRun
-		}
-		if err != nil {
-			return fmt.Errorf("reading definition of run %s: %w", runID, err)
-		}
-		definition = loaded
-		return nil
+		var err error
+		definition, err = s.GetRunWorkflowTx(ctx, tx, runID)
+		return err
 	})
 	return definition, err
+}
+
+// GetRunWorkflowTx reads the captured definition in the caller's transaction.
+func (s *Store[J]) GetRunWorkflowTx(ctx context.Context, tx *sql.Tx, runID string) (workflow.Workflow[J], error) {
+	row := tx.QueryRowContext(ctx,
+		"SELECT r.workflow, r.workflow_revision, r.workflow_spec, COALESCE(w.paused, 0) AND NOT "+onTrial("r")+", COALESCE(w.reserved, 0) FROM "+s.tables.runs+" r"+
+			" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", runID)
+	loaded, err := scanWorkflow[J](row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return workflow.Workflow[J]{}, workflow.ErrNoRun
+	}
+	if err != nil {
+		return workflow.Workflow[J]{}, fmt.Errorf("reading definition of run %s: %w", runID, err)
+	}
+	return loaded, nil
 }
 
 type runListCursor struct {
@@ -797,53 +803,39 @@ func readHandover(row runRow) *workflow.Handover {
 	}
 }
 
-// DeleteReservedRun removes a finished reserved run and every row the engine
-// stored for it: its attempts, history, timing, captured settings and any
-// admission identity. Everything is removed in one transaction, so a failure
-// leaves the run intact for another attempt rather than a partial record.
-//
-// Ordinary runs are refused. Run history is operational state an installation
-// keeps; only the server's own checks are meant to leave no trace. An unfinished
-// run is refused too: its attempts may still hold a slot or a container.
-func (s *Store[J]) DeleteReservedRun(ctx context.Context, runID string) error {
-	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		var state string
-		var reserved bool
-		err := tx.QueryRowContext(ctx,
-			"SELECT r.state, COALESCE(w.reserved, 0) FROM "+s.tables.runs+" r"+
-				" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", runID).
-			Scan(&state, &reserved)
-		if errors.Is(err, sql.ErrNoRows) {
-			return workflow.ErrNoRun
+// DeleteRunTx removes a finished run and every row the engine stored for it: its
+// attempts, history, timing, captured settings and any admission identity. An
+// unfinished run is refused: its attempts may still hold a slot or a container.
+func (s *Store[J]) DeleteRunTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	var state string
+	err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", runID).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return workflow.ErrNoRun
+	}
+	if err != nil {
+		return fmt.Errorf("reading the run %s: %w", runID, err)
+	}
+	if !workflow.RunState(state).IsTerminal() {
+		return fmt.Errorf("the run %s is %s and cannot be deleted before it ends", runID, state)
+	}
+	statements := []struct {
+		what string
+		sql  string
+	}{
+		{"captured job settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'job' AND id IN (SELECT id FROM " + s.tables.jobRuns + " WHERE run = ?)"},
+		{"captured run settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'run' AND id = ?"},
+		{"admission identity", "DELETE FROM " + s.tables.admissions + " WHERE run = ?"},
+		{"run timing", "DELETE FROM " + s.tables.runTiming + " WHERE run = ?"},
+		{"run history", "DELETE FROM " + s.tables.runHistory + " WHERE run = ?"},
+		{"attempts", "DELETE FROM " + s.tables.jobRuns + " WHERE run = ?"},
+		{"the run", "DELETE FROM " + s.tables.runs + " WHERE id = ?"},
+	}
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement.sql, runID); err != nil {
+			return fmt.Errorf("deleting %s of run %s: %w", statement.what, runID, err)
 		}
-		if err != nil {
-			return fmt.Errorf("reading the run %s: %w", runID, err)
-		}
-		if !reserved {
-			return fmt.Errorf("the run %s does not belong to a reserved workflow and cannot be deleted", runID)
-		}
-		if !workflow.RunState(state).IsTerminal() {
-			return fmt.Errorf("the run %s is %s and cannot be deleted before it ends", runID, state)
-		}
-		statements := []struct {
-			what string
-			sql  string
-		}{
-			{"captured job settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'job' AND id IN (SELECT id FROM " + s.tables.jobRuns + " WHERE run = ?)"},
-			{"captured run settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'run' AND id = ?"},
-			{"admission identity", "DELETE FROM " + s.tables.admissions + " WHERE run = ?"},
-			{"run timing", "DELETE FROM " + s.tables.runTiming + " WHERE run = ?"},
-			{"run history", "DELETE FROM " + s.tables.runHistory + " WHERE run = ?"},
-			{"attempts", "DELETE FROM " + s.tables.jobRuns + " WHERE run = ?"},
-			{"the run", "DELETE FROM " + s.tables.runs + " WHERE id = ?"},
-		}
-		for _, statement := range statements {
-			if _, err := tx.ExecContext(ctx, statement.sql, runID); err != nil {
-				return fmt.Errorf("deleting %s of run %s: %w", statement.what, runID, err)
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // loadRunPipelines reads one bounded page in a single query. Only step names and

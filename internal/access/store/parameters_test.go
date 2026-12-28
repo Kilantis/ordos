@@ -140,7 +140,9 @@ func TestAttemptCaptureIsAtomicAcrossSecretsAndParameters(t *testing.T) {
 	if err != nil || next.Parameters["region"] != "rotated-region" {
 		t.Fatalf("later attempt=%+v %v", next, err)
 	}
-	if err := vault.DeleteAttemptValues(ctx, []string{"attempt", "later-attempt", "never-captured"}); err != nil {
+	if err := database.Write(ctx, func(tx *sql.Tx) error {
+		return vault.DeleteAttemptValuesTx(ctx, tx, []string{"attempt", "later-attempt", "never-captured"})
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Read(ctx, func(tx *sql.Tx) error {

@@ -74,13 +74,11 @@ func (s *server) archiveRunLogs(ctx context.Context) {
 	}
 }
 
-// archiveRun excludes check cleanup while an archive can still publish log
-// objects or progress rows. Cleanup retains the same lock until deletion ends.
+// archiveRun excludes the removal of runs while an archive can still publish log
+// objects or progress rows. Removal retains the same lock until it ends.
 func (s *server) archiveRun(ctx context.Context, runID string) error {
-	if s.checker != nil {
-		s.checker.archiveMu.Lock()
-		defer s.checker.archiveMu.Unlock()
-	}
+	s.archives.Lock()
+	defer s.archives.Unlock()
 	return s.launcher.archiveRun(ctx, runID)
 }
 

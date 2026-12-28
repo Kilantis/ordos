@@ -57,6 +57,8 @@ type Item struct {
 	// Outcome is Unretained when the job may not add outputs. No job reads such
 	// an item.
 	Outcome activity.Outcome
+	// Removed says that the lifecycle dropped the data and files.
+	Removed bool
 	At      time.Time
 }
 
@@ -151,12 +153,12 @@ func (s *Store) Add(ctx context.Context, caller activity.Caller, guard func(cont
 	return item, err
 }
 
-const columns = "id,run,job_run,name,data,outcome,at"
+const columns = "id,run,job_run,name,data,outcome,removed,at"
 
 func scan(row interface{ Scan(...any) error }) (Item, error) {
 	var item Item
 	var data, at string
-	if err := row.Scan(&item.ID, &item.RunID, &item.JobRunID, &item.Name, &data, &item.Outcome, &at); err != nil {
+	if err := row.Scan(&item.ID, &item.RunID, &item.JobRunID, &item.Name, &data, &item.Outcome, &item.Removed, &at); err != nil {
 		return item, err
 	}
 	if data != "" {
@@ -195,4 +197,48 @@ func (s *Store) Finish(ctx context.Context, tx *sql.Tx, jobRunID string, succeed
 		return err
 	}
 	return s.files.RemoveUnder(ctx, tx, namespaces+jobRunID+"/", succeeded)
+}
+
+// RemoveContentTx drops the data and files of a run's outputs, which stay in its
+// list as removed.
+func (s *Store) RemoveContentTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	if err := s.removeFiles(ctx, tx, runID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE ordos_outputs SET data='',removed=1 WHERE run=?", runID)
+	return err
+}
+
+// RemoveTx deletes the outputs of a run.
+func (s *Store) RemoveTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	if err := s.removeFiles(ctx, tx, runID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM ordos_outputs WHERE run=?", runID)
+	return err
+}
+
+func (s *Store) removeFiles(ctx context.Context, tx *sql.Tx, runID string) error {
+	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT job_run FROM ordos_outputs WHERE run=?", runID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var jobs []string
+	for rows.Next() {
+		var job string
+		if err := rows.Scan(&job); err != nil {
+			return err
+		}
+		jobs = append(jobs, job)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if err := s.files.RemoveUnder(ctx, tx, namespaces+job+"/", false); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -50,10 +50,10 @@ test("log retries retain the cursor and drain final records before closing", asy
       Response.json({ errorCode: "INTERNAL" }, { status: 500 }),
     )
     .mockResolvedValueOnce(
-      Response.json({ records: [record], next: 8, closed: true }),
+      Response.json({ records: [record], next: 8, closed: true, removed: false }),
     )
     .mockResolvedValueOnce(
-      Response.json({ records: [], next: 8, closed: true }),
+      Response.json({ records: [], next: 8, closed: true, removed: false }),
     );
   vi.stubGlobal("fetch", fetch);
   const records = vi.fn();
@@ -63,7 +63,7 @@ test("log retries retain the cursor and drain final records before closing", asy
   expect(fetch.mock.calls.map(([path]) =>
     new URL(path, "https://project.test").searchParams.get("after"),
   )).toEqual(["7", "7", "8"]);
-  expect(records.mock.calls).toEqual([[[record], false], [[], true]]);
+  expect(records.mock.calls).toEqual([[[record], false, false], [[], true, false]]);
   expect(errors).toHaveBeenCalledWith(expect.objectContaining({ code: "INTERNAL" }));
   stop();
 });

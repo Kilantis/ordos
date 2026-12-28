@@ -5,17 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/objects"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
-	logfiles "code.kilantis.com/ordos/internal/repository/logs"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -25,8 +22,6 @@ import (
 type checker struct {
 	server  *server
 	reports *selfteststore.Store
-	// archiveMu serializes archive publication with removal of check runs.
-	archiveMu sync.Mutex
 }
 
 // checkPoll is the interval between run observations.
@@ -455,12 +450,9 @@ func attemptDiagnostic(attempt workflow.JobRun[definitions.Job]) string {
 	}
 }
 
-// remove deletes stored objects, execution state and the reserved run, in that
-// order. Read attempt IDs first: deleting the run removes their index.
-// Ordinary and unfinished runs are refused before any data is deleted.
+// remove deletes the run of a check. Ordinary and unfinished runs are refused
+// before any data is deleted.
 func (c *checker) remove(ctx context.Context, report *selftest.Report) {
-	c.archiveMu.Lock()
-	defer c.archiveMu.Unlock()
 	if report.RunID == "" {
 		report.Removed = true
 		return
@@ -485,49 +477,19 @@ func (c *checker) remove(ctx context.Context, report *selftest.Report) {
 		report.RemovalDetail = "only finished runs of reserved workflows can be removed"
 		return
 	}
-	attempts, err := c.attempts(ctx, report.RunID)
-	if err != nil {
-		c.failedRemoval(report, "reading the attempts of run "+report.RunID, err)
-		return
-	}
-	executions := make([]string, 0, len(attempts))
-	for _, attempt := range attempts {
-		executions = append(executions, attempt.ID)
-	}
-
-	left, err := logfiles.RemoveAttempts(ctx, c.server.launcher.files, executions)
-	if err != nil {
-		c.failedRemoval(report, "removing the stored objects of run "+report.RunID, err)
-		return
-	}
-	if len(left) > 0 {
-		// Keep the attempt IDs until every archive is gone so a later
-		// cleanup can retry the exact keys that failed.
+	var left errArchivesLeft
+	switch err := c.server.removeRun(ctx, report.RunID, nil); {
+	case errors.As(err, &left):
 		report.Removed = false
-		report.RemovalDetail = fmt.Sprintf("%d stored object(s) could not be deleted, starting with %s", len(left), left[0])
-		c.server.log.Warn("an installation check left stored objects behind", "check", report.ID, "objects", left)
-		return
-	}
-	if err := c.server.activity.Forget(ctx, report.RunID); err != nil {
-		c.failedRemoval(report, "removing the activity of run "+report.RunID, err)
-		return
-	}
-	if err := c.server.executions.DeleteRun(ctx, report.RunID, executions); err != nil {
-		c.failedRemoval(report, "removing the execution state of run "+report.RunID, err)
-		return
-	}
-	if err := c.server.vault.DeleteAttemptValues(ctx, executions); err != nil {
-		c.failedRemoval(report, "removing the captured values of run "+report.RunID, err)
-		return
-	}
-	if err := c.server.workflows.DeleteReservedRun(ctx, report.RunID); err != nil && !errors.Is(err, workflow.ErrNoRun) {
-		// A run already removed, by a leftover sweep or a retry, is not a failure:
-		// removal must be repeatable to be trustworthy.
+		report.RemovalDetail = left.Error()
+	// A run already removed, by a leftover sweep or a retry, is not a failure:
+	// removal must be repeatable to be trustworthy.
+	case err != nil && !errors.Is(err, workflow.ErrNoRun):
 		c.failedRemoval(report, "removing the run "+report.RunID, err)
-		return
+	default:
+		report.Removed = true
+		report.RemovalDetail = ""
 	}
-	report.Removed = true
-	report.RemovalDetail = ""
 }
 
 // failedRemoval records an incomplete removal without exposing backend

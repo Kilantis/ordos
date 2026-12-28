@@ -20,6 +20,7 @@ export type ConfigurationSubject =
   | "prices"
   | "execution"
   | "indexing"
+  | "lifecycle"
   | "audit";
 
 // The configuration files of the given subjects, by file name.

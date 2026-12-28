@@ -43,7 +43,8 @@ and work that has become eligible without another notification.
 | `corpus/store` | Entries, element layers, revisions and the views jobs and people read. |
 | `corpus/index` | Full-text index, passages, embeddings and search ranking, beside the entries. |
 | `corpus/cli` | The memory, knowledge and search commands `ordos` and `ordosw` share. |
-| `activity` | Calls the jobs of a run make to memory and knowledge, with their outcome. |
+| `audit` | The recorded requests to the API. |
+| `lifecycle` | The rules that delete what a project no longer needs, and what they match. |
 | `execution/store` | Live log batches, outcomes, actions, usage, model prices and archival state. |
 | `reporting` | Read-only aggregation of run states, attempt durations and usage across component stores. |
 | `execution/protocol` | Shared manifests, records, actions, outcomes and wire validation. |

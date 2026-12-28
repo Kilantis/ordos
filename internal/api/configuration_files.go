@@ -114,6 +114,7 @@ var configurationPermissions = map[string]configurationAccess{
 	configfiles.PricesKind:     {Read: []access.Permission{access.ModelsList}, Update: []access.Permission{access.ModelsUpdate}, Delete: []access.Permission{access.ModelsDelete}},
 	configfiles.ExecutionKind:  {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
 	configfiles.IndexingKind:   {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
+	configfiles.LifecycleKind:  {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
 	configfiles.AuditKind:      {Read: []access.Permission{access.SettingsGet}, Update: []access.Permission{access.SettingsUpdate}, Delete: []access.Permission{access.SettingsUpdate}},
 }
 

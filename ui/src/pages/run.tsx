@@ -5,7 +5,7 @@ import { runParent, useRunNavigationSearch } from "../shell/run-navigation";
 import { Menu } from "../../../design-system/src/components/Menu";
 import { Button } from "../../../design-system/src/components/Button";
 import { UsageDetails } from "../parts/usage";
-import { RunInputs, RunOutputs } from "./run-inputs";
+import { RunInputs, RunOutputs, RunScratch } from "./run-inputs";
 import { RunResources } from "./run-resources";
 import { TrialFacts } from "./trial-facts";
 import { useTrail } from "../shell/actions";
@@ -471,6 +471,7 @@ function RunDetails({
               </section>
               <RunInputs run={run.id} active={unfinished} />
               <RunOutputs run={run.id} active={unfinished} />
+              <RunScratch run={run.id} active={unfinished} />
             </>
           )}
           {!preview && tab === "resources" && (

@@ -55,6 +55,8 @@ type Binding struct {
 	// Over makes an element's layer show the global files it does not change,
 	// and leave out those it hides: it is the view of the element's jobs.
 	Over bool
+	// MaxTotal bounds the size of all the files of the namespace, when positive.
+	MaxTotal int64
 	// Guard runs in the transaction of every change, and of every call of a
 	// job.
 	Guard func(context.Context, *sql.Tx) error
@@ -433,6 +435,9 @@ func (s *Store) Put(ctx context.Context, address objects.Address, fields objects
 		if next, err = save(ctx, tx, found.own, next); err != nil {
 			return err
 		}
+		if err := s.checkTotal(ctx, tx, address.Namespace); err != nil {
+			return err
+		}
 		if found.over && found.own == nil && replaced != nil {
 			next.Labels = replaced.Labels
 			if err := writeLabels(ctx, tx, next.Object, next.Labels); err != nil {
@@ -449,6 +454,20 @@ func (s *Store) Put(ctx context.Context, address objects.Address, fields objects
 		return objects.Object{}, err
 	}
 	return next.Object, nil
+}
+
+func (s *Store) checkTotal(ctx context.Context, tx *sql.Tx, namespace string) error {
+	if s.binding.MaxTotal <= 0 {
+		return nil
+	}
+	var total int64
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(size),0) FROM "+table+" WHERE namespace=?", namespace).Scan(&total); err != nil {
+		return err
+	}
+	if total > s.binding.MaxTotal {
+		return fmt.Errorf("these files hold at most %d MiB in total: %w", s.binding.MaxTotal>>20, objects.ErrTooLarge)
+	}
+	return nil
 }
 
 // changeable finds what a change replaces, and checks that it applies.

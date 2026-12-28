@@ -61,8 +61,12 @@ the element.
 ## Scratch
 
 Scratch holds what the jobs of one run pass to each other, such as a build.
-Only jobs of that run can access its scratch files. The run releases them when
-it ends. Revisions cited in the activity remain available until it is forgotten.
+Only jobs of that run can write its scratch files. By default, ordos deletes them
+within five minutes of the end of the run; a
+[lifecycle rule](configuration.md#lifecycle) can keep them longer, for operators
+to read on the run's page. All the scratch files of a run hold at most 10 GiB
+unless the project sets another limit. Revisions cited in the activity remain
+available until it is forgotten.
 
 ```sh
 ordosw scratch put ./build.tar build.tar
@@ -276,7 +280,10 @@ also needs `access.write.output`. An output alone never chooses the next step.
 People read both ends of a run on its page, or with `GET /runs/{run}/input` and
 `GET /runs/{run}/outputs`. The second one also lists what was discarded or
 unretained, with its state. Only the activity shows the data and files of
-discarded or unretained items.
+discarded or unretained items. After a [context rule](configuration.md#lifecycle)
+deletes an output, its state is `removed`. The output and any input that refers
+to it show `removed: true` without data or files. The events that started a run
+stay with it.
 
 ## Resources
 
@@ -403,6 +410,7 @@ The same routes and permissions serve people and service accounts:
 | Changed by an element | `/contexts/{type}/{id}/files` | `contexts.list`, `.get`, `.update`, `.delete` |
 | Of a knowledge entry | `/knowledge/{entry}/files` | `knowledge.list`, `.get`, `.update`, `.delete` |
 | Of a run's input or output | `/runs/{run}/input/{item}/files`, `/runs/{run}/outputs/{item}/files` | `runs.get` |
+| Scratch of a run | `/runs/{run}/scratch` | `runs.get` |
 
 [Files](api.md#files) describes the requests, and their conditions.
 

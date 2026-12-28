@@ -1058,6 +1058,10 @@ export interface EntryHistoryOutputBody {
   items: EntryChange[];
 }
 
+export interface EntryLimitPatch {
+  entryKiB?: number;
+}
+
 export interface EntryList {
   entries: EntryView[];
   /**
@@ -1401,6 +1405,8 @@ export interface Input {
   /** The event's, the output's or the action's name. */
   name: string;
   origin: Origin;
+  /** The project's lifecycle deleted the content of this output. */
+  removed?: boolean;
 }
 
 export interface InputList {
@@ -1494,6 +1500,68 @@ export interface LanguagesPatch {
   exchange?: string;
 }
 
+export interface LifecycleEntryLimit {
+  /** Maximum size of an entry's content, in KiB. */
+  entryKiB: number;
+}
+
+export interface LifecycleLimits {
+  knowledge: LifecycleEntryLimit;
+  memory: LifecycleEntryLimit;
+  scratch: LifecycleScratchLimit;
+}
+
+export interface LifecycleLimitsPatch {
+  knowledge?: EntryLimitPatch;
+  memory?: EntryLimitPatch;
+  scratch?: ScratchLimitPatch;
+}
+
+export interface LifecyclePatch {
+  limits?: LifecycleLimitsPatch;
+  rules?: LifecycleRule[];
+}
+
+export interface LifecyclePreviewInputBody {
+  rules: LifecycleRule[];
+}
+
+export interface LifecyclePreviewOutputBody {
+  /** One count per rule, in the order of the rules. */
+  counts: number[];
+}
+
+export interface LifecycleRule {
+  /** Time since the element was closed. An open element does not match. */
+  elementClosedFor?: string;
+  /** Time since ordos has known the element. */
+  elementOlderThan?: string;
+  /** Time since the entry, the file or the record was last written. */
+  entryUnchangedFor?: string;
+  kind: "context" | "memory" | "knowledge" | "files" | "scratch" | "runs" | "trials" | "logs" | "audit";
+  /** Time since the run ended. */
+  runEndedFor?: string;
+  /**
+   * Size of the content: of the entry with its files, of the file, or of all the scratch files of
+   * the run.
+   */
+  sizeOver?: string;
+}
+
+export interface LifecycleScratchLimit {
+  /** Maximum size of all the scratch files of a run, in GiB. */
+  runGiB: number;
+}
+
+export interface LifecycleSettings {
+  limits: LifecycleLimits;
+  /**
+   * What ordos deletes. An item that no rule matches is kept. Times are whole numbers of days,
+   * hours, minutes or seconds, such as 30d or 12h, and sizes are such as 500MiB or 5GiB.
+   */
+  rules: LifecycleRule[];
+}
+
 export interface Limits {
   creating: string;
   job: string;
@@ -1536,6 +1604,8 @@ export interface Log {
    * command records.
    */
   records: Record[];
+  /** Whether the project's lifecycle deleted the archived log. No record remains. */
+  removed: boolean;
 }
 
 export interface Login {
@@ -1674,12 +1744,14 @@ export interface Output {
   /** The event's, the output's or the action's name. */
   name: string;
   origin: Origin;
+  /** The project's lifecycle deleted the content of this output. */
+  removed?: boolean;
   /**
    * available is an input of the later steps. pending waits for its job to succeed, and discarded
    * is what a job that did not succeed left. unretained was added without the job's access
-   * granting it.
+   * granting it. removed was available until the lifecycle deleted its content.
    */
-  state: "available" | "pending" | "discarded" | "unretained";
+  state: "available" | "pending" | "discarded" | "unretained" | "removed";
 }
 
 export interface OutputAdded {
@@ -1716,15 +1788,14 @@ export interface Patch {
   compute?: ComputePatch;
   fileLabelsKiB?: number;
   indexConcurrency?: number;
-  knowledgeEntryKiB?: number;
   languages?: LanguagesPatch;
+  lifecycle?: LifecyclePatch;
   limits?: LimitsPatch;
   logFlushInterval?: string;
   logMaxRunMiB?: number;
   logs?: LogsPatch;
   maxConcurrentJobs?: number;
   maxRetryDelay?: string;
-  memoryEntryKiB?: number;
   priorityInterval?: string;
   selftestImage?: string;
   stopGracePeriod?: string;
@@ -2109,6 +2180,10 @@ export interface RunWorkflowStep {
   stepEntry: number;
 }
 
+export interface ScratchLimitPatch {
+  runGiB?: number;
+}
+
 export interface SecretFileValue {
   path: string;
   value: string;
@@ -2207,9 +2282,8 @@ export interface Settings {
   fileLabelsKiB: number;
   /** Entries the search index embeds at once. */
   indexConcurrency: number;
-  /** Maximum size of a knowledge entry's content, in KiB. */
-  knowledgeEntryKiB: number;
   languages: Languages;
+  lifecycle: LifecycleSettings;
   limits: Limits;
   /** Interval between buffered log deliveries during a command; strictly positive. */
   logFlushInterval: string;
@@ -2217,8 +2291,6 @@ export interface Settings {
   logs: Logs;
   maxConcurrentJobs: number;
   maxRetryDelay: string;
-  /** Maximum size of a memory's content, in KiB. */
-  memoryEntryKiB: number;
   priorityInterval: string;
   /**
    * Container image the installation check runs. Empty uses the built-in default. Like any image
@@ -3147,6 +3219,7 @@ export const operationPermissions = {
   "head-knowledge-files": "knowledge.get",
   "head-run-input-files": "runs.get",
   "head-run-output-files": "runs.get",
+  "head-run-scratch-files": "runs.get",
   "head-version-assets": "definitions.versions.get",
   "import-definitions-archive": "definitions.drafts.update",
   "include-context-memories": "contexts.update",
@@ -3232,6 +3305,7 @@ export const operationPermissions = {
   "list-run-activity": "runs.activity.get",
   "list-run-job-usage": "runs.get",
   "list-run-jobs": "runs.get",
+  "list-run-scratch-files": "runs.get",
   "list-runs": "runs.list",
   "list-secrets": "secrets.list",
   "list-service-accounts": "iam.serviceAccounts.list",
@@ -3252,6 +3326,7 @@ export const operationPermissions = {
   "patch-role-bindings": "iam.bindings.update",
   "pause-run": "runs.pause",
   "pause-workflow": "workflows.pause",
+  "preview-lifecycle": "settings.get",
   "publish-definitions-draft": "definitions.drafts.publish",
   "put-element-entry": "elements.entries.update",
   "put-model": "models.update",
@@ -3308,6 +3383,7 @@ export const operationPermissions = {
   "read-run-job-log": "runs.jobs.logs.get",
   "read-run-output-files": "runs.get",
   "read-run-outputs": "runs.get",
+  "read-run-scratch-files": "runs.get",
   "read-run-workflow": "runs.get",
   "read-search-index": "index.get",
   "read-selftest": "project.get",
@@ -3385,9 +3461,11 @@ export const trialPermissions: { readonly [id in OperationId]?: string } = {
   "delete-run-activity": "trials.activity.delete",
   "head-run-input-files": "trials.get",
   "head-run-output-files": "trials.get",
+  "head-run-scratch-files": "trials.get",
   "list-run-activity": "trials.get",
   "list-run-job-usage": "trials.get",
   "list-run-jobs": "trials.get",
+  "list-run-scratch-files": "trials.get",
   "pause-run": "trials.stop",
   "read-run": "trials.get",
   "read-run-activity-entry": "trials.get",
@@ -3400,6 +3478,7 @@ export const trialPermissions: { readonly [id in OperationId]?: string } = {
   "read-run-job-log": "trials.get",
   "read-run-output-files": "trials.get",
   "read-run-outputs": "trials.get",
+  "read-run-scratch-files": "trials.get",
   "read-run-workflow": "trials.get",
   "resume-run": "trials.stop",
   "stop-run": "trials.stop",
