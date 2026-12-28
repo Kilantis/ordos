@@ -378,8 +378,8 @@ var errDraftChecked = errors.New("draft validated; roll back candidate")
 
 // CheckDraft exercises publication in a transaction that is always rolled back.
 // A later publication repeats these checks against the then-current dependencies.
-func (s *Store) CheckDraft(ctx context.Context, id string) error {
-	_, err := s.publishDraft(ctx, id, 0, nil)
+func (s *Store) CheckDraft(ctx context.Context, id string, roles definitions.SettleRoles) error {
+	_, err := s.publishDraft(ctx, id, 0, nil, roles)
 	if errors.Is(err, errDraftChecked) {
 		return nil
 	}
@@ -399,11 +399,11 @@ func (s *Store) PublishDraft(ctx context.Context, id string, revision int64, pub
 	if err := definitions.CheckVersionName(publication.Name); err != nil {
 		return 0, err
 	}
-	return s.publishDraft(ctx, id, revision, &publication)
+	return s.publishDraft(ctx, id, revision, &publication, publication.Roles)
 }
 
 // publishDraft only checks the draft when publication is nil.
-func (s *Store) publishDraft(ctx context.Context, id string, revision int64, publication *definitions.Publication) (int64, error) {
+func (s *Store) publishDraft(ctx context.Context, id string, revision int64, publication *definitions.Publication, roles definitions.SettleRoles) (int64, error) {
 	if s.publishWorkflows == nil {
 		return 0, errors.New("definitions publication requires a workflow publisher")
 	}
@@ -427,6 +427,11 @@ func (s *Store) publishDraft(ctx context.Context, id string, revision int64, pub
 		}
 		if err := s.stageDefinitions(ctx, tx, draft.Definitions); err != nil {
 			return err
+		}
+		if roles != nil {
+			if err := roles(ctx, tx, definitions.DeclaredRoles(draft.Definitions.Workflows)); err != nil {
+				return err
+			}
 		}
 		if publication == nil {
 			return errDraftChecked

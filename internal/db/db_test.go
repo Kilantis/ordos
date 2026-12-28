@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 // operationTimeout bounds operations that should proceed without lock contention. Ten

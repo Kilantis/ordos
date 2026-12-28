@@ -88,10 +88,11 @@ func (s FileSession) at(key string) objects.Address {
 
 // Files opens the sets of files requests address.
 type Files interface {
-	// Open serves a person's or a service account's request.
-	Open(context.Context, access.Caller, FileSet) (FileSession, error)
-	// OpenForJob serves a job's request, which may belong to a command that
-	// makes several. It refuses a job that has ended.
+	// Open serves a request on the standard API. The request of a job may
+	// belong to a command that makes several.
+	Open(context.Context, access.Caller, FileSet, *activity.Group) (FileSession, error)
+	// OpenForJob serves a job's request on its context, which may belong to a
+	// command. It refuses a job that has ended.
 	OpenForJob(context.Context, access.Job, FileSet, *activity.Group) (FileSession, error)
 	// OfKnowledge lists the files of a knowledge entry.
 	OfKnowledge(ctx context.Context, key string) ([]objects.Object, error)
@@ -287,22 +288,22 @@ func (s *Server) openFiles(ctx context.Context, family fileFamily, request FileR
 	}
 	set.Writing = writing
 	group := request.group()
-	if !family.job {
-		if group != nil {
+	caller, _ := CallerOf(ctx)
+	if group != nil {
+		if !family.job && caller.Proof != access.ByJobToken {
 			return FileSession{}, Refuse(InvalidArgument, "only the requests of a job belong to a command")
 		}
-		caller, _ := CallerOf(ctx)
-		session, err := s.opts.Files.Open(ctx, caller, set)
+		if err := group.Check(); err != nil {
+			return FileSession{}, Refuse(InvalidArgument, err.Error())
+		}
+	}
+	if !family.job {
+		session, err := s.opts.Files.Open(ctx, caller, set, group)
 		return session, s.fileError(ctx, err)
 	}
 	claims, err := s.jobClaims(ctx, set.Run)
 	if err != nil {
 		return FileSession{}, err
-	}
-	if group != nil {
-		if err := group.Check(); err != nil {
-			return FileSession{}, Refuse(InvalidArgument, err.Error())
-		}
 	}
 	session, err := s.opts.Files.OpenForJob(ctx, claims, set, group)
 	return session, s.fileError(ctx, err)

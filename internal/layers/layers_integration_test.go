@@ -16,6 +16,7 @@ import (
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/layers"
 	"code.kilantis.com/ordos/internal/objects"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"

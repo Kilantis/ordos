@@ -256,7 +256,7 @@ jobs:
 ```
 
 - A workflow's roles bind to `wf:<workflow-id>`, a job's to
-  `wf:<workflow-id>/<job>`. A job holds both.
+  `wf:<workflow-id>:<job>`. A job holds both.
 - These are ordinary bindings: `/iam/bindings` lists them with the definition
   they come from, and IAM can change them.
 - Publication compares the declared roles with the current bindings. With no
@@ -352,7 +352,7 @@ path condition, and nothing else: no limit on secrets.
   as they were) and mocked commands.
 - When the draft declares the roles the bindings already hold, the trial runs
   with the job's identity. Otherwise ordos binds the draft's roles to a
-  temporary identity `trial:<trial-id>/<job>` through IAM, with the launcher's
+  temporary identity `trial:<trial-id>:<job>` through IAM, with the launcher's
   rights, and removes them when the trial ends. Startup removes the bindings a
   stopped server left behind.
 - Context writes go to the trial's element. Standard API writes are real.

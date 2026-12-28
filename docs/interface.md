@@ -66,8 +66,11 @@ automatically.
 Publication accepts an optional name of at most 24 characters and up to 32
 metadata entries. Keys use 1–64 letters `a`–`z`, digits, `.`, `-` or `_`,
 starting with a letter or digit. Values contain 1–512 bytes of text without
-control characters. Invalid fields and server refusals remain visible; a failed
-publication keeps the draft. Existing runs keep their captured version.
+control characters. If you can edit drafts, the dialog lists the
+[roles](security.md#job-roles) that workflows and jobs gain or lose. A failed
+validation or a change you may not make prevents publication. Invalid fields and
+server refusals remain visible; a failed publication keeps the draft. Existing
+runs keep their captured version.
 
 A draft marked **behind** has two publication choices:
 
@@ -332,7 +335,9 @@ its container image. See [operations](operations.md#check-the-installation).
 
 ## Role assignments
 
-IAM → Role assignments lists what each account or federated identity holds. In
+IAM → Role assignments lists what each account, federated identity, workflow or
+job holds. The roles of workflows and jobs come from the definitions, and the
+next publication restores them. In
 the edit panel, each role shows the limits it supports. **Keys starting with**
 selects a prefix and **Element type** restricts access to contexts of that type.
 Leaving all fields empty gives the role everywhere. Add the same role again to
@@ -416,6 +421,10 @@ A job's **Resource access** has a line per resource: files, memory, knowledge,
 temporary files (scratch), inputs, outputs, secrets and variables. Each one is
 inherited, allowed or denied. Knowledge is granted by key prefixes, with `*` for
 every entry. The same access appears on a job execution's page.
+
+A job's **Roles** let it use the `ordos` command on the rest of the project. The
+workflow's **Roles of the jobs** apply to all of them. See
+[Roles of a job](formats.md#roles-of-a-job).
 
 ## Knowledge and memories
 

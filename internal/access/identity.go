@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -39,8 +40,11 @@ type IdentityPatch struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 }
 
+// reservedPrincipals begin the principals that are not users.
+var reservedPrincipals = []string{ServicePrincipalPrefix, FederationPrincipalPrefix, WorkflowPrincipalPrefix}
+
 func CheckIdentityID(id string) error {
-	if strings.ContainsAny(id, `/\`) || id == "." || id == ".." || strings.HasPrefix(id, ServicePrincipalPrefix) || strings.HasPrefix(id, FederationPrincipalPrefix) {
+	if strings.ContainsAny(id, `/\`) || id == "." || id == ".." || slices.ContainsFunc(reservedPrincipals, func(prefix string) bool { return strings.HasPrefix(id, prefix) }) {
 		return fmt.Errorf("%w: id must be a single path segment without a reserved principal prefix", ErrInvalidIdentity)
 	}
 	if strings.TrimSpace(id) != id || id == "" || len(id) > 200 || !utf8.ValidString(id) || strings.ContainsFunc(id, unicode.IsControl) {

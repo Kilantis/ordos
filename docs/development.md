@@ -16,9 +16,10 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 
 | Path | Content |
 |---|---|
-| `cmd/ordos` | Operator API client. |
+| `cmd/ordos` | Entry point for the standard API client. |
+| `internal/ordoscli` | The commands of `ordos`, which the worker also runs in jobs. |
 | `cmd/ordosd` | Server entrypoint and composition. |
-| `cmd/ordosw` | Container worker and its HTTP client. |
+| `cmd/ordosw` | Container worker and its HTTP client. Invoked as `ordos`, it is the API client of the job. |
 | `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,outputs,layers,access,corpus,activity,selftest,db}` | Domain libraries and their internal implementations. |
 | `internal/execution/protocol` | Shared worker/server messages and wire validation, without local I/O. |
 | `internal/{api,definitions,settings,configuration,repository}` | API, declarations, installation readers, runtime settings and cross-domain persistence. |

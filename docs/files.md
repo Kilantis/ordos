@@ -338,13 +338,14 @@ these are retention targets rather than hard admission limits.
 ## Run activity
 
 The activity of a run lists the calls its jobs made to memory, knowledge and
-files, latest first, with an outcome for each:
+files, and their requests with [roles](security.md#job-roles), latest first, with
+an outcome for each:
 
 | Outcome | Meaning |
 |---|---|
 | `retained` | The call took effect |
 | `unretained` | A write the job's access does not grant: it changed nothing |
-| `refused` | A denied read or an action the job cannot set |
+| `refused` | A denied read, an action the job cannot set or a request its roles do not permit |
 
 A search is recorded once per entry it found. What people read in the interface
 is not recorded here. Retrying an identical output records another call and keeps
@@ -355,8 +356,10 @@ transfer can therefore leave a read in the activity.
 apply before pagination:
 
 - `resource`: `memory`, `knowledge`, `files`, `scratch`, `attachments` (files of
-  a knowledge entry), `input`, `output` or `resources`;
-- `direction` (`read` or `write`), `operation`, `outcome` and `api`;
+  a knowledge entry), `input`, `output`, `resources`, or `api` for a request made
+  with a role to anything else, whose key is its method and path;
+- `direction` (`read` or `write`), `operation`, `outcome`, and `api`, which is
+  `context` for what the job's access covers and `standard` for its roles;
 - `jobRunId`, and `stepEntry` for one visit to a step, retries included;
 - `key`, `prefix` and `item` for one entry or file; `q` for part of a key or of
   a search;

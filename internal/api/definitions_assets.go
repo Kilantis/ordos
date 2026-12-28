@@ -153,7 +153,7 @@ func (s *Server) exportFolder(ctx context.Context, definitions Definitions, set 
 	var assets []objects.Object
 	if s.opts.Files != nil {
 		caller, _ := CallerOf(ctx)
-		if session, err = s.opts.Files.Open(ctx, caller, set); err != nil {
+		if session, err = s.opts.Files.Open(ctx, caller, set, nil); err != nil {
 			return nil, s.fileError(ctx, err)
 		}
 		cursor := ""

@@ -365,6 +365,9 @@
 }
 
 /* The short name of the version a publication records. */
+.dc-kind + .draft-version-name {
+  margin-top: var(--sienna-space-4);
+}
 .draft-version-name {
   display: flex;
   flex-direction: column;

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
@@ -58,7 +59,19 @@ func (s *Store) Record(ctx context.Context, tx *sql.Tx, caller Caller, calls ...
 			return fmt.Errorf("recording a job's call: %w", err)
 		}
 	}
+	if recorded, tracked := ctx.Value(trackKey{}).(*atomic.Bool); tracked && len(calls) > 0 {
+		recorded.Store(true)
+	}
 	return nil
+}
+
+type trackKey struct{}
+
+// Track returns a context that knows whether a job's call was recorded with it,
+// and the function that tells.
+func Track(ctx context.Context) (context.Context, func() bool) {
+	recorded := new(atomic.Bool)
+	return context.WithValue(ctx, trackKey{}, recorded), recorded.Load
 }
 
 // Add records calls that changed nothing in the database.

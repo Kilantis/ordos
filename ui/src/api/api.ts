@@ -14,6 +14,7 @@ import type {
   MergeResolution,
   DefinitionsVersion,
   DefinitionsVersionPage,
+  DraftCheck,
   DraftImport,
   DraftPresenceList,
   Element,
@@ -79,6 +80,7 @@ export type {
   DefinitionsVersionSummary,
   MergeConflict,
   MergeResolution,
+  DraftCheck,
   DraftImport,
   DraftPresence,
   DraftPresenceTab,
@@ -109,6 +111,7 @@ export type {
   Record as LogRecord,
   RegistryMetadata,
   Result,
+  RoleChange,
   RoleDescriptor,
   RoleSummary,
   Run,
@@ -438,13 +441,12 @@ export async function importDraftArchive(
   );
 }
 
-export async function checkDraft(id: string): Promise<ApiResult<void>> {
-  return mutate<void>(
+// checkDraft runs the checks of a publication on a draft, without publishing
+// it, and says which roles the publication would change.
+export async function checkDraft(id: string): Promise<ApiResult<DraftCheck>> {
+  return mutate<DraftCheck>(
     "POST",
     `/definitions/drafts/${encodeURIComponent(id)}:validate`,
-    {
-      responseFormat: "none",
-    },
   );
 }
 

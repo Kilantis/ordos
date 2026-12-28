@@ -1,7 +1,11 @@
 // Local workflow editor model; workflow-contract.ts converts it to API definitions.
 import type { PromptPiece } from "../prompts/pieces";
 import { renamePieces } from "../prompts/pieces";
-import type { TriggerSubscription, WorkflowJob } from "../api/api";
+import type {
+  Assignment,
+  TriggerSubscription,
+  WorkflowJob,
+} from "../api/api";
 import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
 import type { ComputeResources } from "../api/compute";
 import {
@@ -13,6 +17,8 @@ export type JobAccess = NonNullable<WorkflowJob["access"]>;
 
 export interface WorkflowDraft {
   defaults?: JobDefaultsDraft;
+  // Roles every job has on the standard API, in addition to its own.
+  roles?: Assignment[];
   prompts?: Record<string, string>;
   // The workflow ID, its key in the definitions.
   workflow: string;
@@ -109,6 +115,8 @@ export interface JobDraft {
   // Empty uses the server’s default job timeout.
   timeout: string;
   access: JobAccess;
+  // Roles on the standard API, in addition to those of the workflow.
+  roles?: Assignment[];
 }
 
 export type JobDefaultsDraft = Pick<

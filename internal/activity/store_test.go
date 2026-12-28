@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 func open(t *testing.T) (*db.Database, *Store) {

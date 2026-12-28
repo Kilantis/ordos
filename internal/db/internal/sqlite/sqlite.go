@@ -20,9 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"     // registers the Go SQLite driver as "sqlite"
-	_ "modernc.org/sqlite/vec" // adds sqlite-vec's functions to its connections
 )
 
 // Engine names a database/sql driver that speaks SQLite's dialect, with
@@ -33,7 +30,7 @@ type Engine struct {
 	Options map[string]string
 }
 
-// SQLite is the engine built into ordos.
+// SQLite is the engine internal/db/driver registers.
 var SQLite = Engine{Driver: "sqlite"}
 
 func (e Engine) open(path string, settings []string) (*sql.DB, error) {

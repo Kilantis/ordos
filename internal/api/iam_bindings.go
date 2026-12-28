@@ -10,8 +10,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// IAMBindings reads and edits the role assignments of accounts and
-// federated principals. The set is addressed as a whole, by principal or by
+// IAMBindings reads and edits assignments for accounts, federated identities,
+// workflows and jobs. The set is addressed as a whole, by principal or by
 // role; both views answer the same stored assignments.
 type IAMBindings interface {
 	ReadBindingSet(context.Context, access.BindingScope, string, int) (access.BindingPage, error)

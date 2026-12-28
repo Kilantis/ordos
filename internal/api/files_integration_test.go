@@ -41,7 +41,7 @@ func newFileBackend(t *testing.T, database *db.Database, calls *activity.Store, 
 	return &fileBackend{store: objectstore.New(database, blobs.Files(), calls), corpus: corpus}
 }
 
-func (b *fileBackend) Open(_ context.Context, _ access.Caller, set api.FileSet) (api.FileSession, error) {
+func (b *fileBackend) Open(_ context.Context, _ access.Caller, set api.FileSet, _ *activity.Group) (api.FileSession, error) {
 	switch set.Kind {
 	case api.SharedFiles:
 		return api.FileSession{Files: b.store, Namespace: objects.Files}, nil

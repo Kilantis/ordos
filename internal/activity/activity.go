@@ -38,6 +38,9 @@ const (
 	Output      Resource = "output"
 	// Definitions are the files published with the workflows.
 	Definitions Resource = "resources"
+	// StandardAPI is any other request to the standard API, keyed by its method
+	// and path.
+	StandardAPI Resource = "api"
 )
 
 // Operation names what a call did. Every other operation changes something.
@@ -74,9 +77,9 @@ type Call struct {
 	ID        int64    `json:"id"`
 	JobRunID  string   `json:"jobRunId"`
 	API       API      `json:"api" enum:"context,standard"`
-	Resource  Resource `json:"resource" enum:"memory,knowledge,files,scratch,attachments,input,output,resources"`
+	Resource  Resource `json:"resource" enum:"memory,knowledge,files,scratch,attachments,input,output,resources,api"`
 	Operation string   `json:"operation" enum:"read,list,search,write,delete,label"`
-	Outcome   Outcome  `json:"outcome" enum:"retained,unretained,refused" doc:"unretained is a write the job's access does not grant, kept in this record only. refused is any other call it does not grant."`
+	Outcome   Outcome  `json:"outcome" enum:"retained,unretained,refused" doc:"unretained is a context write the job's access does not grant, kept in this record only. refused is any other call its access or its roles do not grant."`
 	// Element names the element layer the call addressed, as type/id.
 	Element string `json:"element,omitempty"`
 	// Key is the item's key, or the prefix of a listing.

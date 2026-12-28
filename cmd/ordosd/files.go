@@ -61,19 +61,23 @@ const payloadKey = "payload"
 // filesPort opens the sets of files for the API.
 type filesPort struct{ server *server }
 
-// Open serves people. The permission of the route decided what they may do.
-func (p *filesPort) Open(ctx context.Context, _ access.Caller, set api.FileSet) (api.FileSession, error) {
+// Open serves the standard API. The permission of the route decided what the
+// caller may do.
+func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.FileSet, group *activity.Group) (api.FileSession, error) {
 	s := p.server
+	recorded, running := s.standardCall(caller, group)
+	binding := objectstore.Binding{Caller: recorded, Resource: activity.Files, Guard: running}
 	session := api.FileSession{Files: s.objects}
 	switch set.Kind {
 	case api.SharedFiles:
-		session.Namespace = objects.Files
+		session.Files, session.Namespace = s.objects.Bind(binding), objects.Files
 	case api.ContextFiles:
-		session.Namespace = objects.Layer(set.Element)
+		session.Files, session.Namespace = s.objects.Bind(binding), objects.Layer(set.Element)
 		return session, corpus.CheckElement(set.Element)
 	case api.KnowledgeFiles:
 		exists := s.entryGuard(corpusstore.View{Collection: corpus.Knowledge}, set.Entry)
-		session.Files, session.Namespace = s.objects.Bind(objectstore.Binding{Guard: exists}), knowledgeNamespace(set.Entry)
+		binding.Resource, binding.KeyPrefix, binding.Guard = activity.Attachments, set.Entry+"/", allGuards(running, exists)
+		session.Files, session.Namespace = s.objects.Bind(binding), knowledgeNamespace(set.Entry)
 		return session, s.database.Read(ctx, func(tx *sql.Tx) error { return exists(ctx, tx) })
 	case api.DraftFiles:
 		if _, err := s.definitionsStore.GetDraft(ctx, set.Draft); err != nil {
@@ -81,9 +85,9 @@ func (p *filesPort) Open(ctx context.Context, _ access.Caller, set api.FileSet) 
 		}
 		// Publishing or discarding the draft removes its files in the
 		// transaction that removes it.
-		session.Files = s.objects.Bind(objectstore.Binding{Guard: func(ctx context.Context, tx *sql.Tx) error {
+		session.Files = s.objects.Bind(objectstore.Binding{Guard: allGuards(running, func(ctx context.Context, tx *sql.Tx) error {
 			return s.definitionsStore.DraftExistsTx(ctx, tx, set.Draft)
-		}})
+		})})
 		session.Namespace = draftAssetsNamespace(set.Draft)
 	case api.VersionFiles:
 		session.Namespace = versionAssetsNamespace(set.Version)
@@ -111,7 +115,7 @@ func (p *filesPort) Open(ctx context.Context, _ access.Caller, set api.FileSet) 
 		}
 		session.Namespace = outputs.Namespace(items[at].JobRunID, items[at].ID)
 	default:
-		return session, errors.New("people do not reach the files of kind " + string(set.Kind))
+		return session, errors.New("the standard API does not serve the files of kind " + string(set.Kind))
 	}
 	return session, nil
 }
@@ -144,13 +148,7 @@ func (p *filesPort) OpenForJob(ctx context.Context, job access.Job, set api.File
 		// Refused reads and unretained writes must not probe the entry.
 		if set.Writing && session.Writes || !set.Writing && session.Reads {
 			exists := s.entryGuard(corpusstore.View{Collection: corpus.Knowledge, Overlay: true}, set.Entry)
-			running := binding.Guard
-			binding.Guard = func(ctx context.Context, tx *sql.Tx) error {
-				if err := running(ctx, tx); err != nil {
-					return err
-				}
-				return exists(ctx, tx)
-			}
+			binding.Guard = allGuards(binding.Guard, exists)
 		}
 	case api.ResourceFiles:
 		run, err := s.engine.GetRun(ctx, attempt.Spec.RunID)
@@ -200,6 +198,31 @@ func (s *server) runningJob(ctx context.Context, job access.Job) (workflow.JobRu
 
 func (s *server) contextCaller(attempt workflow.JobRun[definitions.Job]) activity.Caller {
 	return activity.Caller{RunID: attempt.Spec.RunID, JobRunID: attempt.ID, API: activity.Context}
+}
+
+// standardCall returns who a request on the standard API is recorded for and
+// what guards its changes: a job must still be running, anyone else leaves no
+// record.
+func (s *server) standardCall(caller access.Caller, group *activity.Group) (activity.Caller, func(context.Context, *sql.Tx) error) {
+	if caller.Proof != access.ByJobToken {
+		return activity.Caller{}, nil
+	}
+	return standardCaller(caller.Job, group), s.jobLifetimeGuard(caller.Job.Execution)
+}
+
+// allGuards runs the guards that are set, in order.
+func allGuards(guards ...func(context.Context, *sql.Tx) error) func(context.Context, *sql.Tx) error {
+	return func(ctx context.Context, tx *sql.Tx) error {
+		for _, guard := range guards {
+			if guard == nil {
+				continue
+			}
+			if err := guard(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 // entryGuard requires that a view shows an entry.

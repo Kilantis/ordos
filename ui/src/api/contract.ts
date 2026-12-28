@@ -134,13 +134,13 @@ export interface Call {
   key?: string;
   operation: "read" | "list" | "search" | "write" | "delete" | "label";
   /**
-   * unretained is a write the job's access does not grant, kept in this record only. refused is
-   * any other call it does not grant.
+   * unretained is a context write the job's access does not grant, kept in this record only.
+   * refused is any other call its access or its roles do not grant.
    */
   outcome: "retained" | "unretained" | "refused";
   /** The words of a search. */
   query?: string;
-  resource: "memory" | "knowledge" | "files" | "scratch" | "attachments" | "input" | "output" | "resources";
+  resource: "memory" | "knowledge" | "files" | "scratch" | "attachments" | "input" | "output" | "resources" | "api";
   /** Inline JSON sent with an output, an action or an unretained label change. */
   submitted?: string;
   version?: ActivityVersion;
@@ -651,6 +651,14 @@ export interface DiscoveryOutputBody {
 export interface DiskUsage {
   indexBytes: number;
   modelBytes: number;
+}
+
+export interface DraftCheck {
+  /**
+   * Roles the publication gives to workflows and jobs or withdraws from them. Publishing needs the
+   * permission to update bindings only when there are some.
+   */
+  roleChanges: RoleChange[];
 }
 
 export interface DraftContents {
@@ -1730,6 +1738,17 @@ export interface RoleBindingOutputBody {
   principals: RoleHolder[];
 }
 
+export interface RoleChange {
+  add: Assignment[];
+  /** Omitted for the roles every job of the workflow has. */
+  job?: string;
+  principal: string;
+  /** Why the caller may not make this change. Publication would refuse it for the same reason. */
+  refused?: string;
+  remove: Assignment[];
+  workflow: string;
+}
+
 export interface RoleDescriptor {
   builtin: boolean;
   name: string;
@@ -2599,6 +2618,11 @@ export interface WorkflowJob {
   /** false starts the context from this level's own, without the inherited one. */
   inheritContext?: boolean;
   /**
+   * Roles the job has on the standard API, in addition to those of its workflow. Publication
+   * assigns them to wf:<workflow>:<job> with the rights of the person who publishes.
+   */
+  roles?: Assignment[];
+  /**
    * Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64
    * lowercase letters, digits or hyphens each. The runner rejects tags it does not know.
    */
@@ -2687,6 +2711,11 @@ export interface WorkflowSpec {
    * reopens it.
    */
   reopens?: boolean;
+  /**
+   * Roles every job of the workflow has on the standard API, in addition to its own. Publication
+   * assigns them to wf:<workflow> with the rights of the person who publishes.
+   */
+  roles?: Assignment[];
   /**
    * Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64
    * lowercase letters, digits or hyphens each. The runner rejects tags it does not know.

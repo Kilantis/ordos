@@ -27,7 +27,7 @@ func runFiles(ctx context.Context, client *host, target cli.Target, name string,
 
 func (h *host) filesCaller(name string, errs io.Writer) cli.Caller {
 	remembered := h.versions()
-	return cli.Caller{Send: h.sendFiles, Job: true, Versions: remembered, State: remembered.directory, Notices: prefixed{errs, name + ": "}, Status: func(err error) int {
+	return cli.Caller{Send: h.sendFiles, Job: true, Recorded: true, Versions: remembered, State: remembered.directory, Notices: prefixed{errs, name + ": "}, Status: func(err error) int {
 		var refused *refusal
 		if errors.As(err, &refused) {
 			return refused.status

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -88,6 +89,12 @@ type CA interface {
 
 // Jobs provides worker operations scoped to the execution named by its token.
 type Jobs interface {
+	// IdentifyJob makes a running job a caller of the standard API, with the
+	// roles of its workflow and its own. It refuses a job that has ended. The
+	// caller's Job is what the server knows of the execution.
+	IdentifyJob(context.Context, access.Job) (access.Caller, error)
+	// RecordCall adds a standard API request to the activity of the job's run.
+	RecordCall(context.Context, access.Job, activity.Call) error
 	ReadSecret(ctx context.Context, executionID, name string) (string, error)
 	// ReadVariable returns a variable the job's declaration names, either
 	// injected or listed under access.read.variables.

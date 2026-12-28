@@ -51,6 +51,7 @@ type WorkflowSpec struct {
 	Name        string `json:"name,omitempty" maxLength:"100" doc:"Display name shown instead of the workflow ID: at most 100 characters, without control characters or leading or trailing spaces. Omit for none."`
 	Description string `json:"description,omitempty" maxLength:"200" doc:"Short text saying what the workflow does, shown in the list of workflows: at most 200 characters of UTF-8 without NUL. Omit for none."`
 	WorkflowDefaults
+	Roles                  []access.Assignment    `json:"roles,omitempty" doc:"Roles every job of the workflow has on the standard API, in addition to its own. Publication assigns them to wf:<workflow> with the rights of the person who publishes."`
 	Prompts                map[string]string      `json:"prompts,omitempty" doc:"Prompt text by name, replacing a prompt of the project of the same name. A name starts with a letter, followed by letters, digits or hyphens, and may end with an extension such as .md. Commands, contexts and files read one with {prompt: name}. Saved declarations preserve references; runs retain resolved copies."`
 	MaxConcurrentRuns      int                    `json:"maxConcurrentRuns,omitempty" minimum:"0" doc:"Maximum started, unfinished runs of this workflow across elements. Zero is unlimited; publishing a lower limit does not stop existing runs."`
 	MaxConcurrentGroupRuns int                    `json:"maxConcurrentGroupRuns,omitempty" minimum:"0" doc:"Maximum started, unfinished runs across this concurrency group and all elements. Zero is unlimited; workflows in the same group must declare the same limit."`
@@ -85,6 +86,7 @@ type WorkflowStep struct {
 
 type WorkflowJob struct {
 	Access   objects.Access           `json:"access,omitempty"`
+	Roles    []access.Assignment      `json:"roles,omitempty" doc:"Roles the job has on the standard API, in addition to those of its workflow. Publication assigns them to wf:<workflow>:<job> with the rights of the person who publishes."`
 	Timeout  workflow.Duration        `json:"timeout,omitempty"`
 	Image    string                   `json:"image,omitempty"`
 	Workdir  string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`

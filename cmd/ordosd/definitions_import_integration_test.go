@@ -119,7 +119,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 	// The draft version it was read with is now stale.
 	importFolder(t, s, "test-operator", draft, draft.ETag, archive, http.StatusConflict)
 
-	draftAction(t, s, api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}, "validate", http.StatusNoContent)
+	draftAction(t, s, api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}, "validate", http.StatusOK)
 	draftAction(t, s, api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}, "publish", http.StatusOK)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/build", nil, http.StatusOK)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/triggers/source", nil, http.StatusOK)
@@ -176,6 +176,6 @@ func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
 		t.Fatalf("summary = %+v", imported)
 	}
 	published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}
-	draftAction(t, s, published, "validate", http.StatusNoContent)
+	draftAction(t, s, published, "validate", http.StatusOK)
 	draftAction(t, s, published, "publish", http.StatusOK)
 }

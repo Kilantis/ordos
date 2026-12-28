@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/definitions/store"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -95,7 +96,7 @@ func TestDraft_CyclicDefinitionsPublishesTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := defs.CheckDraft(t.Context(), draft.ID); err != nil {
+	if err := defs.CheckDraft(t.Context(), draft.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := workflows.GetWorkflow(t.Context(), "first"); !errors.Is(err, workflow.ErrNoWorkflow) {
@@ -156,7 +157,7 @@ func TestDraft_InvalidEndpointIDCannotBePublished(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refusal *definitions.Refusal
-	if err := defs.CheckDraft(t.Context(), draft.ID); !errors.As(err, &refusal) {
+	if err := defs.CheckDraft(t.Context(), draft.ID, nil); !errors.As(err, &refusal) {
 		t.Fatalf("unaddressable endpoint accepted: %v", err)
 	}
 	if len(refusal.Faults) != 1 || refusal.Faults[0].Field != "triggers.nested/id.id" {
@@ -167,7 +168,7 @@ func TestDraft_InvalidEndpointIDCannotBePublished(t *testing.T) {
 		if draft, err = defs.SaveDraft(t.Context(), draft.ID, draft.Definitions, draft.Revision, definitions.DraftEdit{}); err != nil {
 			t.Fatal(err)
 		}
-		err := defs.CheckDraft(t.Context(), draft.ID)
+		err := defs.CheckDraft(t.Context(), draft.ID, nil)
 		if !errors.As(err, &refusal) || len(refusal.Faults) != 1 || refusal.Faults[0].Field != "triggers[0].id" {
 			t.Fatalf("wrong invalid-ID diagnostic: %v", err)
 		}
@@ -195,7 +196,7 @@ func TestDraft_IncompleteDefinitionsPersistsWithoutPublishing(t *testing.T) {
 		t.Fatalf("incomplete edit refused: %v", err)
 	}
 	for _, operation := range []func() error{
-		func() error { return defs.CheckDraft(t.Context(), draft.ID) },
+		func() error { return defs.CheckDraft(t.Context(), draft.ID, nil) },
 		func() error {
 			_, err := defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{})
 			return err
@@ -318,7 +319,7 @@ func TestDraft_ConcurrentCreationsMakeSeparateDraftsAndEditsConflict(t *testing.
 	if err != nil || len(snapshot.Workflows) != 0 {
 		t.Fatalf("save published the draft: %+v, %v", snapshot, err)
 	}
-	if err := repositories[0].CheckDraft(t.Context(), current.ID); err != nil {
+	if err := repositories[0].CheckDraft(t.Context(), current.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repositories[0].PublishDraft(t.Context(), current.ID, current.Revision, definitions.Publication{}); err != nil {
@@ -386,7 +387,7 @@ func TestDraft_ProtectsActiveSnapshotsAndPreservesPause(t *testing.T) {
 	for _, check := range []bool{true, false} {
 		var err error
 		if check {
-			err = defs.CheckDraft(t.Context(), draft.ID)
+			err = defs.CheckDraft(t.Context(), draft.ID, nil)
 		} else {
 			_, err = defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{})
 		}
@@ -504,7 +505,7 @@ func TestDraft_NewIdentifiersAreLowercase(t *testing.T) {
 	if draft, err = defs.SaveDraft(t.Context(), draft.ID, draft.Definitions, draft.Revision, definitions.DraftEdit{}); err != nil {
 		t.Fatal(err)
 	}
-	check := defs.CheckDraft(t.Context(), draft.ID)
+	check := defs.CheckDraft(t.Context(), draft.ID, nil)
 	_, publication := defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{})
 	for operation, err := range map[string]error{"check": check, "publication": publication} {
 		var refusal *definitions.Refusal

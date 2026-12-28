@@ -886,7 +886,8 @@ second even for explicit `0s`. See [Workflow behavior](workflows.md).
 
 The prefix is `/api/v1`. CLI requests use `Authorization: Bearer <token>`;
 browser sessions use their cookie and CSRF protection. Worker routes under
-`/jobRuns/{jobRun}` use separate job tokens that cannot operate ordos. Webhooks
+`/jobRuns/{jobRun}` use job tokens, which operate ordos only with the
+[roles](security.md#job-roles) their definition declares. Webhooks
 use their configured proof; admission or storage failure returns HTTP 500 so
 the sender can retry, and successful admissions stay deduplicated on retry.
 

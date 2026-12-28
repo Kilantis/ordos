@@ -1,6 +1,6 @@
 ---
 name: ordos-job
-description: Use ordosw inside an ordos job to read its inputs, exchange files, hand over results and use memory and knowledge.
+description: Use ordosw and ordos inside an ordos job to read its inputs, exchange files, hand over results, use memory and knowledge, and act on the project within the job's roles.
 ---
 
 # Working in an ordos job
@@ -204,6 +204,19 @@ plain information. Deleting an entry that does not exist reports it and succeeds
   warning; report it if it looks like a typo rather than retrying.
 - `usage --count` adds up; `usage --value` reports a figure whose latest value
   is shown, such as coverage.
+
+## Act beyond this run
+
+`ordosw` covers this job's run and element. When the job has roles, the `ordos`
+command reaches the rest of the project within them, already connected:
+
+```sh
+ordos memory list docs/billing/
+ordos run list --help
+```
+
+Use it only for what your instructions ask. A refusal names the missing permission:
+report it and stop. The run's activity records each request.
 
 ## Project variables and secrets
 

@@ -58,11 +58,10 @@ func translateAccessError(err error) *Failure {
 		if len(refused.Limits) > 0 {
 			options = append(options, WithDetail(Detail{Type: OfPermissionLimits, Limits: refused.Limits}))
 		}
-		return Refuse(InsufficientPermission, refused.Error(), options...)
+		return Refuse(InsufficientPermission, err.Error(), options...)
 	}
 	switch {
 	case errors.Is(err, access.ErrForeignOrigin),
-		errors.Is(err, errOutsideWorkerRoutes),
 		errors.Is(err, access.ErrExpired):
 		return Refuse(Forbidden, err.Error())
 	}

@@ -213,7 +213,7 @@ func newFixture(t *testing.T, job bool, files map[string]string) *fixture {
 	for key, content := range files {
 		f.hold(key, content)
 	}
-	f.caller = cli.Caller{Send: f.send, Job: job, Notices: &f.notices, Status: func(err error) int {
+	f.caller = cli.Caller{Send: f.send, Job: job, Recorded: job, Notices: &f.notices, Status: func(err error) int {
 		var refusal refused
 		errors.As(err, &refusal)
 		return refusal.status

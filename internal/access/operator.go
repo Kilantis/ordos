@@ -25,12 +25,15 @@ const (
 	// origin check applies. There is no session row to revoke; access ends
 	// when the matching grant, role or federation is edited or removed.
 	ByWorkloadFederation Proof = "workload-federation"
+
+	// ByJobToken is a running job, with the roles of its workflow and its own.
+	ByJobToken Proof = "job-token"
 )
 
 // Valid reports whether the authentication method is supported. The zero value
 // is invalid and must not bypass authorization checks.
 func (p Proof) Valid() bool {
-	return p == ByServiceToken || p == ByCLIToken || p == BySession || p == ByWorkloadFederation
+	return p == ByServiceToken || p == ByCLIToken || p == BySession || p == ByWorkloadFederation || p == ByJobToken
 }
 
 // Caller is an authenticated principal with its roles, how it was authenticated
@@ -46,6 +49,8 @@ type Caller struct {
 	Proof  Proof
 	Origin string
 	CSRF   string
+	// Job is the calling job when Proof is ByJobToken.
+	Job Job
 }
 
 // Guard authorizes requests against the project's interface origin and the

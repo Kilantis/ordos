@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 )

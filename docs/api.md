@@ -2,7 +2,8 @@
 
 All operator routes use `/api/v1`. Job-scoped worker routes use
 `/api/v1/jobRuns/{jobRun}/...`, confined to the execution named in the job
-token — see [route and execution confinement](security.md#route-and-execution-confinement).
+token. A job with [roles](security.md#job-roles) can also call the operator
+routes — see [route and execution confinement](security.md#route-and-execution-confinement).
 `/.well-known/openid-configuration` and `/.well-known/jwks.json` sit at the
 origin's root, outside `/api/v1`, for workload identity discovery. This page
 covers the API's own structural conventions — the permission rule, the route
@@ -14,8 +15,8 @@ proof), see [security](security.md); that page is not repeated here.
 The generated OpenAPI document declares four security schemes: `sessionCookie`
 (the browser's `__Host-ordos-session` cookie) plus `csrfToken` (`X-CSRF-Token`,
 required on session mutations) for browser callers; `operatorToken` (a
-short-lived signed service-account or CLI access JWT; job tokens are not
-accepted) for programmatic operator callers; and `jobToken` (a job's own
+short-lived signed service-account or CLI access JWT, or the token of a running
+job, which acts with its roles) for programmatic operator callers; and `jobToken` (a job's own
 access JWT; operator tokens are not accepted, and the `jobRun` path segment
 must match the token's execution) for worker routes. `internal/api/api.go`'s
 `apiConfig` is the source of these descriptions.
@@ -177,8 +178,8 @@ A job execution belongs to exactly one run: naming it under another run answers
 | `GET /definitions/drafts/{id}/assets/objects` | List the draft's assets, like [files](#files). | `definitions.drafts.get` |
 | `HEAD`/`GET /definitions/drafts/{id}/assets/objects/{key}` | Read one draft asset. | `definitions.drafts.get` |
 | `PUT`/`DELETE /definitions/drafts/{id}/assets/objects/{key}`, `POST …/{key}:rename` | Create, replace, delete or rename a draft asset, with the [conditions of files](#memory-knowledge-and-files-conditional-writes). | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:publish?etag=…` | Publish exactly the saved draft revision; a stale revision returns 409, and so does a draft that started from another version than the current one unless the body sets `asIs`. Consumes the draft, leaves the other drafts, and records a definitions version, with optional metadata in the body; the response describes that version: `version`, `publishedAt`, `author`, `name` and `metadata`. | `definitions.drafts.publish` |
+| `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. A successful response (200) lists the `roleChanges` its publication would make to [workflows and jobs](security.md#job-roles), with the reason in `refused` when the caller may not make one. | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:publish?etag=…` | Publish exactly the saved draft revision; a stale revision returns 409, and so does a draft that started from another version than the current one unless the body sets `asIs`. Consumes the draft, leaves the other drafts, and records a definitions version, with optional metadata in the body; the response describes that version: `version`, `publishedAt`, `author`, `name` and `metadata`. Role changes also need `iam.bindings.update`. | `definitions.drafts.publish` |
 | `DELETE /definitions/drafts/{id}` | Discard a draft. | `definitions.drafts.delete` |
 
 | Route | Purpose | Permission |
@@ -633,7 +634,7 @@ characters; details, notes and comments at most 500. An element holds at most
 | `GET .../keys/{key}` | Read the public key. | `iam.serviceAccounts.get` |
 | `POST .../keys` | Register or generate a key; server assigns its ID. | `iam.serviceAccounts.keys.create` |
 | `DELETE .../keys/{key}` | Revoke the key and its sessions. | `iam.serviceAccounts.keys.delete` |
-| `GET /iam/bindings` | List assignments, with principal/role filters. | `iam.bindings.list` |
+| `GET /iam/bindings` | List assignments by principal prefix or role. Entries of kind `workflow` identify the definition through `wf:<workflow>` or `wf:<workflow>:<job>`. | `iam.bindings.list` |
 | `PUT /iam/bindings` | Replace all assignments with `If-Match`. | `iam.bindings.update` |
 | `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/principals/{principal}` | Read, replace, grant/revoke or clear a principal's roles. | `iam.bindings.get`/`update` |
 | `GET`/`PUT`/`PATCH`/`DELETE /iam/bindings/roles/{role}` | Read, replace, grant/revoke or clear a role's principals. | `iam.bindings.get`/`update` |

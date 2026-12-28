@@ -117,10 +117,13 @@ type DefinitionsDrafts interface {
 	// version it started from to the current version, settling conflicts
 	// with resolutions; unsettled conflicts return a MergeConflictsError.
 	RebaseDraft(ctx context.Context, id, etag, author string, resolutions []MergeResolution) (DefinitionsDraft, error)
-	CheckDraft(context.Context, string) error
-	// PublishDraft publishes the draft read with etag and returns the version
-	// it recorded. The author identifies the caller.
-	PublishDraft(ctx context.Context, id, etag, author string, publication DraftPublication) (DefinitionsVersionSummary, error)
+	// CheckDraft runs the checks of a publication by the caller and returns
+	// the role changes it would make.
+	CheckDraft(ctx context.Context, id string, caller access.Caller) ([]access.RoleChange, error)
+	// PublishDraft publishes the draft read with etag, gives workflows and jobs
+	// their declared roles with the caller's rights, and returns the version
+	// it recorded.
+	PublishDraft(ctx context.Context, id, etag string, caller access.Caller, publication DraftPublication) (DefinitionsVersionSummary, error)
 	DeleteDraft(context.Context, string) error
 }
 
@@ -133,6 +136,13 @@ type publishDraftInput struct {
 	// An omitted body publishes without metadata.
 	Body *DraftPublication
 }
+
+// DraftCheck describes what publishing a valid draft would do beyond replacing
+// the definitions.
+type DraftCheck struct {
+	RoleChanges []access.RoleChange `json:"roleChanges" doc:"Roles the publication gives to workflows and jobs or withdraws from them. Publishing needs the permission to update bindings only when there are some."`
+}
+type draftCheckOutput struct{ Body DraftCheck }
 type definitionsVersionsInput struct {
 	Limit  int    `query:"limit" minimum:"1" maximum:"200" default:"50"`
 	Cursor string `query:"cursor"`
@@ -184,8 +194,8 @@ func (s *Server) mountDefinitions(group huma.API) {
 	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "save-definitions-draft", Summary: "Replace draft contents", Description: "Incomplete definitions and unresolved dependencies are allowed until check or publication. Published definitions remain unchanged.", Method: http.MethodPut, Path: "/definitions/drafts/{id}", MaxBodyBytes: 16 << 20, SkipValidateBody: true, Errors: refusals}, s.saveDraft)
 	s.mountDraftPatch(group)
 	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "rebase-definitions-draft", Summary: "Bring a draft up to the current version", Description: "Merge into the draft the changes from the version it started from to the current version: objects field by field, a workflow's steps by name, jobs, prompts, variables and trigger definitions by key, assets file by file. Without conflicts, or with every conflict settled by resolutions, the result is saved as a new revision that starts from the current version. Otherwise nothing is saved and the 409 answer lists the conflicts in a merge_conflicts detail.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:rebase", MaxBodyBytes: 16 << 20, Errors: refusals}, s.rebaseDraft)
-	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "validate-definitions-draft", Summary: "Validate a draft without publishing it", Description: "Run the publication checks against current dependencies. A successful check does not reserve them; publication checks again.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:validate", DefaultStatus: http.StatusNoContent, Errors: refusals}, s.checkDraft)
-	mount(group, access.DefinitionsDraftsPublish, huma.Operation{OperationID: "publish-definitions-draft", Summary: "Atomically publish workflows and triggers", Description: "Reject invalid definitions, dependencies, name or metadata. A draft that started from another version than the current one is refused with 409 and the args baseVersion and currentVersion, unless asIs publishes it as it is. Existing runs retain their snapshots. Successful publication consumes the draft, leaves the other drafts, and records the published definitions as a new version, with the caller as author and the supplied name and metadata. The response describes that version.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:publish", MaxBodyBytes: 64 << 10, Errors: refusals}, s.publishDraft)
+	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "validate-definitions-draft", Summary: "Validate a draft without publishing it", Description: "Run the publication checks against current dependencies and list the role changes. A successful check reserves nothing; publication checks again.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:validate", Errors: refusals}, s.checkDraft)
+	mount(group, access.DefinitionsDraftsPublish, huma.Operation{OperationID: "publish-definitions-draft", Summary: "Atomically publish workflows and triggers", Description: "Reject invalid definitions, dependencies, name or metadata. A draft that started from another version than the current one is refused with 409 and the args baseVersion and currentVersion, unless asIs publishes it as it is. Existing runs retain their snapshots. Workflows and jobs receive the roles they declare, and lose the others, with the rights of the caller; the publication is refused when the caller may not make one of these changes. Successful publication consumes the draft, leaves the other drafts, and records the published definitions as a new version, with the caller as author and the supplied name and metadata. The response describes that version.", Method: http.MethodPost, Path: "/definitions/drafts/{id}:publish", MaxBodyBytes: 64 << 10, Errors: refusals}, s.publishDraft)
 	mount(group, access.DefinitionsDraftsDelete, huma.Operation{OperationID: "delete-definitions-draft", Summary: "Discard a draft", Method: http.MethodDelete, Path: "/definitions/drafts/{id}", DefaultStatus: http.StatusNoContent, Errors: refusals}, s.deleteDraft)
 	s.mountDefinitionsImport(group)
 	s.mountDefinitionsAssets(group)
@@ -239,11 +249,13 @@ func (s *Server) saveDraft(ctx context.Context, in *saveDraftInput) (*draftOutpu
 	}
 	return &draftOutput{Body: draft}, nil
 }
-func (s *Server) checkDraft(ctx context.Context, in *draftInput) (*struct{}, error) {
-	if err := s.opts.DefinitionsDrafts.CheckDraft(ctx, in.ID); err != nil {
+func (s *Server) checkDraft(ctx context.Context, in *draftInput) (*draftCheckOutput, error) {
+	caller, _ := CallerOf(ctx)
+	changes, err := s.opts.DefinitionsDrafts.CheckDraft(ctx, in.ID, caller)
+	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "check definitions draft", err)
 	}
-	return nil, nil
+	return &draftCheckOutput{Body: DraftCheck{RoleChanges: changes}}, nil
 }
 func (s *Server) publishDraft(ctx context.Context, in *publishDraftInput) (*publishedVersionOutput, error) {
 	var publication DraftPublication
@@ -251,7 +263,7 @@ func (s *Server) publishDraft(ctx context.Context, in *publishDraftInput) (*publ
 		publication = *in.Body
 	}
 	caller, _ := CallerOf(ctx)
-	version, err := s.opts.DefinitionsDrafts.PublishDraft(ctx, in.ID, in.ETag, caller.ID, publication)
+	version, err := s.opts.DefinitionsDrafts.PublishDraft(ctx, in.ID, in.ETag, caller, publication)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "publish definitions draft", err)
 	}

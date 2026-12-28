@@ -13,6 +13,7 @@ import (
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 func authenticationAPI(t *testing.T) (*api.Server, *authstore.Store) {

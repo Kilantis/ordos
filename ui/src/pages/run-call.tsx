@@ -403,6 +403,7 @@ export const messages = defineMessages({
         input: "Inputs",
         output: "Outputs",
         resources: "Definition resources",
+        api: "ordos API",
       })[resource],
     operationName: (operation: Call["operation"]): string =>
       ({
@@ -421,7 +422,7 @@ export const messages = defineMessages({
       })[outcome],
     outcomeDetail: (outcome: Call["outcome"]): string =>
       outcome === "refused"
-        ? "Refused: the job's access does not allow this call."
+        ? "Refused: the job's access or roles do not allow this call."
         : "Not retained: the job's access does not allow this write. It is kept here only.",
     global: "Global",
     allKeys: "All keys",
@@ -477,6 +478,7 @@ export const messages = defineMessages({
         input: "Entrées",
         output: "Sorties",
         resources: "Ressources des définitions",
+        api: "API ordos",
       })[resource],
     operationName: (operation) =>
       ({
@@ -495,7 +497,7 @@ export const messages = defineMessages({
       })[outcome],
     outcomeDetail: (outcome) =>
       outcome === "refused"
-        ? "Refusé : l'accès du job ne permet pas cet appel."
+        ? "Refusé : l'accès ou les rôles du job ne permettent pas cet appel."
         : "Non retenu : l'accès du job ne permet pas cette écriture. Elle n'est conservée qu'ici.",
     global: "Global",
     allKeys: "Toutes les clés",

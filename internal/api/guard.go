@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -39,24 +40,28 @@ func JobOf(ctx context.Context) (access.Job, bool) {
 	return job, found
 }
 
-// operatorGuard first rejects valid job tokens with a domain-specific error,
-// then authenticates the operator, then checks the route's permission and origin.
-// Routes without a specific permission still require authentication.
-// Public routes are mounted outside this middleware.
+// operatorGuard authenticates a person, a service account, a federated identity
+// or a running job, then checks the route's permission and origin. The calls of
+// a job are recorded in its run. Routes without a specific permission still
+// require authentication. Public routes are mounted outside this middleware.
 //
 // All errors use translateError: explicit failures preserve retry metadata, recognized
 // errors are translated, and unexpected backend errors are logged and sanitized.
 func operatorGuard(o Options) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
 		presented := bearerOf(ctx.Header(authorizationHeader))
-		if _, err := o.Signer.Parse(presented, o.Now()); err == nil {
-			deny(ctx, o.Log, translateError(ctx.Context(), o.Log,
-				"validate job token route", checkWorkerPath(ctx.URL().Path)))
-			return
-		}
 		var caller access.Caller
 		var err error
-		if o.Authentication != nil && presented == "" {
+		if job, parseErr := o.Signer.Parse(presented, o.Now()); parseErr == nil {
+			if caller, err = o.Jobs.IdentifyJob(ctx.Context(), job); err == nil {
+				tracked, recorded := activity.Track(ctx.Context())
+				ctx = huma.WithContext(ctx, tracked)
+				defer func() { recordJobCall(ctx, o, caller.Job, recorded()) }()
+				if len(caller.Roles) == 0 {
+					err = Refuse(Forbidden, "the job needs a role to use the standard API")
+				}
+			}
+		} else if o.Authentication != nil && presented == "" {
 			ctx.SetHeader("Cache-Control", "no-store")
 			request := &http.Request{Header: http.Header{"Cookie": []string{ctx.Header("Cookie")}}}
 			cookie, cookieErr := request.Cookie(sessionCookie)
@@ -125,16 +130,10 @@ func operatorGuard(o Options) func(huma.Context, func(huma.Context)) {
 	}
 }
 
-// workerGuard validates domain confinement, token and execution identity. The
-// explicit path check remains even though routes currently share the worker
-// prefix, protecting future mounts. Matching the path execution to the token
-// prevents a worker from writing another job's log by changing the URL.
+// workerGuard admits a job to its own context: the execution in the path must be
+// the one its token names, so changing the URL does not reach another job.
 func workerGuard(o Options) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		if err := checkWorkerPath(ctx.URL().Path); err != nil {
-			deny(ctx, o.Log, translateError(ctx.Context(), o.Log, "validate job token route", err))
-			return
-		}
 		job, err := o.Signer.Parse(bearerOf(ctx.Header(authorizationHeader)), o.Now())
 		if err != nil {
 			// Parse failures are invalid credentials, not internal server errors.

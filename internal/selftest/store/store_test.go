@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
 )

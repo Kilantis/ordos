@@ -1,6 +1,6 @@
 // Package api serves ordos's operator and worker HTTP APIs and generates OpenAPI
-// from their route and type declarations. Operator credentials and job tokens
-// have separate authentication boundaries. Handler, validation and routing errors
+// from their route and type declarations. The standard API and the context of a job
+// have separate guards. Handler, validation and routing errors
 // share one response format; internal failures are logged and sanitized.
 package api
 
@@ -26,9 +26,13 @@ import (
 // Version identifies the API contract independently of the binary build version.
 const Version = "1"
 
-// Operator routes use their own authority. Worker routes are declared separately
-// with their token confinement boundary.
-const userRoutes = "/api/v1"
+// The standard API is under userRoutes, where each route has a permission. The
+// context of a job is under workerRoutes, where its token gives the access the
+// job declares.
+const (
+	userRoutes   = "/api/v1"
+	workerRoutes = "/api/v1/jobRuns"
+)
 
 // Options supplies dependencies checked by New. Authentication supports an
 // external provider; Secrets, SigningKeys and Registries form an optional set.
@@ -342,7 +346,7 @@ func apiConfig() huma.Config {
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"operatorToken": {
 			Type: "http", Scheme: "bearer",
-			Description: "CLI or service-account access token, or a token from a configured federation. Roles must grant x-ordos-permission. Job tokens are not accepted.",
+			Description: "CLI or service-account access token, or a token from a configured federation. Roles must grant x-ordos-permission. A running job sends its job token: it holds the roles its definition declares, and its run's activity records its requests.",
 		},
 		"sessionCookie": {Type: "apiKey", In: "cookie", Name: sessionCookie, Description: "Host-only Secure HttpOnly browser session cookie."},
 		"csrfToken":     {Type: "apiKey", In: "header", Name: "X-CSRF-Token", Description: "Session CSRF token returned by login or auth/me. Session mutations also require the configured Origin."},

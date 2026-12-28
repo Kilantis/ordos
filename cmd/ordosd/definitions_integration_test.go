@@ -36,7 +36,7 @@ func TestDefinitionsAPI_RejectsStaleEdits(t *testing.T) {
 		api.DraftContents{Definitions: secondReader.Definitions, ETag: secondReader.ETag}, http.StatusConflict)
 	draftAction(t, s, secondReader, "publish", http.StatusConflict)
 
-	draftAction(t, s, draft, "validate", http.StatusNoContent)
+	draftAction(t, s, draft, "validate", http.StatusOK)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/build", nil, http.StatusOK)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/release", nil, http.StatusNotFound)
@@ -60,7 +60,7 @@ func TestDefinitionsAPI_PublishesMutualReferencesTogether(t *testing.T) {
 	draftAction(t, s, draft, "validate", http.StatusBadRequest)
 	draft.Definitions.Workflows["release"] = api.WorkflowSpec{Steps: []api.WorkflowStep{{Name: "ship", Transitions: []api.WorkflowTransition{{On: "again", Workflow: "build", LoopLimit: 1}}}}}
 	draft = saveDraft(t, s, draft)
-	draftAction(t, s, draft, "validate", http.StatusNoContent)
+	draftAction(t, s, draft, "validate", http.StatusOK)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/build", nil, http.StatusNotFound)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	for _, id := range []string{"build", "release"} {
@@ -166,7 +166,7 @@ func TestDefinitionsAPI_PreservesRunLimitsAndChecksSharedGroupLimit(t *testing.T
 	if draft.Definitions.Workflows["build"].MaxConcurrentRuns != 2 || draft.Definitions.Workflows["build"].MaxConcurrentGroupRuns != 3 {
 		t.Fatalf("draft lost run limits: %+v", draft)
 	}
-	draftAction(t, s, draft, "validate", http.StatusNoContent)
+	draftAction(t, s, draft, "validate", http.StatusOK)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	var published api.WorkflowDefinition
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/build", nil, http.StatusOK), &published); err != nil {
@@ -193,7 +193,7 @@ func TestDefinitionsAPI_PromptsSurvivePublication(t *testing.T) {
 	}
 	draft.Definitions.Workflows["review"] = api.WorkflowSpec{Steps: []api.WorkflowStep{{Name: "review", Jobs: []string{"review"}}}, Jobs: map[string]api.WorkflowJob{"review": job}}
 	draft = saveDraft(t, s, draft)
-	draftAction(t, s, draft, "validate", http.StatusNoContent)
+	draftAction(t, s, draft, "validate", http.StatusOK)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 
 	var published api.WorkflowDefinition
@@ -390,7 +390,7 @@ func TestDefinitionsAPI_PublishesEndTransition(t *testing.T) {
 		{Name: "later"},
 	}}
 	draft = saveDraft(t, s, draft)
-	draftAction(t, s, draft, "validate", http.StatusNoContent)
+	draftAction(t, s, draft, "validate", http.StatusOK)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	var published api.WorkflowDefinition
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/finish", nil, http.StatusOK), &published); err != nil {

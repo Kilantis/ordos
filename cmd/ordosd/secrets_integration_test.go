@@ -28,6 +28,10 @@ func attachVault(t *testing.T, s *server) {
 	if err = s.database.Migrate(t.Context(), name, schema); err != nil {
 		t.Fatal(err)
 	}
+	s.identities, err = accessstore.New(s.database, "test_")
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.vault, err = accessstore.NewVault(s.database, "test_", []byte(strings.Repeat("k", 32)))
 	if err != nil {
 		t.Fatal(err)

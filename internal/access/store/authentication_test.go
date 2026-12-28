@@ -13,6 +13,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 func authStore(t *testing.T) (*authstore.Store, *db.Database) {

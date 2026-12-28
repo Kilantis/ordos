@@ -45,6 +45,9 @@ type Caller struct {
 	Status func(error) int
 	// Job selects the context's routes and options.
 	Job bool
+	// Recorded says that a run's activity records the requests. Those of one
+	// command then name it.
+	Recorded bool
 	// Versions remembers which version of a file a job's local copies hold, so
 	// that a write replaces that version and nothing newer. A person names the
 	// version with an option.
@@ -211,7 +214,7 @@ func (c *command) collection(target Target) ([]string, error) {
 type transferGroup struct{ id, operation, root string }
 
 func (c *command) startGroup(operation, root string) {
-	if c.caller.Job {
+	if c.caller.Recorded {
 		c.group = transferGroup{NewID(), operation, root}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/objects"
@@ -36,6 +37,9 @@ type Job struct {
 	Variables     map[string]string
 	VariableFiles []VariableFile
 	Access        objects.Access
+	// Roles are what the job holds on the standard API. A workflow's defaults
+	// carry the roles of all its jobs; a job's own do not include them.
+	Roles []access.Assignment `json:",omitempty"`
 	// RunnerTags select runtime capabilities the adapter provides, such as a
 	// Docker tag's mounts. ordos does not interpret them.
 	RunnerTags []string

@@ -183,7 +183,7 @@ func (s *Server) uploadImportAssets(ctx context.Context, draft string, assets ma
 		return uploaded, removed, nil
 	}
 	caller, _ := CallerOf(ctx)
-	session, err := s.opts.Files.Open(ctx, caller, FileSet{Kind: DraftFiles, Draft: draft})
+	session, err := s.opts.Files.Open(ctx, caller, FileSet{Kind: DraftFiles, Draft: draft}, nil)
 	if err != nil {
 		return nil, nil, importFailure(s.fileError(ctx, err), uploaded, removed, "the draft definitions were not changed")
 	}

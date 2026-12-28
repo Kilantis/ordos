@@ -21,8 +21,13 @@ import (
 
 func rawRequest(t *testing.T, s *server, method, path, contentType string, body []byte, status int, headers ...string) []byte {
 	t.Helper()
+	return rawRequestAs(t, s, "test-operator", method, path, contentType, body, status, headers...)
+}
+
+func rawRequestAs(t *testing.T, s *server, token, method, path, contentType string, body []byte, status int, headers ...string) []byte {
+	t.Helper()
 	request := httptest.NewRequest(method, path, bytes.NewReader(body))
-	request.Header.Set("Authorization", "Bearer test-operator")
+	request.Header.Set("Authorization", "Bearer "+token)
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}

@@ -1,5 +1,6 @@
 import { WorkflowSection } from "./workflow-section";
 import { DefaultsEditor } from "./workflow-defaults";
+import { JobRoles } from "./job-roles";
 import type { ReactElement } from "react";
 import { Checkbox, Text } from "../parts/field";
 import "./designer.css";
@@ -81,6 +82,12 @@ export function WorkflowSettings({
           change={(defaults) => change({ defaults })}
         />
       </WorkflowSection>
+      <WorkflowSection title={text.roles} collapsible>
+        <JobRoles
+          roles={draft.roles}
+          change={(roles) => change({ roles })}
+        />
+      </WorkflowSection>
     </>
   );
 }
@@ -104,6 +111,7 @@ const messages = defineMessages({
     priority: "Priority",
     priorityHint: "Default run priority. Higher values are scheduled first.",
     sharedSettings: "Shared job settings",
+    roles: "Roles of the jobs",
   },
   fr: {
     execution: "Exécution",
@@ -125,5 +133,6 @@ const messages = defineMessages({
     priorityHint:
       "Priorité par défaut des runs. Les valeurs les plus élevées sont planifiées en premier.",
     sharedSettings: "Paramètres communs des jobs",
+    roles: "Rôles des jobs",
   },
 });

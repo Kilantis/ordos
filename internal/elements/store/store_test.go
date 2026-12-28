@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/elements"
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/workflow"

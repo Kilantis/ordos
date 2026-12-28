@@ -10,7 +10,7 @@ CREATE TABLE {{prefix}}auth_identities (
 
 CREATE UNIQUE INDEX {{prefix}}auth_service_public_id ON {{prefix}}auth_identities(public_id) WHERE kind = 'service';
 
--- The roles of accounts and federated principals. Empty fields impose no limit.
+-- Role assignments for accounts, federated identities, workflows and jobs. Empty fields impose no limit.
 CREATE TABLE {{prefix}}auth_bindings (
     principal TEXT NOT NULL,
     role TEXT NOT NULL,

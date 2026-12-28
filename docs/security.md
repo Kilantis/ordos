@@ -1,9 +1,9 @@
 # Security and access
 
 ordos separates user sessions, service-account tokens, job tokens and webhook proofs. Roles
-control project actions; a job token authorizes one execution and its declared
-resources; a webhook proof authenticates a sender. These credentials are not
-interchangeable.
+control project actions; a job token authorizes one execution, its declared
+resources and the roles its definition declares; a webhook proof authenticates a
+sender. These credentials are not interchangeable.
 
 Jobs are trusted project code. They receive tool credentials directly, without
 a credential-holding proxy. Container isolation and resource validation do not
@@ -15,7 +15,7 @@ make hostile commands safe to run with secrets.
 |---|---|---|
 | People | A browser session or a CLI session approved from the browser | Their roles: `viewer`, `user`, `operator` or custom roles. You can grant only permissions you hold. See [Users and service accounts](#users-and-service-accounts). |
 | Machines | A service-account key, a token from a configured federation, or a hook endpoint's proof | A service account or federated identity has the roles bound to it. A webhook sender reaches only its hook endpoint. See [Incoming federation](#incoming-federation) and [Webhook senders](#webhook-senders). |
-| Jobs | A job token issued for one attempt | Only the routes under `/api/v1/jobRuns` for that execution, and the resources, secrets and variables its definition declares. See [Job tokens](#job-tokens). |
+| Jobs | A job token issued for one attempt | The routes under `/api/v1/jobRuns` for that execution, with the resources, secrets and variables its definition declares. The other routes only with [roles](#job-roles). See [Job tokens](#job-tokens). |
 
 Tools that jobs call, such as a tracker or a forge, authenticate the job with
 the credentials you give it as secrets. Their permissions are set in those
@@ -212,8 +212,9 @@ required permission in `internal/api/`.
 ### Roles and IAM
 
 Accounts may have several roles or none. IAM assignments use an existing user's
-login, `sa:<account>`, or an external principal described below. Bindings are
-the assignment API; account updates change name or enabled state, not roles.
+login, `sa:<account>`, a federated principal, `wf:<workflow>` or
+`wf:<workflow>:<job>`. Publishing definitions assigns the [roles of jobs](#job-roles).
+Use bindings to change roles. Account updates change the name or enabled state.
 
 ```sh
 ordos role create release-approver --permission runs.get --permission runs.resume
@@ -346,7 +347,7 @@ key ID is refused. Revoke the old key after distributing a new credential.
 
 | Surface | Access |
 |---|---|
-| Operator API | Browser session, CLI access JWT or service-account access JWT and operation permission. |
+| Operator API | Browser session, CLI access JWT, service-account access JWT or the token of a running job, and operation permission. |
 | `/api/v1/jobRuns/…` | Job token bound to one execution; the token-renewal route uses its dedicated refresh credential. |
 | Configured `/api/v1/hooks/…` | Endpoint sender proof. |
 | Health, worker downloads, `/api/v1/ca`, `/api/v1/iam/serviceAccounts/{publicId}/jwks.json`, `/.well-known/openid-configuration`, `/.well-known/jwks.json` | Public. |
@@ -396,10 +397,11 @@ definitions are read-only for jobs.
 
 ### Route and execution confinement
 
-Job tokens are accepted only under `/api/v1/jobRuns`. They cannot create runs
-or call operator routes. Authorization checks the decoded, cleaned path and
-matches its execution ID to the token. An earlier attempt's token cannot name
-its successor.
+Under `/api/v1/jobRuns`, a job token reaches only its own execution, whatever its
+roles: the execution ID of the path must match the token. An earlier attempt's
+token cannot name its successor. The other routes check the permissions of the
+[job's roles](#job-roles). Without roles, a job cannot create runs or call
+operator routes.
 
 New resource transfers are refused with HTTP 403 once the persisted attempt
 has succeeded, failed or been cancelled, even if the JWT has not expired yet.
@@ -417,6 +419,29 @@ See [Execution logs](logs.md).
 
 Neither token expiry nor completion revokes external credentials previously
 given to the job or terminates a leftover process.
+
+### Job roles
+
+A workflow or a job can declare roles, limits included. Its jobs can then use the
+API as people and service accounts do, usually with the `ordos` command that every job
+has. See [Roles of a job](formats.md#roles-of-a-job) for the declaration.
+
+- Publishing assigns the roles of a workflow to the principal `wf:<workflow>`
+  and those of a job to `wf:<workflow>:<job>`. A job has both.
+- Publishing needs `iam.bindings.update` only when it changes these assignments:
+  a role added or removed, another limit, a renamed or deleted job. The publisher
+  can assign only roles within their own permissions and limits. A change they
+  may not make refuses the whole publication.
+- `iam-binding list` shows these assignments. A change made there applies until
+  the next publication, which restores what the definitions declare.
+- The assignments apply at each request, to runs already started too.
+- A token works on these routes only while its job runs.
+- The run's activity records successful requests and permission refusals. See
+  [Run activity](files.md#run-activity).
+
+Anyone who can change what the job executes, its image or its input can use its
+roles. Give them to a separate job that runs commands you control, limited to
+the keys it needs, rather than to a job whose agent reads untrusted content.
 
 ### Expiry
 
@@ -694,8 +719,9 @@ An agent uses a kernel or runtime flaw to leave its container.
 From its job, an agent tries to reach other systems or get a pipeline to run
 its code.
 
-- A job token is accepted only under `/api/v1/jobRuns` for its own
-  execution. It cannot create runs, change definitions or call operator routes.
+- Without [roles](#job-roles), a job token reaches only its own execution. It
+  cannot create runs, change definitions or call operator routes. Roles open
+  the routes they permit, and the run's activity records these requests.
 - The accounts you give jobs decide what they can do in other tools. Give the
   workflows' forge account no right to merge protected branches or change
   pipeline settings, and keep pipeline secrets out of ordos.
@@ -713,7 +739,8 @@ other rights.
   New resource access is refused once it ends; final log and outcome delivery
   follows separate rules. See [Route and execution confinement](#route-and-execution-confinement).
 - Changing definitions requires operator API permissions, granted by the
-  `user` and `operator` roles; job tokens cannot do it. Each
+  `user` and `operator` roles. A job can do it only with a role that grants
+  them, and a publisher cannot give a job more than their own permissions. Each
   publication is a numbered definitions version, and a run keeps the version
   that started it. Review definitions changes like code before publishing.
 - Gaps: job tokens and renewal credentials are visible to whoever can inspect

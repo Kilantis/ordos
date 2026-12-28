@@ -16,7 +16,7 @@ import (
 type runActivityInput struct {
 	Run       string            `path:"run"`
 	API       activity.API      `query:"api" enum:"context,standard"`
-	Resource  activity.Resource `query:"resource" enum:"memory,knowledge,files,scratch,attachments,input,output,resources"`
+	Resource  activity.Resource `query:"resource" enum:"memory,knowledge,files,scratch,attachments,input,output,resources,api"`
 	JobRunID  string            `query:"jobRunId"`
 	StepEntry int               `query:"stepEntry" minimum:"1" doc:"Select one visit to a step."`
 	Item      string            `query:"item" doc:"Select the calls that read or wrote this item, by ID."`
@@ -37,8 +37,8 @@ type runActivityInput struct {
 func (s *Server) mountRunsActivity(group huma.API) {
 	mount(group, access.RunsActivityGet, huma.Operation{
 		OperationID: "list-run-activity", Method: http.MethodGet, Path: "/runs/{run}/activity", Errors: refusals,
-		Summary:     "List the calls a run's jobs made to memory, knowledge and files",
-		Description: "Latest first. A call is recorded with its outcome: refused when the job's access does not grant a read, unretained when it does not grant a write.",
+		Summary:     "List calls made by the run's jobs to their context and the standard API",
+		Description: "Latest first. Denied standard API calls are refused. A context write without the required grant is unretained.",
 	}, s.listRunActivity)
 	mount(group, access.RunsActivityDelete, huma.Operation{
 		OperationID: "delete-run-activity", Method: http.MethodDelete, Path: "/runs/{run}/activity", DefaultStatus: http.StatusNoContent, Errors: refusals,

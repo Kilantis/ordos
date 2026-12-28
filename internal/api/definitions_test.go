@@ -63,9 +63,9 @@ func (p *versionsPort) GetVersion(_ context.Context, number int64) (api.Definiti
 	}, nil
 }
 
-func (p *versionsPort) PublishDraft(_ context.Context, id, etag, author string, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
-	p.published = append(p.published, publication{id, etag, author, published.Metadata})
-	return api.DefinitionsVersionSummary{Version: int64(len(p.published)), PublishedAt: testTime, Author: author, Metadata: map[string]string{}}, nil
+func (p *versionsPort) PublishDraft(_ context.Context, id, etag string, caller access.Caller, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+	p.published = append(p.published, publication{id, etag, caller.ID, published.Metadata})
+	return api.DefinitionsVersionSummary{Version: int64(len(p.published)), PublishedAt: testTime, Author: caller.ID, Metadata: map[string]string{}}, nil
 }
 
 func TestDefinitionsVersions_ViewerPagesAndReadsVersions(t *testing.T) {
@@ -155,7 +155,7 @@ func (p *editingPort) SaveDraft(_ context.Context, id string, definitions api.De
 	return api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: 2, ETag: "2", Author: author, SavedAt: testTime.Add(time.Minute)}, Definitions: definitions}, nil
 }
 
-func (p *editingPort) PublishDraft(context.Context, string, string, string, api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+func (p *editingPort) PublishDraft(context.Context, string, string, access.Caller, api.DraftPublication) (api.DefinitionsVersionSummary, error) {
 	return api.DefinitionsVersionSummary{}, p.changed
 }
 

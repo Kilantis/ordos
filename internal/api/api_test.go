@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,9 @@ type testProject struct {
 	variables     []access.Variable
 	variableActor string
 
+	// jobRoles are the running job's; without them the job has ended.
+	jobRoles []access.Role
+	jobCalls []activity.Call
 	manifest protocol.Job
 	logged   []protocol.Batch
 	ended    []protocol.Outcome
@@ -223,6 +227,22 @@ func (f *testProject) ReadWorker(_ context.Context, arch string) ([]byte, error)
 			api.WithFieldViolations(api.FieldViolation{Field: "arch", Description: message}))
 	}
 	return binary, nil
+}
+
+func (f *testProject) IdentifyJob(_ context.Context, job access.Job) (access.Caller, error) {
+	if f.jobRoles == nil {
+		return access.Caller{}, api.Refuse(api.Forbidden, "the job has ended")
+	}
+	caller := access.Caller{ID: access.WorkflowPrincipal(job.Workflow, job.Name), Proof: access.ByJobToken, Job: job}
+	for _, role := range f.jobRoles {
+		caller.Roles = append(caller.Roles, access.Assignment{Role: role})
+	}
+	return caller, nil
+}
+
+func (f *testProject) RecordCall(_ context.Context, _ access.Job, call activity.Call) error {
+	f.jobCalls = append(f.jobCalls, call)
+	return nil
 }
 
 func (f *testProject) Manifest(context.Context, string) (protocol.Job, error) {
@@ -423,23 +443,41 @@ func TestGuard_MissingPermission(t *testing.T) {
 	}
 }
 
-func TestGuard_RejectsJobTokenOnOperatorRoute(t *testing.T) {
-	// A valid job token fails domain confinement before any permission check.
-	f := &testProject{authenticated: true, roles: []access.Role{access.RoleOperator}}
+func TestGuard_JobActsWithItsRoles(t *testing.T) {
+	// The operator's roles do not reach the job.
+	f := &testProject{authenticated: true, roles: []access.Role{access.RoleOperator}, jobRoles: []access.Role{access.RoleViewer}, runs: map[string]workflow.Run{}}
 	server, signer := newTestServer(t, f)
-	token, err := signer.Issue(access.Job{Execution: "e-1", Run: "r-1", Step: "build", Name: "compile"}, testTime)
+	token, err := signer.Issue(access.Job{Execution: "e-1", Run: "r-1", Workflow: "nightly", Step: "build", Name: "compile"}, testTime)
 	if err != nil {
 		t.Fatalf("issue job token: %v", err)
 	}
-	status, body := requestJSON(t, server, http.MethodGet, "/api/v1/runs", "", map[string]string{"Authorization": "Bearer " + token})
-	if status != http.StatusForbidden {
-		t.Fatalf("job token on operator route: status %d, want 403", status)
+	headers := map[string]string{"Authorization": "Bearer " + token}
+	for _, request := range []struct {
+		method, path, body string
+		status             int
+		code               api.Code
+		recorded           []activity.Call
+	}{
+		{method: "GET", path: "/runs", status: http.StatusOK,
+			recorded: []activity.Call{{Resource: activity.StandardAPI, Operation: activity.Read, Key: "GET /runs", Outcome: activity.Retained}}},
+		{method: "POST", path: "/runs", body: `{"workflow":"w","element":{"type":"repo","id":"one"}}`, status: http.StatusForbidden, code: api.InsufficientPermission,
+			recorded: []activity.Call{{Resource: activity.StandardAPI, Operation: activity.Write, Key: "POST /runs", Outcome: activity.Refused}}},
+		// The failure had no effect.
+		{method: "GET", path: "/runs/none", status: http.StatusNotFound, code: api.NotFound},
+	} {
+		f.jobCalls = nil
+		status, body := requestJSON(t, server, request.method, "/api/v1"+request.path, request.body, headers)
+		if status != request.status || request.code != "" && body["errorCode"] != string(request.code) {
+			t.Errorf("%s %s: %d %v, want %d %s", request.method, request.path, status, body, request.status, request.code)
+		}
+		if !reflect.DeepEqual(f.jobCalls, request.recorded) {
+			t.Errorf("%s %s recorded %+v, want %+v", request.method, request.path, f.jobCalls, request.recorded)
+		}
 	}
-	if body["errorCode"] != string(api.Forbidden) {
-		t.Errorf("error code: got %v, want %s", body["errorCode"], api.Forbidden)
-	}
-	if _, found := body["args"]; found {
-		t.Errorf("unexpected permission arguments: %v", body["args"])
+
+	f.jobRoles, f.jobCalls = nil, nil
+	if status, body := requestJSON(t, server, "GET", "/api/v1/runs", "", headers); status != http.StatusForbidden || body["errorCode"] != string(api.Forbidden) || f.jobCalls != nil {
+		t.Errorf("an ended job: %d %v, recorded %v", status, body, f.jobCalls)
 	}
 }
 

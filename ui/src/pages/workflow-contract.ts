@@ -2,10 +2,12 @@ import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
 import { piecesOf, promptValue } from "../prompts/pieces";
 import type { JobDefaults } from "../api/workflow-defaults";
 import { declaredDefaults } from "../api/workflow-defaults";
+import { declaredAssignment } from "../api/assignments";
 import { declaredCompute } from "../api/compute";
 import type { JobInstruction } from "./workflow-draft";
 import { blank, emptyJob, ordoswCommands, orderedJobs } from "./workflow-draft";
 import type {
+  Assignment,
   Definitions,
   EndpointDeclaration,
   WorkflowJob,
@@ -146,6 +148,11 @@ const optional = (
   key: string,
   value: string | undefined,
 ): Record<string, string> => (value ? { [key]: value } : {});
+// Repeated roles stay: the server says which one to remove.
+const declaredRoles = (
+  roles: Assignment[] | undefined,
+): { roles?: Assignment[] } =>
+  roles?.length ? { roles: roles.map(declaredAssignment) } : {};
 function integer(value: string | undefined, fallback: number): number {
   if (!value) return fallback;
   if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
@@ -190,6 +197,7 @@ export function jobSpec(job: JobDraft): JobSpec {
     ...(Object.keys(job.access).length
       ? { access: structuredClone(job.access) }
       : {}),
+    ...declaredRoles(job.roles),
     ...(job.env.length ? { env: mapping(job.env) } : {}),
     ...(job.files.length ? { files: mapping(job.files) } : {}),
     ...(job.context?.length ? { context: promptValue(job.context) } : {}),
@@ -268,6 +276,7 @@ export function workflowSpec(
     ...(draft.priority ? { priority: integer(draft.priority, 0) } : {}),
     ...optional("timeout", draft.timeout),
     ...defaultsSpec(draft.defaults),
+    ...declaredRoles(draft.roles),
     ...(draft.prompts ? { prompts: structuredClone(draft.prompts) } : {}),
     steps: draft.steps.map((_, at) => stepSpec(draft, at, allowIncomplete)),
     jobs: workflowJobs(draft),
@@ -351,6 +360,7 @@ export function fromJob(
     compute: declaredCompute(spec.compute),
     timeout: spec.timeout ?? "",
     access: structuredClone(spec.access ?? {}),
+    ...(spec.roles?.length ? { roles: structuredClone(spec.roles) } : {}),
     env: Object.entries(spec.env ?? {}).map(([key, value]) => ({
       key,
       value,
@@ -414,6 +424,7 @@ export function fromWorkflow(
     name: spec.name ?? "",
     description: spec.description ?? "",
     defaults: fromDefaults(spec),
+    roles: spec.roles?.length ? structuredClone(spec.roles) : undefined,
     prompts: spec.prompts ? structuredClone(spec.prompts) : undefined,
     jobDefinitions: Object.fromEntries(
       Object.entries(spec.jobs ?? {}).map(([name, job]) => [
@@ -470,6 +481,12 @@ const accessShape: Shape = {
   },
   write: { ...sharedGrants, output: "boolean", element: "boolean" },
 };
+const rolesShape: Shape = [
+  {
+    role: "string",
+    condition: { prefix: "string", elementType: "string" },
+  },
+];
 const amountsShape: Shape = {
   cpu: "string",
   memory: "string",
@@ -502,6 +519,7 @@ const jobShape: Shape = {
   ],
   timeout: "string",
   access: accessShape,
+  roles: rolesShape,
   env: { "*": "value" },
   files: { "*": "file" },
 };
@@ -532,6 +550,7 @@ const workflowShape: Shape = {
   name: "string",
   description: "string",
   ...defaultsShape,
+  roles: rolesShape,
   triggers: [triggerShape],
   prompts: "map",
   maxConcurrentRuns: "number",

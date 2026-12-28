@@ -6,6 +6,8 @@ import { ComputeEditor } from "./compute";
 import { JobPrompt } from "../prompts/job-prompt";
 import { Pairs } from "./workflow-pairs";
 import { JobAccessEditor } from "./job-access";
+import { JobRoles } from "./job-roles";
+import type { Assignment } from "../api/api";
 import type { JobDefaults } from "../api/workflow-defaults";
 import type { JobDraft } from "./workflow-draft";
 import type { ContextLayers } from "../prompts/agent-context";
@@ -16,11 +18,14 @@ export function JobEditor({
   job,
   write,
   inherited = {},
+  workflowRoles,
   layers,
   prompts = {},
   origins = {},
 }: {
   inherited?: JobDefaults;
+  // The roles every job of the workflow has.
+  workflowRoles?: Assignment[];
   // The context the job inherits, layer by layer.
   layers?: ContextLayers;
   // The prompts the workflow reads, by name, and where each comes from.
@@ -37,6 +42,7 @@ export function JobEditor({
         {[
           ["instructions", text.instructions],
           ["access", text.access],
+          ["roles", text.roles],
           ["runtime", text.runtime],
           ["environment", text.environment],
         ].map(([id, label]) => (
@@ -55,6 +61,7 @@ export function JobEditor({
           {
             instructions: text.instructions,
             access: text.access,
+            roles: text.roles,
             runtime: text.runtime,
             environment: text.environment,
           }[section]!
@@ -83,6 +90,14 @@ export function JobEditor({
             access={job.access}
             inherited={inherited.access}
             change={(access) => write({ access })}
+          />
+        )}
+        {section === "roles" && (
+          <JobRoles
+            job={job.name}
+            roles={job.roles}
+            inherited={workflowRoles}
+            change={(roles) => write({ roles })}
           />
         )}
         {section === "runtime" && (
@@ -156,6 +171,7 @@ const messages = defineMessages({
     settings: "Job settings",
     instructions: "Commands & instructions",
     access: "Resource access",
+    roles: "Roles",
     runtime: "Execution",
     environment: "Environment & files",
     jobName: "Job name",
@@ -177,6 +193,7 @@ const messages = defineMessages({
     settings: "Paramètres du job",
     instructions: "Commandes et instructions",
     access: "Accès aux ressources",
+    roles: "Rôles",
     runtime: "Exécution",
     environment: "Environnement et fichiers",
     jobName: "Nom du job",

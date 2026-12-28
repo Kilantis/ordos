@@ -188,6 +188,7 @@ export function JobsPanel({
                   : draft.steps[stepIndex]?.defaults,
               ),
             )}
+            workflowRoles={draft.roles}
             write={(what) => {
               try {
                 write(updateJob(draft, job, what));

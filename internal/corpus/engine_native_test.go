@@ -14,6 +14,7 @@ import (
 	"code.kilantis.com/ordos/internal/corpus/embedding"
 	"code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 // The bundled model must rank by meaning: the query shares no word with the

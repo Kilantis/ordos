@@ -8,11 +8,13 @@ import {
   removeUnreferencedJobs,
 } from "./workflow-draft";
 import {
+  checkShape,
   fromWorkflow,
   workflowSpec,
   transitionSpec,
   fromTransitions,
 } from "./workflow-contract";
+import type { WorkflowSpec } from "./workflow-contract";
 
 function example() {
   const d = blank();
@@ -430,4 +432,26 @@ test("the name round trips apart from the ID, saved without surrounding spaces",
   });
   expect("name" in workflowSpec({ ...draft, name: " " })).toBe(false);
   expect(fromWorkflow(workflowSpec(example())).name).toBe("");
+});
+
+test("roles of a workflow and of a job survive the editor", () => {
+  const spec: WorkflowSpec = {
+    roles: [{ role: "viewer" }],
+    steps: [{ name: "build", jobs: ["import"] }],
+    jobs: {
+      import: {
+        commands: [],
+        roles: [{ role: "user", condition: { prefix: "docs/" } }],
+      },
+    },
+  };
+  checkShape(spec, "workflow");
+  const draft = fromWorkflow(spec);
+  expect(workflowSpec(draft)).toEqual(spec);
+  // A limit left empty in the form is not declared.
+  draft.roles = [{ role: "viewer", condition: { prefix: "" } }];
+  expect(workflowSpec(draft).roles).toEqual([{ role: "viewer" }]);
+  expect(() =>
+    checkShape({ ...spec, roles: [{ name: "viewer" }] }, "workflow"),
+  ).toThrow("Unknown field workflow.roles[0].name.");
 });

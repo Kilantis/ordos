@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -50,6 +51,8 @@ function setup(
   refusal: () => Response,
   setVersion: (version: unknown) => void = () => {},
   current: () => DefinitionsDraft = () => draft,
+  // The answer to the draft's validation; without one, the page may not ask.
+  validation?: () => Response | Promise<Response>,
 ) {
   const publications: { url: URL; body: unknown }[] = [];
   const reads: string[] = [];
@@ -65,6 +68,7 @@ function setup(
             "definitions.drafts.publish",
             "definitions.drafts.get",
             "definitions.get",
+            ...(validation ? ["definitions.drafts.update"] : []),
           ],
         });
       if (target.pathname === "/api/v1/definitions/drafts/draft-1") {
@@ -72,6 +76,11 @@ function setup(
         reads.push(served.etag);
         return Response.json(served);
       }
+      if (
+        validation &&
+        target.pathname === "/api/v1/definitions/drafts/draft-1:validate"
+      )
+        return validation();
       if (target.pathname === "/api/v1/definitions")
         return Response.json(published);
       if (
@@ -180,6 +189,124 @@ test("a refused publication shows the server's reason and keeps the dialog", asy
   expect(publications[0].url.searchParams.get("etag")).toBe("2");
   expect(publications[0].body).toEqual({ metadata: { ticket: "FAC-12" } });
   expect(dialog.hasAttribute("open"), "the dialog stays open").toBe(true);
+});
+
+const unused = () => Response.json({}, { status: 500 });
+
+test("a late validation cannot replace a newer publication preview", async () => {
+  let finish!: (response: Response) => void;
+  const first = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const validate = vi.fn()
+    .mockReturnValueOnce(first)
+    .mockReturnValueOnce(Response.json({ roleChanges: [] }));
+  setup(unused, undefined, undefined, validate);
+  const open = await enabledButton("Publish draft");
+  fireEvent.click(open);
+  await waitFor(() => expect(validate).toHaveBeenCalledOnce());
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  fireEvent.click(open);
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByRole("button", { name: "Publish draft" });
+  await act(async () => finish(Response.json({}, { status: 500 })));
+  expect(dialog.getByRole("button", { name: "Publish draft" })).toBeTruthy();
+});
+
+test("publication lists the roles jobs gain and lose", async () => {
+  setup(unused, undefined, undefined, () =>
+    Response.json({
+      roleChanges: [
+        {
+          principal: "wf:build",
+          workflow: "build",
+          add: [],
+          remove: [{ role: "viewer" }],
+        },
+        {
+          principal: "wf:build:run",
+          workflow: "build",
+          job: "run",
+          add: [{ role: "user", condition: { prefix: "docs/" } }],
+          remove: [],
+        },
+      ],
+    }),
+  );
+  fireEvent.click(await enabledButton("Publish draft"));
+  const roles = within(
+    await screen.findByRole("region", { name: "Roles of the jobs" }),
+  );
+  expect(
+    roles.getAllByRole("heading", { level: 4 }).map((one) => one.textContent),
+  ).toEqual(["build · every job", "build · run"]);
+  expect(
+    roles.getAllByRole("listitem").map((one) => one.textContent),
+  ).toEqual(["Loses viewer", "Gains user (keys starting with docs/)"]);
+  const publish = within(screen.getByRole("dialog")).getByRole("button", {
+    name: "Publish draft",
+  });
+  expect((publish as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("a role change the publisher may not make prevents the publication", async () => {
+  setup(unused, undefined, undefined, () =>
+    Response.json({
+      roleChanges: [
+        {
+          principal: "wf:build:run",
+          workflow: "build",
+          job: "run",
+          add: [{ role: "admin" }],
+          remove: [],
+          refused: "missing permission iam.bindings.update",
+        },
+      ],
+    }),
+  );
+  fireEvent.click(await enabledButton("Publish draft"));
+  expect(
+    await screen.findByText(
+      "You cannot make this change, so you cannot publish the draft: missing permission iam.bindings.update",
+    ),
+  ).toBeTruthy();
+  const publish = within(screen.getByRole("dialog")).getByRole("button", {
+    name: "Publish draft",
+  });
+  expect((publish as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("a draft that cannot be published says why before publication", async () => {
+  setup(unused, undefined, undefined, () =>
+    Response.json(
+      {
+        errorCode: "INVALID_ARGUMENT",
+        message: "invalid definitions",
+        details: [
+          {
+            type: "field_violations",
+            violations: [
+              {
+                field: "workflows.build.jobs.run.image",
+                code: "INVALID_ARGUMENT",
+                description: "want an image, got nothing",
+              },
+            ],
+          },
+        ],
+      },
+      { status: 400 },
+    ),
+  );
+  fireEvent.click(await enabledButton("Publish draft"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Some request fields are invalid. workflows.build.jobs.run.image: want an image, got nothing",
+  );
+  expect(
+    within(screen.getByRole("dialog")).queryByRole("button", {
+      name: "Publish draft",
+    }),
+  ).toBeNull();
 });
 
 test("metadata that breaks the rules is not sent", async () => {

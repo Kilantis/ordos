@@ -31,6 +31,7 @@ import (
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/definitions"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
@@ -172,6 +173,7 @@ type server struct {
 	store            *blobstore.Store
 	cache            *objectcache.Cache
 	runner           runner.Runner
+	identities       *authstore.Store
 	vault            *authstore.Vault
 	runtimeSettings  *runtimeSettings
 	// tls is the zero value when https is disabled.
@@ -238,6 +240,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		s.close()
 		return nil, err
 	}
+	s.identities = identities
 	settingsStore, err := configurationstore.New(database, "ordos_")
 	if err != nil {
 		s.close()

@@ -19,6 +19,7 @@ import (
 	"code.kilantis.com/ordos/internal/corpus/index"
 	"code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 // topicModel embeds a text by the topics it names, so similarity is known.

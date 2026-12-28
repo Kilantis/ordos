@@ -39,11 +39,13 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 	if err := spec.Defaults.Access.Validate(); err != nil {
 		refusal.refuse("access", "valid grants", err.Error())
 	}
+	checkRoles(refusal, "roles", spec.Defaults.Roles)
 	checkPrompts(refusal, "prompts", spec.Prompts)
 	prompts := WorkflowPrompts(available.Prompts, spec.Prompts)
 	checkPromptUse(refusal, "workflow", spec.Defaults, prompts)
 	for _, name := range slices.Sorted(maps.Keys(spec.Jobs)) {
 		checkPromptUse(refusal, "jobs."+shorten(name), spec.Jobs[name].Spec, prompts)
+		checkRoles(refusal, "jobs."+shorten(name)+".roles", spec.Jobs[name].Spec.Roles)
 	}
 	used := make(map[string]bool)
 	for _, step := range spec.Steps {

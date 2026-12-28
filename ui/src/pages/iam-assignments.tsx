@@ -1,6 +1,7 @@
 import { useAllowed } from "../shell/permissions";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Table } from "../../../design-system/src/components/Table";
+import { Link } from "@tanstack/react-router";
 import { Menu } from "../../../design-system/src/components/Menu";
 import { PageActions } from "../shell/actions";
 import { Button } from "../../../design-system/src/components/Button";
@@ -43,7 +44,9 @@ function kindLabel(kind: string): string {
     ? text.user
     : kind === "service"
       ? text.service
-      : text.federation;
+      : kind === "workflow"
+        ? text.workflow
+        : text.federation;
 }
 
 // fed:<federation>:<attribute>:<value>, split on its first three colons; the
@@ -61,13 +64,29 @@ function decodeFederationPrincipal(principal: string): {
   };
 }
 
-// The principal, described for an operator: an account id, or a federation's
-// display name with the one attribute that scopes the grant.
+// wf:<workflow> for every job of a workflow, wf:<workflow>:<job> for one job.
+function decodeWorkflowPrincipal(principal: string): {
+  workflow: string;
+  job?: string;
+} {
+  const [, workflow, job] = principal.split(":");
+  return { workflow: workflow ?? "", job };
+}
+
+// The principal, described for an operator: an account id, a workflow with one
+// of its jobs, or a federation's display name with the one attribute that
+// scopes the grant.
 function principalLabel(
   binding: Binding,
   federationNames: Record<string, string>,
 ): string {
   if (binding.kind === "service") return binding.principal.slice("sa:".length);
+  if (binding.kind === "workflow") {
+    const { workflow, job } = decodeWorkflowPrincipal(binding.principal);
+    return job === undefined
+      ? messages[currentLanguage()].everyJob(workflow)
+      : `${workflow} · ${job}`;
+  }
   if (binding.kind !== "federation") return binding.principal;
   const { federationId, attribute, value } = decodeFederationPrincipal(
     binding.principal,
@@ -96,7 +115,8 @@ const assignmentFilterFields = (roleNames: string[]) => {
 };
 
 // The one list of role assignments across every principal kind: users,
-// service accounts and federation grants. Accounts themselves, authentication
+// service accounts, federation grants, and the workflows and jobs that declare
+// roles. Accounts themselves, authentication
 // keys, federation configuration and role definitions are separate resources
 // reached from their own pages; this page only reads and writes roles,
 // uniformly, through /iam/bindings.
@@ -345,7 +365,7 @@ function AddAssignmentDrawer({
       ? federationId === "" || attribute === "" || value === ""
         ? ""
         : `fed:${federationId}:${attribute}:${value}`
-      : id.trim() === "" || /^(sa|fed):/.test(id.trim())
+      : id.trim() === "" || /^(sa|fed|wf):/.test(id.trim())
         ? ""
         : kind === "service"
           ? `sa:${id.trim()}`
@@ -530,6 +550,7 @@ function AssignmentDrawer({
 }): ReactElement {
   const text = useMessages(messages);
   const frame = useRef<HTMLDialogElement>(null);
+  const canOpenWorkflow = useAllowed()("list-definitions-workflows");
   const [roles, setRoles] = useState<Assignment[]>(binding.roles);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -549,7 +570,9 @@ function AssignmentDrawer({
         return;
       }
       const sessionNote =
-        binding.kind === "federation" ? "" : text.sessionsRevoked;
+        binding.kind === "user" || binding.kind === "service"
+          ? text.sessionsRevoked
+          : "";
       await onSaved(`${text.rolesSaved(label)}${sessionNote}`);
       frame.current?.close();
     } finally {
@@ -558,9 +581,27 @@ function AssignmentDrawer({
   }
 
   const identity = [
-    { label: text.principal, value: label },
+    {
+      label: text.principal,
+      value:
+        binding.kind === "workflow" && canOpenWorkflow ? (
+          <Link
+            to="/workflows"
+            search={{
+              workflow: decodeWorkflowPrincipal(binding.principal).workflow,
+            }}
+          >
+            {label}
+          </Link>
+        ) : (
+          label
+        ),
+    },
     { label: text.type, value: kindLabel(binding.kind) },
   ];
+  const declared = binding.kind === "workflow" && (
+    <p className="iam-group__n">{text.declared}</p>
+  );
 
   if (!canEdit) {
     return (
@@ -576,6 +617,7 @@ function AssignmentDrawer({
               },
             ]}
           />
+          {declared}
           <div className="admin-actions">
             <Button
               variant="outline"
@@ -607,6 +649,7 @@ function AssignmentDrawer({
       >
         <fieldset disabled={busy}>
           <Properties columns={1} items={identity} />
+          {declared}
           <RoleAssignments of={label} roles={roles} set={setRoles} />
           {error !== undefined && (
             <p className="iam-warn" role="alert">
@@ -650,6 +693,10 @@ const messages = defineMessages({
     user: "User",
     service: "Service account",
     federation: "Federation",
+    workflow: "Workflow",
+    everyJob: (workflow: string) => `${workflow} · every job`,
+    declared:
+      "Changes here take effect immediately. The next publication restores the roles declared in the workflow.",
     principal: "Principal",
     principalPlaceholder: "principal:value",
     role: "Role",
@@ -682,7 +729,7 @@ const messages = defineMessages({
       "This federation maps no attribute yet: only its identity can be required. Add attributes on the federations page.",
     userId: "User identifier",
     serviceId: "Service account identifier",
-    mustExist: "Enter an existing account ID without a sa: or fed: prefix.",
+    mustExist: "Enter an existing account ID without a sa:, fed: or wf: prefix.",
     thisAssignment: "this role assignment",
     adding: "Adding…",
     cancel: "Cancel",
@@ -699,6 +746,10 @@ const messages = defineMessages({
     user: "Utilisateur",
     service: "Compte de service",
     federation: "Fédération",
+    workflow: "Workflow",
+    everyJob: (workflow) => `${workflow} · chaque job`,
+    declared:
+      "Les modifications prennent effet immédiatement. La prochaine publication rétablit les rôles déclarés dans le workflow.",
     principal: "Principal",
     principalPlaceholder: "principal:valeur",
     role: "Rôle",
@@ -732,7 +783,7 @@ const messages = defineMessages({
     userId: "Identifiant de l'utilisateur",
     serviceId: "Identifiant du compte de service",
     mustExist:
-      "Saisissez l'identifiant d'un compte existant, sans préfixe sa: ou fed:.",
+      "Saisissez l'identifiant d'un compte existant, sans préfixe sa:, fed: ou wf:.",
     thisAssignment: "cette attribution de rôle",
     adding: "Ajout…",
     cancel: "Annuler",

@@ -60,6 +60,7 @@ func configuredNames(values map[string]string) []string {
 // Workflow prompts override project prompts with the same name.
 func workflowSpec(source api.WorkflowSpec, project api.Definitions) workflow.Spec[definitions.Job] {
 	spec := workflow.Spec[definitions.Job]{Name: source.Name, Description: source.Description, Defaults: workflowDefaults(source.WorkflowDefaults), Prompts: source.Prompts, ConcurrencyGroup: source.ConcurrencyGroup, MaxConcurrentRuns: source.MaxConcurrentRuns, MaxConcurrentGroupRuns: source.MaxConcurrentGroupRuns, Aggregate: source.Aggregate, Priority: source.Priority, Timeout: source.Timeout, Reopens: source.Reopens, Steps: make([]workflow.Step[definitions.Job], 0, len(source.Steps)), Jobs: make(map[string]workflow.Job[definitions.Job], len(source.Jobs)), Triggers: make([]workflow.TriggerSubscription, 0, len(source.Triggers))}
+	spec.Defaults.Roles = source.Roles
 	for _, subscription := range source.Triggers {
 		spec.Triggers = append(spec.Triggers, workflow.TriggerSubscription{Endpoint: subscription.Endpoint, Trigger: subscription.Trigger, Step: subscription.Step})
 	}
@@ -100,7 +101,7 @@ func workflowSpec(source api.WorkflowSpec, project api.Definitions) workflow.Spe
 }
 
 func workflowJob(name string, job api.WorkflowJob) workflow.Job[definitions.Job] {
-	config := definitions.Job{Access: job.Access, Image: job.Image, Workdir: job.Workdir, Commands: job.Commands, RunnerTags: job.RunnerTags, Compute: job.Compute, Context: job.Context, InheritContext: job.InheritContext}
+	config := definitions.Job{Access: job.Access, Roles: job.Roles, Image: job.Image, Workdir: job.Workdir, Commands: job.Commands, RunnerTags: job.RunnerTags, Compute: job.Compute, Context: job.Context, InheritContext: job.InheritContext}
 	config.Env, config.Secrets, config.Variables = valueSources(job.Env)
 	values := make(map[string]api.WorkflowValue, len(job.Files))
 	for destination, file := range job.Files {
@@ -148,7 +149,7 @@ func workflowRepresentation(source workflow.Workflow[definitions.Job]) (api.Work
 		return api.WorkflowDefinition{}, api.Refusef(api.Conflict, "workflow %s: %v", source.ID, err)
 	}
 	result := api.WorkflowDefinition{ID: source.ID, Revision: source.Revision, Paused: source.Status.Paused,
-		Definition: api.WorkflowSpec{Name: spec.Name, Description: spec.Description, WorkflowDefaults: defaults, Prompts: spec.Prompts, ConcurrencyGroup: spec.ConcurrencyGroup, MaxConcurrentRuns: spec.MaxConcurrentRuns, MaxConcurrentGroupRuns: spec.MaxConcurrentGroupRuns, Aggregate: spec.Aggregate, Priority: spec.Priority, Timeout: spec.Timeout, Reopens: spec.Reopens, Steps: make([]api.WorkflowStep, 0, len(spec.Steps)), Jobs: make(map[string]api.WorkflowJob, len(spec.Jobs)), Triggers: make([]api.TriggerSubscription, 0, len(spec.Triggers))}}
+		Definition: api.WorkflowSpec{Name: spec.Name, Description: spec.Description, WorkflowDefaults: defaults, Roles: spec.Defaults.Roles, Prompts: spec.Prompts, ConcurrencyGroup: spec.ConcurrencyGroup, MaxConcurrentRuns: spec.MaxConcurrentRuns, MaxConcurrentGroupRuns: spec.MaxConcurrentGroupRuns, Aggregate: spec.Aggregate, Priority: spec.Priority, Timeout: spec.Timeout, Reopens: spec.Reopens, Steps: make([]api.WorkflowStep, 0, len(spec.Steps)), Jobs: make(map[string]api.WorkflowJob, len(spec.Jobs)), Triggers: make([]api.TriggerSubscription, 0, len(spec.Triggers))}}
 	for _, subscription := range spec.Triggers {
 		result.Definition.Triggers = append(result.Definition.Triggers, api.TriggerSubscription{Endpoint: subscription.Endpoint, Trigger: subscription.Trigger, Step: subscription.Step})
 	}
@@ -218,7 +219,7 @@ func workflowJobRepresentation(job workflow.Job[definitions.Job]) (api.WorkflowJ
 		files[destination] = api.WorkflowFile{Prompt: prompt}
 	}
 	return api.WorkflowJob{Timeout: job.Timeout, Image: job.Spec.Image, Workdir: job.Spec.Workdir, Commands: job.Spec.Commands,
-		Env: env, Files: files, RunnerTags: job.Spec.RunnerTags, Access: job.Spec.Access, Compute: job.Spec.Compute,
+		Env: env, Files: files, RunnerTags: job.Spec.RunnerTags, Access: job.Spec.Access, Roles: job.Spec.Roles, Compute: job.Spec.Compute,
 		Context: job.Spec.Context, InheritContext: job.Spec.InheritContext}, nil
 }
 

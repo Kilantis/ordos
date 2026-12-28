@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	lib "code.kilantis.com/ordos/internal/hooks"
 	"code.kilantis.com/ordos/internal/repository/hooks"
 )

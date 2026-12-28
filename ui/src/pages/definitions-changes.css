@@ -62,6 +62,10 @@
   font-size: var(--sienna-text-section);
   font-weight: var(--sienna-weight-medium);
 }
+.dc-kind > p {
+  margin: 0;
+  color: var(--sienna-muted);
+}
 .dc-section {
   min-width: 0;
 }

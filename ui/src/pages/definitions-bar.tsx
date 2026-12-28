@@ -26,6 +26,7 @@ import { Status } from "../../../design-system/src/components/Status";
 import type { StatusTone } from "../../../design-system/src/components/Status";
 import { Notice } from "../../../design-system/src/components/states";
 import {
+  checkDraft,
   definitions as readPublished,
   definitionsVersion,
   definitionsVersions,
@@ -37,6 +38,7 @@ import type {
   Definitions,
   DefinitionsDraft,
   DefinitionsVersionSummary,
+  RoleChange,
 } from "../api/api";
 import {
   draftErrorMessage,
@@ -66,6 +68,7 @@ import { DraftDialog, draftLabel, useDraftUpdate } from "./definitions-drafts";
 import { DefinitionsPicker } from "./definitions-picker";
 import { ConflictPanel } from "./definitions-conflicts";
 import { ProjectChanges } from "./definitions-project-changes";
+import { RoleChanges } from "./definitions-role-changes";
 import { AssetChanges } from "./definitions-asset-changes";
 import type {
   DefinitionsView,
@@ -202,6 +205,8 @@ type PublicationCheck =
       version?: DefinitionsVersionSummary;
       // The version the draft started from, when it is not the current one.
       base?: Definitions;
+      // The roles the publication changes; undefined when they are not known.
+      roles?: RoleChange[];
       // The draft revision shown before this read.
       since: string;
     };
@@ -248,6 +253,7 @@ export function DefinitionsBar({
   const [versionName, setVersionName] = useState("");
   const [checked, setChecked] = useState(false);
   const [check, setCheck] = useState<PublicationCheck>();
+  const publicationRead = useRef(0);
   // The publication refusal can be followed by reading the draft again.
   const [stale, setStale] = useState(false);
   const rowList = useRef<HTMLDivElement>(null);
@@ -338,6 +344,8 @@ export function DefinitionsBar({
 
   // Read what publication would publish, and show it on the page too.
   async function readPublication(since: string): Promise<void> {
+    // Closing and reopening the dialog can leave an older validation in flight.
+    const request = ++publicationRead.current;
     setCheck({ reading: true });
     setStale(false);
     setFailure("");
@@ -350,6 +358,7 @@ export function DefinitionsBar({
         ? definitionsVersions({ limit: 1 })
         : undefined,
     ]);
+    if (request !== publicationRead.current) return;
     if (!current.ok) {
       setCheck({ failed: errorMessage(current.error) });
       return;
@@ -368,13 +377,26 @@ export function DefinitionsBar({
     const start = current.value?.baseVersion;
     if (latest && start && start !== latest.version) {
       const read = await definitionsVersion(start);
+      if (request !== publicationRead.current) return;
       if (read.ok) base = read.value;
+    }
+    // After the draft is read: publication refuses a draft saved since.
+    let roles: RoleChange[] | undefined;
+    if (current.value && can("validate-definitions-draft")) {
+      const checks = await checkDraft(current.value.id);
+      if (request !== publicationRead.current) return;
+      if (!checks.ok) {
+        setCheck({ failed: draftErrorMessage(checks.error, me) });
+        return;
+      }
+      roles = checks.value.roleChanges;
     }
     setCheck({
       draft: current.value,
       published: publishedNow.value,
       version: latest,
       base,
+      roles,
       since,
     });
   }
@@ -479,6 +501,11 @@ export function DefinitionsBar({
     "published" in check &&
     checkedDraft !== undefined &&
     draftBehind(checkedDraft, check.version);
+  // The publisher may not make one of the role changes.
+  const rolesRefused =
+    check !== undefined &&
+    "published" in check &&
+    !!check.roles?.some(({ refused }) => refused !== undefined);
   // The pack of the definitions shown, with their assets.
   const exported =
     (editingDraft
@@ -851,7 +878,9 @@ export function DefinitionsBar({
             {checkedDraft && (
               <Button
                 variant="primary"
-                disabled={busy || stale || (lateCheck && !asIs)}
+                disabled={
+                  busy || stale || rolesRefused || (lateCheck && !asIs)
+                }
                 onClick={() => void publish()}
               >
                 {busy ? text.publishing : text.publish}
@@ -988,6 +1017,10 @@ export function DefinitionsBar({
                 before={check.published}
                 after={checkedDraft.definitions}
               />
+              <RoleChanges changes={check.roles ?? []} />
+              {!can("validate-definitions-draft") && (
+                <p className="draft-changes__empty">{text.rolesUnknown}</p>
+              )}
             </>
           )}
         {dialog === "publish" && checkedDraft && (
@@ -1275,6 +1308,8 @@ const messages = defineMessages({
         : `Your edits and those of ${who} change ${count} fields differently.`,
     resolve: "Resolve",
     readingDraft: "Reading the current draft…",
+    rolesUnknown:
+      "Listing the roles this publication changes needs the permission to edit drafts.",
     changedSince: (author: string | undefined, when: string) =>
       `${author ? `Changed by ${author}` : "Changed"}${when ? ` ${when}` : ""} since you last loaded it.`,
     changedInOtherTab: (when: string) =>
@@ -1432,6 +1467,8 @@ const messages = defineMessages({
         : `Vos modifications et celles de ${who} changent ${count} champs différemment.`,
     resolve: "Résoudre",
     readingDraft: "Lecture du brouillon actuel…",
+    rolesUnknown:
+      "Lister les rôles que cette publication change demande la permission de modifier les brouillons.",
     changedSince: (author, when) =>
       `${author ? `Modifié par ${author}` : "Modifié"}${when ? ` ${when}` : ""} depuis votre dernier chargement.`,
     changedInOtherTab: (when) =>

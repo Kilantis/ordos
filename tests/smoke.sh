@@ -820,19 +820,15 @@ saveDeclarationsDraft() {
 # Publication names the saved revision; validation takes no version.
 publishDeclarations() {
 	stage "publish definitions through the shared draft"
-	local code action query expected
+	local code action query
 	saveDeclarationsDraft
 	for action in validate publish; do
 		query=""
-		expected=204
-		if [ "$action" = publish ]; then
-			query="?etag=$draftETag"
-			expected=200
-		fi
+		[ "$action" = publish ] && query="?etag=$draftETag"
 		code="$(requestAPI POST "/api/v1/definitions/drafts/$draftID:$action$query" \
 			-o "$work/draft-result.json" -w '%{http_code}')" ||
 			fail "draft $action request failed"
-		[ "$code" = "$expected" ] || fail "draft $action failed: HTTP $code" "$(cat "$work/draft-result.json")"
+		[ "$code" = 200 ] || fail "draft $action failed: HTTP $code" "$(cat "$work/draft-result.json")"
 	done
 	note "published workflows $(jq -r 'keys | join(", ")' "$work/workflows.json") and hook smoke atomically"
 }

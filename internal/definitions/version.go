@@ -1,6 +1,8 @@
 package definitions
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/access"
 )
 
 // Version records the definitions in effect after one publication. Versions are
@@ -35,7 +39,14 @@ type Publication struct {
 	// AsIs publishes a draft that started from an earlier version without
 	// updating it: its contents replace the current version's.
 	AsIs bool
+	// Roles gives workflows and jobs the roles their definitions declare. Nil
+	// leaves the bindings as they are.
+	Roles SettleRoles
 }
+
+// SettleRoles receives the declared roles in the transaction that publishes or
+// checks the definitions. An error refuses the publication.
+type SettleRoles func(ctx context.Context, tx *sql.Tx, declared []access.Binding) error
 
 // VersionQuery pages versions from the most recent. Cursor is the position
 // returned with the previous page.

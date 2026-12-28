@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
@@ -256,21 +257,39 @@ func (p *definitionsPort) RestoreVersion(ctx context.Context, id string, number 
 	draft, err := p.server.definitionsStore.RestoreVersion(ctx, id, number, revision, definitions.DraftEdit{Author: author, At: time.Now()})
 	return draftRepresentation(draft, err)
 }
-func (p *definitionsPort) CheckDraft(ctx context.Context, id string) error {
-	return p.server.definitionsStore.CheckDraft(ctx, id)
+func (p *definitionsPort) CheckDraft(ctx context.Context, id string, caller access.Caller) ([]access.RoleChange, error) {
+	var changes []access.RoleChange
+	err := p.server.definitionsStore.CheckDraft(ctx, id, func(ctx context.Context, tx *sql.Tx, declared []access.Binding) (err error) {
+		changes, err = p.server.identities.WorkflowRoleChangesTx(ctx, tx, declared, caller)
+		return refuseDeclaredRoles(err)
+	})
+	return changes, err
 }
-func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag, author string, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+
+// refuseDeclaredRoles reports a role that does not exist, or that grants
+// nothing under its condition, as a fault of the definitions.
+func refuseDeclaredRoles(err error) error {
+	if errors.Is(err, access.ErrNoRole) || errors.Is(err, access.ErrInvalidRole) || errors.Is(err, access.ErrInvalidCondition) || errors.Is(err, access.ErrInvalidPrincipal) {
+		return api.Refuse(api.InvalidArgument, err.Error())
+	}
+	return err
+}
+
+func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag string, caller access.Caller, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
 	revision, err := strconv.ParseInt(etag, 10, 64)
 	if err != nil || revision < 1 {
 		return api.DefinitionsVersionSummary{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
 	}
-	publication := definitions.Publication{Author: author, Name: published.Name, Metadata: published.Metadata, At: time.Now().UTC(), AsIs: published.AsIs}
+	publication := definitions.Publication{Author: caller.ID, Name: published.Name, Metadata: published.Metadata, At: time.Now().UTC(), AsIs: published.AsIs,
+		Roles: func(ctx context.Context, tx *sql.Tx, declared []access.Binding) error {
+			return refuseDeclaredRoles(p.server.identities.PublishWorkflowRolesTx(ctx, tx, declared, caller))
+		}}
 	number, err := p.server.definitionsStore.PublishDraft(ctx, id, revision, publication)
 	if err != nil {
 		return api.DefinitionsVersionSummary{}, err
 	}
 	p.server.wake()
-	return api.VersionSummary(definitions.Version{Number: number, PublishedAt: publication.At, Author: author, Name: published.Name, Metadata: published.Metadata}), nil
+	return api.VersionSummary(definitions.Version{Number: number, PublishedAt: publication.At, Author: caller.ID, Name: published.Name, Metadata: published.Metadata}), nil
 }
 func (p *definitionsPort) DeleteDraft(ctx context.Context, id string) error {
 	return p.server.definitionsStore.DeleteDraft(ctx, id)

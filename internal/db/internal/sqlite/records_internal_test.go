@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 // Duplicate records must not make a migration appear to have run twice.

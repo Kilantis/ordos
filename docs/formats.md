@@ -98,6 +98,7 @@ addresses and the CLI refer to it. See [Identifiers and names](#identifiers-and-
 | `priority` | Default run priority, used with dynamic `priorityInterval`. Defaults to zero. |
 | `timeout` | Run execution budget after leaving the queue; omission adds no workflow-specific limit. |
 | `triggers` | List of trigger subscriptions; see [Triggers](#triggers). |
+| `roles` | Roles of every job of the workflow on the API; see [Roles of a job](#roles-of-a-job). |
 | `reopens` | `false` keeps a closed element closed when a run of this workflow is created for it, as for a workflow learning after a merge. Omission reopens it; see [Element status](workflows.md#element-status). |
 
 At the document root, `steps` is the ordered list whose order supplies the default
@@ -127,6 +128,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `context` | Prompt every agent command of the job receives before its own; see [Prompts and context](#prompts-and-context). |
 | `inheritContext` | `false` starts the context from the job's own, without the inherited one. |
 | `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
+| `roles` | Roles of the job on the API, in addition to those of its workflow; see [Roles of a job](#roles-of-a-job). |
 
 A value is a string or an object referencing exactly one secret or variable.
 Reference names must be nonempty at publication; other object fields are rejected.
@@ -410,6 +412,35 @@ access:
 Languages are fixed at run creation. Neither editing local context nor listing
 elements grants access to another element or run. Read [files, inputs and outputs](files.md) for
 file commands and [knowledge and memory](operations.md#knowledge-and-memory) for search.
+
+### Roles of a job
+
+`access` covers a job's own run and element. To act beyond them, such as editing
+the global memories or starting a run, a job needs roles, as people and service accounts
+do:
+
+```yaml
+workflow:
+  roles:
+    - role: viewer
+jobs:
+  consolidate:
+    image: my-agent-image
+    roles:
+      - role: user
+        condition: {prefix: docs/billing/}
+    commands:
+      - run: ordos memory list docs/billing/
+```
+
+- `workflow.roles` applies to every job of the workflow, and `jobs.<name>.roles`
+  to one job, which has both. Steps do not declare roles.
+- `role` names a built-in or custom role. `condition` limits it to a key
+  `prefix`, an `elementType` or both; see [Limit a role](security.md#limit-a-role).
+- Every job has the `ordos` command, already connected with the job's own token.
+  It has the commands people use, except those that sign in or manage connections.
+- Publishing assigns the roles with the rights of the publisher. See
+  [Job roles](security.md#job-roles).
 
 ### Prompts
 

@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/objects"
@@ -60,7 +61,7 @@ type importAssets struct {
 	journal    *[]string
 }
 
-func (a *importAssets) Open(_ context.Context, caller access.Caller, set api.FileSet) (api.FileSession, error) {
+func (a *importAssets) Open(_ context.Context, caller access.Caller, set api.FileSet, _ *activity.Group) (api.FileSession, error) {
 	if caller.ID != "alice" || set != (api.FileSet{Kind: api.DraftFiles, Draft: "draft-1"}) {
 		return api.FileSession{}, errors.New("unexpected set of files")
 	}

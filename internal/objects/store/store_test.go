@@ -17,6 +17,7 @@ import (
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/objects/store"
 )

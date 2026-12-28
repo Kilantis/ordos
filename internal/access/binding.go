@@ -2,7 +2,10 @@ package access
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var ErrNoBinding = errors.New("IAM binding does not exist")
@@ -10,7 +13,11 @@ var ErrNoBinding = errors.New("IAM binding does not exist")
 // ServicePrincipalPrefix begins a service-account principal, e.g. "sa:ci-bot".
 const ServicePrincipalPrefix = "sa:"
 
-// Binding is what a local or federated principal is assigned.
+// WorkflowPrincipalPrefix begins the principals of jobs: "wf:build" holds the
+// roles of every job of the workflow build, "wf:build:test" those of one job.
+const WorkflowPrincipalPrefix = "wf:"
+
+// Binding lists the roles assigned to a principal.
 type Binding struct {
 	ETag      string
 	Principal string
@@ -23,6 +30,7 @@ const (
 	BindingUser       = "user"
 	BindingService    = "service"
 	BindingFederation = "federation"
+	BindingWorkflow   = "workflow"
 )
 
 // AccountPrincipal names a local account of the kind.
@@ -40,7 +48,41 @@ func KindOfPrincipal(principal string) string {
 		return BindingFederation
 	case strings.HasPrefix(principal, ServicePrincipalPrefix):
 		return BindingService
+	case strings.HasPrefix(principal, WorkflowPrincipalPrefix):
+		return BindingWorkflow
 	default:
 		return BindingUser
 	}
+}
+
+// WorkflowPrincipal names the jobs of a workflow, or one of them.
+func WorkflowPrincipal(workflow, job string) string {
+	if job == "" {
+		return WorkflowPrincipalPrefix + workflow
+	}
+	return WorkflowPrincipalPrefix + workflow + ":" + job
+}
+
+// ParseWorkflowPrincipal reads what WorkflowPrincipal writes; job is empty for
+// a whole workflow.
+func ParseWorkflowPrincipal(principal string) (workflow, job string, err error) {
+	rest, found := strings.CutPrefix(principal, WorkflowPrincipalPrefix)
+	workflow, job, oneJob := strings.Cut(rest, ":")
+	if !found || workflow == "" || oneJob && (job == "" || strings.Contains(job, ":")) || len(principal) > maxPrincipal || !utf8.ValidString(principal) || strings.ContainsFunc(principal, unicode.IsControl) {
+		return "", "", fmt.Errorf("%w: want wf:<workflow> or wf:<workflow>:<job>", ErrInvalidPrincipal)
+	}
+	return workflow, job, nil
+}
+
+const maxPrincipal = 2048
+
+// RoleChange is what a publication changes in the roles of one workflow or job.
+type RoleChange struct {
+	Principal string       `json:"principal"`
+	Workflow  string       `json:"workflow"`
+	Job       string       `json:"job,omitempty" doc:"Omitted for the roles every job of the workflow has."`
+	Add       []Assignment `json:"add"`
+	Remove    []Assignment `json:"remove"`
+	// Refused says why the caller may not make the change.
+	Refused string `json:"refused,omitempty" doc:"Why the caller may not make this change. Publication would refuse it for the same reason."`
 }

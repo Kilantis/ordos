@@ -98,6 +98,12 @@ No version has been released yet.
 
 ### Added
 
+- Workflows and jobs can declare `roles`. Such a job uses the API with the
+  `ordos` command that every job now has. Publishing assigns the roles with the
+  publisher's rights, and the run's activity records the requests.
+- `POST /definitions/drafts/{id}:validate`, `ordos definitions check`, `ordos
+  deploy` and the publication dialog list the roles a publication changes. The
+  route answers 200 instead of 204.
 - A role assignment can be limited to the keys starting with a prefix or to one
   type of element, for memory, knowledge and files.
 - A knowledge entry can have files.

@@ -29,6 +29,7 @@ const resources: Call["resource"][] = [
   "input",
   "output",
   "resources",
+  "api",
 ];
 const outcomes: Call["outcome"][] = ["retained", "unretained", "refused"];
 

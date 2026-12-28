@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"code.kilantis.com/ordos/internal/access"
-	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
@@ -16,7 +15,8 @@ import (
 type corpusPort struct{ server *server }
 
 func (p *corpusPort) Entries(caller access.Caller) *corpusstore.Store {
-	return p.server.corpus.For(caller.ID, activity.Caller{}, nil)
+	recorded, guard := p.server.standardCall(caller, nil)
+	return p.server.corpus.For(caller.ID, recorded, guard)
 }
 
 func (p *corpusPort) JobEntries(ctx context.Context, job access.Job) (*corpusstore.Store, corpus.JobContext, error) {

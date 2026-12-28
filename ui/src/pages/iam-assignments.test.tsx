@@ -417,3 +417,33 @@ test("a binding reader sees roles without mutation controls", async () => {
   expect(details.queryByRole("combobox")).toBeNull();
   client.clear();
 });
+
+test.each([true, false])("link to a workflow when permitted (%s)", async (canRead) => {
+  server({
+    "GET /api/v1/auth/me": {
+      permissions: [
+        "iam.bindings.list",
+        "iam.bindings.update",
+        "iam.roles.list",
+        ...(canRead ? ["definitions.get"] : []),
+      ],
+    },
+    "GET /api/v1/iam/bindings": [
+      { principal: "wf:build", kind: "workflow", roles: [{ role: "viewer" }] },
+      { principal: "wf:build:run", kind: "workflow", roles: [{ role: "operator" }] },
+    ],
+  });
+  const client = draw();
+  expect(await screen.findByText("build · every job")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Edit roles of build · run" }),
+  );
+  const drawer = within(
+    await screen.findByRole("dialog", { name: "Edit access" }),
+  );
+  expect(
+    drawer.queryByRole("link", { name: "build · run" })?.getAttribute("href"),
+  ).toBe(canRead ? "/workflows?workflow=build" : undefined);
+  expect(drawer.getByText(/The next publication restores the roles/)).toBeTruthy();
+  client.clear();
+});

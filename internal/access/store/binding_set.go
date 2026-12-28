@@ -246,7 +246,7 @@ func (s *Store) changeBindingsTx(ctx context.Context, tx *sql.Tx, add, remove []
 		}
 	}
 	for principal, changed := range changed {
-		if !changed || access.KindOfPrincipal(principal) == access.BindingFederation {
+		if kind := access.KindOfPrincipal(principal); !changed || kind == access.BindingFederation || kind == access.BindingWorkflow {
 			continue
 		}
 		if err := s.revokeSessionsTx(ctx, tx, strings.TrimPrefix(principal, access.ServicePrincipalPrefix)); err != nil {
@@ -267,6 +267,11 @@ func (s *Store) addAssignmentTx(ctx context.Context, tx *sql.Tx, principal strin
 
 func (s *Store) checkBindingPrincipalTx(ctx context.Context, tx *sql.Tx, principal string) error {
 	kind := access.KindOfPrincipal(principal)
+	if kind == access.BindingWorkflow {
+		// Publication settles these bindings, so one may precede its workflow.
+		_, _, err := access.ParseWorkflowPrincipal(principal)
+		return err
+	}
 	if kind == access.BindingFederation {
 		id, attribute, _, err := access.ParseFederationPrincipal(principal)
 		if err != nil {

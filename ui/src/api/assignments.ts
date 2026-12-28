@@ -25,16 +25,19 @@ export function assignmentKey({ role, condition }: Assignment): string {
   return JSON.stringify([role, condition?.prefix ?? "", condition?.elementType ?? ""]);
 }
 
-// The server stores each distinct assignment once, with empty limits omitted.
+// An assignment as the server stores it, with empty limits omitted.
+export function declaredAssignment({ role, condition }: Assignment): Assignment {
+  const limits: Condition = {};
+  if (condition?.prefix) limits.prefix = condition.prefix;
+  if (condition?.elementType) limits.elementType = condition.elementType;
+  return Object.keys(limits).length ? { role, condition: limits } : { role };
+}
+
+// The server stores each distinct assignment once.
 export function normalizeAssignments(roles: Assignment[]): Assignment[] {
   const unique = new Map<string, Assignment>();
-  for (const { role, condition } of roles) {
-    const limits: Condition = {};
-    if (condition?.prefix) limits.prefix = condition.prefix;
-    if (condition?.elementType) limits.elementType = condition.elementType;
-    const assignment = Object.keys(limits).length ? { role, condition: limits } : { role };
-    unique.set(assignmentKey(assignment), assignment);
-  }
+  for (const one of roles.map(declaredAssignment))
+    unique.set(assignmentKey(one), one);
   return [...unique.values()];
 }
 
