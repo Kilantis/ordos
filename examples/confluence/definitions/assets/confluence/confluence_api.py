@@ -1,11 +1,14 @@
 """Confluence REST calls, for Confluence Cloud and Confluence Data Center.
 
-Both editions select pages with CQL through the version 1 search API. They
-differ in authentication, which the configuration settles, and in the routes
-reading a space or a page.
+Both editions select and list pages with CQL through the version 1 search API.
+They differ in authentication, which the configuration settles, and in the
+routes reading a space or a page: the version 2 API on Cloud, the version 1
+API on Data Center.
 """
+import datetime
 import email.utils
 import json
+import re
 import ssl
 import time
 import urllib.error
@@ -38,6 +41,69 @@ class Page:
     def __init__(self, id, title):
         self.id = id
         self.title = title
+
+
+class PageSummary:
+    """A page as a listing gives it: enough to tell whether it changed."""
+
+    def __init__(self, id, title, version, modified):
+        self.id = id
+        self.title = title
+        self.version = version
+        self.modified = modified
+
+
+class Body:
+    """A page body: export_view, rendered HTML with macros expanded, or
+    storage, the XHTML Confluence stores, when no rendering is available."""
+
+    def __init__(self, format, value):
+        self.format = format
+        self.value = value
+
+
+class PageDetail:
+    """What publishing a page needs. Ancestors run from the top of the tree to
+    the parent; an ancestor that is not a page, such as a folder, may have an
+    empty title."""
+
+    def __init__(self, id, title, version, modified, url, labels, ancestors, body):
+        self.id = id
+        self.title = title
+        self.version = version
+        self.modified = modified
+        self.url = url
+        self.labels = labels
+        self.ancestors = ancestors
+        self.body = body
+
+
+TIME = re.compile(r"^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$")
+
+
+def parse_time(text):
+    """A Confluence time as an aware UTC datetime.
+
+    Cloud writes 2026-12-20T14:03:11.000Z, Data Center 2026-12-20T15:03:11.000+01:00.
+    A time without offset is taken as UTC.
+    """
+    match = TIME.match(str(text or "").strip())
+    if not match:
+        raise ConfluenceError(f"unreadable time {text!r}")
+    date, hours, minutes, seconds, fraction, zone = match.groups()
+    value = datetime.datetime.strptime(date, "%Y-%m-%d").replace(
+        hour=int(hours), minute=int(minutes), second=int(seconds),
+        microsecond=int((fraction or "0")[:6].ljust(6, "0")), tzinfo=datetime.timezone.utc)
+    if zone and zone != "Z":
+        digits = zone[1:].replace(":", "")
+        offset = datetime.timedelta(hours=int(digits[:2]), minutes=int(digits[2:]))
+        value = value - offset if zone[0] == "+" else value + offset
+    return value
+
+
+def format_time(value):
+    """An aware datetime as 2026-12-20T14:03:11Z, to the second."""
+    return value.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def quote_cql(value):
@@ -174,6 +240,14 @@ class Confluence:
         """The page, which must belong to the space."""
         raise NotImplementedError
 
+    def page_detail(self, page_id):
+        """The page's body, version, labels, ancestors and address."""
+        raise NotImplementedError
+
+    def page_url(self, page_id):
+        """An address of the page that both editions serve."""
+        return f"{self.http.base_url}/pages/viewpage.action?pageId={page_id}"
+
     def count(self, cql):
         """How many pages the query selects, as the search reports it."""
         data = self.http.get("/rest/api/search", {"cql": cql, "limit": 1})
@@ -184,7 +258,34 @@ class Confluence:
         params = {"cql": cql, "limit": limit}
         if expand:
             params["expand"] = expand
-        data = self.http.get("/rest/api/content/search", params)
+        return self._paginate(self.http.get("/rest/api/content/search", params))
+
+    def list_pages(self, scope_query, page_size=100):
+        """The pages a scope selects, most recently changed first, each once.
+
+        Changes during the listing shift the results: a changed page moves to
+        the front and may be skipped, and a page leaving the scope may make the
+        listing skip another one. Repeated pages are dropped; before treating
+        an unlisted page as gone, check it with in_scope.
+        """
+        seen = set()
+        for content in self.search_content(scope_query + " ORDER BY lastmodified DESC", "version", page_size):
+            page_id = str(content["id"])
+            if page_id in seen:
+                continue
+            seen.add(page_id)
+            version = content.get("version") or {}
+            yield PageSummary(page_id, content.get("title", ""), int(version.get("number") or 0),
+                              parse_time(version.get("when")))
+
+    def in_scope(self, page_id, scope_query):
+        """Whether the page still exists and the scope selects it."""
+        if not str(page_id).isdigit():
+            raise ConfluenceError(f"{page_id!r} is not a page ID")
+        return self.count(f"id = {page_id} AND {scope_query}") > 0
+
+    def _paginate(self, data):
+        """The results of a response and of the pages its next links lead to."""
         while True:
             results = data.get("results") or []
             yield from results
@@ -218,6 +319,13 @@ class Confluence:
 
 class Cloud(Confluence):
     edition = "cloud"
+    # The most ancestors one request returns, the closest to the page.
+    ancestor_limit = 250
+
+    def __init__(self, http):
+        super().__init__(http)
+        # Ancestor titles by ID: pages of a space share most of their ancestors.
+        self._titles = {}
 
     def space(self, key):
         data = self.http.get("/api/v2/spaces", {"keys": key, "limit": 1})
@@ -234,6 +342,61 @@ class Cloud(Confluence):
         if str(page.get("spaceId")) != space.id:
             raise ConfluenceError(f"page {page_id} does not belong to space {space.key}")
         return Page(str(page["id"]), page.get("title", ""))
+
+    def page_detail(self, page_id):
+        path = f"/api/v2/pages/{page_id}"
+        page = _readable(lambda: self.http.get(path, {"body-format": "export_view", "include-labels": "true"}), page_id)
+        body = _body(page, "export_view")
+        if body is None:
+            stored = _readable(lambda: self.http.get(path, {"body-format": "storage"}), page_id)
+            body = _body(stored, "storage") or Body("storage", "")
+        labels = page.get("labels") or {}
+        names = [label.get("name") for label in labels.get("results") or []]
+        if (labels.get("meta") or {}).get("hasMore"):
+            names = [label.get("name") for label in self._paginate(self.http.get(path + "/labels", {"limit": 250}))]
+        ancestors = self._ancestors(page_id)
+        version = page.get("version") or {}
+        webui = (page.get("_links") or {}).get("webui", "")
+        return PageDetail(str(page["id"]), page.get("title", ""), int(version.get("number") or 0),
+                          parse_time(version.get("createdAt")),
+                          self.http.base_url + webui if webui else self.page_url(page_id),
+                          _labels(names), self._titled(ancestors), body)
+
+    def _ancestors(self, page_id):
+        """The page's ancestors from the top of the tree. A response holds the
+        closest ones; the ancestors of its first item come next."""
+        chain, path = [], f"/api/v2/pages/{page_id}/ancestors"
+        while True:
+            results = self.http.get(path, {"limit": self.ancestor_limit}).get("results") or []
+            chain = results + chain
+            first = results[0] if results else {}
+            if len(results) < self.ancestor_limit or first.get("type", "page") not in ("page", "folder"):
+                return chain
+            path = f"/api/v2/{first.get('type', 'page')}s/{first['id']}/ancestors"
+
+    def _titled(self, ancestors):
+        """Ancestors as pages with titles. The version 2 API gives only their
+        IDs and types: page titles come in bulk, folder titles one by one."""
+        missing = [str(a["id"]) for a in ancestors
+                   if a.get("type", "page") == "page" and str(a["id"]) not in self._titles]
+        for start in range(0, len(missing), 250):
+            chunk = missing[start:start + 250]
+            for page in self._paginate(self.http.get("/api/v2/pages", {"id": ",".join(chunk), "limit": 250})):
+                self._titles[str(page["id"])] = page.get("title", "")
+            # A page the account cannot read keeps an empty title.
+            for ancestor_id in chunk:
+                self._titles.setdefault(ancestor_id, "")
+        for ancestor in ancestors:
+            ancestor_id = str(ancestor["id"])
+            if ancestor_id in self._titles or ancestor.get("type") != "folder":
+                continue
+            try:
+                self._titles[ancestor_id] = self.http.get(f"/api/v2/folders/{ancestor_id}").get("title", "")
+            except ConfluenceError as error:
+                if error.status != 404:
+                    raise
+                self._titles[ancestor_id] = ""
+        return tuple(Page(str(a["id"]), self._titles.get(str(a["id"]), "")) for a in ancestors)
 
 
 class DataCenter(Confluence):
@@ -255,6 +418,37 @@ class DataCenter(Confluence):
         if (page.get("space") or {}).get("key") != space.key:
             raise ConfluenceError(f"page {page_id} does not belong to space {space.key}")
         return Page(str(page["id"]), page.get("title", ""))
+
+    def page_detail(self, page_id):
+        path = f"/rest/api/content/{page_id}"
+        expand = "body.export_view,version,ancestors,metadata.labels"
+        page = _readable(lambda: self.http.get(path, {"expand": expand}), page_id)
+        body = _body(page, "export_view")
+        if body is None:
+            stored = _readable(lambda: self.http.get(path, {"expand": "body.storage"}), page_id)
+            body = _body(stored, "storage") or Body("storage", "")
+        labels = (page.get("metadata") or {}).get("labels") or {}
+        names = [label.get("name") for label in self._paginate(labels)]
+        ancestors = tuple(Page(str(a["id"]), a.get("title", "")) for a in page.get("ancestors") or [])
+        version = page.get("version") or {}
+        webui = (page.get("_links") or {}).get("webui", "")
+        return PageDetail(str(page["id"]), page.get("title", ""), int(version.get("number") or 0),
+                          parse_time(version.get("when")),
+                          self.http.base_url + webui if webui else self.page_url(page_id),
+                          _labels(names), ancestors, body)
+
+
+def _body(page, format):
+    """The body in that format; None when the response lacks it, which differs
+    from an empty page."""
+    section = (page.get("body") or {}).get(format)
+    if not isinstance(section, dict) or "value" not in section:
+        return None
+    return Body(format, section.get("value") or "")
+
+
+def _labels(names):
+    return tuple(sorted({name.lower() for name in names if name}))
 
 
 def _readable(read, page_id):

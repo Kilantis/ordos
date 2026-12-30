@@ -4,8 +4,9 @@
 Usage: confluence.py check | run
 
   check  Verifies the configuration, the credentials, the space and the path,
-         then prints the query selecting the pages and how many it selects.
-         It publishes nothing and also runs outside ordos.
+         prints the query selecting the pages and how many it selects, then
+         reads the most recently changed one. It publishes nothing and also
+         runs outside ordos.
   run    The job of the confluence-knowledge workflow. Its step and the run's
          event choose what it does; it ends with the action full, more or done.
 
@@ -54,6 +55,15 @@ def check(config, out=None):
     query = confluence_api.scope_cql(space.key, config.labels, root.id if root else "")
     print(f"Query: {query}", file=out)
     print(f"Pages selected: {api.count(query)}", file=out)
+    latest = next(api.list_pages(query, page_size=1), None)
+    if latest is None:
+        return
+    page = api.page_detail(latest.id)
+    print(f'Latest change: page {page.id} "{page.title}", version {page.version} of '
+          f"{confluence_api.format_time(page.modified)} <{page.url}>", file=out)
+    ancestors = " / ".join(ancestor.title or ancestor.id for ancestor in page.ancestors)
+    print(f"  {page.body.format} body of {len(page.body.value)} characters; "
+          f"labels: {', '.join(page.labels) or 'none'}; ancestors: {ancestors or 'none'}", file=out)
 
 
 def run():

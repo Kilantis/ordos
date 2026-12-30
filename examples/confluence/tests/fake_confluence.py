@@ -5,6 +5,7 @@ Confluence Cloud or Confluence Data Center, from spaces and pages kept in
 memory. Its CQL evaluator understands the clauses the connector writes.
 """
 import base64
+import datetime
 import json
 import re
 import threading
@@ -12,21 +13,39 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+UTC = datetime.timezone.utc
+# Data Center writes times in the server's zone.
+SERVER_ZONE = datetime.timezone(datetime.timedelta(hours=1))
+# The default modification time; a page's ID adds minutes to it.
+EPOCH = datetime.datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+DEFAULT = object()
+
+
 class FakePage:
-    def __init__(self, id, title, space, parent=None, labels=()):
+    """A page, or on Cloud a folder, which has neither body nor labels."""
+
+    def __init__(self, id, title, space, parent=None, labels=(), version=1, modified=None,
+                 export_view=DEFAULT, storage=DEFAULT, kind="page"):
         self.id = str(id)
         self.title = title
         self.space = space
         self.parent = str(parent) if parent else None
         self.labels = set(labels)
+        self.version = version
+        self.modified = modified or EPOCH + datetime.timedelta(minutes=int(id))
+        # None: the server renders no export_view for this page.
+        self.export_view = f"<p>Rendered content of page {id}.</p>" if export_view is DEFAULT else export_view
+        self.storage = f"<p>Stored content of page {id}.</p>" if storage is DEFAULT else storage
+        self.kind = kind
 
 
 class FakeConfluence:
-    def __init__(self, edition, credentials, page_size=2):
+    def __init__(self, edition, credentials, page_size=2, label_page_size=25):
         self.edition = edition
         self.prefix = "/wiki" if edition == "cloud" else "/confluence"
         self.credentials = credentials
         self.page_size = page_size
+        self.label_page_size = label_page_size
         self.spaces = {}
         self.pages = {}
         # (path, query) of every request, in order.
@@ -41,8 +60,23 @@ class FakeConfluence:
     def add_space(self, key, id, name, homepage):
         self.spaces[key] = {"id": str(id), "key": key, "name": name, "homepage": str(homepage)}
 
-    def add_page(self, id, title, space="ROOMS", parent=None, labels=()):
-        self.pages[str(id)] = FakePage(id, title, space, parent, labels)
+    def add_page(self, id, title, space="ROOMS", parent=None, labels=(), **details):
+        self.pages[str(id)] = FakePage(id, title, space, parent, labels, **details)
+
+    def add_folder(self, id, title, space="ROOMS", parent=None):
+        self.pages[str(id)] = FakePage(id, title, space, parent, kind="folder")
+
+    def when(self, page):
+        """The modification time as the edition writes it."""
+        if self.edition == "cloud":
+            return page.modified.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        local = page.modified.astimezone(SERVER_ZONE)
+        return local.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "+01:00"
+
+    def webui(self, page):
+        if self.edition == "cloud":
+            return f"/spaces/{page.space}/pages/{page.id}/" + urllib.parse.quote_plus(page.title)
+        return f"/display/{page.space}/" + urllib.parse.quote_plus(page.title)
 
     def ancestors(self, page):
         chain = []
@@ -107,13 +141,24 @@ class FakeConfluence:
                 results = [{"id": space["id"], "key": space["key"], "name": space["name"],
                             "homepageId": space["homepage"], "_links": {"webui": f"/spaces/{space['key']}"}}] if space else []
                 return 200, {"results": results, "_links": {}}
-            match = re.fullmatch(r"/api/v2/pages/(\d+)", path)
+            if path == "/api/v2/pages":
+                ids = query.get("id", "").split(",")
+                pages = [self.pages[i] for i in ids if i in self.pages and self.pages[i].kind == "page"]
+                return 200, {"results": [self._v2_page(page, {}) for page in pages], "_links": {}}
+            match = re.fullmatch(r"/api/v2/(pages|folders)/(\d+)(/labels|/ancestors)?", path)
             if match:
-                page = self.pages.get(match.group(1))
-                if not page:
+                kind, page = match.group(1)[:-1], self.pages.get(match.group(2))
+                if not page or page.kind != kind:
                     return 404, {"errors": [{"status": 404, "code": "NOT_FOUND", "title": "Not Found"}]}
-                return 200, {"id": page.id, "title": page.title, "spaceId": self.spaces[page.space]["id"],
-                             "parentId": page.parent}
+                if match.group(3) == "/labels":
+                    return 200, self._v2_labels(page, query)
+                if match.group(3) == "/ancestors":
+                    limit = int(query.get("limit", 25))
+                    closest = self.ancestors(page)[-limit:]
+                    return 200, {"results": [{"id": a.id, "type": a.kind} for a in closest]}
+                if kind == "folder":
+                    return 200, {"id": page.id, "type": "folder", "title": page.title}
+                return 200, self._v2_page(page, query)
         else:
             match = re.fullmatch(r"/rest/api/space/([^/]+)", path)
             if match:
@@ -124,13 +169,52 @@ class FakeConfluence:
                 return 200, {"id": int(space["id"]), "key": space["key"], "name": space["name"],
                              "homepage": {"id": space["homepage"], "title": home.title if home else ""},
                              "_links": {"webui": f"/display/{space['key']}"}}
-            match = re.fullmatch(r"/rest/api/content/(\d+)", path)
+            match = re.fullmatch(r"/rest/api/content/(\d+)(/label)?", path)
             if match:
                 page = self.pages.get(match.group(1))
                 if not page:
                     return 404, {"statusCode": 404, "message": "No content found with id"}
-                return 200, {"id": page.id, "type": "page", "title": page.title, "space": {"key": page.space}}
+                if match.group(2):
+                    return 200, self._v1_labels(page, int(query.get("start", 0)))
+                return 200, self._content(page, query.get("expand", ""))
         return 404, {"message": "not found"}
+
+    def _v2_page(self, page, query):
+        content = {"id": page.id, "status": "current", "title": page.title,
+                   "spaceId": self.spaces[page.space]["id"], "parentId": page.parent,
+                   "version": {"number": page.version, "createdAt": self.when(page)},
+                   "_links": {"webui": self.webui(page)}}
+        body_format = query.get("body-format")
+        if body_format:
+            value = page.export_view if body_format == "export_view" else page.storage
+            content["body"] = {} if value is None else {body_format: {"representation": body_format, "value": value}}
+        if query.get("include-labels") == "true":
+            labels = self._v2_labels(page, {})
+            content["labels"] = {"results": labels["results"],
+                                 "meta": {"hasMore": "next" in labels["_links"], "cursor": ""}, "_links": {}}
+        return content
+
+    def _v2_labels(self, page, query):
+        names = sorted(page.labels)
+        start = int(base64.b64decode(query["cursor"]).decode()) if query.get("cursor") else 0
+        end = start + self.label_page_size
+        links = {}
+        if end < len(names):
+            cursor = base64.b64encode(str(end).encode()).decode()
+            links["next"] = f"{self.prefix}/api/v2/pages/{page.id}/labels?cursor={cursor}"
+        return {"results": [{"id": str(1000 + i), "name": name, "prefix": "global"}
+                            for i, name in enumerate(names[start:end], start)], "_links": links}
+
+    def _v1_labels(self, page, start):
+        names = sorted(page.labels)
+        chunk = names[start:start + self.label_page_size]
+        links = {}
+        if start + self.label_page_size < len(names):
+            links["next"] = (f"/rest/api/content/{page.id}/label?next=true"
+                             f"&limit={self.label_page_size}&start={start + self.label_page_size}")
+        return {"results": [{"prefix": "global", "name": name, "id": str(1000 + i)}
+                            for i, name in enumerate(chunk, start)],
+                "start": start, "limit": self.label_page_size, "size": len(chunk), "_links": links}
 
     def _content_search(self, query):
         matches = self._select(query["cql"])
@@ -154,14 +238,34 @@ class FakeConfluence:
                 "start": start, "limit": limit, "size": len(chunk), "_links": links}
 
     def _content(self, page, expand):
-        content = {"id": page.id, "type": "page", "title": page.title}
-        if "ancestors" in expand.split(","):
-            content["ancestors"] = [{"id": a.id, "type": "page", "title": a.title} for a in self.ancestors(page)]
+        """A version 1 content item with the expansions asked for."""
+        expansions = set(expand.split(","))
+        content = {"id": page.id, "type": page.kind, "status": "current", "title": page.title,
+                   "_links": {"webui": self.webui(page)}}
+        if "space" in expansions:
+            content["space"] = {"key": page.space}
+        if "version" in expansions:
+            content["version"] = {"number": page.version, "when": self.when(page)}
+        if "ancestors" in expansions:
+            content["ancestors"] = [{"id": a.id, "type": a.kind, "title": a.title} for a in self.ancestors(page)]
+        bodies = {name: getattr(page, name) for name in ("export_view", "storage") if "body." + name in expansions}
+        if bodies:
+            content["body"] = {name: {"value": value, "representation": name}
+                               for name, value in bodies.items() if value is not None}
+        if "metadata.labels" in expansions:
+            content["metadata"] = {"labels": self._v1_labels(page, 0)}
         return content
 
     def _select(self, cql):
-        condition = parse_cql(re.split(r"\s+ORDER\s+BY\s+", cql, flags=re.IGNORECASE)[0])
-        return [page for page in sorted(self.pages.values(), key=lambda p: int(p.id)) if condition(self, page)]
+        parts = re.split(r"\s+ORDER\s+BY\s+", cql, maxsplit=1, flags=re.IGNORECASE)
+        condition = parse_cql(parts[0])
+        pages = [page for page in sorted(self.pages.values(), key=lambda p: int(p.id)) if condition(self, page)]
+        if len(parts) == 2:
+            field, _, direction = parts[1].strip().lower().partition(" ")
+            if field != "lastmodified" or direction.strip() not in ("", "asc", "desc"):
+                raise CqlError(f"unsupported order {parts[1]!r}")
+            pages.sort(key=lambda p: p.modified, reverse=direction.strip() == "desc")
+        return pages
 
 
 def _reply(request, status, body, headers=None):
@@ -260,7 +364,7 @@ def parse_cql(text):
         if field == "space":
             return lambda fake, page: page.space in values
         if field == "type":
-            return lambda fake, page: "page" in values
+            return lambda fake, page: page.kind in values
         if field == "title":
             return lambda fake, page: page.title in values
         if field == "label":

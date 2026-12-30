@@ -77,6 +77,18 @@ class CommandTests(unittest.TestCase):
         self.assertIn('Query: space = "ROOMS" AND type = page AND label in ("spec") AND (id = 101 OR ancestor = 101)',
                       result.stdout)
         self.assertIn("Pages selected: 2", result.stdout)
+        self.assertIn(f'Latest change: page 102 "API", version 7 of 2026-12-18T09:15:00Z <{self.fake.url}/display/ROOMS/API>',
+                      result.stdout)
+        self.assertIn("  export_view body of 36 characters; labels: api, spec; ancestors: Rooms Home / Specifications",
+                      result.stdout)
+        self.assertEqual(self.actions(), ["done"])
+
+    def test_a_check_selecting_no_page_reads_none(self):
+        self.event("check")
+        result = self.run_command("run", environment=self.environment(labels="glossary"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Pages selected: 0", result.stdout)
+        self.assertNotIn("Latest change", result.stdout)
         self.assertEqual(self.actions(), ["done"])
 
     def test_a_failed_check_fails_the_job_without_an_action(self):
@@ -137,6 +149,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('page 105 "API"', result.stdout)
         self.assertIn("Pages selected: 1", result.stdout)
+        self.assertIn("labels: adr; ancestors: Rooms Home / Decisions", result.stdout)
 
     def test_usage(self):
         result = self.run_command()

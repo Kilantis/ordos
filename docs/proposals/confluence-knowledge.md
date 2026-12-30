@@ -1,6 +1,6 @@
 # Confluence knowledge connector
 
-Status: Proposed. Lot 1 is in progress in [`examples/confluence/`](../../examples/confluence/).
+Status: Proposed. Lots 1 and 2 are implemented in [`examples/confluence/`](../../examples/confluence/).
 
 A project often keeps its specifications, decisions and guides in a Confluence
 space. The connector copies the pages of that space into the project knowledge,
@@ -103,8 +103,10 @@ ordos run start confluence-knowledge --element knowledge --id confluence --event
 ```
 
 `check` verifies the configuration, the credentials, the space and the path,
-then prints the query that selects the pages and how many pages it selects.
-It publishes nothing.
+then prints the query that selects the pages and how many pages it selects. It
+then reads the most recently changed page, as a synchronization would: its
+version, date, labels, ancestors and the format and size of its body. It
+publishes nothing.
 
 ### State
 
@@ -129,6 +131,19 @@ space = "ROOMS" AND type = page
 ORDER BY lastmodified DESC
 ```
 
+The listing reads each page's ID, title, version number and modification time
+from the search results (`expand=version`). Publishing a page reads its detail:
+
+- Cloud: `GET /wiki/api/v2/pages/{id}?body-format=export_view&include-labels=true`,
+  then `GET /wiki/api/v2/pages/{id}/ancestors`, which returns IDs and types
+  only. Page titles come in bulk from `GET /wiki/api/v2/pages?id=…`, folder
+  titles from `GET /wiki/api/v2/folders/{id}`, and are kept for the run.
+- Data Center: `GET /rest/api/content/{id}?expand=body.export_view,version,ancestors,metadata.labels`.
+
+On both editions, a page without `export_view` is read again as `storage`,
+labels beyond the first result page follow its pagination, and times are
+converted to UTC: Data Center writes them in the server's time zone.
+
 A run:
 
 1. Reads the configuration, the watermark, the recorded scope, and the version
@@ -137,7 +152,10 @@ A run:
    - incremental: pages modified after the watermark minus an overlap of 15
      minutes, which absorbs the delay of Confluence's search index;
    - full: every selected page. Entries whose page is no longer selected are
-     withdrawn once the complete listing succeeded.
+     withdrawn once the complete listing succeeded. Changes during the listing
+     shift its result pages and can make it miss a page, so an entry is
+     withdrawn only after a search by page ID confirms that the page left the
+     selection.
 
    In both modes, a page whose version equals its entry's `source.version` is
    skipped. After a change of URL or space, every page is republished, since
@@ -226,6 +244,9 @@ docs/confluence.md                         # connecting Confluence (lot 6)
 - Confluence Cloud keeps CQL search in its version 1 API. Confirm its
   availability and pagination, and the reliability of `export_view` in the
   version 2 page API.
+- Confirm how Cloud's `GET /pages/{id}/ancestors` truncates a deep tree: the
+  adapter takes a response as the closest ancestors and continues with the
+  ancestors of its first item.
 - Republishing a withdrawn entry needs the ETag of the withdrawn identity.
   Confirm what `ordosw knowledge get` returns for it.
 - If `ordosw knowledge list` returns ETags, the job can skip one `get` per

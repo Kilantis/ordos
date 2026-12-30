@@ -55,8 +55,9 @@ ordos run start confluence-knowledge --element knowledge --id confluence --event
 
 Deploying adds the folder to the project's definitions and keeps the others.
 The check run prints, in its job log, the space, the page the path designates,
-the CQL query selecting the pages and how many pages it selects. It publishes
-nothing.
+the CQL query selecting the pages and how many pages it selects. It then reads
+the most recently changed page and prints its version, date, labels, ancestors
+and the format and size of its body. It publishes nothing.
 
 The trigger starts an incremental synchronization every hour and a full one
 every night at 02:30, Europe/Paris. Pause it in **Definitions → Triggers**, or
