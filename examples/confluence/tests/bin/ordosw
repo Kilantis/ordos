@@ -7,10 +7,13 @@ sent; calls.jsonl, the arguments of every call; knowledge.json, the project
 knowledge entries; usage.jsonl, the usage reports; entries.json, the entries
 of the run's element; refused.txt, keys whose knowledge publication fails.
 
-Its knowledge entries follow the rules of ordos the connector relies on: a
-creation needs a free key and source, a replacement the entry's ETag, a
-withdrawn entry keeps its identity, an identical publication changes nothing,
-and list returns active entries only, two per page.
+Its objects and knowledge entries follow the rules of ordos the connector
+relies on. A get records, in the job's working directory, the version it
+read for its local file; a put replaces an existing object only from that
+version, or with --force. A knowledge creation needs a free key and source,
+a replacement the entry's ETag, a withdrawn entry keeps its identity, an
+identical publication changes nothing, and list returns active entries only,
+two per page.
 """
 import base64
 import json
@@ -26,6 +29,23 @@ with open(os.path.join(state, "calls.jsonl"), "a", encoding="utf-8") as calls:
 
 def stored(key):
     return os.path.join(state, "objects", key)
+
+
+def baselines():
+    """The object versions this job read or wrote, by local file and key."""
+    path = os.path.join(".ordos", "baselines.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as file:
+        return json.load(file)
+
+
+def record(local, key, version):
+    known = baselines()
+    known[os.path.abspath(local) + " " + key] = version
+    os.makedirs(".ordos", exist_ok=True)
+    with open(os.path.join(".ordos", "baselines.json"), "w", encoding="utf-8") as file:
+        json.dump(known, file)
 
 
 def option(name, default=None):
@@ -149,18 +169,31 @@ elif args[:2] == ["objects", "get"]:
     key, local = args[2], args[3]
     if os.path.exists(stored(key)):
         shutil.copyfile(stored(key), local)
+        record(local, key, load("versions.json", {}).get(key, 1))
     elif "--ignore-missing" in args:
         print(f"objects: {key}: object not found, skipped", file=sys.stderr)
     else:
         sys.exit(f"objects: {key}: object not found")
 elif args[:2] == ["objects", "put"]:
     local, key = args[2], args[3]
+    versions = load("versions.json", {})
+    current = versions.get(key, 1)
+    if os.path.exists(stored(key)) and "--force" not in args and \
+            baselines().get(os.path.abspath(local) + " " + key) != current:
+        sys.exit(f'objects: put "{key}": project HTTP 412 CONFLICT: object changed; read the current version '
+                 "before retrying, or use force for an intentional replacement: request permanently rejected")
     os.makedirs(os.path.dirname(stored(key)), exist_ok=True)
     shutil.copyfile(local, stored(key))
+    versions[key] = current + 1 if os.path.exists(stored(key)) and key in versions else 1
+    save("versions.json", versions)
+    record(local, key, versions[key])
 elif args[:2] == ["objects", "delete"]:
     if not os.path.exists(stored(args[2])):
         sys.exit(f"objects: {args[2]}: object not found")
     os.remove(stored(args[2]))
+    versions = load("versions.json", {})
+    versions.pop(args[2], None)
+    save("versions.json", versions)
 elif args[:2] == ["output", "action"]:
     with open(os.path.join(state, "actions.txt"), "a", encoding="utf-8") as actions:
         actions.write(args[2] + "\n")

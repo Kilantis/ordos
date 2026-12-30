@@ -130,9 +130,9 @@ class Synchronization:
         self.query = ""
         self.catalog = None
 
-    def incremental(self, watermark):
+    def incremental(self):
         """Publishes the pages changed since the watermark, oldest first."""
-        return self._guarded("Incremental", lambda: self._incremental(watermark))
+        return self._guarded("Incremental", self._incremental)
 
     def full(self):
         """Starts or continues a full pass."""
@@ -155,7 +155,9 @@ class Synchronization:
         self.query = confluence_api.scope_cql(self.space.key, self.config.labels, root.id if root else "")
         self.catalog = Catalog(self.config.url)
 
-    def _incremental(self, watermark):
+    def _incremental(self):
+        # Read in this job, so that writing it back replaces this version.
+        watermark = (ordos_job.read_object(WATERMARK) or "").strip() or EPOCH
         since = parse_time(watermark) - OVERLAP
         changed = []
         for summary in self.api.list_pages(self.query):
@@ -212,7 +214,9 @@ class Synchronization:
             current = (ordos_job.read_object(WATERMARK) or "").strip()
             watermark = max(progress["watermark"], current) if current else progress["watermark"]
             ordos_job.write_object(WATERMARK, watermark)
-            ordos_job.write_object(SCOPE, record)
+            # The pass may have started in an earlier job: its scope replaces
+            # the recorded one whatever its version.
+            ordos_job.write_object(SCOPE, record, replace=True)
             if stored is not None:
                 ordos_job.delete_object(PASS)
         return progress["selected"], remaining

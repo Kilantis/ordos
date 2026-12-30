@@ -108,6 +108,22 @@ python3 examples/confluence/definitions/assets/confluence/confluence.py preview 
 
 ## Test
 
+The unit tests run the scripts against a fake Confluence and a fake `ordosw`:
+
 ```sh
 python3 -m unittest discover -s examples/confluence/tests
+```
+
+The integration script runs the connector end to end. It builds ordos from
+this checkout and starts a disposable project with Docker jobs. Next to it, it
+starts two fake Confluence instances over HTTPS: one Data Center, one Cloud.
+It then configures and deploys this example with the ordos command line and
+plays a check, a first synchronization in two lots, an incremental one, a
+label filter, a deleted page, refused credentials, a change of instance and a
+disabled connector. It needs Linux, Go, Docker and openssl, takes a few
+minutes and removes what it started; `--keep` leaves ordos and the fakes
+running for inspection:
+
+```sh
+python3 examples/confluence/tests/integration.py
 ```

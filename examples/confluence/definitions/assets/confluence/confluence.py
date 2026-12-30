@@ -127,12 +127,12 @@ def run():
               "a full synchronization comes first.")
         ordos_job.action("full")
         return 0
-    return synchronize(config, step, "incremental", watermark)
+    return synchronize(config, step, "incremental")
 
 
-def synchronize(config, step, mode, watermark=""):
+def synchronize(config, step, mode):
     synchronization = confluence_sync.Synchronization(config, confluence_api.connect(config), step)
-    return synchronization.incremental(watermark) if mode == "incremental" else synchronization.full()
+    return synchronization.incremental() if mode == "incremental" else synchronization.full()
 
 
 def main(argv):

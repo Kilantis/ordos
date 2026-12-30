@@ -310,6 +310,14 @@ go test -tags integration ./tests/factory
 go test -tags integration -run TestFactoryMemory ./cmd/ordosd
 ```
 
+`examples/confluence/tests` holds the Confluence connector's unit tests, run
+against a fake Confluence and a fake `ordosw`; CI runs them with
+`python3 -m unittest discover -s examples/confluence/tests`. Its
+`integration.py` runs the connector end to end on Linux: it builds ordos,
+starts a disposable project with Docker jobs and two fake Confluence instances
+over HTTPS, and plays the synchronization scenarios with the ordos command
+line. It needs Go, Docker and openssl, and runs locally only.
+
 ## End-to-end smoke tests
 
 [`smoke.sh`](../tests/smoke.sh) starts disposable ordos projects and exercises hooks,

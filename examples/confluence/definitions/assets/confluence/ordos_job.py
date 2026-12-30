@@ -4,7 +4,9 @@ import os
 import subprocess
 
 # Local copies of workflow objects. A put sends the ETag its get recorded for
-# the same local path, so a concurrent change is refused instead of lost.
+# the same local path in this job, so a concurrent change is refused instead
+# of lost: a job writes an existing object only after reading it, unless it
+# replaces it on purpose.
 STATE_DIRECTORY = ".confluence-state"
 
 
@@ -47,12 +49,14 @@ def read_object(key):
         return file.read()
 
 
-def write_object(key, text):
+def write_object(key, text, replace=False):
+    """Writes an object read earlier in this job, or a new one; replace
+    overwrites whatever version it holds."""
     local = _local(key)
     os.makedirs(STATE_DIRECTORY, exist_ok=True)
     with open(local, "w", encoding="utf-8") as file:
         file.write(text)
-    _ordosw("objects", "put", local, key)
+    _ordosw("objects", "put", local, key, *(["--force"] if replace else []))
 
 
 def delete_object(key):

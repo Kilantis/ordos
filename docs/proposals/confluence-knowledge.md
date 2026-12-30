@@ -1,6 +1,6 @@
 # Confluence knowledge connector
 
-Status: Proposed. Lots 1 to 4 are implemented in [`examples/confluence/`](../../examples/confluence/).
+Status: Proposed. Lots 1 to 5 are implemented in [`examples/confluence/`](../../examples/confluence/).
 
 A project often keeps its specifications, decisions and guides in a Confluence
 space. The connector copies the pages of that space into the project knowledge,
@@ -286,6 +286,7 @@ examples/confluence/
       confluence_sync.py                   # synchronization: passes, lots, watermark, withdrawals
       ordos_job.py                         # ordosw calls
   tests/                                   # unittest, a fake Confluence, a fake ordosw, body samples
+    integration.py                         # end-to-end run against a disposable ordos
 docs/confluence.md                         # connecting Confluence (lot 6)
 ```
 

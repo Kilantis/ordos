@@ -1,13 +1,28 @@
 """A fake Confluence for the connector's tests.
 
-It serves, over HTTP on a loopback port, the routes the connector calls for
-Confluence Cloud or Confluence Data Center, from spaces and pages kept in
-memory. Its CQL evaluator understands the clauses the connector writes.
+It serves the routes the connector calls for Confluence Cloud or Confluence
+Data Center, from spaces and pages kept in memory. Its CQL evaluator
+understands the clauses the connector writes. The unit tests start it over
+HTTP on a loopback port; the integration script runs it in a container:
+
+    python3 fake_confluence.py --edition datacenter --port 8443 \
+      --cert server.pem --key server.key --credentials-file token \
+      --url https://wiki.example.test:8443/confluence --rooms 240
+
+It then serves the synthetic space of support.rooms_space, plus the given
+number of room pages, over HTTPS. Its control routes change that space
+without credentials: POST /_fake/pages/ID with a JSON object of title,
+labels, export_view and touch (a new version, changed now) changes or adds
+a page, DELETE /_fake/pages/ID deletes it, and GET /_fake/health answers
+once the server is up.
 """
+import argparse
 import base64
 import datetime
 import json
 import re
+import ssl
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -87,26 +102,49 @@ class FakeConfluence:
         return chain
 
     def __enter__(self):
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                fake._handle(self)
-
-            def log_message(self, *args):
-                pass
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.start()
         threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self._server.server_address[1]}{self.prefix}"
         return self
 
     def __exit__(self, *exc):
         self._server.shutdown()
         self._server.server_close()
 
+    def start(self, host="127.0.0.1", port=0, context=None, url=None):
+        """Binds the server. url is the address clients use, prefix included."""
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                fake._handle(self)
+
+            def do_POST(self):
+                fake._handle(self)
+
+            def do_DELETE(self):
+                fake._handle(self)
+
+            def log_message(self, *args):
+                pass
+
+        self._server = ThreadingHTTPServer((host, port), Handler)
+        if context:
+            self._server.socket = context.wrap_socket(self._server.socket, server_side=True)
+        scheme = "https" if context else "http"
+        self.url = url or f"{scheme}://{host}:{self._server.server_address[1]}{self.prefix}"
+
+    def add_rooms(self, count, parent=104):
+        """Pages 1001, 1002… with the label room, under the given page."""
+        for number in range(1001, 1001 + count):
+            self.add_page(number, f"Room {number}", parent=parent, labels=("room",),
+                          export_view=f"<h2>Equipment</h2><p>Room {number} seats {number % 12 + 2} people.</p>")
+
     def _handle(self, request):
         parts = urllib.parse.urlsplit(request.path)
+        if parts.path.startswith("/_fake/"):
+            return self._control(request, parts.path)
+        if request.command != "GET":
+            return _reply(request, 405, {"message": "method not allowed"})
         query = dict(urllib.parse.parse_qsl(parts.query))
         self.requests.append((parts.path, query))
         if self.failures:
@@ -126,6 +164,37 @@ class FakeConfluence:
         except CqlError as error:
             status, body = 400, {"message": f"Could not parse cql : {error}"}
         _reply(request, status, body)
+
+    def _control(self, request, path):
+        if path == "/_fake/health" and request.command == "GET":
+            return _reply(request, 200, {"edition": self.edition, "pages": len(self.pages)})
+        match = re.fullmatch(r"/_fake/pages/(\d+)", path)
+        if not match:
+            return _reply(request, 404, {"message": "not found"})
+        page_id = match.group(1)
+        if request.command == "DELETE":
+            if self.pages.pop(page_id, None) is None:
+                return _reply(request, 404, {"message": f"no page {page_id}"})
+            return _reply(request, 200, {"id": page_id, "deleted": True})
+        if request.command != "POST":
+            return _reply(request, 405, {"message": "method not allowed"})
+        change = json.loads(request.rfile.read(int(request.headers.get("Content-Length") or 0)) or b"{}")
+        page = self.pages.get(page_id)
+        if page is None:
+            space = change.get("space", "ROOMS")
+            self.add_page(page_id, change.get("title", f"Page {page_id}"), space=space,
+                          parent=change.get("parent", self.spaces[space]["homepage"]))
+            page = self.pages[page_id]
+        for field in ("title", "export_view", "storage"):
+            if field in change:
+                setattr(page, field, change[field])
+        if "labels" in change:
+            page.labels = set(change["labels"])
+        if change.get("touch"):
+            page.version += 1
+            page.modified = datetime.datetime.now(UTC).replace(microsecond=0)
+        _reply(request, 200, {"id": page.id, "version": page.version,
+                              "modified": page.modified.strftime("%Y-%m-%dT%H:%M:%SZ")})
 
     def _route(self, path, query):
         if path == "/rest/api/search":
@@ -379,3 +448,40 @@ def parse_cql(text):
     if position != len(tokens):
         raise CqlError(f"unexpected token {tokens[position][1]!r}")
     return predicate
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Serves the synthetic space of the connector's tests.")
+    parser.add_argument("--edition", choices=("cloud", "datacenter"), required=True)
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8443)
+    parser.add_argument("--cert", help="PEM certificate chain; without it the server speaks HTTP")
+    parser.add_argument("--key", help="PEM private key of the certificate")
+    parser.add_argument("--credentials-file", required=True,
+                        help="Cloud: EMAIL:API_TOKEN; Data Center: a personal access token")
+    parser.add_argument("--url", help="the address clients use, prefix included")
+    parser.add_argument("--rooms", type=int, default=0, help="room pages added under Decisions")
+    parser.add_argument("--page-size", type=int, default=50)
+    options = parser.parse_args(argv)
+
+    import support  # The tests' module, which imports the connector's.
+
+    with open(options.credentials_file, encoding="utf-8") as file:
+        credentials = file.read().strip()
+    fake = support.rooms_space(FakeConfluence(options.edition, credentials, page_size=options.page_size))
+    fake.add_rooms(options.rooms)
+    context = None
+    if options.cert:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(options.cert, options.key)
+    fake.start(options.host, options.port, context, options.url)
+    print(f"Fake Confluence {options.edition} with {len(fake.pages)} pages at {fake.url}", flush=True)
+    try:
+        fake._server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

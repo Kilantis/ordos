@@ -42,14 +42,15 @@ class SyncTestCase(support.ApiTestCase):
         os.environ["FAKE_ORDOSW"] = self.state
         os.chdir(workdir)
 
-    def sync(self, fake, directory, step="full", watermark=None, lot_size=200, api=None, **settings):
-        """Runs one job; returns its action and its log."""
+    def sync(self, fake, directory, step="full", lot_size=200, api=None, **settings):
+        """Runs one job, in a working directory of its own; returns its action and its log."""
+        os.chdir(tempfile.mkdtemp(dir=self.root))
         connected, config = self.connect(fake, directory, **settings)
         out = io.StringIO()
         synchronization = Synchronization(config, api or connected, step, out=out, lot_size=lot_size)
         before = len(self.actions())
         if step == "sync":
-            synchronization.incremental(watermark or self.object(WATERMARK))
+            synchronization.incremental()
         else:
             synchronization.full()
         actions = self.actions()
@@ -274,6 +275,16 @@ class LotTests(SyncTestCase):
         self.assertEqual(self.object(WATERMARK), FIRST_WATERMARK)
         self.assertEqual(self.object("run/confluence/lots-full.txt"), "3")
         self.assertEqual([r["counts"]["confluence-published"] for r in self.usage()], ["3", "3", "1"])
+
+    def test_a_pass_over_several_jobs_records_its_scope(self):
+        self.first_pass(self.fake, self.directory)
+        action, log = self.sync(self.fake, self.directory, lot_size=3, labels="spec, adr")
+        self.assertEqual(action, "more")
+        self.assertIn("Full pass: 3 page(s) selected, 0 to publish, 4 entries to check.", log)
+        self.assertEqual(self.sync(self.fake, self.directory, lot_size=3, labels="spec, adr")[0], "done")
+        _, config = self.connect(self.fake, self.directory, labels="spec, adr")
+        self.assertEqual(self.object(SCOPE), confluence_sync.scope_record(config))
+        self.assertEqual(self.active(), ["confluence-102", "confluence-103", "confluence-105"])
 
     def test_pages_are_published_oldest_change_first(self):
         self.sync(self.fake, self.directory, lot_size=3)
