@@ -81,6 +81,7 @@ class CommandTests(unittest.TestCase):
                       result.stdout)
         self.assertIn("  export_view body of 36 characters; labels: api, spec; ancestors: Rooms Home / Specifications",
                       result.stdout)
+        self.assertRegex(result.stdout, r"  Entries: confluence-102 \(\d+ bytes\)\n")
         self.assertEqual(self.actions(), ["done"])
 
     def test_a_check_selecting_no_page_reads_none(self):
@@ -151,10 +152,31 @@ class CommandTests(unittest.TestCase):
         self.assertIn("Pages selected: 1", result.stdout)
         self.assertIn("labels: adr; ancestors: Rooms Home / Decisions", result.stdout)
 
+    def test_preview_prints_the_entries_of_a_page(self):
+        result = self.run_command("preview", "102", environment=self.environment() | {"FAKE_ORDOSW": "/nonexistent"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--- confluence-102: API\n"
+                      f"source: confluence 102, version 7, {self.fake.url}/display/ROOMS/API\n"
+                      "refs: confluence-page 100, confluence-page 101, confluence-label api, confluence-label spec\n",
+                      result.stdout)
+        self.assertIn("# API\n\nROOMS › Specifications › API · version 7 of 2026-12-18T09:15:00Z · labels: api, spec\n\n"
+                      "Rendered content of page 102.\n", result.stdout)
+        self.assertEqual(self.actions(), [])
+
+    def test_preview_refuses_a_page_of_another_space(self):
+        result = self.run_command("preview", "300")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("page 300 does not belong to space ROOMS", result.stderr)
+
     def test_usage(self):
-        result = self.run_command()
+        for args in ((), ("preview",), ("check", "102"), ("run", "full")):
+            with self.subTest(args=args):
+                result = self.run_command(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Usage: confluence.py check | preview PAGE_ID | run", result.stderr)
+        result = self.run_command("preview", "API")
         self.assertEqual(result.returncode, 2)
-        self.assertIn("Usage: confluence.py check | run", result.stderr)
+        self.assertIn("preview expects a page ID, not 'API'", result.stderr)
 
 
 if __name__ == "__main__":

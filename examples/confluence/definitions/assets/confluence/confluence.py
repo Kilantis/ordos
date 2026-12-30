@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Copies the pages of a Confluence space into the project knowledge of ordos.
 
-Usage: confluence.py check | run
+Usage: confluence.py check | preview PAGE_ID | run
 
-  check  Verifies the configuration, the credentials, the space and the path,
-         prints the query selecting the pages and how many it selects, then
-         reads the most recently changed one. It publishes nothing and also
-         runs outside ordos.
-  run    The job of the confluence-knowledge workflow. Its step and the run's
-         event choose what it does; it ends with the action full, more or done.
+  check    Verifies the configuration, the credentials, the space and the
+           path, prints the query selecting the pages and how many it
+           selects, then reads the most recently changed one and converts it.
+  preview  Prints the knowledge entries a page of the space becomes: their
+           key, title, source, references and Markdown content.
+  run      The job of the confluence-knowledge workflow. Its step and the
+           run's event choose what it does; it ends with the action full,
+           more or done.
+
+check and preview publish nothing and also run outside ordos.
 
 The configuration comes from the environment: see confluence_config.py.
 Exit status: 0 on success, 1 when Confluence or ordos fails, 2 for an invalid
@@ -23,6 +27,7 @@ sys.dont_write_bytecode = True
 
 import confluence_api
 import confluence_config
+import confluence_entries
 import ordos_job
 
 # The latest page change already published, and the scope it applies to.
@@ -64,6 +69,31 @@ def check(config, out=None):
     ancestors = " / ".join(ancestor.title or ancestor.id for ancestor in page.ancestors)
     print(f"  {page.body.format} body of {len(page.body.value)} characters; "
           f"labels: {', '.join(page.labels) or 'none'}; ancestors: {ancestors or 'none'}", file=out)
+    entries = confluence_entries.entries(page, space, config.url)
+    print("  Entries: " + ", ".join(f"{entry.key} ({_size(entry)} bytes)" for entry in entries), file=out)
+
+
+def preview(config, page_id, out=None):
+    out = out or sys.stdout
+    if not page_id.isdigit():
+        raise UsageError(f"preview expects a page ID, not {page_id!r}")
+    api = confluence_api.connect(config)
+    space = api.space(config.space)
+    api.page(page_id, space)
+    for entry in confluence_entries.entries(api.page_detail(page_id), space, config.url):
+        publication = entry.publication
+        source = publication["source"]
+        refs = ", ".join(f"{ref['type']} {ref['id']}" for ref in publication["refs"])
+        print(f"--- {entry.key}: {publication['title']}", file=out)
+        print(f"source: {source['name']} {source['id']}, version {source['version']}, {source['url']}", file=out)
+        print(f"refs: {refs or 'none'}", file=out)
+        print(f"content: {_size(entry)} bytes of {publication['mediaType']}", file=out)
+        print(file=out)
+        print(publication["content"], file=out)
+
+
+def _size(entry):
+    return len(entry.publication["content"].encode("utf-8"))
 
 
 def run():
@@ -104,16 +134,19 @@ def synchronize(config, mode, watermark=""):
 
 
 def main(argv):
-    command = argv[0] if len(argv) == 1 else ""
+    command, args = (argv[0], argv[1:]) if argv else ("", [])
     try:
-        if command == "check":
+        if (command, len(args)) in (("check", 0), ("preview", 1)):
             config = confluence_config.load()
             if config is None:
                 print(DISABLED)
                 return 0
-            check(config)
+            if command == "check":
+                check(config)
+            else:
+                preview(config, args[0])
             return 0
-        if command == "run":
+        if command == "run" and not args:
             return run()
     except confluence_config.ConfigError as error:
         print("Invalid configuration:", file=sys.stderr)

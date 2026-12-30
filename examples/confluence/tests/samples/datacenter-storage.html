@@ -1,0 +1,13 @@
+<ac:layout><ac:layout-section ac:type="two_equal"><ac:layout-cell><h1>Context</h1><p>Rooms were booked by e-mail. Conflicts were found late.</p></ac:layout-cell><ac:layout-cell><ac:structured-macro ac:name="info" ac:schema-version="1" ac:macro-id="4f2c1a7e-0b5d-4c3e-9a8f-1d2e3f4a5b6c"><ac:parameter ac:name="title">Status</ac:parameter><ac:rich-text-body><p>Accepted <ac:structured-macro ac:name="status" ac:schema-version="1"><ac:parameter ac:name="colour">Green</ac:parameter><ac:parameter ac:name="title">ACCEPTED</ac:parameter></ac:structured-macro></p></ac:rich-text-body></ac:structured-macro></ac:layout-cell></ac:layout-section><ac:layout-section ac:type="single"><ac:layout-cell><h1>Decision</h1><p>Bookings go through the API of <ac:link><ri:page ri:content-title="API" ri:space-key="ROOMS" /><ac:plain-text-link-body><![CDATA[the API specification]]></ac:plain-text-link-body></ac:link>, as tracked by <ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="server">System JIRA</ac:parameter><ac:parameter ac:name="key">ROOM-7</ac:parameter></ac:structured-macro>.</p><ac:structured-macro ac:name="code" ac:schema-version="1"><ac:parameter ac:name="language">py</ac:parameter><ac:parameter ac:name="title">Overlap test</ac:parameter><ac:plain-text-body><![CDATA[def overlaps(a, b):
+    return a.start < b.end and b.start < a.end]]></ac:plain-text-body></ac:structured-macro><ac:structured-macro ac:name="expand" ac:schema-version="1"><ac:parameter ac:name="title">Alternatives</ac:parameter><ac:rich-text-body><ul><li><p>A shared calendar: no quota control.</p></li><li><p>A spreadsheet <ac:emoticon ac:name="cross" />.</p></li></ul></ac:rich-text-body></ac:structured-macro><ac:task-list>
+<ac:task>
+<ac:task-id>1</ac:task-id>
+<ac:task-status>complete</ac:task-status>
+<ac:task-body>Write the decision</ac:task-body>
+</ac:task>
+<ac:task>
+<ac:task-id>2</ac:task-id>
+<ac:task-status>incomplete</ac:task-status>
+<ac:task-body>Present it to <ac:link><ri:user ri:userkey="8a7f80c25b6f1a2b015b6f1c3d4e0001" /></ac:link> the facilities team</ac:task-body>
+</ac:task>
+</ac:task-list><p><ac:image ac:alt="Booking flow"><ri:attachment ri:filename="booking-flow.png" /></ac:image></p><p>Reference: <a href="https://rooms.example.net/docs">the public documentation</a> and <ac:link><ri:attachment ri:filename="decision-record.pdf" /></ac:link>.</p><ac:structured-macro ac:name="toc" ac:schema-version="1" /><ac:structured-macro ac:name="children" ac:schema-version="2" /></ac:layout-cell></ac:layout-section></ac:layout>

@@ -8,14 +8,16 @@ server needs no change. The design is in
 [the proposal](../../docs/proposals/confluence-knowledge.md).
 
 The workflow currently validates its configuration, checks access to the space
-and chooses between an incremental and a full synchronization. Publishing the
-pages is not implemented yet: the `sync` and `full` steps fail when they reach it.
+and chooses between an incremental and a full synchronization. The connector
+converts pages into knowledge entries, which `preview` shows, but publishing
+them is not implemented yet: the `sync` and `full` steps fail when they reach
+it.
 
 | Path | Content |
 |---|---|
 | `config/` | The project variables and the secret, for `ordos config sync`. |
 | `definitions/` | The `confluence-knowledge` workflow, its `confluence-schedule` trigger, the element declarations of `knowledge/confluence` and the job's scripts under `assets/confluence/`. |
-| `tests/` | Unit tests with a fake Confluence and a fake `ordosw`. |
+| `tests/` | Unit tests with a fake Confluence, a fake `ordosw` and body samples of both editions. |
 
 ## Configure
 
@@ -56,8 +58,9 @@ ordos run start confluence-knowledge --element knowledge --id confluence --event
 Deploying adds the folder to the project's definitions and keeps the others.
 The check run prints, in its job log, the space, the page the path designates,
 the CQL query selecting the pages and how many pages it selects. It then reads
-the most recently changed page and prints its version, date, labels, ancestors
-and the format and size of its body. It publishes nothing.
+the most recently changed page and prints its version, date, labels, ancestors,
+the format and size of its body and the knowledge entries it becomes. It
+publishes nothing.
 
 The trigger starts an incremental synchronization every hour and a full one
 every night at 02:30, Europe/Paris. Pause it in **Definitions → Triggers**, or
@@ -67,9 +70,17 @@ The same check runs outside ordos, with the configuration in the environment:
 
 ```sh
 printf '%s' 'alice@example.com:API_TOKEN' >credentials
-CONFLUENCE_URL=https://example.atlassian.net/wiki CONFLUENCE_SPACE=ROOMS \
-CONFLUENCE_CREDENTIALS_FILE=credentials \
-  python3 examples/confluence/definitions/assets/confluence/confluence.py check
+export CONFLUENCE_URL=https://example.atlassian.net/wiki CONFLUENCE_SPACE=ROOMS \
+  CONFLUENCE_CREDENTIALS_FILE=credentials
+python3 examples/confluence/definitions/assets/confluence/confluence.py check
+```
+
+`preview` prints the entries a page of the space becomes, with their key,
+title, source, references and Markdown content, to judge the conversion before
+publishing:
+
+```sh
+python3 examples/confluence/definitions/assets/confluence/confluence.py preview 123456
 ```
 
 ## Test

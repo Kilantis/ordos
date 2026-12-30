@@ -106,6 +106,11 @@ def format_time(value):
     return value.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def page_url(base_url, page_id):
+    """An address of the page that both editions serve."""
+    return f"{base_url.rstrip('/')}/pages/viewpage.action?pageId={page_id}"
+
+
 def quote_cql(value):
     """A CQL string literal."""
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -245,8 +250,7 @@ class Confluence:
         raise NotImplementedError
 
     def page_url(self, page_id):
-        """An address of the page that both editions serve."""
-        return f"{self.http.base_url}/pages/viewpage.action?pageId={page_id}"
+        return page_url(self.http.base_url, page_id)
 
     def count(self, cql):
         """How many pages the query selects, as the search reports it."""

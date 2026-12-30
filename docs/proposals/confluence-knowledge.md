@@ -1,6 +1,6 @@
 # Confluence knowledge connector
 
-Status: Proposed. Lots 1 and 2 are implemented in [`examples/confluence/`](../../examples/confluence/).
+Status: Proposed. Lots 1 to 3 are implemented in [`examples/confluence/`](../../examples/confluence/).
 
 A project often keeps its specifications, decisions and guides in a Confluence
 space. The connector copies the pages of that space into the project knowledge,
@@ -105,8 +105,10 @@ ordos run start confluence-knowledge --element knowledge --id confluence --event
 `check` verifies the configuration, the credentials, the space and the path,
 then prints the query that selects the pages and how many pages it selects. It
 then reads the most recently changed page, as a synchronization would: its
-version, date, labels, ancestors and the format and size of its body. It
-publishes nothing.
+version, date, labels, ancestors, the format and size of its body, and the
+entries it becomes. It publishes nothing. Outside ordos,
+`confluence.py preview PAGE_ID` prints the entries a page becomes, content
+included.
 
 ### State
 
@@ -185,23 +187,43 @@ a label is added or a page moves.
 | Field | Value |
 |---|---|
 | Key | `confluence-<page ID>`; further parts `confluence-<page ID>-2`, `-3`… |
-| Title | The page title, followed by ` (2/3)` for a part. |
-| Source | Name `confluence`, ID the page ID (`<page ID>#2` for a part), URL the page's web link, version the page version number. |
-| Content | Markdown: the title, the breadcrumb (`ROOMS › Specifications › API`), the version, the date and the labels, then the body. |
-| References | The page's ancestors (`confluence-page`) and labels (`confluence-label`), at most 64. |
+| Title | The page title, followed by ` (1/3)`, ` (2/3)`… when the page is split; at most 512 characters. |
+| Source | Name `confluence`, ID the page ID (`<page ID>#2` for a part), URL the page's web link, or its `viewpage.action?pageId=` address when the link exceeds 2048 characters, version the page version number. |
+| Content | Markdown: the title, one line with the breadcrumb, the version, its date and the labels, then the body. |
+| References | The page's ancestors (`confluence-page`, with their address), then its labels (`confluence-label`), at most 64. |
 | Language | Omitted: ordos applies the project's documentation language. |
+
+```markdown
+# API
+
+ROOMS › Specifications › API · version 7 of 2026-12-18T09:15:00Z · labels: api, spec
+
+## Overview
+
+The booking API lets a team reserve a meeting room for a time slot.
+```
+
+The title is the only first-level heading: the body's headings move down one
+level. The breadcrumb starts at the space key, which stands for the space home
+page; an ancestor whose title could not be read appears as its ID.
 
 Source name and ID are unique within a scope, which is why each part has its
 own source ID. A page whose Markdown exceeds 1000 KiB, below the default 1 MiB
-content limit, is split at its first- or second-level headings. Republishing a
-shorter page withdraws the parts it no longer has.
+content limit, is split: a part ends before a body heading of level 1 or 2 when
+it can, otherwise between blocks, otherwise between lines, and a code block cut
+across parts keeps its fences in each. Republishing a shorter page withdraws
+the parts it no longer has.
 
-The conversion from HTML to Markdown covers headings, paragraphs, emphasis,
-inline and block code with its language, nested lists, tables (cells
-flattened), links made absolute, images reduced to their text and link,
-information panels as quotes, expand macros, status lozenges and Jira issue
-links. Scripts, styles and navigation are dropped. Markdown headings matter:
-vector search excerpts carry the section heading they belong to.
+The conversion reads both body formats: `export_view`, and `storage` when a
+page has no `export_view`. It covers headings, paragraphs, emphasis, inline and
+block code with its language, nested lists and tasks, tables (the first row as
+header, each cell flattened on one line), links made absolute, mentions as
+names, images reduced to their text and link, emoticons as emoji, information
+and panel macros as quotes, expand macros as a bold title followed by their
+content, status lozenges in brackets, and Jira issues with their key, link,
+summary and status. Scripts, styles, navigation, tables of contents and the
+decoration of macros are dropped. Markdown headings matter: vector search
+excerpts carry the section heading they belong to.
 
 Agents need no new tool. The project knowledge search already includes these
 entries; `ordosw knowledge search --source confluence` restricts a search to
@@ -221,10 +243,11 @@ examples/confluence/
       confluence.py                        # command line: check, run
       confluence_config.py                 # configuration and its recorded scope
       confluence_api.py                    # HTTP, Cloud and Data Center adapters, CQL
+      confluence_markdown.py               # export_view and storage to Markdown
+      confluence_entries.py                # knowledge entries: assembly and splitting
       ordos_job.py                         # ordosw calls
-      confluence_markdown.py               # HTML to Markdown (lot 3)
       confluence_sync.py                   # synchronization (lot 4)
-  tests/                                   # unittest, a fake Confluence, a fake ordosw
+  tests/                                   # unittest, a fake Confluence, a fake ordosw, body samples
 docs/confluence.md                         # connecting Confluence (lot 6)
 ```
 
@@ -234,10 +257,10 @@ docs/confluence.md                         # connecting Confluence (lot 6)
 |---|---|---|
 | 1 | Configuration files, trigger, workflow and element declarations; configuration loading and its recorded scope; mode selection from the step and the event; `check` for both editions, with authentication, retries, refused redirects and path resolution. | Unit tests against a fake Confluence and a fake `ordosw`; the definitions import and publish in the server's integration tests. |
 | 2 | Complete adapters: paginated page listing with versions and dates, page bodies, labels and ancestors. | Unit tests for both editions. |
-| 3 | Markdown conversion, entry assembly and splitting. | Tests on recorded `export_view` samples from both editions. |
+| 3 | Markdown conversion of both body formats, entry assembly and splitting; `preview`. | Tests on synthetic `export_view` and `storage` samples following the markup of both editions. |
 | 4 | Synchronization: modes, recorded scope, lots, watermark, withdrawals, ETags, counters and entries. | Unit tests of a first pass, an incremental pass, a label change, a deleted page and a change of instance. |
 | 5 | Integration script against a running ordos and a fake Confluence container. | Local run. |
-| 6 | `docs/confluence.md`, the documentation index and the changelog; acceptance on a Cloud developer site and a Data Center container with a synthetic space. | Acceptance checklist. |
+| 6 | `docs/confluence.md`, the documentation index and the changelog; acceptance on a Cloud developer site and a Data Center container with a synthetic space, including `preview` of its pages. | Acceptance checklist. |
 
 ## Open questions
 
@@ -247,6 +270,8 @@ docs/confluence.md                         # connecting Confluence (lot 6)
 - Confirm how Cloud's `GET /pages/{id}/ancestors` truncates a deep tree: the
   adapter takes a response as the closest ancestors and continues with the
   ancestors of its first item.
+- The body samples follow the markup both editions are documented to write.
+  Compare them with real pages during acceptance, and keep recorded ones.
 - Republishing a withdrawn entry needs the ETag of the withdrawn identity.
   Confirm what `ordosw knowledge get` returns for it.
 - If `ordosw knowledge list` returns ETags, the job can skip one `get` per
