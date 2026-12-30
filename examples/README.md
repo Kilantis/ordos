@@ -37,3 +37,8 @@ publish it with `ordos deploy examples/definitions --publish`.
 
 The factory includes a [daily maintenance schedule](factory/README.md#daily-maintenance-schedule)
 that starts a workflow with a single logging job.
+
+`confluence/` is a [connector](confluence/README.md) for the pages of a
+Confluence space, Cloud or Data Center: project variables and a secret for
+`ordos config sync`, and a definitions folder holding the `confluence-knowledge`
+workflow, its schedule and the job's Python scripts.

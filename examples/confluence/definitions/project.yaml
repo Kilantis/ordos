@@ -1,0 +1,11 @@
+type: project
+elements:
+  # knowledge/confluence: the element of the synchronization runs.
+  knowledge:
+    counters:
+      confluence-pages: {title: Pages selected, mode: last}
+      confluence-published: {title: Pages published, mode: sum}
+      confluence-withdrawn: {title: Pages withdrawn, mode: sum}
+      confluence-errors: {title: Pages not converted, mode: sum}
+    sections:
+      confluence: {title: Confluence}

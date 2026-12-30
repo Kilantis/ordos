@@ -1,0 +1,61 @@
+type: workflow
+id: confluence-knowledge
+workflow:
+  name: Confluence knowledge
+  description: >-
+    Copies the pages of the project's Confluence space into the project
+    knowledge: every hour the pages changed since the previous run, every night
+    a full comparison.
+  triggers:
+    - {endpoint: confluence-schedule, trigger: incremental, step: sync}
+    - {endpoint: confluence-schedule, trigger: full, step: full}
+  # One synchronization at a time: each moves the shared watermark.
+  concurrencyGroup: confluence-knowledge
+  maxConcurrentRuns: 1
+  timeout: 3h
+  # Any image with a shell, wget or curl, and python3.
+  image: python:3.13-alpine
+  workdir: /work
+  env:
+    CONFLUENCE_URL: {variable: confluence-url}
+    CONFLUENCE_EDITION: {variable: confluence-edition}
+    CONFLUENCE_SPACE: {variable: confluence-space}
+    CONFLUENCE_LABELS: {variable: confluence-labels}
+    CONFLUENCE_PATH: {variable: confluence-path}
+    CONFLUENCE_CA_FILE: /work/.confluence/ca.pem
+    CONFLUENCE_CREDENTIALS_FILE: /work/.confluence/credentials
+  files:
+    /work/.confluence/ca.pem: {variable: confluence-ca}
+    /work/.confluence/credentials: {secret: confluence-credentials}
+  access:
+    read:
+      # workflow/ holds the watermark and the scripts, input the run's event.
+      objects: [run, input, workflow]
+      knowledge: [project]
+      memory: []
+    write:
+      objects: [run, workflow, output]
+      knowledge: [project]
+      memory: []
+      element: true
+      entries: true
+steps:
+  # Scheduled incremental runs and manual runs start here.
+  - name: sync
+    jobs: [connector]
+    transitions:
+      # No watermark yet, a changed configuration, or --event full.
+      - {on: full, step: full}
+      - {on: more, step: sync, loopLimit: 9}
+      - {on: done, end: true}
+  - name: full
+    jobs: [connector]
+    transitions:
+      - {on: more, step: full, loopLimit: 19}
+      - {on: done, end: true}
+jobs:
+  connector:
+    timeout: 20m
+    commands:
+      - objects: get workflow/assets/confluence/ /work/confluence -r
+      - run: python3 /work/confluence/confluence.py run

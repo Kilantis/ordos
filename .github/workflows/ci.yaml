@@ -31,6 +31,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tools
+      - name: Test the Confluence connector example
+        run: python3 -m unittest discover -s examples/confluence/tests
       - name: Check the design system copy
         run: ./run.sh design-system check
 

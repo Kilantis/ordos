@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""A fake ordosw for the connector's tests.
+
+The directory FAKE_ORDOSW holds its state: manifest.json, the run's input
+manifest; objects/, the stored objects by key; actions.txt, the output actions
+sent; calls.jsonl, the arguments of every call.
+"""
+import json
+import os
+import shutil
+import sys
+
+state = os.environ["FAKE_ORDOSW"]
+args = sys.argv[1:]
+with open(os.path.join(state, "calls.jsonl"), "a", encoding="utf-8") as calls:
+    calls.write(json.dumps(args) + "\n")
+
+
+def stored(key):
+    return os.path.join(state, "objects", key)
+
+
+if args[:2] == ["input", "manifest"]:
+    manifest = os.path.join(state, "manifest.json")
+    with open(manifest, encoding="utf-8") if os.path.exists(manifest) else open(os.devnull) as file:
+        print(file.read() or '{"latest": "", "events": []}')
+elif args[:2] == ["objects", "get"]:
+    key, local = args[2], args[3]
+    if os.path.exists(stored(key)):
+        shutil.copyfile(stored(key), local)
+    elif "--ignore-missing" in args:
+        print(f"objects: {key}: object not found, skipped", file=sys.stderr)
+    else:
+        sys.exit(f"objects: {key}: object not found")
+elif args[:2] == ["objects", "put"]:
+    local, key = args[2], args[3]
+    os.makedirs(os.path.dirname(stored(key)), exist_ok=True)
+    shutil.copyfile(local, stored(key))
+elif args[:2] == ["output", "action"]:
+    with open(os.path.join(state, "actions.txt"), "a", encoding="utf-8") as actions:
+        actions.write(args[2] + "\n")
+else:
+    sys.exit("fake ordosw: unsupported command: " + " ".join(args))

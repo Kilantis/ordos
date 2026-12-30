@@ -16,6 +16,8 @@ import (
 	"slices"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
 )
@@ -150,8 +152,9 @@ func TestDefinitionsImport_AssetsGoToTheDraft(t *testing.T) {
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+key64("tools/check.sh"), nil, http.StatusOK)
 }
 
-func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
-	root := "../../examples/definitions"
+// exampleFolder reads a definitions folder of the repository as an archive's files.
+func exampleFolder(t *testing.T, root string) map[string]string {
+	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -168,11 +171,60 @@ func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return files
+}
+
+func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
 	s := definitionServer(t)
 	draft := createDraft(t, s)
-	imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, files), http.StatusOK)
+	imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, exampleFolder(t, "../../examples/definitions")), http.StatusOK)
 	if !slices.Equal(imported.Workflows.Created, []string{"review"}) || !slices.Equal(imported.Triggers.Created, []string{"demo-source"}) ||
 		!slices.Equal(imported.Assets, []string{"skills/review/SKILL.md"}) {
+		t.Fatalf("summary = %+v", imported)
+	}
+	published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}
+	draftAction(t, s, published, "validate", http.StatusNoContent)
+	draftAction(t, s, published, "publish", http.StatusOK)
+}
+
+// The Confluence connector publishes once its example configuration exists:
+// that configuration declares every variable and secret its workflow uses.
+func TestDefinitionsImport_ConfluenceExamplePublishes(t *testing.T) {
+	var variables struct {
+		Type      string            `yaml:"type"`
+		Variables map[string]string `yaml:"variables"`
+	}
+	var secrets struct {
+		Type    string         `yaml:"type"`
+		Secrets map[string]any `yaml:"secrets"`
+	}
+	for file, into := range map[string]any{"variables.yaml": &variables, "secrets.yaml": &secrets} {
+		data, err := os.ReadFile("../../examples/confluence/config/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(data, into); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	if variables.Type != "variables" || len(variables.Variables) == 0 || secrets.Type != "secrets" || len(secrets.Secrets) == 0 {
+		t.Fatalf("configuration = %+v, %+v", variables, secrets)
+	}
+	s := definitionServer(t)
+	for _, name := range slices.Sorted(maps.Keys(variables.Variables)) {
+		definitionRequest(t, s, http.MethodPut, "/api/v1/variables/"+name+"?allowMissing=true", map[string]string{"value": variables.Variables[name]}, http.StatusNoContent)
+	}
+	values := map[string]string{}
+	for name := range secrets.Secrets {
+		values[name] = "synthetic-" + name
+	}
+	putTestSecrets(t, s, values)
+	draft := createDraft(t, s)
+	imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, exampleFolder(t, "../../examples/confluence/definitions")), http.StatusOK)
+	assets := slices.Sorted(slices.Values(imported.Assets))
+	wantAssets := []string{"confluence/confluence.py", "confluence/confluence_api.py", "confluence/confluence_config.py", "confluence/ordos_job.py"}
+	if !slices.Equal(imported.Workflows.Created, []string{"confluence-knowledge"}) || !slices.Equal(imported.Triggers.Created, []string{"confluence-schedule"}) ||
+		!slices.Equal(assets, wantAssets) {
 		t.Fatalf("summary = %+v", imported)
 	}
 	published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}

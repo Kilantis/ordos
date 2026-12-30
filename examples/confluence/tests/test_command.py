@@ -1,0 +1,148 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import support
+import confluence_config
+from fake_confluence import FakeConfluence
+
+COMMAND = os.path.join(support.ASSETS, "confluence.py")
+WATERMARK = "workflow/confluence/watermark.txt"
+SCOPE = "workflow/confluence/scope.json"
+
+
+class CommandTests(unittest.TestCase):
+    """confluence.py as the job runs it, with a fake ordosw and a fake Confluence."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = directory.name
+        self.state = os.path.join(self.root, "ordosw")
+        self.workdir = os.path.join(self.root, "work")
+        os.makedirs(self.state)
+        os.makedirs(self.workdir)
+        self.fake = support.rooms_space(FakeConfluence("datacenter", support.DATACENTER_CREDENTIALS))
+        self.fake.__enter__()
+        self.addCleanup(self.fake.__exit__)
+
+    def environment(self, **settings):
+        return support.environment(self.root, self.fake.url, **settings)
+
+    def event(self, name):
+        with open(os.path.join(self.state, "manifest.json"), "w", encoding="utf-8") as file:
+            json.dump({"latest": "i-1", "events": [
+                {"id": "i-1", "event": name, "source": {"kind": "manual"}, "values": [], "files": []}]}, file)
+
+    def store(self, key, text):
+        path = os.path.join(self.state, "objects", key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+
+    def run_command(self, *args, step="sync", environment=None):
+        env = {
+            "PATH": support.FAKE_BIN + os.pathsep + os.environ.get("PATH", ""),
+            "FAKE_ORDOSW": self.state,
+            "ORDOS_STEP": step,
+            **(self.environment() if environment is None else environment),
+        }
+        return subprocess.run([sys.executable, COMMAND, *args], cwd=self.workdir, env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    def actions(self):
+        path = os.path.join(self.state, "actions.txt")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as file:
+            return file.read().split()
+
+    def test_an_empty_url_ends_the_run_without_calling_confluence(self):
+        result = self.run_command("run", environment=self.environment() | {"CONFLUENCE_URL": ""})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("disabled", result.stdout)
+        self.assertEqual(self.actions(), ["done"])
+        self.assertEqual(self.fake.requests, [])
+
+    def test_the_check_event_reports_the_scope(self):
+        self.event("check")
+        result = self.run_command("run", environment=self.environment(labels="spec", path="Specifications"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Confluence Data Center at " + self.fake.url, result.stdout)
+        self.assertIn("Credentials accepted. Space ROOMS: Rooms", result.stdout)
+        self.assertIn('Path "Specifications": page 101 "Specifications" and its descendants', result.stdout)
+        self.assertIn('Query: space = "ROOMS" AND type = page AND label in ("spec") AND (id = 101 OR ancestor = 101)',
+                      result.stdout)
+        self.assertIn("Pages selected: 2", result.stdout)
+        self.assertEqual(self.actions(), ["done"])
+
+    def test_a_failed_check_fails_the_job_without_an_action(self):
+        self.event("check")
+        result = self.run_command("run", environment=self.environment(credentials="wrong"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("HTTP 401", result.stderr)
+        self.assertEqual(self.actions(), [])
+
+    def test_without_a_watermark_the_sync_step_asks_for_a_full_run(self):
+        result = self.run_command("run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No watermark yet", result.stdout)
+        self.assertEqual(self.actions(), ["full"])
+
+    def test_the_full_event_asks_for_a_full_run(self):
+        self.event("full")
+        self.store(WATERMARK, "2026-12-01T10:00:00Z")
+        self.assertEqual(self.run_command("run").returncode, 0)
+        self.assertEqual(self.actions(), ["full"])
+
+    def test_a_changed_scope_asks_for_a_full_run(self):
+        self.store(WATERMARK, "2026-12-01T10:00:00Z")
+        self.store(SCOPE, confluence_config.load(self.environment(labels="spec")).scope())
+        result = self.run_command("run", environment=self.environment(labels="spec, adr"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("configuration changed", result.stdout)
+        self.assertEqual(self.actions(), ["full"])
+
+    def test_an_unchanged_scope_continues_incrementally(self):
+        self.store(WATERMARK, "2026-12-01T10:00:00Z\n")
+        self.store(SCOPE, confluence_config.load(self.environment()).scope())
+        result = self.run_command("run")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("incremental synchronization is not implemented yet", result.stderr)
+        self.assertEqual(self.actions(), [])
+
+    def test_the_full_step_synchronizes_in_full(self):
+        result = self.run_command("run", step="full")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("full synchronization is not implemented yet", result.stderr)
+
+    def test_an_invalid_configuration_lists_its_problems(self):
+        result = self.run_command("run", environment=self.environment(space="", labels="a b"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Invalid configuration:\n  - confluence-space is empty", result.stderr)
+        self.assertIn("'a b' is not a label", result.stderr)
+        self.assertEqual(self.actions(), [])
+
+    def test_run_needs_a_known_step(self):
+        result = self.run_command("run", step="")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("run expects the step sync or full", result.stderr)
+
+    def test_check_runs_outside_ordos(self):
+        environment = self.environment(path="Rooms Home/Decisions/API")
+        result = self.run_command("check", environment=environment | {"FAKE_ORDOSW": "/nonexistent"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('page 105 "API"', result.stdout)
+        self.assertIn("Pages selected: 1", result.stdout)
+
+    def test_usage(self):
+        result = self.run_command()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Usage: confluence.py check | run", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

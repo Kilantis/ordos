@@ -1,0 +1,16 @@
+type: trigger
+id: confluence-schedule
+definition:
+  name: Confluence schedule
+  source: schedule
+  triggers:
+    incremental:
+      description: Every hour, publishes the pages changed since the previous synchronization.
+      cron: "0 * * * *"
+      timezone: Europe/Paris
+      element: knowledge/confluence
+    full:
+      description: Every night, compares every selected page with the knowledge.
+      cron: "30 2 * * *"
+      timezone: Europe/Paris
+      element: knowledge/confluence

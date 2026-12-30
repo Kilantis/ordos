@@ -1,0 +1,18 @@
+# Project variables of the Confluence connector, for `ordos config sync`.
+# The workflow references every one of them, so each must exist; an empty
+# value leaves an optional setting unset.
+type: variables
+variables:
+  # The Confluence instance. Empty disables the connector.
+  confluence-url: https://example.atlassian.net/wiki
+  # cloud or datacenter. Empty: cloud for *.atlassian.net, datacenter otherwise.
+  confluence-edition: ""
+  # The key of the project's space.
+  confluence-space: ROOMS
+  # Keeps the pages carrying at least one of these comma-separated labels.
+  confluence-labels: ""
+  # Keeps one page and its descendants: a page ID, or titles separated by /
+  # from the top of the page tree, the home page title being optional.
+  confluence-path: ""
+  # PEM certificate authority of an instance with a private certificate.
+  confluence-ca: ""
