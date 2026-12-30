@@ -1,6 +1,9 @@
 # Confluence knowledge connector
 
-Status: Proposed. Lots 1 to 5 are implemented in [`examples/confluence/`](../../examples/confluence/).
+Status: Proposed. Lots 1 to 6 are implemented in [`examples/confluence/`](../../examples/confluence/),
+and [Connecting Confluence](../confluence.md) documents the connector. The
+[acceptance checklist](../../examples/confluence/tests/acceptance.md) on real
+Cloud and Data Center instances remains to be played.
 
 A project often keeps its specifications, decisions and guides in a Confluence
 space. The connector copies the pages of that space into the project knowledge,
@@ -287,7 +290,8 @@ examples/confluence/
       ordos_job.py                         # ordosw calls
   tests/                                   # unittest, a fake Confluence, a fake ordosw, body samples
     integration.py                         # end-to-end run against a disposable ordos
-docs/confluence.md                         # connecting Confluence (lot 6)
+    seed.py, acceptance.md                 # acceptance on real instances: synthetic space, checklist
+docs/confluence.md                         # connecting Confluence
 ```
 
 ## Lots
@@ -302,6 +306,9 @@ docs/confluence.md                         # connecting Confluence (lot 6)
 | 6 | `docs/confluence.md`, the documentation index and the changelog; acceptance on a Cloud developer site and a Data Center container with a synthetic space, including `preview` of its pages. | Acceptance checklist. |
 
 ## Open questions
+
+The [acceptance checklist](../../examples/confluence/tests/acceptance.md)
+answers the first three.
 
 - Confluence Cloud keeps CQL search in its version 1 API. Confirm its
   availability and pagination, and the reliability of `export_view` in the

@@ -4,7 +4,8 @@ The connector copies the pages of a project's Confluence space into the
 project knowledge, so agents find them with the knowledge search and cite the
 page they rely on. It works with Confluence Cloud and Confluence Data Center.
 It consists of project variables, a secret and a definitions folder; the ordos
-server needs no change. The design is in
+server needs no change. [Connecting Confluence](../../docs/confluence.md) is the
+complete guide, and the design is in
 [the proposal](../../docs/proposals/confluence-knowledge.md).
 
 | Path | Content |
@@ -127,3 +128,8 @@ running for inspection:
 ```sh
 python3 examples/confluence/tests/integration.py
 ```
+
+The [acceptance checklist](tests/acceptance.md) runs the connector against a
+real Confluence Cloud site and a real Data Center server. Its synthetic space
+comes from `tests/seed.py`, which creates the pages it expects in an existing
+space.

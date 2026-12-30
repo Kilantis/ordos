@@ -2,7 +2,9 @@
 
 It serves the routes the connector calls for Confluence Cloud or Confluence
 Data Center, from spaces and pages kept in memory. Its CQL evaluator
-understands the clauses the connector writes. The unit tests start it over
+understands the clauses the connector writes, and it accepts the page and
+label creations of seed.py, of which it serves the storage body only. The
+unit tests start it over
 HTTP on a loopback port; the integration script runs it in a container:
 
     python3 fake_confluence.py --edition datacenter --port 8443 \
@@ -143,7 +145,7 @@ class FakeConfluence:
         parts = urllib.parse.urlsplit(request.path)
         if parts.path.startswith("/_fake/"):
             return self._control(request, parts.path)
-        if request.command != "GET":
+        if request.command not in ("GET", "POST"):
             return _reply(request, 405, {"message": "method not allowed"})
         query = dict(urllib.parse.parse_qsl(parts.query))
         self.requests.append((parts.path, query))
@@ -159,11 +161,43 @@ class FakeConfluence:
         if not parts.path.startswith(self.prefix + "/"):
             return _reply(request, 404, {"message": "not found"})
         path = parts.path[len(self.prefix):]
+        if request.command == "POST":
+            data = json.loads(request.rfile.read(int(request.headers.get("Content-Length") or 0)) or b"null")
+            return _reply(request, *self._write(path, data))
         try:
             status, body = self._route(path, query)
         except CqlError as error:
             status, body = 400, {"message": f"Could not parse cql : {error}"}
         _reply(request, status, body)
+
+    def _write(self, path, data):
+        """The page and label creations of the acceptance checklist's seed."""
+        match = re.fullmatch(r"/rest/api/content/(\d+)/label", path)
+        if match:
+            page = self.pages.get(match.group(1))
+            if not page:
+                return 404, {"message": "No content found with id"}
+            page.labels |= {label["name"] for label in data}
+            return 200, self._v1_labels(page, 0)
+        if self.edition == "cloud" and path == "/api/v2/pages":
+            space = next((s for s in self.spaces.values() if s["id"] == str(data["spaceId"])), None)
+            return self._create(space, data["title"], data.get("parentId"), data["body"]["value"])
+        if self.edition == "datacenter" and path == "/rest/api/content":
+            space = self.spaces.get(data["space"]["key"])
+            parent = (data.get("ancestors") or [{}])[-1].get("id")
+            return self._create(space, data["title"], parent, data["body"]["storage"]["value"])
+        return 404, {"message": "not found"}
+
+    def _create(self, space, title, parent, storage):
+        if not space:
+            return 404, {"message": "No space"}
+        if any(page.space == space["key"] and page.title == title for page in self.pages.values()):
+            return 400, {"message": "A page with this title already exists"}
+        page_id = str(max((int(i) for i in self.pages), default=1000) + 1)
+        # The fake renders no export_view: the connector reads the storage body.
+        self.add_page(page_id, title, space=space["key"], parent=parent, export_view=None, storage=storage,
+                      modified=datetime.datetime.now(UTC).replace(microsecond=0))
+        return 200, {"id": page_id, "type": "page", "title": title}
 
     def _control(self, request, path):
         if path == "/_fake/health" and request.command == "GET":
@@ -211,8 +245,13 @@ class FakeConfluence:
                             "homepageId": space["homepage"], "_links": {"webui": f"/spaces/{space['key']}"}}] if space else []
                 return 200, {"results": results, "_links": {}}
             if path == "/api/v2/pages":
-                ids = query.get("id", "").split(",")
-                pages = [self.pages[i] for i in ids if i in self.pages and self.pages[i].kind == "page"]
+                if "title" in query:
+                    pages = [page for page in self.pages.values() if page.kind == "page"
+                             and page.title == query["title"]
+                             and self.spaces[page.space]["id"] == query.get("space-id")]
+                else:
+                    ids = query.get("id", "").split(",")
+                    pages = [self.pages[i] for i in ids if i in self.pages and self.pages[i].kind == "page"]
                 return 200, {"results": [self._v2_page(page, {}) for page in pages], "_links": {}}
             match = re.fullmatch(r"/api/v2/(pages|folders)/(\d+)(/labels|/ancestors)?", path)
             if match:
@@ -238,6 +277,10 @@ class FakeConfluence:
                 return 200, {"id": int(space["id"]), "key": space["key"], "name": space["name"],
                              "homepage": {"id": space["homepage"], "title": home.title if home else ""},
                              "_links": {"webui": f"/display/{space['key']}"}}
+            if path == "/rest/api/content":
+                pages = [page for page in self.pages.values() if page.kind == query.get("type", "page")
+                         and page.space == query.get("spaceKey") and page.title == query.get("title")]
+                return 200, {"results": [self._content(page, "") for page in pages], "size": len(pages)}
             match = re.fullmatch(r"/rest/api/content/(\d+)(/label)?", path)
             if match:
                 page = self.pages.get(match.group(1))

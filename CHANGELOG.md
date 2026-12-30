@@ -61,6 +61,11 @@ No version has been released yet.
 
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
   variables, prompts or element declarations of a draft and leaves the others.
+- The Confluence knowledge connector, in `examples/confluence/`: a workflow
+  that copies the pages of a Confluence Cloud or Data Center space into the
+  project knowledge, every hour for the pages changed and every night in full,
+  with optional label and page tree filters. See
+  [Connecting Confluence](docs/confluence.md).
 
 ### Removed
 

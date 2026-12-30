@@ -121,6 +121,8 @@ Typical publishing workflows:
 
 - after a merge, publish the repository's guide and docs from the main branch;
 - after a delivery, publish a summary of the delivered change with a link to it;
+- on a schedule, copy the pages of a Confluence space, as
+  [Connecting Confluence](confluence.md) describes;
 - on demand, publish reference material a person supplies.
 
 Exclude sensitive files, such as environment files, credentials and keys,

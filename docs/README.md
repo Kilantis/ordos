@@ -26,7 +26,8 @@ or YAML files.
 - **Writing workflows:** [Getting started](getting-started.md),
   [Workflow and hook declarations](formats.md), [Workflow behavior](workflows.md),
   [Writing agent instructions](agent-instructions.md),
-  [Knowledge and memory](knowledge-and-memory.md) and [Proof of work](proof.md).
+  [Knowledge and memory](knowledge-and-memory.md), [Connecting Confluence](confluence.md)
+  and [Proof of work](proof.md).
 - **Running a server:** [Installation and updates](distribution.md),
   [Production checklist](production.md), [Configuration](configuration.md),
   [Security](security.md) and [Operations](operations.md).
@@ -54,6 +55,7 @@ or YAML files.
 | [Objects](objects.md) | Resource scopes, version checks, input/output and logs |
 | [Security](security.md) | Roles, tokens, webhook proofs, trust boundaries and the threat model for agent jobs |
 | [Connecting ordos-board](ordos-board.md) | Webhooks from the tracker, identities and job access to the board |
+| [Connecting Confluence](confluence.md) | Copying a Confluence space into the project knowledge, on Cloud or Data Center |
 | [Architecture](architecture.md) | Components, contracts, persistence, and runtime recovery |
 | [Operator interface](interface.md) | Editing definitions, monitoring work and managing assets |
 | [Interface rules](interface-rules.md) | Presentation and interaction conventions specific to ordos |

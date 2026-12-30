@@ -316,7 +316,9 @@ against a fake Confluence and a fake `ordosw`; CI runs them with
 `integration.py` runs the connector end to end on Linux: it builds ordos,
 starts a disposable project with Docker jobs and two fake Confluence instances
 over HTTPS, and plays the synchronization scenarios with the ordos command
-line. It needs Go, Docker and openssl, and runs locally only.
+line. It needs Go, Docker and openssl, and runs locally only. The
+[acceptance checklist](../examples/confluence/tests/acceptance.md) covers real
+Confluence Cloud and Data Center instances.
 
 ## End-to-end smoke tests
 
