@@ -45,7 +45,7 @@ def parse_source_id(value):
     return (match.group(1), int(match.group(2) or 1)) if match else None
 
 
-def entries(page, space, base_url, max_bytes=MAX_BYTES):
+def entries(page, space, base_url, max_bytes=None):
     """The entries of a page, a confluence_api.PageDetail of the space.
 
     The content starts with the title, then one line with the breadcrumb from
@@ -72,7 +72,7 @@ def entries(page, space, base_url, max_bytes=MAX_BYTES):
     # Room for the body: the header of a part with the longest numbering, its
     # separator and the final newline, with a margin for the title's truncation.
     reserve = _size(header(999, 999)[1]) + 3 + 64
-    chunks = split(body, max(max_bytes - reserve, 256)) if body else [""]
+    chunks = split(body, max((max_bytes or MAX_BYTES) - reserve, 256)) if body else [""]
     result = []
     for part, chunk in enumerate(chunks, 1):
         heading, head = header(part, len(chunks))

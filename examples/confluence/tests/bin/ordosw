@@ -3,8 +3,16 @@
 
 The directory FAKE_ORDOSW holds its state: manifest.json, the run's input
 manifest; objects/, the stored objects by key; actions.txt, the output actions
-sent; calls.jsonl, the arguments of every call.
+sent; calls.jsonl, the arguments of every call; knowledge.json, the project
+knowledge entries; usage.jsonl, the usage reports; entries.json, the entries
+of the run's element; refused.txt, keys whose knowledge publication fails.
+
+Its knowledge entries follow the rules of ordos the connector relies on: a
+creation needs a free key and source, a replacement the entry's ETag, a
+withdrawn entry keeps its identity, an identical publication changes nothing,
+and list returns active entries only, two per page.
 """
+import base64
 import json
 import os
 import shutil
@@ -18,6 +26,119 @@ with open(os.path.join(state, "calls.jsonl"), "a", encoding="utf-8") as calls:
 
 def stored(key):
     return os.path.join(state, "objects", key)
+
+
+def option(name, default=None):
+    """The value of --name VALUE or --name=VALUE."""
+    for index, arg in enumerate(args):
+        if arg == f"--{name}" and index + 1 < len(args):
+            return args[index + 1]
+        if arg.startswith(f"--{name}="):
+            return arg.split("=", 1)[1]
+    return default
+
+
+def options(name):
+    return [arg.split("=", 1)[1] for arg in args if arg.startswith(f"--{name}=")]
+
+
+def load(name, default):
+    path = os.path.join(state, name)
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as file:
+        return json.load(file)
+
+
+def save(name, value):
+    with open(os.path.join(state, name), "w", encoding="utf-8") as file:
+        json.dump(value, file, ensure_ascii=False, indent=1)
+
+
+def etag(entry):
+    return '"' + base64.urlsafe_b64encode(f"{entry['id']}:{entry['revision']}".encode()).decode().rstrip("=") + '"'
+
+
+def written(entry, changed):
+    return {"scope": {"kind": "project"}, "key": entry["key"], "id": entry["id"], "revision": entry["revision"],
+            "state": entry["state"], "changed": changed, "etag": etag(entry)}
+
+
+def refuse(message):
+    sys.exit(f"knowledge: {message}")
+
+
+def knowledge(verb):
+    store = load("knowledge.json", {"entries": {}, "next": 1})
+    entries = store["entries"]
+    if verb == "list":
+        source = option("source")
+        items = [e for e in entries.values() if e["state"] == "active" and (not source or e["source"]["name"] == source)]
+        items.sort(key=lambda e: int(e["id"].split("-")[1]))
+        start = int(option("cursor", "0"))
+        page = [{k: v for k, v in e.items() if k != "content"} for e in items[start:start + 2]]
+        print(json.dumps({"items": page, "next": str(start + 2) if start + 2 < len(items) else ""}))
+        return
+    if verb == "stat":
+        entry = next((e for e in entries.values() if e["id"] == option("id")), None)
+        if entry is None:
+            refuse("knowledge entry not found")
+        print(json.dumps({"scope": {"kind": "project"}, "key": entry["key"], "id": entry["id"],
+                          "revision": entry["revision"], "state": entry["state"], "etag": etag(entry)}))
+        return
+    key, match = option("key"), option("etag")
+    entry = entries.get(key)
+    if verb == "delete":
+        if entry is None:
+            refuse("knowledge entry not found")
+        if match != etag(entry):
+            refuse("the knowledge entry revision has changed")
+        entry["revision"] += 1
+        entry["state"] = "deleted"
+        save("knowledge.json", store)
+        print(json.dumps(written(entry, True)))
+        return
+    if verb != "put":
+        refuse(f"unsupported verb {verb}")
+    refused = os.path.join(state, "refused.txt")
+    if os.path.exists(refused) and key in open(refused, encoding="utf-8").read().split():
+        refuse("injected failure")
+    with open(option("entry-file"), encoding="utf-8") as file:
+        publication = json.load(file)
+    content = publication["content"]
+    if not content or len(content.encode()) > 1 << 20 or len(publication.get("title", "")) > 512 \
+            or len(publication.get("refs") or []) > 64:
+        refuse("invalid publication")
+    fields = {name: publication.get(name) for name in ("title", "mediaType", "source", "refs")}
+    if entry is None:
+        if match:
+            refuse("If-Match cannot be used when creating")
+        if "--create" not in args:
+            refuse("knowledge entry not found")
+        if any(e["source"]["name"] == fields["source"]["name"] and e["source"]["id"] == fields["source"]["id"]
+               for e in entries.values()):
+            refuse("knowledge entry identity or source already exists")
+        entry = {"key": key, "id": f"k-{store['next']}", "revision": 1, "state": "active", **fields, "content": content}
+        store["next"] += 1
+        entries[key] = entry
+        save("knowledge.json", store)
+        print(json.dumps(written(entry, True)))
+        return
+    if not match:
+        refuse("If-Match is required")
+    if match != etag(entry):
+        refuse("the knowledge entry revision has changed")
+    if (entry["source"]["name"], entry["source"]["id"]) != (fields["source"]["name"], fields["source"]["id"]):
+        refuse("a knowledge entry's source identity is immutable")
+    if entry["state"] != "deleted" and all(entry[name] == value for name, value in fields.items()) \
+            and entry["content"] == content:
+        print(json.dumps(written(entry, False)))
+        return
+    entry.update(fields, content=content, revision=entry["revision"] + 1)
+    if entry["state"] == "deleted":
+        entry["state"] = "active"
+    save("knowledge.json", store)
+    print(json.dumps(written(entry, True)))
 
 
 if args[:2] == ["input", "manifest"]:
@@ -36,8 +157,24 @@ elif args[:2] == ["objects", "put"]:
     local, key = args[2], args[3]
     os.makedirs(os.path.dirname(stored(key)), exist_ok=True)
     shutil.copyfile(local, stored(key))
+elif args[:2] == ["objects", "delete"]:
+    if not os.path.exists(stored(args[2])):
+        sys.exit(f"objects: {args[2]}: object not found")
+    os.remove(stored(args[2]))
 elif args[:2] == ["output", "action"]:
     with open(os.path.join(state, "actions.txt"), "a", encoding="utf-8") as actions:
         actions.write(args[2] + "\n")
+elif args[:1] == ["knowledge"]:
+    knowledge(args[1])
+elif args[:1] == ["usage"]:
+    report = {"counts": dict(c.split("=", 1) for c in options("count")),
+              "values": dict(v.split("=", 1) for v in options("value"))}
+    with open(os.path.join(state, "usage.jsonl"), "a", encoding="utf-8") as usage:
+        usage.write(json.dumps(report) + "\n")
+elif args[:2] == ["entries", "put"]:
+    entries = load("entries.json", {})
+    entry = entries.setdefault(args[2], {})
+    entry.update({name: option(name) for name in ("title", "section", "state", "detail", "link") if option(name)})
+    save("entries.json", entries)
 else:
     sys.exit("fake ordosw: unsupported command: " + " ".join(args))

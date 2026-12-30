@@ -7,11 +7,10 @@ import unittest
 
 import support
 import confluence_config
+from confluence_sync import PASS, SCOPE, WATERMARK, scope_record
 from fake_confluence import FakeConfluence
 
 COMMAND = os.path.join(support.ASSETS, "confluence.py")
-WATERMARK = "workflow/confluence/watermark.txt"
-SCOPE = "workflow/confluence/scope.json"
 
 
 class CommandTests(unittest.TestCase):
@@ -59,6 +58,14 @@ class CommandTests(unittest.TestCase):
             return []
         with open(path, encoding="utf-8") as file:
             return file.read().split()
+
+    def active_entries(self):
+        path = os.path.join(self.state, "knowledge.json")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as file:
+            entries = json.load(file)["entries"]
+        return sorted(key for key, entry in entries.items() if entry["state"] == "active")
 
     def test_an_empty_url_ends_the_run_without_calling_confluence(self):
         result = self.run_command("run", environment=self.environment() | {"CONFLUENCE_URL": ""})
@@ -111,26 +118,47 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.run_command("run").returncode, 0)
         self.assertEqual(self.actions(), ["full"])
 
+    def test_a_pending_full_pass_continues_first(self):
+        self.store(WATERMARK, "2026-12-01T10:00:00Z")
+        self.store(SCOPE, scope_record(confluence_config.load(self.environment())))
+        self.store(PASS, "{}")
+        result = self.run_command("run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("A full synchronization is pending", result.stdout)
+        self.assertEqual(self.actions(), ["full"])
+        self.assertEqual(self.fake.requests, [])
+
     def test_a_changed_scope_asks_for_a_full_run(self):
         self.store(WATERMARK, "2026-12-01T10:00:00Z")
-        self.store(SCOPE, confluence_config.load(self.environment(labels="spec")).scope())
+        self.store(SCOPE, scope_record(confluence_config.load(self.environment(labels="spec"))))
         result = self.run_command("run", environment=self.environment(labels="spec, adr"))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("configuration changed", result.stdout)
+        self.assertIn("The configuration or the entry format changed", result.stdout)
         self.assertEqual(self.actions(), ["full"])
 
     def test_an_unchanged_scope_continues_incrementally(self):
         self.store(WATERMARK, "2026-12-01T10:00:00Z\n")
-        self.store(SCOPE, confluence_config.load(self.environment()).scope())
+        self.store(SCOPE, scope_record(confluence_config.load(self.environment())) + "\n")
         result = self.run_command("run")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("incremental synchronization is not implemented yet", result.stderr)
-        self.assertEqual(self.actions(), [])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("3 page(s) changed since 2026-12-01T09:45:00Z.", result.stdout)
+        self.assertIn("Incremental synchronization: 7 page(s) selected, 3 published, 0 withdrawn, 0 failed.",
+                      result.stdout)
+        self.assertEqual(self.actions(), ["done"])
+        self.assertEqual(len(self.active_entries()), 3)
 
     def test_the_full_step_synchronizes_in_full(self):
         result = self.run_command("run", step="full")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Full synchronization: 7 page(s) selected, 7 published, 0 withdrawn, 0 failed.", result.stdout)
+        self.assertEqual(self.actions(), ["done"])
+        self.assertEqual(len(self.active_entries()), 7)
+
+    def test_a_failed_synchronization_fails_the_job_without_an_action(self):
+        result = self.run_command("run", step="full", environment=self.environment(credentials="wrong"))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("full synchronization is not implemented yet", result.stderr)
+        self.assertIn("HTTP 401", result.stderr)
+        self.assertEqual(self.actions(), [])
 
     def test_an_invalid_configuration_lists_its_problems(self):
         result = self.run_command("run", environment=self.environment(space="", labels="a b"))

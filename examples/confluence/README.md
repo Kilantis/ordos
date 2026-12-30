@@ -7,12 +7,6 @@ It consists of project variables, a secret and a definitions folder; the ordos
 server needs no change. The design is in
 [the proposal](../../docs/proposals/confluence-knowledge.md).
 
-The workflow currently validates its configuration, checks access to the space
-and chooses between an incremental and a full synchronization. The connector
-converts pages into knowledge entries, which `preview` shows, but publishing
-them is not implemented yet: the `sync` and `full` steps fail when they reach
-it.
-
 | Path | Content |
 |---|---|
 | `config/` | The project variables and the secret, for `ordos config sync`. |
@@ -64,7 +58,36 @@ publishes nothing.
 
 The trigger starts an incremental synchronization every hour and a full one
 every night at 02:30, Europe/Paris. Pause it in **Definitions → Triggers**, or
-empty `confluence-url`, to stop synchronizing.
+empty `confluence-url`, to stop synchronizing; the published entries stay.
+
+## Synchronize
+
+The first run, whatever its trigger, is a full synchronization: it publishes
+every selected page as one entry, `confluence-<page ID>`, or several parts for
+a page larger than 1000 KiB. Later runs work as follows:
+
+- An incremental run publishes the pages changed since the latest change it
+  handled, with an overlap of 15 minutes.
+- A full run publishes the pages whose entry is missing or out of date, and
+  withdraws the entries of pages that were deleted or left the selection.
+- A change of URL, space, labels or path makes the next run a full one. After
+  a change of instance, every page is republished.
+
+Each job publishes or withdraws the entries of at most 200 pages, and the run
+repeats the step while work remains. A full synchronization too large for one
+run continues in the next runs, before any incremental synchronization. Start
+a full synchronization at any time with:
+
+```sh
+ordos run start confluence-knowledge --element knowledge --id confluence --event full
+```
+
+The element `knowledge/confluence` shows the result of the last job in its
+entry **Last synchronization**, and its counters: pages selected, pages
+published, entries withdrawn and pages that failed. A page that fails to
+convert or publish is named in the job log and in that entry, then retried by
+the next full synchronization. An authentication or network failure fails the
+job and keeps what it already published.
 
 The same check runs outside ordos, with the configuration in the environment:
 

@@ -28,11 +28,8 @@ sys.dont_write_bytecode = True
 import confluence_api
 import confluence_config
 import confluence_entries
+import confluence_sync
 import ordos_job
-
-# The latest page change already published, and the scope it applies to.
-WATERMARK = "workflow/confluence/watermark.txt"
-SCOPE = "workflow/confluence/scope.json"
 
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
@@ -106,7 +103,7 @@ def run():
         ordos_job.action("done")
         return 0
     if step == "full":
-        return synchronize(config, "full")
+        return synchronize(config, step, "full")
     event = ordos_job.latest_event_name()
     if event == "check":
         check(config)
@@ -116,21 +113,26 @@ def run():
         print("The run asks for a full synchronization.")
         ordos_job.action("full")
         return 0
-    watermark = (ordos_job.read_object(WATERMARK) or "").strip()
+    if ordos_job.read_object(confluence_sync.PASS):
+        print("A full synchronization is pending: it continues first.")
+        ordos_job.action("full")
+        return 0
+    watermark = (ordos_job.read_object(confluence_sync.WATERMARK) or "").strip()
     if not watermark:
         print("No watermark yet: a full synchronization comes first.")
         ordos_job.action("full")
         return 0
-    if (ordos_job.read_object(SCOPE) or "").strip() != config.scope():
-        print("The configuration changed since the last full synchronization: a full synchronization comes first.")
+    if (ordos_job.read_object(confluence_sync.SCOPE) or "").strip() != confluence_sync.scope_record(config):
+        print("The configuration or the entry format changed since the last full synchronization: "
+              "a full synchronization comes first.")
         ordos_job.action("full")
         return 0
-    return synchronize(config, "incremental", watermark)
+    return synchronize(config, step, "incremental", watermark)
 
 
-def synchronize(config, mode, watermark=""):
-    print(f"The {mode} synchronization is not implemented yet.", file=sys.stderr)
-    return EXIT_FAILURE
+def synchronize(config, step, mode, watermark=""):
+    synchronization = confluence_sync.Synchronization(config, confluence_api.connect(config), step)
+    return synchronization.incremental(watermark) if mode == "incremental" else synchronization.full()
 
 
 def main(argv):

@@ -223,7 +223,8 @@ func TestDefinitionsImport_ConfluenceExamplePublishes(t *testing.T) {
 	imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, exampleFolder(t, "../../examples/confluence/definitions")), http.StatusOK)
 	assets := slices.Sorted(slices.Values(imported.Assets))
 	wantAssets := []string{"confluence/confluence.py", "confluence/confluence_api.py", "confluence/confluence_config.py",
-		"confluence/confluence_entries.py", "confluence/confluence_markdown.py", "confluence/ordos_job.py"}
+		"confluence/confluence_entries.py", "confluence/confluence_markdown.py", "confluence/confluence_sync.py",
+		"confluence/ordos_job.py"}
 	if !slices.Equal(imported.Workflows.Created, []string{"confluence-knowledge"}) || !slices.Equal(imported.Triggers.Created, []string{"confluence-schedule"}) ||
 		!slices.Equal(assets, wantAssets) {
 		t.Fatalf("summary = %+v", imported)

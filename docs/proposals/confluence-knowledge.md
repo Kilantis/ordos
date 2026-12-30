@@ -1,6 +1,6 @@
 # Confluence knowledge connector
 
-Status: Proposed. Lots 1 to 3 are implemented in [`examples/confluence/`](../../examples/confluence/).
+Status: Proposed. Lots 1 to 4 are implemented in [`examples/confluence/`](../../examples/confluence/).
 
 A project often keeps its specifications, decisions and guides in a Confluence
 space. The connector copies the pages of that space into the project knowledge,
@@ -21,7 +21,7 @@ source. ordos itself never fetches the source.
 | Client | A Python script in the definitions assets, using only the standard library, so any image with `python3` runs it. |
 | Editions | Confluence Cloud and Data Center from the first version, behind one interface. |
 | Target | The `project` knowledge scope. |
-| State | The synchronization watermark is a workflow object, `workflow/confluence/watermark.txt`, as `workflow/batch/watermark.txt` is for the factory's `dreaming-batch`. |
+| State | The synchronization watermark is a workflow object, `workflow/confluence/watermark.txt`, as `workflow/batch/watermark.txt` is for the factory's `dreaming-batch`. The recorded scope, a full pass in progress and the withdrawn entries are workflow objects too. |
 
 ## Configuration
 
@@ -114,13 +114,15 @@ included.
 
 | Object | Content |
 |---|---|
-| `workflow/confluence/watermark.txt` | UTC time of the latest page change already published. |
-| `workflow/confluence/scope.json` | The URL, edition, space, labels and path the watermark applies to. |
-| `run/confluence/todo.tsv` | Pages a full run still has to publish, kept between its lots. |
+| `workflow/confluence/watermark.txt` | UTC time of the latest page change already handled. |
+| `workflow/confluence/scope.json` | The URL, edition, space, labels and path, and the version of the entry format, that the last complete full pass applied. |
+| `workflow/confluence/pass.json` | The full pass in progress: its scope, the pages it still has to publish and the entries it still has to check. It survives the end of a run. |
+| `workflow/confluence/withdrawn.json` | Keys and IDs of the entries the connector withdrew. |
+| `run/confluence/lots-<step>.txt` | Lots the step has run in the current run. |
 
-The `sync` step switches to `full` when there is no watermark, when the
-recorded scope differs from the current configuration, or when the event asks
-for it.
+The `sync` step switches to `full` when the event asks for it, when a full pass
+is in progress, when there is no watermark, or when the recorded scope differs
+from the current configuration and entry format.
 
 ## Synchronization
 
@@ -146,41 +148,77 @@ On both editions, a page without `export_view` is read again as `storage`,
 labels beyond the first result page follow its pagination, and times are
 converted to UTC: Data Center writes them in the server's time zone.
 
-A run:
+Each job handles one lot: it publishes or withdraws the entries of at most 200
+pages.
 
-1. Reads the configuration, the watermark, the recorded scope, and the version
-   of every existing Confluence entry with `ordosw knowledge list --source confluence`.
-2. Selects the pages to publish:
-   - incremental: pages modified after the watermark minus an overlap of 15
-     minutes, which absorbs the delay of Confluence's search index;
-   - full: every selected page. Entries whose page is no longer selected are
-     withdrawn once the complete listing succeeded. Changes during the listing
-     shift its result pages and can make it miss a page, so an entry is
-     withdrawn only after a search by page ID confirms that the page left the
-     selection.
+1. It reads the configuration, resolves the space and the path, and lists the
+   connector's active entries with `ordosw knowledge list --source confluence`.
+   An entry counts as the connector's when its key matches its source ID.
+2. An incremental job, in the `sync` step, lists the selection newest change
+   first and stops at the watermark minus an overlap of 15 minutes, which
+   absorbs the delay of Confluence's search index. The query carries no date
+   condition: CQL compares dates in the time zone of the account, which the job
+   does not know. The job publishes the listed pages oldest change first and
+   moves the watermark to the latest change it handled.
+3. A full job, in the `full` step, starts a pass by listing the whole selection
+   and planning it:
+   - it publishes a page when its entry is missing, holds another version, or
+     has a URL outside the configured instance, since page IDs from another
+     instance are not comparable; the first pass, and the first after a change
+     of entry format, republish every page;
+   - it checks the entries whose page the listing did not return. Changes
+     during the listing shift its result pages and can make it miss a page, so
+     an entry is withdrawn only after a search by page ID confirms that the
+     page left the selection; a page still selected is published.
 
-   In both modes, a page whose version equals its entry's `source.version` is
-   skipped. After a change of URL or space, every page is republished, since
-   page IDs from another instance are not comparable.
-3. Publishes the pages in lots of 200, oldest change first. Each page body is
-   read as `export_view`, with `storage` as fallback, converted to Markdown and
-   published with the ETag of the entry it replaces.
-4. Moves the watermark to the latest change published after each lot, then
-   ends with `more` when pages remain and `done` otherwise. A complete full
-   pass records the scope it applied.
-5. Reports on the element `knowledge/confluence`: counters of selected,
-   published, withdrawn and failed pages, and an entry describing the last
-   synchronization.
+   The jobs of the pass work through the checks, then the publications, oldest
+   change first. A complete pass records the scope and entry format it
+   applied, and moves the watermark to the latest change it listed when that
+   is later.
+4. The job ends with `more` while work remains and `done` otherwise. A step
+   runs at most as many lots in a run as its loop limit allows, 10 for `sync`
+   and 20 for `full`; at that count the job ends with `done` and the next run
+   continues, the incremental pass from its watermark and the full pass from
+   its plan.
+5. It reports on the element `knowledge/confluence`: the counters
+   `confluence-pages` (pages selected), `confluence-published`,
+   `confluence-withdrawn` and `confluence-errors`, and the entry
+   `confluence-synchronization`, in the section `confluence`, with the job's
+   summary. That entry is `done` after a complete pass, `open` while one
+   continues and `failed` when a page or the job failed.
 
-A page that fails to convert is counted and skipped; the next full run retries
-it. An authentication error, a missing space or a failed listing fails the job
-and leaves the watermark unchanged. Responses 429 and 5xx are retried a bounded
-number of times, following `Retry-After`. Redirects are refused, so the
-credentials are never sent to another address.
+Publishing a page reads its detail, converts its body, publishes each entry
+with the ETag of the entry it replaces, and withdraws the parts the page no
+longer has. A publication identical to the entry changes nothing and is not
+counted. A page that no longer exists when the job reads it has its entries
+withdrawn.
 
-The nightly full run also catches what the incremental query cannot see:
-deleted pages, and pages entering the selection without a new version, after
-a label is added or a page moves.
+A page that fails to convert or publish is counted, reported in the job log
+and on the element, and skipped: the incremental pass moves past it and the
+next full pass retries it. Any other failure, such as an authentication
+error, a missing space, a failed listing or an unanswered request, fails the
+job without an action and is recorded on the element. The watermark and the
+plan of the full pass keep the pages already handled. Responses 429 and 5xx are
+retried a bounded number of times, following `Retry-After`. Redirects are
+refused, so the credentials are never sent to another address.
+
+The nightly full pass also catches what the incremental query cannot see:
+deleted pages, and pages entering or leaving the selection without a new
+version, after a label changes or a page moves.
+
+### Knowledge writes
+
+`ordosw knowledge list` returns the active entries without their ETags. Before
+replacing or withdrawing an entry, the job reads its ETag with
+`ordosw knowledge stat --id`.
+
+Jobs do not see withdrawn entries, yet a withdrawn entry keeps its key and its
+source: republishing it needs its ETag. The job keeps the ID of each entry it
+withdraws in `withdrawn.json`, so a page returning to the selection replaces
+its withdrawn entry, which becomes active again.
+
+An entry that an operator withdrew or excluded is unknown to the job. Its
+page fails to publish, with the error from ordos, at every full pass.
 
 ## Knowledge entries
 
@@ -240,13 +278,13 @@ examples/confluence/
     triggers/confluence-schedule.yaml
     workflows/confluence-knowledge/workflow.yaml
     assets/confluence/
-      confluence.py                        # command line: check, run
+      confluence.py                        # command line: check, preview, run
       confluence_config.py                 # configuration and its recorded scope
       confluence_api.py                    # HTTP, Cloud and Data Center adapters, CQL
       confluence_markdown.py               # export_view and storage to Markdown
       confluence_entries.py                # knowledge entries: assembly and splitting
+      confluence_sync.py                   # synchronization: passes, lots, watermark, withdrawals
       ordos_job.py                         # ordosw calls
-      confluence_sync.py                   # synchronization (lot 4)
   tests/                                   # unittest, a fake Confluence, a fake ordosw, body samples
 docs/confluence.md                         # connecting Confluence (lot 6)
 ```
@@ -272,10 +310,10 @@ docs/confluence.md                         # connecting Confluence (lot 6)
   ancestors of its first item.
 - The body samples follow the markup both editions are documented to write.
   Compare them with real pages during acceptance, and keep recorded ones.
-- Republishing a withdrawn entry needs the ETag of the withdrawn identity.
-  Confirm what `ordosw knowledge get` returns for it.
-- If `ordosw knowledge list` returns ETags, the job can skip one `get` per
-  published page.
+- A page whose entry an operator withdrew or excluded fails at every full
+  pass. Reading an entry's ETag by key, or listing withdrawn and excluded
+  entries to jobs, would let the job recognize the operator's decision and
+  leave the page aside.
 
 ## Out of scope
 
