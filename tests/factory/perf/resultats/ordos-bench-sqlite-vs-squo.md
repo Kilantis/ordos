@@ -223,17 +223,102 @@ moins sur le disque local que SQLite (checkpoints du WAL SQLite).
    compactes. En revanche, le journal publié dans le bucket grossit jusqu'aux limites
    de la queue.
 
-## Prochaine étape : profiler les lectures à 1 client
+## Profilage des lectures à 1 client
 
-Objectif : savoir où passent les 2 à 3 ms supplémentaires de `ordos.detail`,
-`ordos.events` et `ordos.list`. Pistes à départager :
+Outils dans `ordos/tmp/profile/` (ignoré par git) :
 
-- le coût fixe d'une requête dans squo (préparation, curseur, conversion des valeurs,
-  passage cgo) par rapport à `modernc.org/sqlite` ;
-- le nombre de requêtes SQL qu'émet chaque endpoint ordos (un surcoût fixe par requête
-  se multiplie) ;
-- les plans de requête (index utilisés ou non) ;
-- le coût du pool de lecture (`query_only`, ouverture des connexions).
+- `run.sh sqlite|squo` relance ordos sur des copies des volumes du bench, avec pprof
+  et la mesure intégrée de `GET /runs` (`ORDOS_PROFILE_RUN_LIST=1`). Il fait ensuite
+  tourner un client pendant 40 s sur `list`, `detail` et `events` (`drive.py`).
+- `storebench/store_test.go` appelle directement les stores ordos (sans HTTP ni TLS)
+  sur des copies locales des deux bases : `TestMeasure` mesure les appels de store,
+  `TestPhases` découpe un `SELECT 1` étape par étape.
+
+### L'écart se reproduit hors de la stack
+
+| 1 client, HTTP, p50 | SQLite | squo |
+|---|---:|---:|
+| detail | 6,81 ms | 9,72 ms |
+| events | 5,88 ms | 7,61 ms |
+| list | 10,74 ms | 12,91 ms |
+
+D'après la mesure intégrée de `GET /runs`, les +2,1 ms se répartissent ainsi :
++0,7 ms avant le handler (authentification : une requête SQL dans sa propre
+transaction), +1,1 ms sur les 2 requêtes de pipeline, +0,3 ms sur la requête
+principale et +0,1 ms sur `BEGIN` et `COMMIT`.
+
+### Cause : un coût fixe par appel au moteur
+
+| Mesure (copies des bases, sans HTTP) | SQLite | squo |
+|---|---:|---:|
+| transaction de lecture vide | 1,6 µs | 58,6 µs |
+| `SELECT 1` : prepare | 7,5 µs | 33,6 µs |
+| `SELECT 1` : exécution | 4,2 µs | 60,2 µs |
+| `SELECT 1` : `QueryContext` direct | 9,3 µs | 83,5 µs |
+| `Authenticate` (session inconnue) | 59 µs | 243 µs |
+| `GetRun` | 303 µs | 724 µs |
+| `ListJobRuns 200` | 232 µs | 599 µs |
+| `Summary` | 45 µs | 607 µs |
+| `ListHistory 25` | 31 µs | 254 µs |
+| `ListRuns 25` | 4749 µs | 5794 µs |
+
+Chaque requête SQL coûte environ 75 µs de plus, et chaque transaction environ 57 µs,
+même pour `SELECT 1` qui ne lit rien. Une fois cumulé sur les requêtes d'un endpoint,
+cela donne les 2 à 3 ms du bench.
+
+Ce coût vient de la bibliothèque C de squo (`crates/squo-c/src/operation.rs`). Chaque
+appel (`BEGIN`, prepare, exécution, `COMMIT`) crée une tâche sur le runtime tokio
+(`runtime().spawn`), et le thread Go attend sa fin sur une `Condvar`. Un appel fait
+donc un aller-retour entre deux threads, avec deux réveils : celui d'un worker tokio,
+puis celui du thread appelant. Le profil CPU va dans le même sens : 39 % du CPU d'ordos
+est dans le code natif (`[ordosd]`, `libc`, `runtime.cgocall`) que pprof n'attribue
+pas, et le CPU par requête passe de 5,9 à 8,4 ms.
+
+### Expérience : exécuter d'abord sur le thread appelant
+
+Modification temporaire de `Operation::start`, annulée depuis (diff dans
+`tmp/inline-poll-experiment.diff`) : l'opération est d'abord exécutée une fois sur le
+thread appelant, et n'est confiée au runtime que si elle doit attendre.
+
+| Mesure | SQLite | squo | squo modifié |
+|---|---:|---:|---:|
+| `QueryContext` (`SELECT 1`) | 9 µs | 84 µs | 17 µs |
+| transaction vide | 2 µs | 59 µs | 8 µs |
+| `GetRun` | 303 µs | 724 µs | 358 µs |
+| `Summary` | 45 µs | 607 µs | 100 µs |
+| `ListRuns 25` | 4749 µs | 5794 µs | 4691 µs |
+| HTTP detail, p50 | 6,81 ms | 9,72 ms | 7,14 ms |
+| HTTP events, p50 | 5,88 ms | 7,61 ms | 5,79 ms |
+| HTTP list, p50 | 10,74 ms | 12,91 ms | 10,95 ms |
+
+Le surcoût disparaît presque entièrement : il reste un peu de coût par requête et sur
+les gros champs texte. **Cette modification n'est pas correcte telle quelle** :
+
+- l'annulation ne fonctionne plus. Une requête exécutée sur le thread appelant ne rend
+  la main qu'une fois terminée, et `squo_operation_cancel` ne peut plus l'interrompre :
+  `TestContextCancel` (Go) et `cancellation` (C) se bloquent ;
+- `host_functions_and_collations` (C) se bloque aussi, probablement à cause des appels
+  imbriqués depuis les callbacks ; je n'ai pas analysé ce cas ;
+- `go_binding` et `go_fts5_callbacks_asan` échouent, sans doute pour la même raison
+  (`TestContextCancel` fait partie des tests Go) ;
+- les autres tests C passent.
+
+### Pistes pour une correction
+
+1. Exécuter sur le thread appelant tant que l'opération ne dépasse pas une durée
+   limite, puis la passer au runtime, où elle redevient annulable. Il faut que
+   l'exécution d'une requête puisse rendre la main en cours de route, et régler le cas
+   des callbacks.
+2. Réduire le nombre d'allers-retours sans changer le modèle : une seule opération C
+   pour prepare et exécution, `BEGIN` regroupé avec la première requête.
+3. Côté ordos, regrouper les lectures d'une requête HTTP (authentification comprise)
+   dans moins de transactions. Cela aide les deux moteurs, mais ne règle pas le coût
+   par requête SQL.
+
+Remarque : le test `c_abi` de `squo-c` cherche `libsquo_c.a` à côté de son exécutable.
+Avec cargo 1.100, ces fichiers sont dans des dossiers différents
+(`target/debug/build/squo-c/<hash>/out/`) : le test échoue à l'édition de liens, avec
+ou sans la modification.
 
 ## Fichiers bruts
 
