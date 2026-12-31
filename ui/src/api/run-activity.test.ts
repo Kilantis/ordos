@@ -62,7 +62,7 @@ test("an entry compares its text, and what describes it", async () => {
   answer({
     [`${recorded}/entries/item-1/revisions/2`]: {
       summary: "Note",
-      content: "text",
+      content: "été",
       language: "en",
       revision: 2,
     },
@@ -72,8 +72,8 @@ test("an entry compares its text, and what describes it", async () => {
   ).toEqual({
     ok: true,
     value: {
-      size: 4,
-      text: "text",
+      size: 5,
+      text: "été",
       about: expect.objectContaining({ summary: "Note", language: "en" }),
     },
   });

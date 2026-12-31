@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Document, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 import { YamlSourceEditor } from "../parts/yaml-source";
-import { updateJob, removeUnreferencedJobs } from "./workflow-draft";
+import { updateJob, declaredJobs } from "./workflow-draft";
 import type { WorkflowDraft } from "./workflow-draft";
 import {
   checkShape,
@@ -122,7 +122,7 @@ export function applySource(
   text: string,
 ): WorkflowDraft {
   const errors = messages[currentLanguage()];
-  const document = parseDocument(text, { uniqueKeys: true });
+  const document = parseDocument(text, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw new Error(document.errors[0].message);
   const value: unknown = document.toJS({ maxAliasCount: 50 });
   if (selected.fields) {
@@ -214,8 +214,11 @@ export function applySource(
   if (selected.what === "step") {
     const spec = value as StepSpec;
     steps[selected.at] = fromStep(spec, selected.at, draft);
-    return removeUnreferencedJobs(draft, {
+    // Each keystroke can produce valid YAML. A temporarily missing reference
+    // must not delete a job declared outside this step.
+    return {
       ...draft,
+      jobDefinitions: declaredJobs(draft),
       steps,
       triggers: draft.triggers.map((subscription) =>
         old.name !== "" && subscription.step === old.name
@@ -234,7 +237,7 @@ export function applySource(
           })),
         ...fromTransitions(spec),
       ],
-    });
+    };
   }
   const previous =
     selected.what === "after"

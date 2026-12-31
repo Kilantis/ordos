@@ -25,6 +25,9 @@ afterEach(() => {
 });
 
 function renderVariables(canCreate = false) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   const definitions = {
     workflows: {},
     triggers: {},
@@ -67,17 +70,14 @@ function renderVariables(canCreate = false) {
   );
   render(
     withRouter(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+      <QueryClientProvider client={client}>
         <DefinitionsEditorScope>
           <DefinitionsVariables version={{ draft: "draft-1" }} />
         </DefinitionsEditorScope>
       </QueryClientProvider>,
     ),
   );
+  return client;
 }
 
 test("staying after a comparison request preserves unsaved variable edits", async () => {
@@ -145,4 +145,41 @@ test("creating another draft asks before leaving unsaved variable edits", async 
   expect(
     (screen.getByLabelText("Value of variable 1") as HTMLTextAreaElement).value,
   ).toBe("unsaved");
+});
+
+test("duplicate names cannot discard a variable when switching to YAML", async () => {
+  renderVariables();
+  const first = await screen.findByLabelText("Value of variable 1");
+  fireEvent.change(first, { target: { value: "keep me" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add a variable" }));
+  fireEvent.change(screen.getByLabelText("Name of variable 2"), {
+    target: { value: "channel" },
+  });
+  fireEvent.change(screen.getByLabelText("Value of variable 2"), {
+    target: { value: "original" },
+  });
+  expect(screen.getByRole("button", { name: "YAML" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Unsaved changes" }),
+  ).toBeTruthy();
+});
+
+test("remote deletion leaves local text available to copy until discarded", async () => {
+  const client = renderVariables();
+  const input = await screen.findByLabelText("Value of variable 1");
+  fireEvent.change(input, { target: { value: "not yet saved" } });
+  client.setQueryData(["draft", "draft-1"], { ok: true, value: undefined });
+  await screen.findByText(/Copy your edits before leaving/);
+  expect(screen.getByLabelText("Value of variable 1")).toHaveProperty(
+    "value",
+    "not yet saved",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Unsaved changes" }),
+  ).toBeTruthy();
 });

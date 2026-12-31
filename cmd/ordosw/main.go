@@ -30,6 +30,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"code.kilantis.com/ordos/internal/cliargs"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	files "code.kilantis.com/ordos/internal/objects/cli"
@@ -277,7 +278,7 @@ func fetchManifest(ctx context.Context, to *host) (protocol.Job, error) {
 
 // readFlags accepts flags before or after one positional argument, matching ordos.
 func readFlags(set *flag.FlagSet, args []string) (string, error) {
-	positional, err := parseFlags(set, args)
+	positional, err := cliargs.Parse(set, args)
 	if err != nil {
 		return "", err
 	}
@@ -338,9 +339,8 @@ func readEnvironment(env func(string) string) (environment, error) {
 		}
 	}
 	server, err := url.Parse(config.server)
-	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Host == "" || server.RawQuery != "" || server.ForceQuery || server.Fragment != "" {
-		return environment{}, fmt.Errorf("%s must be an HTTP or HTTPS base URL without a query or fragment, got %q",
-			serverVariable, config.server)
+	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Hostname() == "" || server.User != nil || strings.Contains(config.server, "#") || server.RawQuery != "" || server.ForceQuery || server.Fragment != "" {
+		return environment{}, fmt.Errorf("%s must be an HTTP or HTTPS base URL without credentials, query or fragment", serverVariable)
 	}
 	return config, nil
 }

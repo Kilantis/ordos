@@ -65,7 +65,7 @@ const messages = defineMessages({
     currentStep: (step: string) => `Current step: ${step}`,
     noStep: "No step started",
     stepState: (step: string, state: string) => `${step}: ${state}`,
-    visits: (count: number) => `${count} visits`,
+    visits: (count: number) => (count === 1 ? "1 visit" : `${count} visits`),
   },
   fr: {
     lastStep: (step) => `Dernière étape : ${step}`,

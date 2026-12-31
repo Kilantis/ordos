@@ -145,7 +145,7 @@ const messages = defineMessages({
     add: "Add role",
     choose: "Choose a role",
     limitHint:
-      "Without a limit, a role applies everywhere. With one, it only covers the memory, knowledge, files and definitions within that limit, such as docs/ or workflows/team/. Give a role several times to set several limits.",
+      "A limited role grants only permissions that support the selected limits. Both limits must match when set. Assign the role again for a different scope.",
   },
   fr: {
     rolesFor: (of) => `Rôles de ${of}`,
@@ -158,6 +158,6 @@ const messages = defineMessages({
     add: "Ajouter un rôle",
     choose: "Choisir un rôle",
     limitHint:
-      "Sans limite, un rôle s'applique partout. Avec une limite, il ne couvre que la mémoire, les connaissances, les fichiers et les définitions concernés, par exemple docs/ ou workflows/equipe/. Attribuez un rôle plusieurs fois pour poser plusieurs limites.",
+      "Seuls les droits compatibles avec les limites choisies s’appliquent. Si vous fixez deux limites, les deux doivent être respectées. Attribuez de nouveau le rôle pour couvrir un autre périmètre.",
   },
 });

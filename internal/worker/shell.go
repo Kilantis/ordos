@@ -183,7 +183,7 @@ func (s *jobShell) run(ctx context.Context, job job, log *recorder, index int, c
 	var output commandOutput
 	if prompt := promptFor(job.Prompts, index); prompt != nil && prompt.Input == protocol.PromptOverACP {
 		var err error
-		if agent, err = newAgentCommand(job, log, index, job.Brief+prompt.Body, prefix+".in"); err != nil {
+		if agent, err = newAgentCommand(job, log, index, *prompt, prefix+".in"); err != nil {
 			return 0, err
 		}
 		defer agent.closeInput()

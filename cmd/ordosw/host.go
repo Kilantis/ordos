@@ -18,6 +18,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"code.kilantis.com/ordos/internal/redact"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
@@ -80,7 +81,7 @@ func newHost(config environment) (*host, error) {
 	}
 	transport.TLSClientConfig = tlsConfig
 	return &host{
-		client:       &http.Client{Transport: transport},
+		client:       &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		server:       config.server,
 		token:        config.token,
 		refreshToken: config.refreshToken,
@@ -300,29 +301,22 @@ func refusalOf(response *http.Response, credentials ...string) error {
 		extra = max(extra, len(credential))
 	}
 	body, _ := io.ReadAll(io.LimitReader(response.Body, int64(maxRefusalBytes+extra)))
-	diagnostic := string(body)
-	for _, credential := range credentials {
-		if credential != "" {
-			diagnostic = strings.ReplaceAll(diagnostic, credential, "[redacted]")
-		}
-	}
-	if len(diagnostic) > maxRefusalBytes {
-		diagnostic = diagnostic[:maxRefusalBytes]
-	}
-	body = []byte(diagnostic)
 	var failure struct {
 		Code    string `json:"errorCode"`
 		Message string `json:"message"`
 	}
-	text := strings.TrimSpace(string(body))
-	if text == "" {
-		// HEAD responses carry no body.
+	text := string(body)
+	if json.Unmarshal(body, &failure) == nil && failure.Message != "" {
+		text = failure.Code + ": " + failure.Message
+	} else if strings.TrimSpace(text) == "" {
 		text = http.StatusText(response.StatusCode)
 	}
-	refused := fmt.Errorf("project HTTP %d: %s", response.StatusCode, text)
-	if json.Unmarshal(body, &failure) == nil && failure.Message != "" {
-		refused = fmt.Errorf("project HTTP %d %s: %s", response.StatusCode, failure.Code, failure.Message)
+	// Decode JSON escapes before masking, then apply the display limit.
+	text = strings.TrimSpace(redact.Text(text, credentials, "[redacted]"))
+	if len(text) > maxRefusalBytes {
+		text = text[:maxRefusalBytes]
 	}
+	refused := fmt.Errorf("project HTTP %d: %s", response.StatusCode, text)
 	if !isRetryableStatus(response.StatusCode) {
 		refused = fmt.Errorf("%w: %w", refused, worker.ErrPermanentRejection)
 	}

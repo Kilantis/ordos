@@ -1028,6 +1028,14 @@ func TestStore_OneRunPerHandover(t *testing.T) {
 	if err := store.CreateWorkflow(t.Context(), "deploy", workflowSpec("cd")); err != nil {
 		t.Fatalf("writing the workflow: %v", err)
 	}
+	if err := store.CreateWorkflow(t.Context(), "build", workflowSpec("ci")); err != nil {
+		t.Fatal(err)
+	}
+	source := queuedRun("run-before", "build", "482", 0)
+	source.Status.State, source.Status.StepEntry, source.Status.StartTime = workflow.RunRunning, 2, began
+	if err := store.CreateRun(t.Context(), source, workflowSpec("ci")); err != nil {
+		t.Fatal(err)
+	}
 	downstream := queuedRun("run-one", "deploy", "482", 0)
 	downstream.Spec.Handover = &workflow.Handover{RunID: "run-before", Step: "compile", StepEntry: 2}
 	if err := store.CreateRun(t.Context(), downstream, workflowSpec("cd")); err != nil {
@@ -1056,6 +1064,12 @@ func TestStore_OneRunPerHandover(t *testing.T) {
 	}
 
 	// Later step entries and directly requested runs remain independent.
+	if err := store.EnterStep(t.Context(), workflow.StepStart[job]{RunID: source.ID, Step: "compile", ExpectedEntry: 2, At: began}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateRun(t.Context(), duplicate, workflowSpec("cd")); !errors.Is(err, workflow.ErrRunMoved) {
+		t.Fatalf("stale handover: %v", err)
+	}
 	looped := downstream
 	looped.ID = "run-three"
 	looped.Spec.Handover = &workflow.Handover{RunID: "run-before", Step: "compile", StepEntry: 3}

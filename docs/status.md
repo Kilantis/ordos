@@ -64,10 +64,11 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
   not be removed; a server stopped mid-removal leaves its run to the next
   startup's sweep.
 - **Large reads:** pagination bounds decoded log data but can still scan earlier
-  records. Complete event lists can still grow. The cleanup of file contents examines up to 100 candidates every five minutes.
-  Reclaiming unreferenced bytes is asynchronous: one million stored contents
-  take about 35 days for a complete scan at that cadence. Active references and
-  transfers remain protected; deletion failures are retried.
+  records. Complete event lists can still grow.
+- **File cleanup** runs every five minutes and checks up to 1,000 candidates
+  per sweep, including incomplete uploads and pending deletions. Scanning a
+  million blobs takes at least three days at that rate. Cleanup skips blobs
+  still in use and retries failed deletions.
 
 Startup validates configuration, initializes an empty database and applies
 migrations under a local preparation lock. File-based setup

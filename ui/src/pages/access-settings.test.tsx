@@ -37,6 +37,7 @@ interface Call {
   method: string;
   path: string;
   body?: string;
+  headers: Headers;
 }
 
 // Unspecified routes return an empty collection. Role editors use the builtin catalog.
@@ -46,8 +47,14 @@ const builtinRolesFixture = [
   { name: "viewer", builtin: true, permissions: [] },
 ];
 
-// Role pages require these; other controls stay hidden.
-const rolePermissions = [
+const fixturePermissions = [
+  "secrets.update",
+  "secrets.delete",
+  "registries.update",
+  "registries.delete",
+  "iam.serviceAccounts.get",
+  "iam.serviceAccounts.sessions.list",
+  "iam.users.sessions.list",
   "iam.roles.list",
   "iam.roles.get",
   "iam.roles.update",
@@ -64,6 +71,7 @@ function server(routes: Record<string, unknown> = {}): Call[] {
       calls.push({
         method,
         path: url.pathname,
+        headers: new Headers(options?.headers),
         body: typeof options?.body === "string" ? options.body : undefined,
       });
       const listed = (routes["GET /api/v1/iam/roles"] ??
@@ -71,7 +79,7 @@ function server(routes: Record<string, unknown> = {}): Call[] {
       const answer =
         routes[`${method} ${url.pathname}`] ??
         (method === "GET" && url.pathname === "/api/v1/auth/me"
-          ? { roles: [], permissions: rolePermissions }
+          ? { roles: [], permissions: fixturePermissions }
           : method === "GET" && url.pathname === "/api/v1/iam/roles"
             ? builtinRolesFixture
             : method === "GET" && url.pathname.startsWith("/api/v1/iam/roles/")
@@ -81,7 +89,9 @@ function server(routes: Record<string, unknown> = {}): Call[] {
                     decodeURIComponent(url.pathname.split("/").pop()!),
                 )
               : undefined);
-      return new Response(JSON.stringify(answer ?? []));
+      return new Response(JSON.stringify(answer ?? []), {
+        headers: { ETag: '"first"' },
+      });
     }),
   );
   return calls;
@@ -176,7 +186,9 @@ test("a name filter narrows the account list and resets the page", async () => {
 test("people and service accounts are read from their own collections", async () => {
   const calls = server({
     "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "operator" }] }],
-    "GET /api/v1/iam/serviceAccounts": [{ id: "builder", roles: [{ role: "user" }] }],
+    "GET /api/v1/iam/serviceAccounts": [
+      { id: "builder", roles: [{ role: "user" }] },
+    ],
   });
   const client = identity("services");
   await screen.findByText("builder");
@@ -235,7 +247,9 @@ test("an open service account shows its sessions and its keys", async () => {
 });
 
 test("an open person has sessions but no service keys", async () => {
-  server({ "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "operator" }] }] });
+  server({
+    "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "operator" }] }],
+  });
   const client = identity("users");
   fireEvent.keyDown(
     await screen.findByRole("button", { name: "Actions for ana" }),
@@ -391,6 +405,7 @@ test("a custom role is created with a chosen set of permissions", async () => {
       call.method === "PUT" &&
       call.path === "/api/v1/iam/roles/release-approver",
   );
+  expect(written?.headers.get("If-None-Match")).toBe("*");
   expect(written?.body).toBe(JSON.stringify({ permissions: ["runs.stop"] }));
   client.clear();
 });
@@ -459,7 +474,7 @@ test("an opened role reads its permissions from the role itself", async () => {
 test("a secret is removed only when the confirmation is answered", async () => {
   const calls = server({
     "GET /api/v1/secrets": [
-      { key: "token", updatedAt: "2026-01-01T10:00:00Z" },
+      { key: "token", updatedAt: "2026-01-01T10:00:00Z", etag: '"one"' },
     ],
   });
   const client = credentials("secrets");
@@ -496,13 +511,14 @@ test("a secret is removed only when the confirmation is answered", async () => {
 test("secrets and registries are separate pages", async () => {
   server({
     "GET /api/v1/secrets": [
-      { key: "token", updatedAt: "2026-01-01T10:00:00Z" },
+      { key: "token", updatedAt: "2026-01-01T10:00:00Z", etag: '"one"' },
     ],
     "GET /api/v1/registries": [
       {
         host: "registry.example",
         username: "builder",
         updatedAt: "2026-01-01T10:00:00Z",
+        etag: '"one"',
       },
     ],
   });
@@ -524,7 +540,7 @@ test("secrets and registries are separate pages", async () => {
 test("a secret is added from the drawer, with the value stored exactly as typed", async () => {
   const calls = server({
     "GET /api/v1/secrets": [
-      { key: "token", updatedAt: "2026-01-01T10:00:00Z" },
+      { key: "token", updatedAt: "2026-01-01T10:00:00Z", etag: '"one"' },
     ],
   });
   const client = credentials("secrets");
@@ -534,7 +550,7 @@ test("a secret is added from the drawer, with the value stored exactly as typed"
     "the value field before the drawer is opened",
   ).toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add secret" }));
   const drawer = screen.getByRole("dialog", { name: "Add a secret" });
   fireEvent.change(within(drawer).getByLabelText("Name"), {
     target: { value: "google-credentials" },
@@ -568,7 +584,7 @@ test("a secret is added from the drawer, with the value stored exactly as typed"
 test("replacing a secret keeps its name and never shows the old value", async () => {
   const calls = server({
     "GET /api/v1/secrets": [
-      { key: "token", updatedAt: "2026-01-01T10:00:00Z" },
+      { key: "token", updatedAt: "2026-01-01T10:00:00Z", etag: '"one"' },
     ],
   });
   const client = credentials("secrets");
@@ -621,6 +637,7 @@ test("a registry is edited with its host fixed and a password that must be typed
         host: "registry.example",
         username: "builder",
         updatedAt: "2026-01-01T10:00:00Z",
+        etag: '"one"',
       },
     ],
   });
@@ -669,7 +686,9 @@ test("a registry is edited with its host fixed and a password that must be typed
 test("a refused save leaves the drawer open with what was typed", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_: string, options?: RequestInit) => {
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url.endsWith("/auth/me"))
+        return Response.json({ permissions: ["secrets.update"] });
       if ((options?.method ?? "GET") === "GET") return new Response("[]");
       return new Response(
         JSON.stringify({
@@ -690,7 +709,7 @@ test("a refused save leaves the drawer open with what was typed", async () => {
   );
   const client = credentials("secrets");
   await screen.findByRole("region", { name: "Secrets" });
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add secret" }));
   const drawer = screen.getByRole("dialog", { name: "Add a secret" });
   fireEvent.change(within(drawer).getByLabelText("Name"), {
     target: { value: "Bad Name" },
@@ -718,7 +737,9 @@ test("escape closes the drawer and returns focus, but not while a save is in fli
   let answer: ((response: Response) => void) | undefined;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_: string, options?: RequestInit) => {
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url.endsWith("/auth/me"))
+        return Response.json({ permissions: ["secrets.update"] });
       if ((options?.method ?? "GET") === "GET") return new Response("[]");
       return new Promise<Response>((resolve) => {
         answer = resolve;
@@ -727,7 +748,7 @@ test("escape closes the drawer and returns focus, but not while a save is in fli
   );
   const client = credentials("secrets");
   await screen.findByRole("region", { name: "Secrets" });
-  const opener = screen.getByRole("button", { name: "Add secret" });
+  const opener = await screen.findByRole("button", { name: "Add secret" });
   opener.focus();
   fireEvent.click(opener);
 
@@ -776,7 +797,9 @@ test("a user row opens a preview and its name opens the full account page", asyn
     .spyOn(HTMLElement.prototype, "clientWidth", "get")
     .mockReturnValue(1000);
   try {
-    server({ "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "viewer" }] }] });
+    server({
+      "GET /api/v1/iam/users": [{ id: "ana", roles: [{ role: "viewer" }] }],
+    });
     const client = identity("users");
     const name = await screen.findByRole("button", {
       name: "ana",
@@ -824,7 +847,7 @@ test("saved account details clear the dirty state without resetting the password
     ).toBe(true),
   );
   expect(calls.find((call) => call.method === "PATCH")?.body).toBe(
-    JSON.stringify({ name: "Ana Smith", enabled: true }),
+    JSON.stringify({ name: "Ana Smith" }),
   );
   expect(calls.some((call) => call.path.endsWith(":resetPassword"))).toBe(
     false,
@@ -857,8 +880,13 @@ test("a role reader can inspect a custom role without editing it", async () => {
 });
 
 test("the role editor uses the permissions fetched after opening", async () => {
-  const role = { name: "ops", builtin: false, permissions: ["runs.stop"] };
-  server({
+  const role = {
+    name: "ops",
+    builtin: false,
+    permissions: ["runs.stop"],
+    etag: '"first"',
+  };
+  const calls = server({
     "GET /api/v1/iam/roles": [{ name: role.name, builtin: false }],
     "GET /api/v1/iam/roles/ops": role,
     "GET /api/v1/iam/permissions": permissionsFixture,
@@ -879,6 +907,17 @@ test("the role editor uses the permissions fetched after opening", async () => {
     "checked",
     false,
   );
+  client.setQueryData(["roles", "ops"], {
+    ok: true,
+    value: { ...role, permissions: [], etag: '"second"' },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: /secrets\.use/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "PUT")?.headers.get("If-Match")).toBe(
+      '"first"',
+    ),
+  );
   client.clear();
 });
 
@@ -894,4 +933,70 @@ test("a failed role read can be retried without leaving the page", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await screen.findByRole("dialog", { name: "Role user" });
   client.clear();
+});
+
+test("editing a name does not request sessions or keys without read permission", async () => {
+  const calls = server({
+    "GET /api/v1/auth/me": {
+      roles: [],
+      permissions: ["iam.serviceAccounts.list", "iam.serviceAccounts.update"],
+    },
+    "GET /api/v1/iam/serviceAccounts": [
+      { id: "builder", name: "Builder", enabled: true, roles: [] },
+    ],
+  });
+  const client = identity("services");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Actions for builder" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Edit builder" }),
+  );
+  await screen.findByLabelText("Name");
+  expect(calls.some((call) => /\/(sessions|keys)$/.test(call.path))).toBe(
+    false,
+  );
+  expect(screen.queryByText("Manage roles in IAM")).toBeNull();
+  expect(screen.queryByText("Generate a key")).toBeNull();
+  client.clear();
+});
+
+test("list-only access does not offer account or credential mutations", async () => {
+  server({
+    "GET /api/v1/auth/me": {
+      permissions: ["iam.users.list", "secrets.list", "registries.list"],
+    },
+    "GET /api/v1/iam/users": [{ id: "ana", roles: [] }],
+    "GET /api/v1/secrets": [
+      { key: "token", updatedAt: "2026-01-01T10:00:00Z", etag: '"one"' },
+    ],
+    "GET /api/v1/registries": [
+      {
+        host: "example.org",
+        username: "ci",
+        updatedAt: "2026-01-01T10:00:00Z",
+        etag: '"one"',
+      },
+    ],
+  });
+  const accounts = identity("users");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Actions for ana" }),
+  );
+  expect(screen.queryByRole("menuitem", { name: /Edit|Remove/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add user" })).toBeNull();
+  accounts.clear();
+  cleanup();
+  for (const [section, name] of [
+    ["secrets", "token"],
+    ["registries", "example.org"],
+  ] as const) {
+    const client = credentials(section);
+    fireEvent.click(await screen.findByRole("button", { name }));
+    expect(
+      screen.queryByRole("button", { name: /^Add |^Actions for |^Edit$/ }),
+    ).toBeNull();
+    client.clear();
+    cleanup();
+  }
 });

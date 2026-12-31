@@ -190,7 +190,8 @@ func readKeyPair(certPath, keyPath string) ([]byte, *x509.Certificate, *ecdsa.Pr
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: %w", keyPath, err)
 	}
-	return certPEM, cert, key, nil
+	// The root is distributed to clients: leave out anything else in its file.
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), cert, key, nil
 }
 
 func parseCertificate(certPEM []byte) (*x509.Certificate, error) {
@@ -326,10 +327,21 @@ func keyID(key *ecdsa.PublicKey) ([]byte, error) {
 	return sum[:], nil
 }
 
-// writeFile applies mode on creation; existing files retain their permissions.
+// writeFile publishes a complete file by rename, with its own permissions.
 func writeFile(path string, data []byte, mode os.FileMode) error {
-	if err := os.WriteFile(path, data, mode); err != nil {
+	file, err := os.CreateTemp(filepath.Dir(path), ".tls-*")
+	if err != nil {
+		return fmt.Errorf("preparing %s: %w", path, err)
+	}
+	defer os.Remove(file.Name())
+	if _, err = file.Write(data); err == nil {
+		err = file.Chmod(mode)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	return nil
+	return os.Rename(file.Name(), path)
 }

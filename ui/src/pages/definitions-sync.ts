@@ -1,6 +1,4 @@
-// Keep a page's edits in step with its draft: read the draft again in the
-// background, merge what others saved with the local edits, and save with the
-// same merge, so that no change is lost on either side.
+// Merge local edits against the last known draft revision before retrying a save.
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -581,6 +579,10 @@ export function useDraftEditing({
         current.draft?.id,
       );
       if ("failed" in read) return read;
+      if (!read.base.draft) {
+        showCurrent(queryClient, read.base, current.draft?.id);
+        return { failed: messages[currentLanguage()].noDraft };
+      }
       const event = describeChange(current, read.base) ?? {
         kind: "saved",
         author: read.base.draft?.author,
@@ -790,7 +792,7 @@ const messages = defineMessages({
     notReady: "The draft is still loading.",
     unreadable: "Unable to read the edits.",
     busy: "The draft keeps changing. Try again in a moment.",
-    noDraft: "This draft no longer exists: choose another draft to save to.",
+    noDraft: "This draft no longer exists: copy your edits before leaving.",
   },
   fr: {
     projectEntry: (kind, name) =>
@@ -835,6 +837,6 @@ const messages = defineMessages({
     unreadable: "Impossible de lire les modifications.",
     busy: "Le brouillon change sans cesse. Réessayez dans un instant.",
     noDraft:
-      "Ce brouillon n'existe plus : choisissez un autre brouillon pour enregistrer.",
+      "Ce brouillon n'existe plus : copiez vos modifications avant de quitter la page.",
   },
 });

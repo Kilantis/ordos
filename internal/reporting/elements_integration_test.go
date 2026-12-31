@@ -245,3 +245,21 @@ func TestElements_DeletionRemainsTheLatestActivity(t *testing.T) {
 		t.Fatalf("element after deletion = %+v, found %v, error %v", item, found, err)
 	}
 }
+
+func TestPausedBeforeStartHasNoCurrentStep(t *testing.T) {
+	f := setup(t)
+	at := time.Now().UTC()
+	f.elementRun(t, "waiting", "42", workflow.RunQueued, at, nil, nil)
+	if err := f.runs.ChangeRunState(t.Context(), "waiting", workflow.RunQueued, workflow.RunPaused, at); err != nil {
+		t.Fatal(err)
+	}
+	f.elementRun(t, "working", "42", workflow.RunRunning, at.Add(time.Minute), []string{"prepare"}, nil)
+	row, found, err := f.reports.Element(t.Context(), "issue", "42")
+	if err != nil || !found || len(row.Active) != 2 || row.Active[1].ID != "waiting" || row.Active[1].Step != "" || len(row.Active[1].Steps) > 0 {
+		t.Errorf("active: %+v, %v", row.Active, err)
+	}
+	page, err := f.reports.ElementRuns(t.Context(), "issue", "42", "", 10)
+	if err != nil || len(page.Runs) != 2 || page.Runs[1].Step != "" {
+		t.Errorf("runs: %+v, %v", page, err)
+	}
+}

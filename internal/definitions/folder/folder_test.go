@@ -429,6 +429,7 @@ elements:
 	for _, invalid := range []string{
 		"type: project\nelements: [intent]\n",
 		"type: project\nelements:\n  intent:\n    tiles: {}\n",
+		"type: project\nelements:\n  intent:\n    sections:\n      a: {title: A, TITLE: B}\n",
 		"type: project\nelements:\n  intent:\n    sections:\n      a: {title: A, colour: red}\n",
 		"type: project\nelements:\n  intent:\n    sections:\n      a: {title: A, key: b}\n",
 		"type: project\nelements:\n  intent:\n    entries:\n      a: {title: A, owner: lea}\n",

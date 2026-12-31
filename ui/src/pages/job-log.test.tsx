@@ -9,7 +9,9 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Execution, LogRecord } from "../api/api";
 import { followLogs, log } from "../api/api";
-import { ExecutionLog } from "./job";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { withRouter } from "../testing/router";
+import { ExecutionPage, ExecutionLog } from "./job";
 import { groupCommandLogs } from "./job-log";
 import { setLanguage } from "../../../design-system/src/i18n";
 
@@ -251,4 +253,30 @@ test("a removal while following clears the records already displayed", async () 
   act(() => receive([], true, true));
   screen.getByText("The project's lifecycle deleted this log.");
   expect(screen.queryByText("masked ***")).toBeNull();
+});
+
+test("an empty closed log shows its empty state even with declared commands", async () => {
+  vi.mocked(log).mockResolvedValue({
+    ok: true,
+    value: { archived: false, removed: false, first: 0, records: [], next: 0, closed: true },
+  });
+  render(<ExecutionLog attempt={attempt} attempts={[]} open={() => {}} />);
+  expect(await screen.findByText("No retained log output.")).toBeDefined();
+});
+
+test("run readers without log permission open details without requesting logs", async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  cache.setQueryData(["identity"], { ok: true, value: { permissions: ["runs.get"] } });
+  cache.setQueryData(["execution", "one"], { ok: true, value: attempt });
+  cache.setQueryData(["attempts", "run"], { ok: true, value: [attempt] });
+  cache.setQueryData(["run-workflow", "run"], { ok: true, value: { workflow: { steps: [] } } });
+  render(
+    <QueryClientProvider client={cache}>
+      {withRouter(<ExecutionPage run="run" attempt="one" />)}
+    </QueryClientProvider>,
+  );
+  const details = await screen.findByRole("tab", { name: "Details" });
+  expect(log).not.toHaveBeenCalled();
+  expect(details.getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("tab", { name: "Logs" })).toBeNull();
 });

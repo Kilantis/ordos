@@ -54,6 +54,7 @@ type launcher struct {
 	ignoreCertificate bool
 	// trustedCA contains the public root PEM passed to each job.
 	trustedCA     string
+	workerDigests map[string]string
 	vault         *authstore.Vault
 	configuration func() configuration.Settings
 	logLimit      func() int64
@@ -194,11 +195,14 @@ func (l *launcher) compose(ctx context.Context, jobRunID string, spec workflow.J
 	environment[protocol.AttemptVariable] = strconv.Itoa(spec.Attempt)
 	// Clear any image or job environment value when no workdir is declared.
 	environment[workdirVariable] = spec.Job.Workdir
+	environment[insecureVariable] = ""
 	if l.ignoreCertificate {
 		// Apply the override to worker API calls as well as the download.
 		environment[insecureVariable] = "1"
 	} else if l.trustedCA != "" {
 		environment[caPEMVariable] = l.trustedCA
+		environment["ORDOS_WORKER_SHA256_AMD64"] = l.workerDigests["amd64"]
+		environment["ORDOS_WORKER_SHA256_ARM64"] = l.workerDigests["arm64"]
 	}
 	// Project defaults and maximum apply at launch, as the job timeout does,
 	// so a settings change affects the next attempt of an admitted run.
@@ -521,8 +525,8 @@ func kindOf(failure runner.Failure) workflow.FailureKind {
 // injection. Architecture is detected inside the container because an ordos project
 // can launch on different architectures. Images need a shell and curl or wget.
 // Download failures appear on container stderr before the worker API is usable.
-// BusyBox wget cannot accept a CA file. Keep those images usable with an
-// unverified download and a warning; ordosw still verifies its API calls.
+// BusyBox wget cannot accept a CA file. Verify the download against the
+// digest supplied through the launch environment before executing it.
 func entrypoint(ignoreCertificate, trustedCA bool) []string {
 	curlVerify, wgetDownload := "", `wget -q -O "$worker" "$ORDOS_SERVER/api/v1/workers/$arch"`
 	switch {
@@ -535,8 +539,11 @@ func entrypoint(ignoreCertificate, trustedCA bool) []string {
 			`if wget --help 2>&1 | grep -q -- '--ca-certificate'; then`,
 			`  wget -q --ca-certificate="$ca" -O "$worker" "$ORDOS_SERVER/api/v1/workers/$arch"`,
 			`else`,
-			`  echo "warning: this image's wget cannot verify the generated certificate; downloading $worker without verification" >&2`,
+			`  echo "warning: this image's wget cannot verify the generated certificate; checking the worker digest instead" >&2`,
 			`  wget -q --no-check-certificate -O "$worker" "$ORDOS_SERVER/api/v1/workers/$arch"`,
+			`  case "$arch" in amd64) expected="$ORDOS_WORKER_SHA256_AMD64" ;; arm64) expected="$ORDOS_WORKER_SHA256_ARM64" ;; *) expected="" ;; esac`,
+			`  actual=$(sha256sum < "$worker") || { echo "cannot check worker digest" >&2; exit 1; }`,
+			`  [ -n "$expected" ] && [ "${actual%% *}" = "$expected" ] || { echo "worker digest mismatch" >&2; exit 1; }`,
 			`fi`,
 		}, "\n  ")
 	}

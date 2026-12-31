@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -108,6 +109,8 @@ func (s *Items) matching(rule Rule, now time.Time) selection {
 		scratch := namespace(objects.Scratch, "r.id")
 		q.and("EXISTS(SELECT 1 FROM ordos_resource_objects o WHERE o.namespace=" + scratch + ")")
 		size = "(SELECT coalesce(sum(o.size),0) FROM ordos_resource_objects o WHERE o.namespace=" + scratch + ")"
+	case Unretained:
+		q.and("EXISTS(SELECT 1 FROM ordos_activity a WHERE a.run_id=r.id AND " + activity.UnretainedContent("a") + ")")
 	case Runs, Trials, Logs:
 		if rule.Kind == Trials {
 			q.and("r.trial IS NOT NULL")

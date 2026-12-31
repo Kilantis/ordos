@@ -116,5 +116,4 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 		}
 	}
 	return spec
-
 }

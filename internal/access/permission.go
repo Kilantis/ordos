@@ -105,7 +105,7 @@ const (
 	RunsJobsLogsGet Permission = "runs.jobs.logs.get"
 
 	// RunsCreate gates POST /api/v1/runs, which starts a workflow run for an
-	// element. Job tokens cannot access this operator route.
+	// element. A running job needs this permission on the standard API.
 	RunsCreate Permission = "runs.create"
 
 	// RunsStop gates stopping a run and stopping its current step with a
@@ -187,10 +187,8 @@ const (
 	ElementsEntriesDelete  Permission = "elements.entries.delete"
 	ElementsEntriesApprove Permission = "elements.entries.approve"
 
-	// TriggersCallsList permits listing received trigger calls and reading
-	// their full details. Bodies, headers and paths can contain sender
-	// secrets absent from run metadata. Separate from DefinitionsGet,
-	// which reads trigger definitions rather than runtime call history.
+	// TriggersCallsList exposes paths and results. Reading a request body
+	// and its retained headers requires TriggersCallsGet.
 	TriggersCallsList Permission = "triggers.calls.list"
 
 	// TriggersCallsGet permits reading one received trigger call's full details.

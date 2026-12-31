@@ -36,6 +36,15 @@ func (p *jobsPort) Manifest(ctx context.Context, executionID string) (protocol.J
 	if err != nil {
 		return protocol.Job{}, err
 	}
+	// The manifest includes secrets. Stop serving it at the same boundary
+	// as token renewal, even while the last access token is still valid.
+	closed, err := p.server.executions.Log(executionID).IsClosed(ctx)
+	if err != nil {
+		return protocol.Job{}, err
+	}
+	if closed {
+		return protocol.Job{}, api.Refuse(api.Forbidden, "the attempt log is closed")
+	}
 	settings, err := p.server.launcher.workerSettings(ctx, executionID)
 	if err != nil {
 		return protocol.Job{}, err

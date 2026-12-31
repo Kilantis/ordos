@@ -17,11 +17,22 @@ func TestRoleCreate_AllowsCreation(t *testing.T) {
 }
 
 func TestRoleUpdate_RequiresExistingRole(t *testing.T) {
-	transport, _, err := callOrdos(t, []answer{{status: 204}}, "role", "update", "reader", "--permission", "runs.list")
+	transport, _, err := callOrdos(t, []answer{{status: 204}}, "role", "update", "reader", "--etag", `"v1"`, "--permission", "runs.list")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if query := transport.requests[0].URL.Query().Get("allowMissing"); query != "false" {
 		t.Fatalf("allowMissing = %q", query)
+	}
+}
+
+func TestRoleCreateCannotReplacePermissions(t *testing.T) {
+	transport, _, err := callOrdos(t, []answer{{status: 204}}, "role", "create", "hook")
+	if err != nil || len(transport.requests) != 1 || transport.requests[0].Header.Get("If-None-Match") != "*" {
+		t.Fatalf("unconditional role creation: %v", err)
+	}
+	transport, _, err = callOrdos(t, nil, "role", "update", "hook")
+	if err == nil || len(transport.requests) != 0 {
+		t.Fatal("omitting permissions cleared the role")
 	}
 }

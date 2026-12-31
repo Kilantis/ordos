@@ -56,12 +56,13 @@ func (d *importDrafts) SaveDraft(_ context.Context, id string, defs api.Definiti
 	if id != d.draft.ID || etag != d.draft.ETag {
 		return api.DefinitionsDraft{}, definitions.ErrDraftChanged
 	}
-	d.draft = api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: d.draft.Revision + 1, ETag: "8", Author: author}, Definitions: defs}
+	d.draft = api.DefinitionsDraft{AssetsETag: "snapshot", DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: d.draft.Revision + 1, ETag: "8", Author: author}, Definitions: defs}
 	return d.draft, nil
 }
 
 // importAssets stores asset uploads in memory and can fail one key.
 type importAssets struct {
+	drafts *importDrafts
 	api.Files
 	api.FileStore
 	stored     map[string]string
@@ -75,7 +76,32 @@ func (a *importAssets) Open(_ context.Context, caller access.Caller, set api.Fil
 	if caller.ID != "alice" || set.Kind != api.DraftFiles || set.Draft != "draft-1" || set.Import == nil || set.Import.ETag == "" {
 		return api.FileSession{}, errors.New("unexpected set of files")
 	}
-	return api.FileSession{AllowResources: a.allowResources, Files: draftAssets{a}, Namespace: "draft/draft-1/assets"}, nil
+	commit := func(tag string, changes []objectstore.FileChange) (api.DefinitionsDraft, error) {
+		if tag != a.drafts.draft.AssetsETag {
+			return api.DefinitionsDraft{}, definitions.ErrDraftChanged
+		}
+		next := maps.Clone(a.stored)
+		for _, change := range changes {
+			if change.Remove {
+				if change.Key == a.failDelete {
+					return api.DefinitionsDraft{}, errors.New("delete failed")
+				}
+				delete(next, change.Key)
+			} else {
+				if change.Key == a.failOn {
+					return api.DefinitionsDraft{}, errors.New("upload failed")
+				}
+				*a.journal = append(*a.journal, "put "+change.Key)
+				next[change.Key] = string(change.Data)
+			}
+		}
+		saved, err := a.drafts.SaveDraft(context.Background(), set.Draft, set.Import.Definitions, set.Import.ETag, caller.ID)
+		if err == nil {
+			a.stored = next
+		}
+		return saved, err
+	}
+	return api.FileSession{CommitImport: commit, AllowResources: a.allowResources, Files: draftAssets{a}, Namespace: "draft/draft-1/assets"}, nil
 }
 
 // draftAssets resolves the Open both interfaces declare.
@@ -97,33 +123,6 @@ func (a *importAssets) List(context.Context, string, objects.ListOptions) (objec
 	return page, nil
 }
 
-func (a *importAssets) Delete(_ context.Context, address objects.Address, _ objects.Condition) error {
-	if address.Key == a.failDelete {
-		return errors.New("storage unavailable")
-	}
-	*a.journal = append(*a.journal, "delete "+address.Key)
-	delete(a.stored, address.Key)
-	return nil
-}
-
-func (a *importAssets) Put(_ context.Context, address objects.Address, object objects.Object, content io.Reader, size int64, options objectstore.PutOptions) (objects.Object, error) {
-	if address.Key == a.failOn {
-		return objects.Object{}, errors.New("storage unavailable")
-	}
-	previous, exists := a.stored[address.Key]
-	want := objects.Condition{Create: !exists}
-	if exists {
-		want.ETag, _ = objects.ContentETag(strings.NewReader(previous))
-	}
-	data, err := io.ReadAll(content)
-	if err != nil || int64(len(data)) != size || options.Condition != want || object.Kind != "file" {
-		return objects.Object{}, errors.New("unexpected upload")
-	}
-	*a.journal = append(*a.journal, "put "+address.Key)
-	a.stored[address.Key] = string(data)
-	return objects.Object{Key: address.Key, Size: size}, nil
-}
-
 type importFixture struct {
 	server  *api.Server
 	drafts  *importDrafts
@@ -134,11 +133,11 @@ type importFixture struct {
 func newImportFixture(t *testing.T, permissions ...access.Permission) *importFixture {
 	t.Helper()
 	fixture := &importFixture{}
-	fixture.drafts = &importDrafts{journal: &fixture.journal, draft: api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: "draft-1", Revision: 7, ETag: "7", Author: "bob", SavedAt: testTime}, Definitions: api.Definitions{
+	fixture.drafts = &importDrafts{journal: &fixture.journal, draft: api.DefinitionsDraft{AssetsETag: "snapshot", DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: "draft-1", Revision: 7, ETag: "7", Author: "bob", SavedAt: testTime}, Definitions: api.Definitions{
 		Workflows: map[string]api.WorkflowSpec{"old": {Steps: []api.WorkflowStep{{Name: "keep"}}}},
 		Triggers:  map[string]definitions.EndpointDeclaration{},
 	}}}
-	fixture.assets = &importAssets{stored: map[string]string{}, journal: &fixture.journal}
+	fixture.assets = &importAssets{drafts: fixture.drafts, stored: map[string]string{}, journal: &fixture.journal}
 	f := &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleOperator}, permissions: permissions}
 	fixture.server, _ = newTestServer(t, f, func(options *api.Options) {
 		options.DefinitionsDrafts = fixture.drafts
@@ -194,7 +193,7 @@ jobs:
 
 func importArchive(t *testing.T, server *api.Server, query string, archive []byte) (int, api.DraftImport, map[string]any) {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/draft-1:import?"+query, bytes.NewReader(archive))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/draft-1:import?assetsETag=snapshot&"+query, bytes.NewReader(archive))
 	request.Header.Set("Content-Type", "application/zip")
 	for name, value := range operatorHeaders() {
 		request.Header.Set(name, value)
@@ -225,7 +224,7 @@ func TestImportDraft_UploadsAssetsThenSavesDefinitions(t *testing.T) {
 		t.Fatalf("status %d: %v", status, failure)
 	}
 	want := api.DraftImport{
-		ID: "draft-1", Revision: 8, ETag: "8",
+		ID: "draft-1", Revision: 8, ETag: "8", AssetsETag: "snapshot",
 		Changes: made("created triggers/source", "created workflows/build", "created resources/demo/v1/schemas/review.yaml", "created resources/demo/v1/skills/SKILL.md"),
 	}
 	if string(mustMarshal(t, summary)) != string(mustMarshal(t, want)) {
@@ -331,15 +330,13 @@ func TestImportDraft_FailedUploadStopsBeforeTheDraft(t *testing.T) {
 	fixture.assets.failOn = "demo/v1/skills/SKILL.md"
 	status, _, failure := importArchive(t, fixture.server, "etag=7", zipArchive(t, definitionsFiles()))
 	shown := descriptions(failure)
-	if status != http.StatusInternalServerError || !slices.Equal(fixture.journal, []string{"put demo/v1/schemas/review.yaml"}) ||
-		!strings.Contains(shown, "uploaded assets: demo/v1/schemas/review.yaml; uploading demo/v1/skills/SKILL.md failed; the draft definitions were not changed") {
+	if status != 500 || len(fixture.assets.stored) != 0 || fixture.drafts.draft.ETag != "7" {
 		t.Fatalf("failed upload: %d %s, operations %v", status, shown, fixture.journal)
 	}
 	fixture = newImportFixture(t)
 	fixture.drafts.saveErr = definitions.ErrDraftChanged
 	status, _, failure = importArchive(t, fixture.server, "etag=7", zipArchive(t, definitionsFiles()))
-	if shown := descriptions(failure); status != http.StatusConflict ||
-		!strings.Contains(shown, "uploaded assets: demo/v1/schemas/review.yaml, demo/v1/skills/SKILL.md; the draft definitions were not saved") {
+	if shown := descriptions(failure); status != 409 || len(fixture.assets.stored) != 0 {
 		t.Fatalf("failed save: %d %s", status, shown)
 	}
 }
@@ -381,7 +378,7 @@ func TestImportDraft_RefusesInvalidArchivesBeforeWriting(t *testing.T) {
 // An archive declared larger than the limit is refused before it is read.
 func TestImportDraft_RefusesADeclaredOversizedArchive(t *testing.T) {
 	fixture := newImportFixture(t)
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/draft-1:import?etag=7", strings.NewReader("PK"))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/draft-1:import?assetsETag=snapshot&etag=7", strings.NewReader("PK"))
 	request.ContentLength = api.MaxImportArchiveBytes + 1
 	request.Header.Set("Content-Type", "application/zip")
 	for name, value := range operatorHeaders() {
@@ -446,17 +443,17 @@ func TestImportDraft_ReadsPromptFiles(t *testing.T) {
 }
 
 // A replacement can delete assets before a later deletion or draft save fails.
-func TestImportDraft_FailureReportsRemovedAssets(t *testing.T) {
+func TestImportDraft_FailurePreservesRemovedAssets(t *testing.T) {
 	for _, stage := range []string{"delete", "save"} {
 		t.Run(stage, func(t *testing.T) {
 			fixture := newImportFixture(t)
 			fixture.assets.stored = map[string]string{"a.txt": "first", "b.txt": "second"}
 			wantStatus := http.StatusConflict
-			wantRemoved := "removed assets: a.txt, b.txt"
+
 			if stage == "delete" {
 				fixture.assets.failDelete = "b.txt"
 				wantStatus = http.StatusInternalServerError
-				wantRemoved = "removed assets: a.txt;"
+
 			} else {
 				fixture.drafts.saveErr = definitions.ErrDraftChanged
 			}
@@ -464,11 +461,11 @@ func TestImportDraft_FailureReportsRemovedAssets(t *testing.T) {
 				"new.yaml": "type: workflow\nid: new\nworkflow: {}\n",
 			}))
 			shown := descriptions(failure)
-			if status != wantStatus || !strings.Contains(shown, wantRemoved) {
+			if status != wantStatus {
 				t.Fatalf("failed %s: status %d, response %s", stage, status, shown)
 			}
-			if _, exists := fixture.assets.stored["a.txt"]; exists {
-				t.Fatal("first asset was not removed before the failure")
+			if len(fixture.assets.stored) != 2 {
+				t.Fatal("failed import removed an asset")
 			}
 			if fixture.drafts.draft.ETag != "7" {
 				t.Fatal("failed import changed draft definitions")

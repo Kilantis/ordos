@@ -68,15 +68,16 @@ export function Parameters() {
     await cache.invalidateQueries({ queryKey: ["parameters"] });
     await cache.invalidateQueries({ queryKey: ["parameter"] });
   }
-  async function remove(name: string) {
+  async function remove(name: string, etag: string) {
     if (removing || !window.confirm(text.deleteConfirm(name))) return;
     setMessage("");
     setRemoving(name);
     setFailure("");
     try {
-      const result = await deleteParameter(name);
+      const result = await deleteParameter(name, etag);
       if (!result.ok) {
         setFailure(errorMessage(result.error));
+        await refresh();
         return;
       }
       setMessage(text.deleted(name));
@@ -199,7 +200,7 @@ export function Parameters() {
                                   : text.delete,
                               danger: true,
                               disabled: removing !== undefined,
-                              onSelect: () => void remove(item.name),
+                              onSelect: () => void remove(item.name, item.etag),
                             },
                           ]
                         : []),
@@ -244,6 +245,7 @@ export function Parameters() {
               setOpened(undefined);
               await refresh();
             }}
+            onRefused={() => void refresh()}
           />
         )}
       </section>
@@ -261,6 +263,7 @@ function ParameterDrawer({
   canWrite,
   onClose,
   onSaved,
+  onRefused,
 }: {
   name: string;
   existing?: Parameter;
@@ -271,25 +274,28 @@ function ParameterDrawer({
   canWrite: boolean;
   onClose: () => void;
   onSaved: (name: string) => Promise<void>;
+  onRefused: () => void;
 }) {
   const text = useMessages(messages);
   const frame = useRef<HTMLDialogElement>(null);
   const [newName, setNewName] = useState(name);
-  const [edited, setEdited] = useState<string>();
-  const value = edited ?? existing?.value ?? "";
+  const [edited, setEdited] = useState<{ value: string; etag?: string }>();
+  const value = edited?.value ?? existing?.value ?? "";
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const dirty =
     newName !== name ||
-    (edited !== undefined && edited !== (existing?.value ?? ""));
+    (edited !== undefined && edited.value !== (existing?.value ?? ""));
   async function save() {
     if (busy || !canWrite) return;
     setBusy(true);
     setFailure("");
     try {
-      const result = await putParameter(newName, value, name === "");
+      const result = await putParameter(newName, value, name === "", edited?.etag ?? existing?.etag);
       if (!result.ok) {
         setFailure(errorMessage(result.error));
+        // Opening the parameter again then starts from its current value.
+        onRefused();
         return;
       }
       await onSaved(newName);
@@ -350,7 +356,7 @@ function ParameterDrawer({
                 spellCheck={false}
                 onChange={(event) => setNewName(event.target.value)}
               />
-              {!name && <span className="fld__n">{text.replaces}</span>}
+              {!name && <span className="fld__n">{text.newNameHint}</span>}
             </div>
             <div className="fld">
               <label className="fld__k" htmlFor="parameter-value">
@@ -364,7 +370,7 @@ function ParameterDrawer({
                 autoComplete="off"
                 value={value}
                 readOnly={!canWrite}
-                onChange={(event) => setEdited(event.target.value)}
+                onChange={(event) => setEdited({ value: event.target.value, etag: edited?.etag ?? existing?.etag })}
               />
               <span className="fld__n">{text.valueHint}</span>
             </div>
@@ -407,7 +413,7 @@ const messages = defineMessages({
     pages: "Parameter pages",
     title: (name: string) => `Parameter ${name}`,
     loadingValue: "Loading value…",
-    replaces: "An existing name replaces its value.",
+    newNameHint: "Choose an unused name.",
     valueHint:
       "Plain text, including multiline certificates and known_hosts entries.",
     saving: "Saving…",
@@ -436,7 +442,7 @@ const messages = defineMessages({
     pages: "Pages de paramètres",
     title: (name) => `Paramètre ${name}`,
     loadingValue: "Chargement de la valeur…",
-    replaces: "Un nom existant remplace sa valeur.",
+    newNameHint: "Choisissez un nom disponible.",
     valueHint:
       "Texte brut, y compris les certificats sur plusieurs lignes et les entrées known_hosts.",
     saving: "Enregistrement…",

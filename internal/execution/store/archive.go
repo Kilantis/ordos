@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 
@@ -36,8 +35,9 @@ func (l *Log) OpenArchive(ctx context.Context) (io.ReadCloser, error) {
 		opened := false
 		err := l.database.Read(ctx, func(tx *sql.Tx) error {
 			var archived bool
-			err := tx.QueryRowContext(ctx, "SELECT log_archived FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&archived)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			var expected sql.NullInt64
+			err := tx.QueryRowContext(ctx, "SELECT log_archived, CASE WHEN run_id IS NOT NULL THEN next_record-first_record END FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&archived, &expected)
+			if err != nil {
 				return fmt.Errorf("read attempt %s archive status: %w", l.jobRun, err)
 			}
 			if archived {
@@ -50,6 +50,7 @@ func (l *Log) OpenArchive(ctx context.Context) (io.ReadCloser, error) {
 			defer rows.Close()
 			opened = true
 			ready <- openResult{stream: stream}
+			var written int64
 			encoder := json.NewEncoder(output)
 			for rows.Next() {
 				var encoded string
@@ -60,13 +61,21 @@ func (l *Log) OpenArchive(ctx context.Context) (io.ReadCloser, error) {
 				if err != nil {
 					return fmt.Errorf("decode attempt %s log batch: %w", l.jobRun, err)
 				}
+				written += int64(len(records))
 				for _, record := range records {
 					if err := encoder.Encode(record); err != nil {
 						return fmt.Errorf("encode attempt %s log record: %w", l.jobRun, err)
 					}
 				}
 			}
-			return rows.Err()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			// A missing batch must not turn a partial archive into the only copy.
+			if expected.Valid && written != expected.Int64 {
+				return fmt.Errorf("attempt %s has %d log records, expected %d", l.jobRun, written, expected.Int64)
+			}
+			return nil
 		})
 		if !opened {
 			ready <- openResult{err: err}

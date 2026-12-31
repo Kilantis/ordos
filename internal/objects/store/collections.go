@@ -44,10 +44,10 @@ func (s *Store) Replace(ctx context.Context, tx *sql.Tx, source, destination str
 	if err := s.checkCopy(ctx, tx, source, destination); err != nil {
 		return err
 	}
-	if err := s.Remove(ctx, tx, destination); err != nil {
+	if err := mutable(ctx, tx, destination); err != nil {
 		return err
 	}
-	if err := mutable(ctx, tx, destination); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE namespace=?", destination); err != nil {
 		return err
 	}
 	return copyRows(ctx, tx, source, destination, "")

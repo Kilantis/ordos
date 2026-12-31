@@ -35,6 +35,11 @@ func TestEntrypoint_BusyBoxHTTPS(t *testing.T) {
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build worker: %v\n%s", err, output)
 	}
+	data, err := os.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := (&workers{binaries: map[string][]byte{runtime.GOARCH: data}}).digests()[runtime.GOARCH]
 	tls, err := tlscerts.Load(settings.TLS{Enabled: true}, dir, []string{"127.0.0.1"})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +106,7 @@ func TestEntrypoint_BusyBoxHTTPS(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			command := entrypoint(false, true)
-			args := []string{"run", "--rm", "--name", name, "--network", "host",
+			args := []string{"run", "--rm", "--name", name, "--network", "host", "-e", "ORDOS_WORKER_SHA256_" + strings.ToUpper(runtime.GOARCH) + "=" + digest,
 				"-e", "ORDOS_SERVER=" + web.URL, "-e", "ORDOS_EXECUTION=probe", "-e", "ORDOS_TOKEN=probe-token", "-e", "ORDOS_CA_PEM=" + tc.ca, "-e", "DECLARED=kept", "-e", "IMAGE_SECRET=must-not-leak"}
 			if tc.user != "" {
 				args = append(args, "--user", tc.user)
@@ -118,7 +123,7 @@ func TestEntrypoint_BusyBoxHTTPS(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(string(output), "warning:") || !strings.Contains(string(output), "without verification") {
+			if !strings.Contains(string(output), "warning:") || !strings.Contains(string(output), "checking the worker digest") {
 				t.Fatalf("missing BusyBox warning: %v\n%s", err, output)
 			}
 			if tc.trusted {

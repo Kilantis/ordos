@@ -21,7 +21,7 @@ type Authentication interface {
 	ResetPassword(context.Context, string, string) error
 	CreateIdentity(context.Context, access.Identity, string) error
 	GetIdentity(context.Context, string, string) (access.Identity, error)
-	GetServiceAccountByPublicID(context.Context, string) (access.Identity, error)
+	ServicePublicKeys(context.Context, string) ([]access.ServiceKey, error)
 	UpdateIdentity(context.Context, string, string, access.IdentityPatch) error
 	ListIdentities(context.Context, string, string, string, int) ([]access.Identity, error)
 	DeleteIdentity(context.Context, string, string) error
@@ -80,7 +80,7 @@ type identityInput struct {
 	ID   string `path:"id"`
 	Body struct {
 		Name     string `json:"name,omitempty" maxLength:"200"`
-		Enabled  bool   `json:"enabled,omitempty" default:"true"`
+		Enabled  *bool  `json:"enabled,omitempty" doc:"Defaults to true."`
 		Password string `json:"password" minLength:"12" maxLength:"72"`
 	}
 }
@@ -88,7 +88,7 @@ type serviceIdentityInput struct {
 	ID   string `path:"id"`
 	Body struct {
 		Name    string `json:"name,omitempty" maxLength:"200"`
-		Enabled bool   `json:"enabled,omitempty" default:"true"`
+		Enabled *bool  `json:"enabled,omitempty" doc:"Defaults to true."`
 	}
 }
 type identityPatchInput struct {
@@ -229,11 +229,11 @@ func (s *Server) mountAuthentication() {
 		createOp := huma.Operation{OperationID: "create-" + resource, Method: http.MethodPost, Path: path + "/{id}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals}
 		if kind == "service" {
 			mount(group, createByKind[kind], createOp, func(ctx context.Context, in *serviceIdentityInput) (*struct{}, error) {
-				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled}, ""))
+				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled == nil || *in.Body.Enabled}, ""))
 			})
 		} else {
 			mount(group, createByKind[kind], createOp, func(ctx context.Context, in *identityInput) (*struct{}, error) {
-				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled}, in.Body.Password))
+				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled == nil || *in.Body.Enabled}, in.Body.Password))
 			})
 		}
 		mount(group, updateByKind[kind], huma.Operation{OperationID: "update-" + resource, Method: http.MethodPatch, Path: path + "/{id}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals}, func(ctx context.Context, in *identityPatchInput) (*struct{}, error) {
@@ -378,28 +378,17 @@ type serviceAccountJWKSInput struct {
 
 // Public discovery uses a separate ID so its URL does not expose the account login.
 func (s *Server) readServiceAccountJWKS(ctx context.Context, in *serviceAccountJWKSInput) (*jwksOutput, error) {
-	account, err := s.opts.Authentication.GetServiceAccountByPublicID(ctx, in.PublicID)
+	keys, err := s.opts.Authentication.ServicePublicKeys(ctx, in.PublicID)
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
 	set := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{}}
-	after := ""
-	for {
-		keys, err := s.opts.Authentication.ListKeys(ctx, account.ID, after, 200)
+	for _, key := range keys {
+		public, err := access.ParseServicePublicKey(key.PublicKey)
 		if err != nil {
 			return nil, s.authError(ctx, err)
 		}
-		for _, key := range keys {
-			public, err := access.ParseServicePublicKey(key.PublicKey)
-			if err != nil {
-				return nil, s.authError(ctx, err)
-			}
-			set.Keys = append(set.Keys, jose.JSONWebKey{Key: public, KeyID: key.ID, Use: "sig", Algorithm: "EdDSA"})
-		}
-		if len(keys) < 200 {
-			break
-		}
-		after = keys[len(keys)-1].ID
+		set.Keys = append(set.Keys, jose.JSONWebKey{Key: public, KeyID: key.ID, Use: "sig", Algorithm: "EdDSA"})
 	}
 	out, err := rawJWKS(set)
 	if err != nil {

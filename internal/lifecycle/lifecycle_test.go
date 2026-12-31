@@ -30,6 +30,9 @@ func TestRulesAreReadStrictly(t *testing.T) {
 		t.Fatalf("replaced by %+v, %v", rules, err)
 	}
 	for _, refused := range []string{
+		`[{"kind":"runs","runEndedFor":"365d","runEndedFor":"0s"}]`,
+		`[{"kind":"runs","runEndedFor":"365d","RunEndedFor":"0s"}]`,
+		`[{"kind":"scratch","kind":"runs","runEndedFor":"0s"}]`,
 		`[{"kind":"runs","runEndedFor":"30d","elementClosed":"1d"}]`, // Misspelled.
 		`[{"kind":"runs","runEndedFor":"30"}]`, `[{"kind":"runs","runEndedFor":"-1d"}]`, `[{"kind":"runs","runEndedFor":"1h30m"}]`,
 		`[{"kind":"runs","runEndedFor":"36501d"}]`, `[{"kind":"runs","runEndedFor":"999999999999999999d"}]`, `[{"kind":"runs","runEndedFor":30}]`,

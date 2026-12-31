@@ -34,8 +34,8 @@ func startSelftest(ctx context.Context, c *client, out io.Writer, p *parser) err
 	if err := c.call(ctx, http.MethodPost, []string{"project:selftest"}, nil, nil, &report); err != nil {
 		return err
 	}
-	if *noWait {
-		if err := writeLine(out, "check "+report.ID+" started"); err != nil {
+	if *noWait && report.State == "running" {
+		if err := writeLine(out, "check "+oneLine(report.ID)+" started"); err != nil {
 			return err
 		}
 		return writeSelftest(out, report)
@@ -115,7 +115,7 @@ func writeSelftest(out io.Writer, report api.SelftestReport) error {
 	if report.EndedAt != nil {
 		fields = append(fields, field{"ended", showTime(*report.EndedAt)})
 	}
-	if !report.Removed {
+	if !report.Removed && report.State != "running" {
 		fields = append(fields, field{"cleanup", removalSummary(report)})
 	}
 	if err := writeFields(out, fields); err != nil {

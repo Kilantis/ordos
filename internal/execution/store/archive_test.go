@@ -16,6 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	executionstore "code.kilantis.com/ordos/internal/execution/store"
 )
 
 // Concurrent uploads can finish in either order. Neither may replace the log
@@ -191,5 +192,36 @@ func TestOpenArchive_CancellationReleasesBlockedEncoder(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("closing the canceled archive did not release its encoder")
+	}
+}
+
+func TestArchiveRefusesIncompleteBoundLog(t *testing.T) {
+	db := openTestDatabase(t, filepath.Join(t.TempDir(), "logs.db"))
+	logs, err := executionstore.New(db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := logs.BindRun(t.Context(), "attempt", "run", 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	log := logs.Log("attempt")
+	for number := 1; number <= 2; number++ {
+		if _, err := log.Add(t.Context(), logBatch(1, number, "keep")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), "DELETE FROM job_log WHERE number=2")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sink := &archiveSink{}
+	if err := execution.Archive(t.Context(), log, sink); err == nil || len(sink.uploads) != 0 {
+		t.Errorf("incomplete archive published: %v, %v", sink.uploads, err)
+	}
+	page, err := log.ReadPage(t.Context(), 0, 1)
+	if err != nil || page.LogArchived || len(page.Records) != 1 || page.Records[0].Text != "keep" {
+		t.Fatalf("missing live records: %+v, %v", page, err)
 	}
 }

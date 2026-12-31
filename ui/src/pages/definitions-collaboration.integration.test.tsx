@@ -107,13 +107,13 @@ class Editor {
     await this.request(
       "POST",
       `/definitions/drafts/${draft.id}:publish?etag=${encodeURIComponent(draft.etag)}`,
-      {},
+      { assetsETag: draft.assetsETag },
     );
   }
 
   async discard(): Promise<void> {
     const draft = await this.draft();
-    await this.request("DELETE", `/definitions/drafts/${draft.id}`);
+    await this.request("DELETE", `/definitions/drafts/${draft.id}?etag=${draft.etag}`);
   }
 
   // Say that a tab of paul's shows `open` in the draft.
@@ -173,7 +173,7 @@ async function republish(original: Definitions) {
     contents.workflows = structuredClone(original.workflows);
     contents.triggers = structuredClone(original.triggers);
   });
-  const done = await publishDraft(draft.id, draft.etag);
+  const done = await publishDraft(draft);
   if (!done.ok) throw new Error(done.error.message);
 }
 
@@ -305,7 +305,7 @@ test("a draft published by another editor meanwhile cannot take my edits any mor
     await paul.publish();
     fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
     await screen.findByText(
-      "This draft no longer exists: choose another draft to save to.",
+      "This draft no longer exists: copy your edits before leaving.",
     );
     const after = await published();
     expect(
@@ -332,7 +332,7 @@ test("a draft deleted by another editor meanwhile cannot take my edits any more"
   await paul.discard();
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   await screen.findByText(
-    "This draft no longer exists: choose another draft to save to.",
+    "This draft no longer exists: copy your edits before leaving.",
   );
   const remaining = await getDefinitionsDraft();
   expect(
@@ -705,4 +705,22 @@ test("project prompt edits preserve concurrent context changes", async () => {
     expect(definitions.prompts).toEqual({ rules: "New rules" });
     expect(definitions.context).toBe("Other context");
   });
+});
+
+test("refreshing a deletion dialog never authorizes deleting a newer workflow", async () => {
+  const id = await renderInDraft("/workflows");
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for workflow release" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete workflow release?" });
+  const changed = await paul.save((contents) => {
+    contents.workflows.release.priority = 12;
+  });
+  const { queryClient } = await import("../shell/queries");
+  await act(async () => {
+    queryClient.setQueryData(["draft", id], { ok: true, value: changed });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(dialog.hasAttribute("open")).toBe(false));
+  expect((await serverDraft()).definitions.workflows.release?.priority).toBe(12);
 });

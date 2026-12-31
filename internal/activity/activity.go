@@ -88,9 +88,12 @@ type Call struct {
 	Submitted string `json:"submitted,omitempty" doc:"Inline JSON sent with an output, an action or an unretained label change."`
 	// Version is what the call read or wrote, Before what a change replaced:
 	// revisions of an entry or of a file, by the resource.
-	Version *Version  `json:"version,omitempty"`
-	Before  *Version  `json:"before,omitempty"`
-	At      time.Time `json:"at"`
+	Version *Version `json:"version,omitempty"`
+	Before  *Version `json:"before,omitempty"`
+	// ContentRemoved says that the lifecycle dropped what an unretained write
+	// sent.
+	ContentRemoved bool      `json:"contentRemoved,omitempty" doc:"The lifecycle deleted what this unretained write sent."`
+	At             time.Time `json:"at"`
 	// Group is the command the call belongs to, when it makes several.
 	Group *Group `json:"group,omitempty"`
 }

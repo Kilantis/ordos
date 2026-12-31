@@ -261,4 +261,9 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 	if len(storedRecords) != 2 || storedRecords[1].Text != "final output" {
 		t.Fatalf("late records = %+v", storedRecords)
 	}
+
+	if err := executions.Log(attempt.ID).Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, "/api/v1/jobRuns/attempt-1/manifest", "", nil, http.StatusForbidden)
 }

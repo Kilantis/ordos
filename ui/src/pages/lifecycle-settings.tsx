@@ -41,6 +41,7 @@ const conditions: Record<Kind, Condition[]> = {
     "sizeOver",
   ],
   scratch: ["runEndedFor", "elementOlderThan", "elementClosedFor", "sizeOver"],
+  unretained: ["runEndedFor", "elementOlderThan", "elementClosedFor"],
   context: ["elementOlderThan", "elementClosedFor"],
   memory: ["entryUnchangedFor", "sizeOver"],
   knowledge: ["entryUnchangedFor", "sizeOver"],
@@ -405,10 +406,10 @@ const messages = defineMessages({
   en: {
     title: "Lifecycle",
     intro:
-      "ordos deletes what a rule matches, within a few minutes. What no rule matches is kept. Nothing that an unfinished run uses is deleted.",
+      "Every five minutes, ordos checks which items match these rules. Deletion is permanent.",
     reading: "Reading the settings…",
     rules: "Rules",
-    noRule: "No rule: ordos keeps everything.",
+    noRule: "No automatic deletion rules.",
     add: "Add rule",
     edit: "Edit",
     close: "Done",
@@ -428,6 +429,7 @@ const messages = defineMessages({
         logs: "Logs",
         conversations: "Conversations",
         scratch: "Temporary files",
+        unretained: "Unretained writes",
         context: "Element contexts",
         memory: "Global memories",
         knowledge: "Knowledge",
@@ -441,6 +443,8 @@ const messages = defineMessages({
         logs: "The logs of the run's jobs. The run stays.",
         conversations: "Those that have ended. They outlive their run.",
         scratch: "All the files the jobs of the run shared.",
+        unretained:
+          "What the jobs of the run sent without the right to keep it. The run's activity still lists the calls.",
         context:
           "What the element changed in memory and files, and what its finished runs output. The runs stay.",
         memory: "Those every element sees. An element's go with its context.",
@@ -495,16 +499,16 @@ const messages = defineMessages({
     updated: "Lifecycle updated.",
     confirmTitle: "Delete what the rules match?",
     confirmIntro:
-      "Once saved, the rules you added or changed delete this for good:",
+      "These counts can change before the next cleanup. The new or edited rules currently match the following items.",
     confirm: "Save and delete",
   },
   fr: {
     title: "Cycle de vie",
     intro:
-      "ordos supprime ce qu'une règle sélectionne, en quelques minutes. Ce qu'aucune règle ne sélectionne est conservé. Rien de ce qu'utilise un run en cours n'est supprimé.",
+      "Toutes les cinq minutes, ordos vérifie quels éléments correspondent à ces règles. Toute suppression est définitive.",
     reading: "Lecture des réglages…",
     rules: "Règles",
-    noRule: "Aucune règle : ordos conserve tout.",
+    noRule: "Aucune règle de suppression automatique.",
     add: "Ajouter une règle",
     edit: "Modifier",
     close: "Terminé",
@@ -523,6 +527,7 @@ const messages = defineMessages({
         logs: "Logs",
         conversations: "Conversations",
         scratch: "Fichiers temporaires",
+        unretained: "Écritures non retenues",
         context: "Contextes des éléments",
         memory: "Mémoires globales",
         knowledge: "Connaissances",
@@ -537,6 +542,8 @@ const messages = defineMessages({
         logs: "Les logs des jobs du run. Le run reste.",
         conversations: "Celles qui sont terminées. Elles survivent à leur run.",
         scratch: "Tous les fichiers que les jobs du run ont partagés.",
+        unretained:
+          "Ce que les jobs du run ont envoyé sans avoir le droit de le garder. L'activité du run liste toujours les appels.",
         context:
           "Ce que l'élément a changé dans la mémoire et les fichiers, et les sorties de ses runs terminés. Les runs restent.",
         memory:
@@ -595,7 +602,7 @@ const messages = defineMessages({
     updated: "Cycle de vie mis à jour.",
     confirmTitle: "Supprimer ce que les règles sélectionnent ?",
     confirmIntro:
-      "Une fois enregistrées, les règles ajoutées ou modifiées suppriment définitivement :",
+      "Les quantités peuvent changer avant le prochain nettoyage. Voici ce que les règles ajoutées ou modifiées sélectionnent actuellement.",
     confirm: "Enregistrer et supprimer",
   },
 });

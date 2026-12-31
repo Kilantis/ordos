@@ -146,7 +146,7 @@ func TestReadEnvironment_MissingScheme(t *testing.T) {
 }
 
 func TestReadEnvironment_InvalidBaseURL(t *testing.T) {
-	for _, server := range []string{"https://", "https://ordos.example?query=value", "https://ordos.example#fragment", "https://[invalid"} {
+	for _, server := range []string{"https://user:password@project.example", "https://ordos.example#", "https://", "https://ordos.example?query=value", "https://ordos.example#fragment", "https://[invalid"} {
 		values := map[string]string{serverVariable: server, tokenVariable: "t", executionVariable: "e-1"}
 		if _, err := readEnvironment(func(name string) string { return values[name] }); err == nil {
 			t.Errorf("accepted invalid base URL %q", server)
@@ -418,5 +418,24 @@ func TestSendAction_InvalidUTF8(t *testing.T) {
 	}
 	if len(server.calls()) != 0 {
 		t.Errorf("made %d requests with invalid UTF-8, want none", len(server.calls()))
+	}
+}
+
+func TestHostRefusesCredentialRedirect(t *testing.T) {
+	client, err := newHost(environment{server: "https://project.example", execution: "one", refreshToken: "dummy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &project{answer: func(request call) *http.Response {
+		if request.path == "/other" {
+			return jsonResponse(403, "unexpected")
+		}
+		r := jsonResponse(http.StatusTemporaryRedirect, "")
+		r.Header.Set("Location", "https://elsewhere.example/other")
+		return r
+	}}
+	client.client.Transport = transport
+	if _, err := client.accessToken(t.Context()); !errors.Is(err, worker.ErrPermanentRejection) || len(transport.calls()) != 1 {
+		t.Errorf("renewal issued %d requests: %v", len(transport.calls()), err)
 	}
 }

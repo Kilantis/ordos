@@ -202,7 +202,7 @@ func TestFileLabels(t *testing.T) {
 		team, _ := held["team"].(string)
 		return strconv.Itoa(len(held)) + stage + team
 	}
-	if got := labels(f.want(http.StatusOK, "PUT", path+"/labels", `{"labels":{"stage":"draft","team":"core"}}`)); got != "2draftcore" {
+	if got := labels(f.want(http.StatusOK, "PUT", path+"/labels", `{"labels":{"stage":"draft","team":"core"}}`, "If-Match: "+created.etag)); got != "2draftcore" {
 		t.Errorf("replaced by %s", got)
 	}
 	if got := labels(f.want(http.StatusOK, "PATCH", path+"/labels", `{"labels":{"stage":"final"},"remove":["team"]}`, "If-Match: "+created.etag)); got != "1final" {
@@ -214,9 +214,9 @@ func TestFileLabels(t *testing.T) {
 	if got := labels(f.want(http.StatusOK, "GET", path+"/labels", "")); got != "1final" {
 		t.Errorf("read %s", got)
 	}
-	f.want(http.StatusBadRequest, "PATCH", path+"/labels", `{"labels":{"a":"b"},"remove":["a"]}`)
-	f.want(http.StatusBadRequest, "PUT", path+"/labels", `{"labels":{"Stage":"draft"}}`)
-	f.want(http.StatusRequestEntityTooLarge, "PUT", path+"/labels", `{"labels":{"stage":"`+strings.Repeat("a", 40)+`"}}`)
+	f.want(http.StatusBadRequest, "PATCH", path+"/labels", `{"labels":{"a":"b"},"remove":["a"]}`, "If-Match: "+created.etag)
+	f.want(http.StatusBadRequest, "PUT", path+"/labels", `{"labels":{"Stage":"draft"}}`, "If-Match: "+created.etag)
+	f.want(http.StatusRequestEntityTooLarge, "PUT", path+"/labels", `{"labels":{"stage":"`+strings.Repeat("a", 40)+`"}}`, "If-Match: "+created.etag)
 	f.want(http.StatusPreconditionFailed, "PATCH", path+"/labels", `{"labels":{"a":"b"}}`, `If-Match: "other"`)
 	f.want(http.StatusNotFound, "PATCH", "files/"+key64("absent")+"/labels", `{"labels":{"a":"b"}}`, anyVersion)
 	f.want(http.StatusOK, "PATCH", path+"/labels", `{"remove":["absent"]}`, anyVersion)
@@ -227,11 +227,13 @@ func TestRenameFile(t *testing.T) {
 	created := f.send(http.StatusCreated, "files/"+key64("a"), "a", createOnly)
 	f.send(http.StatusCreated, "files/"+key64("b"), "b", createOnly)
 	f.want(http.StatusPreconditionFailed, "POST", "files/"+key64("a")+":rename", `{"key":"b"}`)
+	f.want(http.StatusPreconditionFailed, "POST", "files/"+key64("a")+":rename", `{"key":"b"}`, "If-Match: "+created.etag)
 	f.want(http.StatusPreconditionFailed, "POST", "files/"+key64("a")+":rename", `{"key":"c"}`, `If-Match: "other"`)
 	if moved := f.want(http.StatusOK, "POST", "files/"+key64("a")+":rename", `{"key":"docs/a"}`, "If-Match: "+created.etag); moved.body["key"] != "docs/a" || moved.etag != created.etag {
 		t.Errorf("moved %v", moved)
 	}
 	f.want(http.StatusNotFound, "GET", "files/"+key64("a"), "")
+	f.want(http.StatusOK, "POST", "files/"+key64("docs/a")+":rename", `{"key":"a"}`)
 	f.project.permissions = []access.Permission{access.FilesUpdate}
 	f.project.roles = nil
 	f.want(http.StatusForbidden, "POST", "files/"+key64("b")+":rename", `{"key":"d"}`)
@@ -242,7 +244,7 @@ func TestListFiles(t *testing.T) {
 	for _, key := range []string{"docs/a", "docs/b/c", "docs/b/d", "docs/e", "other"} {
 		f.send(http.StatusCreated, "files/"+key64(key), strings.Repeat(key, 2), createOnly)
 	}
-	f.want(http.StatusOK, "PUT", "files/"+key64("docs/e")+"/labels", `{"labels":{"stage":"draft","team":"core"}}`)
+	f.want(http.StatusOK, "PUT", "files/"+key64("docs/e")+"/labels", `{"labels":{"stage":"draft","team":"core"}}`, anyVersion)
 	list := func(query string) answer { return f.want(http.StatusOK, "GET", "files?"+query, "") }
 	folder := list("prefix=docs/&delimiter=/")
 	if folder.keys() != "docs/a docs/e" || !slices.Equal(folder.body["prefixes"].([]any), []any{"docs/b/"}) {

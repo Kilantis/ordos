@@ -111,6 +111,10 @@ func (s *Store) CreateDraftFrom(ctx context.Context, edit definitions.DraftEdit,
 				return err
 			}
 		}
+		draft.AssetsETag, err = s.assetsETag(ctx, tx, draft.ID)
+		if err != nil {
+			return err
+		}
 		return s.recordDraft(ctx, tx, draft.ID, draft.Revision, string(data), edit)
 	})
 	if err != nil {
@@ -261,6 +265,10 @@ func (s *Store) RestoreVersion(ctx context.Context, id string, number, revision 
 		if err := s.readHeader(ctx, tx, &draft); err != nil {
 			return err
 		}
+		draft.AssetsETag, err = s.assetsETag(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		return s.recordDraft(ctx, tx, id, draft.Revision, string(data), edit)
 	})
 	if err != nil {
@@ -323,6 +331,32 @@ func (s *Store) GetDraft(ctx context.Context, id string) (definitions.Draft, err
 	return draft, err
 }
 
+// GetDraftWithAssets reads both versions in one snapshot. Asset uploads do
+// not advance the revision of the definitions.
+func (s *Store) GetDraftWithAssets(ctx context.Context, id string) (definitions.Draft, error) {
+	var draft definitions.Draft
+	err := s.database.Read(ctx, func(tx *sql.Tx) (err error) {
+		draft, err = s.readDraft(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		draft.AssetsETag, err = s.assetsETag(ctx, tx, id)
+		return err
+	})
+	return draft, err
+}
+
+func (s *Store) assetsETag(ctx context.Context, tx *sql.Tx, id string) (string, error) {
+	if s.assets == nil {
+		return "", nil
+	}
+	_, files, err := s.assets.StatesTx(ctx, tx, id, 0)
+	if err != nil {
+		return "", err
+	}
+	return objects.FilesETag(files)
+}
+
 // ListDrafts returns every draft, the most recently saved first.
 func (s *Store) ListDrafts(ctx context.Context) ([]definitions.Draft, error) {
 	drafts := []definitions.Draft{}
@@ -365,6 +399,11 @@ func (s *Store) ListDrafts(ctx context.Context) ([]definitions.Draft, error) {
 // next revision as written by edit. A draft at another revision is refused
 // with a DraftChangedError describing its current revision.
 func (s *Store) SaveDraft(ctx context.Context, id string, defs definitions.Definitions, revision int64, edit definitions.DraftEdit) (definitions.Draft, error) {
+	return s.SaveDraftWithAssets(ctx, id, defs, revision, edit, "", nil)
+}
+
+// SaveDraftWithAssets checks both versions before changing the catalog or draft.
+func (s *Store) SaveDraftWithAssets(ctx context.Context, id string, defs definitions.Definitions, revision int64, edit definitions.DraftEdit, assetsETag string, apply func(context.Context, *sql.Tx) error) (definitions.Draft, error) {
 	data, err := json.Marshal(defs)
 	if err != nil {
 		return definitions.Draft{}, err
@@ -378,6 +417,14 @@ func (s *Store) SaveDraft(ctx context.Context, id string, defs definitions.Defin
 			return definitions.Change{Before: replaced.Definitions, After: draft.Definitions}.Paths()
 		}); err != nil {
 			return err
+		}
+		if apply != nil {
+			if err := s.checkDraftAssets(ctx, tx, id, assetsETag); err != nil {
+				return err
+			}
+			if err := apply(ctx, tx); err != nil {
+				return err
+			}
 		}
 		result, err := tx.ExecContext(ctx, "UPDATE "+s.prefix+"definitions_drafts SET definitions = ?, revision = revision + 1 WHERE id = ? AND revision = ?", string(data), id, revision)
 		if err != nil {
@@ -397,6 +444,10 @@ func (s *Store) SaveDraft(ctx context.Context, id string, defs definitions.Defin
 		if err := s.readHeader(ctx, tx, &draft); err != nil {
 			return err
 		}
+		draft.AssetsETag, err = s.assetsETag(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		return s.recordDraft(ctx, tx, id, draft.Revision, string(data), edit)
 	})
 	if err != nil {
@@ -409,7 +460,7 @@ func (s *Store) SaveDraft(ctx context.Context, id string, defs definitions.Defin
 // update from version computed, makes version its starting version, takes the
 // listed assets from version, and records the next revision as written by
 // edit. A draft at another revision is refused like SaveDraft.
-func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Definitions, revision, version int64, takes []AssetTake, edit definitions.DraftEdit) (definitions.Draft, error) {
+func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Definitions, revision, version int64, assetsETag string, takes []AssetTake, edit definitions.DraftEdit) (definitions.Draft, error) {
 	data, err := json.Marshal(defs)
 	if err != nil {
 		return definitions.Draft{}, err
@@ -419,8 +470,12 @@ func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Def
 		return definitions.Draft{}, err
 	}
 	err = s.database.Write(ctx, func(tx *sql.Tx) error {
-		if err := s.versionExists(ctx, tx, version); err != nil {
+		current, err := s.CurrentVersionTx(ctx, tx)
+		if err != nil {
 			return err
+		}
+		if current != version {
+			return definitions.ErrDraftChanged
 		}
 		if err := s.allowEdit(ctx, tx, id, revision, edit.Allow, func(replaced definitions.Draft) ([]string, error) {
 			change := definitions.Change{Before: replaced.Definitions, After: draft.Definitions}
@@ -442,6 +497,9 @@ func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Def
 			}
 			return change.PathsBeyond(base, published)
 		}); err != nil {
+			return err
+		}
+		if err := s.checkDraftAssets(ctx, tx, id, assetsETag); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, "UPDATE "+s.prefix+"definitions_drafts SET definitions = ?, base_version = ?, revision = revision + 1 WHERE id = ? AND revision = ?", string(data), version, id, revision)
@@ -467,12 +525,32 @@ func (s *Store) UpdateDraft(ctx context.Context, id string, defs definitions.Def
 		if err := s.readHeader(ctx, tx, &draft); err != nil {
 			return err
 		}
+		draft.AssetsETag, err = s.assetsETag(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		return s.recordDraft(ctx, tx, id, draft.Revision, string(data), edit)
 	})
 	if err != nil {
 		return definitions.Draft{}, err
 	}
 	return draft, nil
+}
+
+// checkDraftAssets refuses a draft whose assets no longer have assetsETag. An
+// empty tag omits the check.
+func (s *Store) checkDraftAssets(ctx context.Context, tx *sql.Tx, id, assetsETag string) error {
+	if assetsETag == "" {
+		return nil
+	}
+	current, err := s.assetsETag(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if current != assetsETag {
+		return fmt.Errorf("draft assets changed: %w", definitions.ErrDraftChanged)
+	}
+	return nil
 }
 
 // DeleteDraft discards the draft if revision is zero or still current.
@@ -487,8 +565,10 @@ func (s *Store) DeleteDraft(ctx context.Context, id string, revision int64, allo
 			if revision != 0 && draft.Revision != revision {
 				return draft.Changed()
 			}
-			if _, err := s.compareDraft(ctx, tx, draft, draft.BaseVersion, allow); err != nil {
-				return err
+			if allow != nil {
+				if _, err := s.compareDraft(ctx, tx, draft, draft.BaseVersion, allow); err != nil {
+					return err
+				}
 			}
 		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM "+s.prefix+"definitions_drafts WHERE id = ?", id)
@@ -592,8 +672,13 @@ func (s *Store) publishDraft(ctx context.Context, id string, revision int64, pub
 		if err != nil {
 			return err
 		}
-		if publication != nil && !publication.AsIs && draft.BaseVersion != current {
-			return &definitions.DraftBehindError{Base: draft.BaseVersion, Current: current}
+		if publication != nil {
+			if !publication.AsIs && draft.BaseVersion != current {
+				return &definitions.DraftBehindError{Base: draft.BaseVersion, Current: current}
+			}
+			if err := s.checkDraftAssets(ctx, tx, id, publication.AssetsETag); err != nil {
+				return err
+			}
 		}
 		resources, err := s.compareDraft(ctx, tx, draft, current, checks.Allow)
 		if err != nil {

@@ -286,8 +286,11 @@ function SearchPolicy({
           }
         })
     : [];
-  const set = (field: Field, text: string) =>
-    setDraft({ ...draft, [field]: text });
+  const set = (field: Field, text: string) => {
+    const next = { ...draft, [field]: text };
+    if (text === value(config, field)) delete next[field];
+    setDraft(next);
+  };
   const entries = Object.entries(draft) as [Field, string][];
   const changed = entries.filter(
     ([field, typed]) => typed !== value(config, field),

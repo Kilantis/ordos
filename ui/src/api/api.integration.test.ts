@@ -27,7 +27,7 @@ import {
 } from "./api";
 import { summarizeSteps, isRunTerminal } from "./run-summary";
 
-test("a narrowing keeps the runs it names", async () => {
+test("run filters select the requested state and workflow", async () => {
   const failed = await runs({ state: "failed" });
   expect(failed.ok, "whether ordos answered").toBe(true);
   if (!failed.ok) return;
@@ -56,7 +56,7 @@ test("a run this project does not hold is refused rather than empty", async () =
   expect(answer.error.code, "the code it was refused under").toBe("NOT_FOUND");
 });
 
-test("a run's attempts lie over the chain its workflow declares", async () => {
+test("attempts map to the steps of the published workflow", async () => {
   const succeeded = await runs({ state: "succeeded" });
   expect(succeeded.ok, "whether ordos answered").toBe(true);
   if (!succeeded.ok) return;
@@ -163,7 +163,7 @@ test("ordos counts its elements and its runs itself", async () => {
   expect(counts.value.failed, "how many runs failed").toBeGreaterThan(0);
 });
 
-test("ordos says how it stands and what it runs on", async () => {
+test("project status reports database health and configured capacity", async () => {
   const result = await projectStatus();
   expect(result.ok, "whether it answered").toBe(true);
   if (!result.ok) return;
@@ -238,7 +238,7 @@ test("starting a run is refused under the code that says which part", async () =
   }
 });
 
-test("the shared draft is opened, checked, refused and thrown away", async () => {
+test("an invalid draft stays unpublished and only its current revision can be discarded", async () => {
   const result = await getDefinitionsDraft();
   expect(result.ok, "whether ordos answered").toBe(true);
   if (!result.ok) return;
@@ -283,7 +283,12 @@ test("the shared draft is opened, checked, refused and thrown away", async () =>
     "what runs",
   ).toBe(false);
 
-  const gone = await discardDraft(open.value.id);
+  if (!broken.ok) throw new Error(broken.error.message);
+  expect(await discardDraft(open.value)).toMatchObject({
+    ok: false,
+    error: { code: "CONFLICT" },
+  });
+  const gone = await discardDraft(broken.value);
   expect(gone.ok, "whether the draft was thrown away").toBe(true);
   const after = await getDefinitionsDraft();
   expect(
@@ -332,7 +337,7 @@ test("a draft is published whole, and published back", async () => {
     "whether ordos would take it",
   ).toBe(true);
   expect(
-    (await publishDraft(open.value.id, savedAdded.value.etag)).ok,
+    (await publishDraft(savedAdded.value)).ok,
     "whether it was published",
   ).toBe(true);
 
@@ -354,7 +359,7 @@ test("a draft is published whole, and published back", async () => {
     "whether it was written",
   ).toBe(true);
   expect(
-    (await publishDraft(again.value.id, savedBefore.value.etag)).ok,
+    (await publishDraft(savedBefore.value)).ok,
     "whether it was put back",
   ).toBe(true);
   const restored = await definitions();

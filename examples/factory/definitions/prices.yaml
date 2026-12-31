@@ -1,9 +1,0 @@
-type: prices
-models:
-  # USD per million tokens, used to compute the cost of each run.
-  anthropic/claude-sonnet-5.5:
-    currency: USD
-    prices: {input: 2, output: 10, cached-input: 0.2}
-  anthropic/claude-haiku-5.5:
-    currency: USD
-    prices: {input: 0.1, output: 0.5, cached-input: 0.01}

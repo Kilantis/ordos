@@ -607,7 +607,7 @@ const definitionPrompts = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-// Every definition of the definitions shown as one YAML text.
+// Edit the selected draft or view a published version as YAML.
 const definitionSource = createRoute({
   getParentRoute: () => framed,
   path: "/definition-source",
@@ -1065,11 +1065,11 @@ const messages = defineMessages({
     hooks: "hooks",
     elements: "elements",
     hookTriggers: "endpoints",
-    definitionAssets: "assets of the definitions",
-    definitionInfo: "information on the definitions",
-    definitionVariables: "variables of the workflows",
+    definitionAssets: "definition assets",
+    definitionInfo: "definition details",
+    definitionVariables: "workflow variables",
     definitionPrompts: "project prompts",
-    definitionSource: "all the definitions as YAML",
+    definitionSource: "definitions as YAML",
     files: "Files",
     knowledge: "knowledge",
     memories: "memories",

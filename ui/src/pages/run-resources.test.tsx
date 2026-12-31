@@ -203,6 +203,18 @@ test("a call that is not retained says so, and still shows what it wrote", async
   expect(screen.getByText(/It is kept here only/)).toBeDefined();
 });
 
+test("an unretained write whose content was deleted says so", async () => {
+  details({
+    ...call,
+    outcome: "unretained",
+    before: undefined,
+    version: undefined,
+    contentRemoved: true,
+  });
+  await screen.findByText("The lifecycle deleted what this call sent.");
+  expect(screen.queryByText(/It is kept here only/)).toBeNull();
+});
+
 test("a call without content says why", async () => {
   const bare = { ...call, before: undefined, version: undefined };
   details({ ...bare, operation: "list", key: "guides/" });

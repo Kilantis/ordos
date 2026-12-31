@@ -34,7 +34,7 @@ func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes
 		if current.Valid && current.String != runID {
 			return errors.New("execution log is already bound to another run")
 		}
-		if current.Valid && (closed || archived) {
+		if archived || (closed && current.Valid) {
 			return nil
 		}
 		var previousLimit int64
@@ -51,9 +51,6 @@ func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO "+s.runPolicy+" (run_id, max_bytes) VALUES (?, ?) ON CONFLICT(run_id) DO UPDATE SET max_bytes = excluded.max_bytes", runID, maxBytes); err != nil {
 			return err
-		}
-		if archived {
-			return nil
 		}
 		return s.Log(executionID).trimRun(ctx, tx, runID, maxBytes)
 	})

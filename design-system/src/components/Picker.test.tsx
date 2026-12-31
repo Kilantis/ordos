@@ -162,3 +162,15 @@ describe("Picker", () => {
     expect(onValueChange).toHaveBeenCalledWith("v1");
   });
 });
+
+it("keeps the active role when the options change order", () => {
+  const change = vi.fn();
+  const props = { id: "role", value: "editor", onValueChange: change };
+  const { rerender } = render(<Picker {...props} options={options} />);
+  const field = screen.getByRole("combobox");
+  fireEvent.click(field);
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  rerender(<Picker {...props} options={[...options].reverse()} />);
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(change).toHaveBeenCalledWith("reader");
+});

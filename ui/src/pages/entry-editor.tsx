@@ -35,6 +35,7 @@ export function NewEntry({
   const navigate = useNavigate();
   return (
     <EntryEditor
+      key={location.element}
       location={location}
       onClose={(key) =>
         void navigate(

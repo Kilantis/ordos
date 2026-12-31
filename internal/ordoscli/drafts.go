@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/cliargs"
 	"code.kilantis.com/ordos/internal/documents"
 )
 
@@ -355,11 +356,17 @@ func behindOf(err error) *api.Failure {
 }
 
 func deleteDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to delete any other revision of the draft than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodDelete, draftPath(named[0]), nil, nil, nil)
+	query := url.Values{}
+	if etag != "" {
+		query.Set("etag", etag)
+	}
+	return c.call(ctx, http.MethodDelete, draftPath(named[0]), query, nil, nil)
 }
 
 func draftPath(id string) []string { return []string{"definitions", "drafts", id} }

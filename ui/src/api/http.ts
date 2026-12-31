@@ -95,6 +95,11 @@ export function apiUrl(path: string, query?: RequestOptions["query"]): string {
   return root + path + (data === "" ? "" : "?" + data);
 }
 
+/** A compressing proxy marks the ETag as weak; it still names this version. */
+function versionOf(response: Response): string | undefined {
+  return response.headers.get("ETag")?.replace(/^W\//, "");
+}
+
 async function send<T>(
   method: string,
   path: string,
@@ -146,7 +151,7 @@ async function readResponse<T>(
         : format === "text"
           ? await response.text()
           : await response.json();
-    return { ok: true, value: value as T, etag: response.headers.get("ETag") ?? undefined };
+    return { ok: true, value: value as T, etag: versionOf(response) };
   } catch {
     return {
       ok: false,

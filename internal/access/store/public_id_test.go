@@ -40,12 +40,12 @@ func TestServicePublicIDSurvivesEditsAndKeyRotation(t *testing.T) {
 	if err := s.DeleteKey(ctx, "builder", "old"); err != nil {
 		t.Fatal(err)
 	}
-	current, err := s.GetServiceAccountByPublicID(ctx, original.PublicID)
+	current, err := s.GetIdentity(ctx, "builder", "service")
 	if err != nil || current.ID != "builder" || current.Name != name || current.PublicID != original.PublicID {
 		t.Fatalf("account = %+v, %v", current, err)
 	}
 	for _, id := range []string{"builder", ""} {
-		if _, err := s.GetServiceAccountByPublicID(ctx, id); !errors.Is(err, access.ErrNoIdentity) {
+		if _, err := s.ServicePublicKeys(ctx, id); !errors.Is(err, access.ErrNoIdentity) {
 			t.Fatalf("accepted login %q: %v", id, err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestServicePublicIDSurvivesEditsAndKeyRotation(t *testing.T) {
 	if err != nil || user.PublicID != "" {
 		t.Fatalf("user = %+v, %v", user, err)
 	}
-	if _, err := s.GetServiceAccountByPublicID(ctx, "alice"); !errors.Is(err, access.ErrNoIdentity) {
+	if _, err := s.ServicePublicKeys(ctx, "alice"); !errors.Is(err, access.ErrNoIdentity) {
 		t.Fatalf("accepted user: %v", err)
 	}
 }

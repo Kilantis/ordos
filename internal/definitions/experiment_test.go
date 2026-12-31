@@ -23,7 +23,7 @@ func TestVariable_JSON(t *testing.T) {
 			t.Errorf("%s written %s, %v", text, written, err)
 		}
 	}
-	for _, text := range []string{`3`, `null`, `["a"]`, `{"experiment":"x","arms":{"a":1}}`, `{"experiment":"x","arms":{},"weight":1}`} {
+	for _, text := range []string{`3`, `null`, `["a"]`, `{"experiment":"x","arms":{"a":1}}`, `{"experiment":"x","arms":{},"weight":1}`, `{"experiment":"x","Experiment":"y","arms":{}}`, `{"experiment":"x","arms":{"a":"first","a":"second"}}`} {
 		var variable definitions.Variable
 		if err := json.Unmarshal([]byte(text), &variable); err == nil {
 			t.Errorf("%s read as %+v", text, variable)

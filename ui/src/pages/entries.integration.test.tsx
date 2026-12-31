@@ -233,3 +233,22 @@ test("search settings keep changes made elsewhere in the meantime", async () => 
     await changeSettings({ indexConcurrency, logMaxRunMiB });
   }
 });
+
+test("discarding an element draft clears it before creating a global memory", async () => {
+  const router = renderPage("/memories/new?element=ticket%2Fone");
+  const scope = await screen.findByText(
+    "Only the runs of ticket/one will see this version.",
+  );
+  fireEvent.change(await field("Content"), {
+    target: { value: "Only for this ticket" },
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    await router.navigate({ to: "/memories/new", search: {} });
+    await waitFor(() => expect(scope.isConnected).toBe(false));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect((await field("Content")).value).toBe("");
+  } finally {
+    confirm.mockRestore();
+  }
+});

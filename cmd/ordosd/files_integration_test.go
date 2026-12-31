@@ -214,9 +214,9 @@ func TestJobSeesGlobalFilesAsTheyAre(t *testing.T) {
 	}
 	rawRequest(t, s, http.MethodPut, "/api/v1"+compile, "application/octet-stream", []byte("original"), http.StatusCreated, newFile)
 	reads(compile, "original")
-	rawRequest(t, s, http.MethodPut, "/api/v1"+compile, "application/octet-stream", []byte("replacement"), http.StatusOK, anyVersion)
+	saved := decode[objects.Object](t, rawRequest(t, s, http.MethodPut, "/api/v1"+compile, "application/octet-stream", []byte("replacement"), http.StatusOK, anyVersion))
 	reads(compile, "replacement")
-	rawRequest(t, s, http.MethodPost, "/api/v1"+compile+":rename", "application/json", []byte(`{"key":"tools/bin/cc"}`), http.StatusOK)
+	rawRequest(t, s, http.MethodPost, "/api/v1"+compile+":rename", "application/json", []byte(`{"key":"tools/bin/cc"}`), http.StatusOK, `If-Match: "`+saved.ETag+`"`)
 	job.want(http.StatusNotFound, "GET", compile, "")
 	reads(cc, "replacement")
 	rawRequest(t, s, http.MethodDelete, "/api/v1"+cc, "", nil, http.StatusNoContent, anyVersion)
@@ -502,7 +502,7 @@ func TestWriteOnlyJobCannotReadThroughLabels(t *testing.T) {
 	job := startAttempt(t, s, startRun(t, s, "build", "one"), "work", 1, "code", objects.Access{Read: objects.ReadAccess{Files: new(false)}, Write: objects.WriteAccess{Files: true}})
 	path := "/files/" + key64("plan")
 	rawRequest(t, s, "PUT", "/api/v1"+path+"?kind=symlink", "application/octet-stream", []byte("private-target"), 201, newFile)
-	rawRequest(t, s, "PATCH", "/api/v1"+path+"/labels", "application/json", []byte(`{"labels":{"source":"private-label"}}`), 200)
+	rawRequest(t, s, "PATCH", "/api/v1"+path+"/labels", "application/json", []byte(`{"labels":{"source":"private-label"}}`), 200, anyVersion)
 	job.want(403, "GET", path+"/labels", "")
 	for _, result := range [][]byte{job.want(200, "PATCH", path+"/labels", `{"labels":{"stage":"draft"}}`), job.want(200, "PUT", path, "new", anyVersion)} {
 		if bytes.Contains(result, []byte("private-")) {

@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
@@ -313,6 +315,84 @@ func TestScratchIsReadableUntilItsRuleDeletesIt(t *testing.T) {
 	}
 	if running.files(objects.Scratch(running.attempt.Spec.RunID)) != 1 {
 		t.Error("a running run lost its scratch files")
+	}
+}
+
+func TestLifecycleForgetsWhatUnretainedWritesSent(t *testing.T) {
+	s := lifecycleServer(t)
+	granted := contextRun(t, s, "one", 1)
+	granted.finish()
+	run := startRun(t, s, "build", "two", workflow.Event{Name: "created", Content: "a comment"})
+	attachExecutions(t, s, run.ID)
+	job := startAttempt(t, s, run, "work", 1, "code", objects.Access{})
+	job.want(http.StatusOK, "PUT", "/files/"+key64("design.md"), "a refused design", newFile)
+	job.want(http.StatusOK, "PUT", "/memory/"+key64("lessons/two"), `{"summary":"Not allowed","content":"a refused lesson"}`, "Content-Type: application/json", newFile)
+	job.output(2, "guess", `{"n":2}`, "guess.md")
+	rule := lifecycle.Rule{Kind: lifecycle.Unretained, RunEndedFor: new(30 * daily)}
+	if removed := after(t, s, 31*24*time.Hour, rule); removed != 0 {
+		t.Fatalf("%d running runs lost their unretained writes", removed)
+	}
+	job.finish()
+
+	activityOf := func(run string) []activity.Call {
+		page, err := s.activity.List(t.Context(), activity.Filter{RunID: run, Changes: new(true), Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.Calls
+	}
+	contents := func(calls []activity.Call, status int) {
+		t.Helper()
+		read := 0
+		for _, call := range calls {
+			if call.Version == nil {
+				continue
+			}
+			read++
+			path := "/files/"
+			if call.Resource == activity.Memory {
+				path = "/entries/"
+			}
+			definitionRequest(t, s, http.MethodGet, fmt.Sprintf("/api/v1/runs/%s/activity%s%s/revisions/%d", run.ID, path, call.Version.Item, call.Version.Revision), nil, status)
+		}
+		if read != 3 {
+			t.Errorf("%d calls have a content, want the file, the memory and the file of the output", read)
+		}
+	}
+	sent := activityOf(run.ID)
+	contents(sent, http.StatusOK)
+	if removed := after(t, s, 29*24*time.Hour, rule); removed != 0 {
+		t.Fatalf("%d runs lost their unretained writes too early", removed)
+	}
+	before := activityOf(granted.attempt.Spec.RunID)
+	if removed := after(t, s, 31*24*time.Hour, rule); removed != 1 {
+		t.Fatalf("%d runs lost their unretained writes, want one", removed)
+	}
+	contents(sent, http.StatusNotFound)
+	left := activityOf(run.ID)
+	if len(left) != len(sent) {
+		t.Fatalf("%d calls are left of %d", len(left), len(sent))
+	}
+	for i, call := range left {
+		if !call.ContentRemoved || call.Version != nil || call.Submitted != "" || call.Outcome != activity.Unretained || call.Key != sent[i].Key || !call.At.Equal(sent[i].At) {
+			t.Errorf("call after the rule: %+v, was %+v", call, sent[i])
+		}
+	}
+	if after := activityOf(granted.attempt.Spec.RunID); !reflect.DeepEqual(after, before) {
+		t.Errorf("the rule changed retained writes: %+v", after)
+	}
+	if _, err := s.corpus.For("ordos", activity.Caller{}, nil).CollectUnusedRevisions(t.Context(), 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.database.Read(t.Context(), func(tx *sql.Tx) error {
+		var texts int
+		err := tx.QueryRowContext(t.Context(), "SELECT count(*) FROM ordos_corpus_revisions WHERE text LIKE '%refused%'").Scan(&texts)
+		if texts != 0 {
+			t.Errorf("%d refused texts are still stored", texts)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

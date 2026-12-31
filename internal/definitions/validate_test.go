@@ -24,10 +24,14 @@ func TestValidateWorkflow_JobConfiguration(t *testing.T) {
 	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Secrets: []string{}}))
 	for _, field := range []string{
 		"steps.build.jobs[0].image", "steps.build.jobs[0].commands",
-		"steps.build.jobs[0].env.TOKEN", "steps.build.jobs[0].env.TOKEN",
 	} {
 		if !hasFault(refusal, field, "") {
 			t.Errorf("missing fault at %s: %v", field, refusal)
+		}
+	}
+	for _, want := range []string{"one source", "an available secret"} {
+		if !hasFault(refusal, "steps.build.jobs[0].env.TOKEN", want) {
+			t.Errorf("missing %s: %v", want, refusal)
 		}
 	}
 }
@@ -195,5 +199,15 @@ func TestValidateWorkflow_VersionVariablesInDefaults(t *testing.T) {
 	spec = definitions.WithVersionVariables(spec, definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds")}})
 	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{"channel"}}); err != nil {
 		t.Fatalf("version variables in workflow defaults refused: %v", err)
+	}
+}
+
+func TestValidateWorkflow_EnvironmentDestinations(t *testing.T) {
+	for _, name := range []string{"", "A=B", "A\x00B"} {
+		spec := exampleWorkflow()
+		spec.Steps[0].Jobs[0].Spec.Env = map[string]string{name: "1"}
+		if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err == nil {
+			t.Errorf("accepted environment name %q", name)
+		}
 	}
 }

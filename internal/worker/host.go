@@ -20,6 +20,8 @@ type Host interface {
 	// Converse acknowledges messages of an agent's conversation. Their numbers
 	// identify those a retry sends again.
 	Converse(context.Context, conversations.Batch) error
+	// ReportUsage adds consumption to the attempt. A retry reuses the report's ID.
+	ReportUsage(context.Context, protocol.UsageReport) error
 	// Resources opens the archive of the resources the manifest declares.
 	Resources(context.Context) (io.ReadCloser, error)
 }

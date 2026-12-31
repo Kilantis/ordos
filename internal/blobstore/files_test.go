@@ -1486,7 +1486,7 @@ func TestFiles_BucketStatusOnlyError(t *testing.T) {
 	if err == nil {
 		t.Fatal("write succeeded despite HTTP error status")
 	}
-	const wantError = "writing element/tea/report: storage request failed"
+	const wantError = "writing element/tea/report: storage request failed with HTTP status 400"
 	if err.Error() != wantError {
 		t.Errorf("error = %q, want %q", err, wantError)
 	}
@@ -1536,9 +1536,11 @@ func TestFiles_DiskConcurrentWriteDeleteKeepsIndexConsistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listing artifacts after concurrent writes and deletes: %v", err)
 	}
-	for _, key := range named {
-		if _, there := readObject(t, files, key); !there {
-			t.Errorf("listed key %s has no readable object", key)
+	for at := range keys {
+		key := fmt.Sprintf("element/tea/report-%03d", at)
+		_, exists := readObject(t, files, key)
+		if listed := slices.Contains(named, key); listed != exists {
+			t.Errorf("%s: listed=%v, readable=%v", key, listed, exists)
 		}
 	}
 }

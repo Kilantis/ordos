@@ -61,6 +61,7 @@ func (a draftAssets) StatesTx(ctx context.Context, tx *sql.Tx, draft string, ver
 
 // assetState identifies an asset file by its content and permissions.
 type assetState struct {
+	Kind string `json:"kind"`
 	ETag string `json:"etag"`
 	Mode uint32 `json:"mode"`
 }
@@ -73,7 +74,7 @@ func (s *server) assetStates(ctx context.Context, namespace string) (map[string]
 	}
 	states := make(map[string]assetState, len(files))
 	for _, file := range files {
-		states[file.Key] = assetState{ETag: file.ETag, Mode: file.Mode}
+		states[file.Key] = assetState{Kind: file.Kind, ETag: file.ETag, Mode: file.Mode}
 	}
 	return states, nil
 }

@@ -21,7 +21,8 @@ export function documentSections(body: string): DocumentSection[] {
   const sections: DocumentSection[] = [];
   let offset = 0;
   let fence: { mark: string; length: number } | undefined;
-  for (const line of body.split("\n")) {
+  for (const raw of body.split("\n")) {
+    const line = raw.replace(/\r$/, "");
     const boundary = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (boundary) {
       if (!fence) fence = { mark: boundary[1][0], length: boundary[1].length };
@@ -50,7 +51,7 @@ export function documentSections(body: string): DocumentSection[] {
         });
       }
     }
-    offset += line.length + 1;
+    offset += raw.length + 1;
   }
   return sections.length
     ? sections

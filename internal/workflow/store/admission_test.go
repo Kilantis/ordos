@@ -33,6 +33,11 @@ func TestStore_AggregationSkipsExplicitStepAndHandover(t *testing.T) {
 			if kind == "explicit step" {
 				reserved.Spec.StartStep = "compile"
 			} else {
+				source := queuedRun("upstream", "build", "source", 0)
+				source.Status.State, source.Status.StepEntry, source.Status.StartTime = workflow.RunRunning, 1, began
+				if err := store.CreateRun(t.Context(), source, workflowSpec("build")); err != nil {
+					t.Fatal(err)
+				}
 				reserved.Spec.Handover = &workflow.Handover{RunID: "upstream", Step: "compile", StepEntry: 1}
 			}
 			if err := store.CreateRun(t.Context(), reserved, workflowSpec("build")); err != nil {

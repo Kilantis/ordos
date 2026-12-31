@@ -117,6 +117,9 @@ func TestSelftest_NoWaitReturnsWithoutPolling(t *testing.T) {
 	if len(transport.requests) != 1 {
 		t.Errorf("requests = %d, want 1", len(transport.requests))
 	}
+	if strings.Contains(out, "incomplete") {
+		t.Errorf("premature cleanup warning: %q", out)
+	}
 	if !strings.Contains(out, "check check-one started") {
 		t.Errorf("output omits the started check:\n%s", out)
 	}
@@ -133,5 +136,12 @@ func TestSelftestStatus_ReadsWithoutStarting(t *testing.T) {
 	}
 	if len(transport.requests) != 1 {
 		t.Errorf("requests = %d, want 1", len(transport.requests))
+	}
+}
+
+func TestSelftestNoWaitHonorsImmediateFailure(t *testing.T) {
+	_, out, err := callOrdos(t, []answer{{status: 202, body: `{"id":"check","state":"failed"}`}}, "project", "selftest", "--no-wait")
+	if err == nil || strings.Contains(out, "started") {
+		t.Errorf("immediate failure: %q, %v", out, err)
 	}
 }

@@ -129,7 +129,7 @@ export function CallDetails({
               : [
                   {
                     label: text.outcome,
-                    value: text.outcomeDetail(call.outcome),
+                    value: text.outcomeDetail(call),
                   },
                 ]),
             ...(call.query ? [{ label: text.query, value: call.query }] : []),
@@ -422,10 +422,12 @@ export const messages = defineMessages({
         unretained: "not retained",
         refused: "refused",
       })[outcome],
-    outcomeDetail: (outcome: Call["outcome"]): string =>
+    outcomeDetail: ({ outcome, contentRemoved }: Call): string =>
       outcome === "refused"
         ? "Refused: the job's access or roles do not allow this call."
-        : "Not retained: the job's access does not allow this write. It is kept here only.",
+        : contentRemoved
+          ? "Not retained: the job's access does not allow this write."
+          : "Not retained: the job's access does not allow this write. It is kept here only.",
     global: "Global",
     allKeys: "All keys",
     location: "Location",
@@ -433,7 +435,14 @@ export const messages = defineMessages({
     outcome: "Outcome",
     query: "Search",
     time: "Time",
-    noContent: ({ operation, resource, outcome }: Call): string => {
+    noContent: ({
+      operation,
+      resource,
+      outcome,
+      contentRemoved,
+    }: Call): string => {
+      if (contentRemoved)
+        return "The lifecycle deleted what this call sent.";
       if (outcome === "refused") return "No content was recorded for this call.";
       return operation === "list" && resource === "input"
         ? "This call read the inputs of the job."
@@ -497,10 +506,12 @@ export const messages = defineMessages({
         unretained: "non retenu",
         refused: "refusé",
       })[outcome],
-    outcomeDetail: (outcome) =>
+    outcomeDetail: ({ outcome, contentRemoved }) =>
       outcome === "refused"
         ? "Refusé : l'accès ou les rôles du job ne permettent pas cet appel."
-        : "Non retenu : l'accès du job ne permet pas cette écriture. Elle n'est conservée qu'ici.",
+        : contentRemoved
+          ? "Non retenu : l'accès du job ne permet pas cette écriture."
+          : "Non retenu : l'accès du job ne permet pas cette écriture. Elle n'est conservée qu'ici.",
     global: "Global",
     allKeys: "Toutes les clés",
     location: "Emplacement",
@@ -508,7 +519,9 @@ export const messages = defineMessages({
     outcome: "Résultat",
     query: "Recherche",
     time: "Heure",
-    noContent: ({ operation, resource, outcome }) => {
+    noContent: ({ operation, resource, outcome, contentRemoved }) => {
+      if (contentRemoved)
+        return "Le cycle de vie a supprimé ce que cet appel a envoyé.";
       if (outcome === "refused") return "Aucun contenu n'a été enregistré pour cet appel.";
       return operation === "list" && resource === "input"
         ? "Cet appel a lu les entrées du job."

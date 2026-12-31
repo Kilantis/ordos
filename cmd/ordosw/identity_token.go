@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+
+	"code.kilantis.com/ordos/internal/cliargs"
 )
 
 // identityToken prints a job identity token for use with another service.
@@ -13,7 +15,7 @@ func identityToken(ctx context.Context, client *host, args []string, out, errs i
 	set := flag.NewFlagSet("ordosw identity-token", flag.ContinueOnError)
 	set.SetOutput(errs)
 	audience := set.String("audience", "", "requested token audience")
-	positional, err := parseFlags(set, args)
+	positional, err := cliargs.Parse(set, args)
 	if err != nil {
 		return failureExitCode
 	}

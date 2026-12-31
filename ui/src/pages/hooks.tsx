@@ -280,6 +280,7 @@ function DeliveryDetails({
   triggers: PublishedTriggers;
   onBack: () => void;
 }): ReactElement {
+  const can = useAllowed();
   const heading = useRef<HTMLHeadingElement>(null);
   const text = useMessages(messages);
   useEffect(() => heading.current?.focus(), []);
@@ -324,7 +325,7 @@ function DeliveryDetails({
             <div className="ev__c">{text.noWorkflows}</div>
           )}
         </section>
-        <DeliveryBody id={request.id} />
+        {can("read-trigger-call") && <DeliveryBody id={request.id} />}
       </div>
     </div>
   );
@@ -372,6 +373,7 @@ function TriggeredRun({ id }: { id: string }) {
     (value) => value.ok && !isRunTerminal(value.value),
     !can("read-run"),
   );
+  if (!can("read-run")) return <span className="trigger-run">{id}</span>;
   return (
     <div className="trigger-run">
       <Link to="/runs/$run" params={{ run: id }}>

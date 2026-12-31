@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"code.kilantis.com/ordos/internal/api"
 )
 
 // entryFields are the fields an entry put sets, as ordosw entries put names them.
@@ -120,10 +122,6 @@ func decideEntryCommand(decision string) func(context.Context, *client, io.Write
 		if err != nil {
 			return err
 		}
-		body := map[string]string{}
-		if *comment != "" {
-			body["comment"] = *comment
-		}
-		return callDefinition(ctx, c, out, http.MethodPost, path, nil, body)
+		return callDefinition(ctx, c, out, http.MethodPost, path, nil, api.Decision{Comment: *comment})
 	}
 }

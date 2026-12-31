@@ -19,6 +19,9 @@ const shared = [
   { name: "scratch", grants: operations },
   { name: "input", grants: ["read"] },
   { name: "output", grants: ["write"] },
+  { name: "cache", grants: operations },
+  { name: "entries", grants: operations },
+  { name: "element", grants: ["write"] },
 ] as const satisfies { name: keyof Grants; grants: readonly Operation[] }[];
 type Shared = (typeof shared)[number]["name"];
 // Those a job reads by name, once declared.
@@ -29,7 +32,7 @@ const noun = {
 } as const;
 type Named = keyof typeof noun;
 const named: Named[] = ["secrets", "parameters", "variables"];
-export type Granted = Shared | "knowledge" | Named | "cache" | "entries" | "element";
+export type Granted = Shared | "knowledge" | Named;
 
 export function JobAccessEditor({
   access,
@@ -66,10 +69,13 @@ export function JobAccessEditor({
               key={operation}
               operation={operation}
               title={text.resource(name)}
+              canDeny={operation === "read" && name !== "cache" && name !== "entries"}
               configured={(access[operation] as Grants | undefined)?.[name]}
               inherited={
-                (inherited[operation] as Grants | undefined)?.[name] ??
-                operation === "read"
+                name === "entries" && operation === "read"
+                  ? !!(access.write?.entries || inherited.write?.entries || inherited.read?.entries)
+                  : ((inherited[operation] as Grants | undefined)?.[name] ??
+                    (operation === "read" && name !== "cache"))
               }
               set={(granted) => set(operation, name, granted)}
             />
@@ -118,8 +124,9 @@ export function JobAccessEditor({
   );
 }
 
-// Writes only add up: what grants one is where it is revoked.
+// Only reads that default to allowed can override an inherited grant.
 function Grant({
+  canDeny,
   operation,
   title,
   configured,
@@ -128,6 +135,7 @@ function Grant({
 }: {
   operation: Operation;
   title: string;
+  canDeny: boolean;
   configured?: boolean;
   inherited: boolean;
   set: (granted: boolean | undefined) => void;
@@ -141,7 +149,7 @@ function Grant({
         aria-label={text.mode(title, operation)}
         disabled={readOnly}
         value={
-          configured === undefined || (operation === "write" && !configured)
+          configured === undefined || (!canDeny && !configured)
             ? "default"
             : String(configured)
         }
@@ -155,7 +163,7 @@ function Grant({
       >
         <option value="default">{text.inheritedGrant(inherited)}</option>
         <option value="true">{text.allowed}</option>
-        {operation === "read" && <option value="false">{text.denied}</option>}
+        {canDeny && <option value="false">{text.denied}</option>}
       </select>
     </label>
   );
@@ -269,6 +277,9 @@ export const messages = defineMessages({
           "The global files, with the changes made for the job's element. Writes affect only that element.",
         memory:
           "Global memory, with the changes made for the job's element. Writes affect only that element.",
+        cache: "Build archives shared across the project.",
+        entries: "Entries of this run’s element. Write access includes reading and deleting entries.",
+        element: "Change the element’s title or link, close it or reopen it.",
         scratch: "Files the jobs of the run share.",
         input: "What started the run, and what its finished steps produced.",
         output:
@@ -324,6 +335,9 @@ export const messages = defineMessages({
           "Les fichiers globaux, avec les changements faits pour l'élément du job. Les écritures ne concernent que cet élément.",
         memory:
           "La mémoire globale, avec les changements faits pour l'élément du job. Les écritures ne concernent que cet élément.",
+        cache: "Archives de compilation partagées dans le projet.",
+        entries: "Entrées de l’élément du run. L’écriture autorise aussi la lecture et la suppression.",
+        element: "Modifier le titre ou le lien de l’élément, le fermer ou le rouvrir.",
         scratch: "Les fichiers que les jobs du run partagent.",
         input:
           "Ce qui a démarré le run, et ce que ses étapes terminées ont produit.",

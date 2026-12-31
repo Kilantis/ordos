@@ -66,7 +66,11 @@ func callDefinition(ctx context.Context, c *client, out io.Writer, method string
 	if err := c.call(ctx, method, path, query, body, &response); err != nil {
 		return err
 	}
+	return printJSON(out, response)
+}
+
+func printJSON(out io.Writer, value any) error {
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(response)
+	return encoder.Encode(value)
 }

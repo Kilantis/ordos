@@ -1,6 +1,4 @@
 .dashboard {
-  /* Chart colours from the design system, checked for colour-blind
-     separation in each appearance. */
   --chart-succeeded: var(--sienna-accent-fill);
   --chart-failed: var(--sienna-text);
   --chart-line: var(--sienna-muted);

@@ -85,6 +85,7 @@ trigger.
 Sender proof is checked over raw bytes before parsing. Invalid proof returns
 403 without a trigger call. Bodies must be JSON objects or empty; an empty body
 becomes an empty object. Arrays, scalars, `null` and trailing values are rejected.
+Invalid Unicode is replaced with U+FFFD.
 See [sender authentication](security.md#webhook-senders).
 
 Triggers evaluate independently in trigger-name order:
@@ -149,7 +150,7 @@ have no automatic expiry.
 
 ### Element status
 
-An element receives its record, open, when its first run is created. A run
+Creating the first run for an element opens its record. A run
 created for a closed element reopens it, unless its workflow declares
 `reopens: false`, as a workflow learning from a merge would. Runs of the
 server's own installation checks create no record.
@@ -172,9 +173,9 @@ workflows writing the same key update the same entry. The project can
 [declare entries](formats.md#element-declarations) each element receives at a
 run. Jobs write entries with `ordosw entries`; people and tools write them through
 the [API](api.md#elements) or `ordos entries list|put|delete|history <type/id>`, and
-the element page shows them read-only. A person allowed to approve entries
-approves an open entry awaiting a person, which becomes done, or refuses it,
-which becomes failed, from the page or with `ordos entries approve|refuse`. Every
+the element page shows the current entries. With approval permission you can
+approve or refuse an open entry awaiting a person on that page or with
+`ordos entries approve|refuse`. Approval sets the state to `done`, refusal to `failed`. Every
 change and deletion stays in the entry's history with its author and time.
 
 ### Entries triggers

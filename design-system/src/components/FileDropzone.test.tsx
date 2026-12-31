@@ -30,3 +30,14 @@ it("rejects multiple files and ignores drops while disabled", () => {
   });
   expect(onSelect).not.toHaveBeenCalled();
 });
+
+it("ignores drops inside a disabled fieldset", () => {
+  const onSelect = vi.fn();
+  const { container } = render(
+    <fieldset disabled><FileDropzone onSelect={onSelect} /></fieldset>,
+  );
+  fireEvent.drop(container.querySelector(".ds-file-dropzone")!, {
+    dataTransfer: { files: [new File(["draft"], "notes")] },
+  });
+  expect(onSelect).not.toHaveBeenCalled();
+});

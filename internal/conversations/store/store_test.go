@@ -384,3 +384,23 @@ func TestMessages_ReportsIncompleteArchive(t *testing.T) {
 		t.Fatalf("incomplete archive: %v", err)
 	}
 }
+
+func TestArchive_KeepsTheRowsOfAnIncompleteConversation(t *testing.T) {
+	f := setup(t)
+	if err := f.append(conversations.Batch{First: 1, Messages: says("a", "b", "c"), StopReason: "end_turn"}, large); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.Exec("DELETE FROM ordos_conversation_messages WHERE number=2")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Archive(t.Context()); err == nil {
+		t.Error("archived a conversation without one of its messages")
+	}
+	page, err := f.Messages(t.Context(), f.only(store.Filter{}).ID, 0, 10)
+	if err != nil || len(page.Messages) != 2 {
+		t.Errorf("messages left = %v, %v", page.Messages, err)
+	}
+}

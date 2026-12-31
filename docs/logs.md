@@ -40,7 +40,9 @@ After the run ends and all its logs are closed, the retained records stream to
 storage with memory bounded by one batch and the backend's transfer buffer.
 This avoids rewriting an earlier job's archive every time another job pushes
 old records out of the run's budget. Concurrent archive uploads use the same
-closed log. Failed uploads keep SQL records readable and are retried in the
+closed log. For logs bound to a run, the server checks the record count against
+the retained offsets before completing the upload. A mismatch or failed upload
+keeps SQL records readable. The server retries in the
 background, including after restart. Publication temporarily duplicates content
 until the corresponding SQL rows are deleted.
 

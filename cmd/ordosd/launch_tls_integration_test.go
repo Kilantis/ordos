@@ -225,3 +225,43 @@ func TestEntrypoint_WorkingDirectoryIsHome(t *testing.T) {
 		}
 	}
 }
+
+func TestEntrypoint_RejectsUnverifiedWorker(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"mkdir", "chmod", "dirname", "grep", "uname", "sha256sum"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const downloader = `#!/bin/sh
+if [ "$1" = --help ]; then exit 0; fi
+while [ "$1" != -O ]; do shift; done
+printf '#!/bin/sh\necho worker-started\n' > "$2"
+`
+	if err := os.WriteFile(filepath.Join(dir, "wget"), []byte(downloader), 0700); err != nil {
+		t.Fatal(err)
+	}
+	command := entrypoint(false, true)
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	digest := (&workers{binaries: map[string][]byte{"test": []byte("#!/bin/sh\necho worker-started\n")}}).digests()["test"]
+	for _, expected := range []string{"", strings.Repeat("0", 64), digest} {
+		cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=" + dir, "ORDOS_SERVER=https://ordos.example", "ORDOS_CA_PEM=test", "ORDOS_WORKER_SHA256_AMD64=" + expected, "ORDOS_WORKER_SHA256_ARM64=" + expected}
+		output, err := cmd.CombinedOutput()
+		started := strings.Contains(string(output), "worker-started")
+		if expected == digest {
+			if err != nil || !started {
+				t.Fatalf("valid download: %v %s", err, output)
+			}
+		} else if err == nil || started || !strings.Contains(string(output), "digest mismatch") {
+			t.Fatalf("unverified download: %v %s", err, output)
+		}
+	}
+}

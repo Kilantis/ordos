@@ -136,13 +136,14 @@ func TestAddOutput(t *testing.T) {
 func TestInvalidOutputs(t *testing.T) {
 	f := setup(t)
 	for name, item := range map[string]outputs.Item{
-		"short ID":     {ID: "ab", Name: "a"},
-		"uppercase ID": {ID: strings.ToUpper(id(255)), Name: "a"},
-		"no name":      {ID: id(1)},
-		"long name":    {ID: id(1), Name: strings.Repeat("a", 201)},
-		"control":      {ID: id(1), Name: "a\nb"},
-		"not JSON":     {ID: id(1), Name: "a", Data: json.RawMessage("{")},
-		"large data":   {ID: id(1), Name: "a", Data: json.RawMessage(`"` + strings.Repeat("a", outputs.MaxDataBytes) + `"`)},
+		"short ID":      {ID: "ab", Name: "a"},
+		"uppercase ID":  {ID: strings.ToUpper(id(255)), Name: "a"},
+		"no name":       {ID: id(1)},
+		"long name":     {ID: id(1), Name: strings.Repeat("a", 201)},
+		"control":       {ID: id(1), Name: "a\nb"},
+		"not JSON":      {ID: id(1), Name: "a", Data: json.RawMessage("{")},
+		"invalid UTF-8": {ID: id(1), Name: "a", Data: json.RawMessage{34, 255, 34}},
+		"large data":    {ID: id(1), Name: "a", Data: json.RawMessage(`"` + strings.Repeat("a", outputs.MaxDataBytes) + `"`)},
 	} {
 		if _, err := f.items.Add(t.Context(), caller("attempt"), running, item); !errors.Is(err, outputs.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)

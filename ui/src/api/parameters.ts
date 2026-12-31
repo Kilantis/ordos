@@ -17,15 +17,18 @@ export function parameters(
 export function parameter(name: string) {
   return get<Parameter>(`/parameters/${encodeURIComponent(name)}`);
 }
-export function putParameter(name: string, value: string, allowMissing: boolean) {
+export function putParameter(name: string, value: string, allowMissing: boolean, etag?: string) {
   return mutate<void>("PUT", `/parameters/${encodeURIComponent(name)}`, {
     query: { allowMissing },
+    createOnly: allowMissing,
+    etag,
     body: { value },
     responseFormat: "none",
   });
 }
-export function deleteParameter(name: string) {
+export function deleteParameter(name: string, etag: string) {
   return mutate<void>("DELETE", `/parameters/${encodeURIComponent(name)}`, {
+    etag,
     responseFormat: "none",
   });
 }

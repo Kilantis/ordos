@@ -82,7 +82,7 @@ export function definitionsYAML(definitions: Definitions): string {
 export function readDefinitionsYAML(source: string): Definitions {
   const text = messages[currentLanguage()];
   const result: Definitions = { workflows: {}, triggers: {} };
-  const documents = parseAllDocuments(source, { uniqueKeys: true });
+  const documents = parseAllDocuments(source, { uniqueKeys: true, stringKeys: true });
   const list = Array.isArray(documents) ? documents : [documents];
   list.forEach((document, index) => {
     const at = index + 1;
@@ -212,7 +212,7 @@ export function promptsYAML(project: ProjectPrompts): string {
 }
 
 export function readPromptsYAML(source: string): ProjectPrompts {
-  const document = parseDocument(source, { uniqueKeys: true });
+  const document = parseDocument(source, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw document.errors[0];
   const value = document.toJS({ maxAliasCount: 50 }) as unknown;
   if (value === null || typeof value !== "object" || Array.isArray(value))

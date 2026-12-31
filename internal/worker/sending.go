@@ -38,7 +38,7 @@ type recorder struct {
 	ctx     context.Context
 	host    Host
 	attempt int
-	mask    func(string) string
+	mask    *mask
 	// longestMasked is the size of the longest value mask hides.
 	longestMasked int
 	errs          io.Writer
@@ -94,7 +94,7 @@ func newRecorder(ctx context.Context, job job, host Host) *recorder {
 		ctx:              ctx,
 		host:             host,
 		attempt:          job.Attempt,
-		mask:             newMask(job.MaskValues).replace,
+		mask:             newMask(job.MaskValues),
 		errs:             errs,
 		streamErrors:     map[protocol.Stream]error{},
 		shutdownCtx:      context.WithoutCancel(ctx),
@@ -277,6 +277,37 @@ func (w *recorder) reportOutcome(outcome protocol.Outcome) {
 		func() error { return w.host.ReportOutcome(w.shutdownCtx, outcome) })
 }
 
+// reportTokens returns the error of each report that was not accepted. All of them
+// share the time that an unavailable host can take. It is shorter for a stopped
+// job, whose outcome comes next.
+func (w *recorder) reportTokens(consumed []protocol.TokenUsage) []error {
+	reports := make([]protocol.UsageReport, len(consumed))
+	for at := range consumed {
+		reports[at] = protocol.NewUsageReport(protocol.Usage{Tokens: &consumed[at]})
+	}
+	send := func(ctx context.Context) (failures []error) {
+		var refused []protocol.UsageReport
+		for _, report := range reports {
+			err := CallWithRetries(ctx, "reporting usage", w.maxRetryDelay, func() error { return w.host.ReportUsage(ctx, report) })
+			if err != nil {
+				failures = append(failures, fmt.Errorf("the tokens of %s may be missing: %w", report.Tokens.Model, err))
+				refused = append(refused, report)
+			}
+		}
+		reports = refused
+		return failures
+	}
+	running, cancel := context.WithTimeout(w.ctx, deliveryPatience)
+	defer cancel()
+	failures := send(running)
+	if len(failures) > 0 && w.ctx.Err() != nil {
+		stopping, cancel := context.WithTimeout(w.shutdownCtx, deliveryTimeout)
+		defer cancel()
+		failures = send(stopping)
+	}
+	return failures
+}
+
 // addRecord appends a record and sends a batch when either threshold is reached.
 func (w *recorder) addRecord(record protocol.Record) {
 	w.mu.Lock()
@@ -326,10 +357,11 @@ func (w *recorder) writeDiagnostic(destination io.Writer, index int, text string
 
 // maskText masks before truncating: an earlier cut could split a secret and
 // prevent a match. The second size check handles expansion from replacing short
-// values with Redacted, and the notice makes that truncation visible. Raw output
-// is already split into bounded lines, with the boundary limitation noted on mask.
+// values with Redacted, and the notice makes that truncation visible.
 // Masking runs under the recorder lock, so large pattern sets affect throughput.
-func (w *recorder) maskText(text string) string { return protocol.TruncateDiagnostic(w.mask(text)) }
+func (w *recorder) maskText(text string) string {
+	return protocol.TruncateDiagnostic(w.mask.replace(text))
+}
 
 // maskCommands protects secrets embedded in command text and bounds each
 // command after masking, just as output lines are bounded.
@@ -344,7 +376,7 @@ func (w *recorder) maskCommands(commands []string) []string {
 // streamFor connects a command's output stream to its destination and log.
 func (w *recorder) streamFor(destination io.Writer, index int, stream protocol.Stream) *commandStream {
 	output := &commandStream{to: destination, recorder: w, command: index, stream: stream}
-	output.splitter = lines.Splitter{MaxBytes: protocol.MaxLineBytes, Line: output.addLine}
+	output.splitter = lines.Splitter{MaxBytes: protocol.MaxLineBytes, ContextBytes: w.longestMasked, Line: output.addLine}
 	return output
 }
 
@@ -385,11 +417,11 @@ func (w *commandStream) flushPartialLine() {
 }
 
 // addLine records a masked output line. The caller must hold the recorder lock.
-func (w *commandStream) addLine(text []byte) {
+func (w *commandStream) addLine(text []byte, start, end int) {
 	w.recorder.appendRecord(protocol.Record{
 		Type:    protocol.OutputRecord,
 		Command: w.command,
 		Stream:  w.stream,
-		Text:    w.recorder.maskText(string(text)),
+		Text:    protocol.TruncateDiagnostic(w.recorder.mask.window(string(text), start, end)),
 	})
 }

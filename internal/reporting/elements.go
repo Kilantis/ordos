@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -91,6 +92,17 @@ type ElementIdentity struct {
 	ID   string `json:"id"`
 }
 
+var ErrInvalidCursor = errors.New("invalid element cursor")
+
+// elementPosition decodes the position at which a page of elements or runs resumes.
+func elementPosition(cursor string, size int) ([]string, error) {
+	var parts []string
+	if json.Unmarshal([]byte(cursor), &parts) != nil || len(parts) != size {
+		return nil, ErrInvalidCursor
+	}
+	return parts, nil
+}
+
 // Elements returns one page of element records, latest activity first. It
 // leaves out the elements of trials unless the query names their type.
 func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, error) {
@@ -137,9 +149,9 @@ func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, erro
 	}
 	var activity, afterType, afterID string
 	if q.After != "" {
-		var after []string
-		if err := json.Unmarshal([]byte(q.After), &after); err != nil || len(after) != 3 {
-			return ElementPage{}, fmt.Errorf("invalid element cursor")
+		after, err := elementPosition(q.After, 3)
+		if err != nil {
+			return ElementPage{}, err
 		}
 		activity, afterType, afterID = after[0], after[1], after[2]
 	}

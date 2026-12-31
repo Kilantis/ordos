@@ -14,10 +14,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"os"
 	"strings"
 	"testing"
@@ -133,14 +133,8 @@ func (p *probe) inspect(t *testing.T, id string) client.ContainerInspectResult {
 	return container
 }
 
-// randomProjectID generates a valid six-letter ID to reduce overlap between probes.
-func randomProjectID() string {
-	identifier := make([]byte, 6)
-	for i := range identifier {
-		identifier[i] = byte('a' + rand.IntN(26))
-	}
-	return string(identifier)
-}
+// Use a digit to avoid user project IDs, which contain only letters.
+func randomProjectID() string { return "0" + strings.ToLower(rand.Text()[:5]) }
 
 // exits creates an entrypoint that immediately exits with code.
 func exits(code int) []string {

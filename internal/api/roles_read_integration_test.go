@@ -69,3 +69,30 @@ func TestRoleReadRequiresItsPermission(t *testing.T) {
 		t.Fatal("read role has no permissions")
 	}
 }
+
+func TestRoleWritePreconditions(t *testing.T) {
+	server, store := authenticationAPI(t)
+	const path = "/iam/roles/reader"
+	put := func(body string, header, value string, want int) {
+		t.Helper()
+		headers := operatorHeaders()
+		headers[header] = value
+		response := authRequest(t, server, http.MethodPut, path+"?allowMissing=true", body, headers)
+		if response.Code != want {
+			t.Errorf("%s: got %d %s, want %d", header, response.Code, response.Body, want)
+		}
+	}
+	put(`{"permissions":["runs.get"]}`, "If-None-Match", "*", 204)
+	put(`{"permissions":[]}`, "If-None-Match", "*", 412)
+	read := authRequest(t, server, http.MethodGet, path, "", operatorHeaders())
+	tag := read.Header().Get("ETag")
+	if tag == "" {
+		t.Fatal("missing role ETag")
+	}
+	put(`{"permissions":["runs.stop"]}`, "If-Match", tag, 204)
+	put(`{"permissions":[]}`, "If-Match", tag, 412)
+	role, err := store.GetRole(t.Context(), "reader")
+	if err != nil || !reflect.DeepEqual(role.Permissions, []access.Permission{access.RunsStop}) {
+		t.Fatalf("concurrent permissions lost: %+v %v", role, err)
+	}
+}

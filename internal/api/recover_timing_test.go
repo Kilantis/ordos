@@ -11,7 +11,9 @@ import (
 )
 
 func TestRecoveringReplacesUncommittedRepresentationHeaders(t *testing.T) {
-	handler := recovering(slog.New(slog.NewTextHandler(io.Discard, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var logged strings.Builder
+	handler := recovering(slog.New(slog.NewTextHandler(&logged, nil)))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "session=private")
 		w.Header().Set("Content-Length", "10000")
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Set("Content-Disposition", `attachment; filename="archive.gz"`)
@@ -23,7 +25,10 @@ func TestRecoveringReplacesUncommittedRepresentationHeaders(t *testing.T) {
 	}))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
-	for _, name := range []string{"Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range", "ETag", "Last-Modified"} {
+	if !strings.Contains(logged.String(), "private backend failure") {
+		t.Errorf("server log %q omits the panic", logged.String())
+	}
+	for _, name := range []string{"Set-Cookie", "Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range", "ETag", "Last-Modified"} {
 		if value := response.Header().Get(name); value != "" {
 			t.Errorf("panic response retained %s: %s", name, value)
 		}

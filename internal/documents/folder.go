@@ -120,6 +120,9 @@ func (s Selection) Check() error {
 	if s.Prefix != "" && !s.Prune {
 		return errors.New("a prefix limits the deletion of undeclared objects, which is not requested")
 	}
+	if slices.Contains(s.Ignore, "") {
+		return errors.New("empty ignore path")
+	}
 	for _, one := range append([]string{s.Prefix}, s.Ignore...) {
 		if kind, _, _ := strings.Cut(one, "/"); one != "" && !slices.Contains(objectKinds, kind) {
 			return fmt.Errorf("%q: a path starts with one of %s", one, strings.Join(objectKinds, ", "))

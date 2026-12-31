@@ -54,7 +54,6 @@ jobs:
   tests:
     needs: version
     uses: ./.github/workflows/ci.yaml
-    secrets: inherit
 
   package:
     name: Package / ${{ matrix.platform }}

@@ -35,6 +35,9 @@ func TestValidateWorkflow_CommandTypes(t *testing.T) {
 		{"run with prompt", definitions.Command{Run: new("true"), Prompt: definitions.Text("Review.")}, false},
 		{"run with input", definitions.Command{Run: new("true"), Input: "stdin"}, false},
 		{"empty prompt", definitions.Command{Agent: new("agent"), Input: "stdin"}, false},
+		{"tokens over ACP", definitions.Command{Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "acp", Tokens: true}, true},
+		{"tokens without ACP", definitions.Command{Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "stdin", Tokens: true}, false},
+		{"tokens without agent", definitions.Command{Run: new("true"), Tokens: true}, false},
 		{"missing input", definitions.Command{Agent: new("agent"), Prompt: definitions.Text("Review.")}, false},
 		{"stdin marker", definitions.Command{Agent: new("agent {{prompt}}"), Prompt: definitions.Text("Review."), Input: "stdin"}, false},
 	} {

@@ -51,6 +51,15 @@ func (r *recorder) RoundTrip(request *http.Request) (*http.Response, error) {
 	}, nil
 }
 
+// ok answers 200 with each body.
+func ok(bodies ...string) []answer {
+	answers := make([]answer, len(bodies))
+	for index, body := range bodies {
+		answers[index] = answer{status: http.StatusOK, body: body}
+	}
+	return answers
+}
+
 // callOrdos runs a command and returns captured requests, stdout and its error.
 func callOrdos(t *testing.T, answers []answer, args ...string) (*recorder, string, error) {
 	t.Helper()
@@ -82,7 +91,7 @@ func TestCall_BearerToken(t *testing.T) {
 }
 
 func TestFileCommandsRejectRedirectResponses(t *testing.T) {
-	for _, command := range [][]string{{"get", "tool", "-"}, {"delete", "tool"}} {
+	for _, command := range [][]string{{"get", "tool", "-"}, {"delete", "tool", "--etag", "v1"}} {
 		t.Run(command[0], func(t *testing.T) {
 			transport, out, err := callOrdos(t, []answer{{status: http.StatusFound, body: "redirect page"}}, append([]string{"files"}, command...)...)
 			if err == nil || !strings.Contains(err.Error(), "302") || out != "" || len(transport.requests) != 1 {
@@ -231,6 +240,15 @@ func TestIAMBindingCommands(t *testing.T) {
 		r, _, err := callOrdos(t, nil, append([]string{"iam-binding"}, args...)...)
 		if err == nil || len(r.requests) > 0 {
 			t.Errorf("%v sent %v, error %v", args, r.bodies, err)
+		}
+	}
+}
+
+func TestAddress_RejectsCredentials(t *testing.T) {
+	for _, server := range []string{"https://user:private@example.org", "https://example.org?token=private", "https://example.org#"} {
+		c := &client{server: server, profileResolved: true}
+		if _, err := c.address([]string{"health"}, nil); err == nil || strings.Contains(err.Error(), "private") {
+			t.Errorf("unsafe server diagnostic: %v", err)
 		}
 	}
 }

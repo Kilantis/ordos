@@ -30,10 +30,11 @@ type Version struct {
 
 // Publication describes the version a successful publication records.
 type Publication struct {
-	Author   string
-	Name     string
-	Metadata map[string]string
-	At       time.Time
+	AssetsETag string
+	Author     string
+	Name       string
+	Metadata   map[string]string
+	At         time.Time
 	// AsIs publishes a draft that started from an earlier version without
 	// updating it: its contents replace the current version's.
 	AsIs bool

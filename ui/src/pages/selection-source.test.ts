@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { stringify } from "yaml";
 import { blank, emptyJob } from "./workflow-draft";
 import { applySource, selectionValue, selectionYAML } from "./selection-source";
-import type { JobSpec, StepSpec } from "./workflow-contract";
+import { fromWorkflow, type JobSpec, type StepSpec } from "./workflow-contract";
 
 // The text of an agent's instructions written in one piece.
 const promptBody = (pieces?: PromptPiece[]) =>
@@ -563,4 +563,52 @@ test("whole-workflow YAML editing keeps and changes trigger subscriptions", () =
   expect(changed.triggers).toEqual([
     { endpoint: "intent", trigger: "updated", step: "build" },
   ]);
+});
+
+test("job YAML preserves literal file names and rejects duplicate destinations", () => {
+  const selected = { what: "job", at: 0, job: 0 } as const;
+  const draft = applySource(sample(), selected, 'files: { 01: first, "1": second }');
+  expect(selectionValue(draft, selected)).toMatchObject({
+    files: { "01": "first", "1": "second" },
+  });
+  expect(() => applySource(sample(), selected, 'files: { 1: first, "1": second }')).toThrow();
+});
+
+test("ACP token reporting survives editing a job in YAML", () => {
+  const selected = { what: "job", at: 0, job: 0 } as const;
+  const command = { agent: "review", input: "acp", prompt: "Read.", tokens: true };
+  const draft = applySource(sample(), selected, stringify({ commands: [command] }));
+  expect(selectionValue(draft, selected)).toMatchObject({ commands: [command] });
+  expect(() => applySource(sample(), selected, "commands: [{ run: test, tokens: true }]")).toThrow();
+});
+
+test("a draft whose command reports tokens without ACP can still be opened", () => {
+  const spec = {
+    steps: [{ name: "plan", jobs: ["write"] }],
+    jobs: { write: { commands: [{ agent: "x", input: "prompt", tokens: true }] } },
+  } as never;
+  expect(() => fromWorkflow(spec)).not.toThrow();
+});
+
+test.each(["continue: true", "emits: push"])("local transitions cannot silently drop %s", (option) => {
+  expect(() => applySource(sample(), { what: "step", at: 0 },
+    `name: first\ntransitions: [{on: go, step: second, ${option}}]`)).toThrow();
+});
+
+test("removing job roles and context in YAML revokes the old settings", () => {
+  const selected = { what: "job", at: 0, job: 0 } as const;
+  const draft = applySource(sample(), selected, "roles: [{role: admin}]\ncontext: instructions\ninheritContext: false");
+  const changed = applySource(draft, selected, "commands: []");
+  expect(selectionValue(changed, selected)).toEqual({ commands: [] });
+});
+
+test("retyping the last reference in step YAML keeps the job declaration", () => {
+  const selected = { what: "step", at: 0 } as const;
+  const draft = sample();
+  const original = selectionValue(draft, selected);
+  const partial = applySource(draft, selected, "name: first\njobs: [agen, peer]");
+  const restored = applySource(partial, selected, stringify(original));
+  expect(selectionValue(restored, { what: "workflow" })).toEqual(
+    selectionValue(draft, { what: "workflow" }),
+  );
 });

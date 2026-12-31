@@ -6,8 +6,8 @@ command.
 
 ## Starting work
 
-- **Webhook endpoints and triggers**: one endpoint per source, with a token or
-  HMAC proof. Each trigger filters requests (`when`), names the element
+- **Webhook endpoints and triggers**: one endpoint per source, with a token,
+  HMAC or identity proof. Each trigger filters requests (`when`), names the element
   (`identifier`), can keep part of the body (`body`) and ignores redeliveries
   (`dedupKey`). formats.md, Triggers; workflows.md, Webhook processing.
 - **Starting step**: a subscription can start a run at a given step instead of
@@ -18,8 +18,10 @@ command.
   (`aggregate`). workflows.md, Deduplication and aggregation.
 - **Trigger calls**: `ordos trigger-calls list` and `read` show each request
   received and why it started a run or not. operations.md, Run and inspect work.
-- There is **no scheduled trigger** and a job cannot start a run: an external
-  poller or CronJob calls the API. getting-started.md.
+- For scheduled work, use an external poller or CronJob to call the API.
+  A job with the `runs.create` permission can also use `ordos run start`.
+- **Entry triggers** can start workflows when an entry changes, an entry
+  fails or all selected entries reach a final state. See workflows.md.
 
 ## Runs and steps
 
@@ -48,9 +50,9 @@ command.
   stdin, in `ORDOS_PROMPT` or through the Agent Client Protocol, and `ordosw`
   shortcuts. The commands of a job share one shell. formats.md, Command shortcuts.
 - **Conversations**: with `input: acp`, ordos keeps what the agent said and did,
-  apart from the logs. Others can be uploaded with `ordos conversations`.
-  conversations.md.
-- **Environment and files**: literal text, `{variable: name}`,
+  apart from the logs. Others can be uploaded with `ordos conversations`. Add
+  `tokens: true` to count what the agent consumed, if it sends it. conversations.md.
+- **Environment and files**: literal text, `{variable: name}`, `{parameter: name}`,
   `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
   Environment and files.
 - **Access**: Files, scratch, inputs, outputs, memory and knowledge prefixes.

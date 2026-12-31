@@ -28,14 +28,12 @@ func TestEntries_PutSendsOnlyGivenAndClearedFields(t *testing.T) {
 	}
 }
 
-func TestEntries_DecisionsAndHistoryNameTheEntry(t *testing.T) {
+func TestEntries_ReadsAndDeletionsNameTheEntry(t *testing.T) {
 	for _, test := range []struct {
 		args       []string
 		method     string
 		path, body string
 	}{
-		{[]string{"entries", "approve", "intent/acme-123", "recette-client", "--comment", "OK"}, http.MethodPost, "/api/v1/elements/intent/acme-123/entries/recette-client:approve", `{"comment":"OK"}`},
-		{[]string{"entries", "refuse", "intent/acme-123", "recette-client"}, http.MethodPost, "/api/v1/elements/intent/acme-123/entries/recette-client:refuse", `{}`},
 		{[]string{"entries", "history", "intent/acme-123", "recette-client"}, http.MethodGet, "/api/v1/elements/intent/acme-123/entries/recette-client/history", ""},
 		{[]string{"entries", "delete", "intent/acme-123", "recette-client"}, http.MethodDelete, "/api/v1/elements/intent/acme-123/entries/recette-client", ""},
 		{[]string{"entries", "list", "intent/acme-123"}, http.MethodGet, "/api/v1/elements/intent/acme-123/entries", ""},
@@ -46,6 +44,24 @@ func TestEntries_DecisionsAndHistoryNameTheEntry(t *testing.T) {
 		}
 		request := transport.requests[0]
 		if request.Method != test.method || request.URL.EscapedPath() != test.path || transport.bodies[0] != test.body {
+			t.Errorf("%v: sent %s %s %q", test.args, request.Method, request.URL.EscapedPath(), transport.bodies[0])
+		}
+	}
+}
+
+func TestEntries_SendsADecision(t *testing.T) {
+	for _, test := range []struct {
+		args       []string
+		path, body string
+	}{
+		{[]string{"entries", "approve", "intent/acme-123", "recette-client", "--comment", "OK"}, "/api/v1/elements/intent/acme-123/entries/recette-client:approve", `{"comment":"OK"}`},
+		{[]string{"entries", "refuse", "intent/acme-123", "recette-client"}, "/api/v1/elements/intent/acme-123/entries/recette-client:refuse", `{}`},
+	} {
+		transport, _, err := callOrdos(t, nil, test.args...)
+		if err != nil || len(transport.requests) != 1 {
+			t.Fatalf("%v: %v after %q", test.args, err, calls(transport))
+		}
+		if request := transport.requests[0]; request.Method != http.MethodPost || request.URL.EscapedPath() != test.path || transport.bodies[0] != test.body {
 			t.Errorf("%v: sent %s %s %q", test.args, request.Method, request.URL.EscapedPath(), transport.bodies[0])
 		}
 	}

@@ -551,7 +551,7 @@ const messages = defineMessages({
     override: "Replace in this workflow",
     textOf: (name: string) => `Text of ${name}`,
     usedBy: "Used by",
-    noUse: "No use: this prompt can be deleted.",
+    noUse: "No references.",
     open: "Open",
     removeHint: (n: number) =>
       n === 1
@@ -606,7 +606,7 @@ const messages = defineMessages({
     override: "Remplacer dans ce workflow",
     textOf: (name) => `Texte de ${name}`,
     usedBy: "Utilisé par",
-    noUse: "Aucun usage : ce prompt peut être supprimé.",
+    noUse: "Aucune référence.",
     open: "Ouvrir",
     removeHint: (n) =>
       n === 1

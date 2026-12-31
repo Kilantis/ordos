@@ -211,9 +211,9 @@ const messages = defineMessages({
   en: {
     title: "All as YAML",
     intro:
-      "Every workflow, endpoint, the variables, experiments and project prompts of the definitions shown, one YAML document each, as in a project folder.",
+      "Workflows, endpoints, element declarations, variables, experiments and project prompts in project folder YAML format.",
     introEdit:
-      "Every workflow, endpoint, the variables, experiments and project prompts of the draft, one YAML document each. Saving replaces the draft's definitions with those of this text; its assets do not change.",
+      "Saving replaces all draft definitions, including element declarations. Assets stay unchanged.",
     reading: "Reading the definitions…",
     unsaved: "Unsaved changes",
     saved: "Draft saved.",
@@ -224,9 +224,9 @@ const messages = defineMessages({
   fr: {
     title: "Tout en YAML",
     intro:
-      "Tous les workflows, endpoints, variables, expériences et prompts du projet des définitions affichées, un document YAML chacun, comme dans un dossier de projet.",
+      "Workflows, endpoints, déclarations d’éléments, variables, expériences et prompts au format YAML du dossier de projet.",
     introEdit:
-      "Tous les workflows, endpoints, variables, expériences et prompts du projet du brouillon, un document YAML chacun. L'enregistrement remplace les définitions du brouillon par celles de ce texte ; ses assets ne changent pas.",
+      "L’enregistrement remplace toutes les définitions du brouillon, y compris les déclarations d’éléments. Les assets restent inchangés.",
     reading: "Lecture des définitions…",
     unsaved: "Modifications non enregistrées",
     saved: "Brouillon enregistré.",

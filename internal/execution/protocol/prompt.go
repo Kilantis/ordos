@@ -25,6 +25,8 @@ type Prompt struct {
 	Command int    `json:"command" minimum:"0"`
 	Input   string `json:"input" enum:"stdin,env,acp"`
 	Body    string `json:"body"`
+	// Tokens reports the token consumption that an agent sends over ACP.
+	Tokens bool `json:"tokens,omitempty"`
 }
 
 // CheckPromptInput validates how a command receives its instructions.
@@ -49,6 +51,9 @@ func (p Prompt) Check() error {
 	if strings.TrimSpace(p.Body) == "" || len(p.Body) > MaxPromptBytes ||
 		!utf8.ValidString(p.Body) || strings.ContainsRune(p.Body, 0) {
 		return fmt.Errorf("prompt body must contain 1 to %d UTF-8 bytes without NUL", MaxPromptBytes)
+	}
+	if p.Tokens && p.Input != PromptOverACP {
+		return fmt.Errorf("token reporting requires ACP input")
 	}
 	return CheckPromptInput(p.Input, "")
 }

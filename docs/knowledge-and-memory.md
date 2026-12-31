@@ -87,8 +87,7 @@ even when the write was unretained.
 Agents decide what to consult and what to record. Nothing writes memories for
 them. Give agents the [memory skill](../skills/memory/SKILL.md), which covers
 keys, updates and what never to record, and a prompt that says when to read and
-when to write. The [factory example](../examples/factory/README.md) adds one
-shared prompt to the agents that take notes.
+when to write. One shared prompt can serve every agent that takes notes.
 
 - Read before acting: list the memories, read those that concern the task, and
   search when the subject may have been met elsewhere.
@@ -166,8 +165,8 @@ can leave an element behind, so check open elements separately.
   write shared versions with `ordos files put` and the corresponding global
   [file permissions](security.md#roles-and-permissions).
 
-The factory example's `dreaming` workflow consolidates after each delivery, as a
-successor run, and reads only the intent just delivered.
+A workflow can consolidate after each delivery, as a successor run that reads
+only the item just delivered.
 
 ## Publishing knowledge
 

@@ -51,6 +51,7 @@ test("read-only run details omit mutations and label their active tab panel", ()
   expect(screen.queryByRole("button", { name: "Stop this run" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Run actions" })).toBeNull();
   const panel = screen.getByRole("tabpanel", { name: "Overview" });
+  expect(screen.queryByRole("tab", { name: "Resources" })).toBeNull();
   expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-controls")).toBe(panel.id);
 });
 

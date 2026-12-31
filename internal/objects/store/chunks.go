@@ -252,7 +252,7 @@ func (r *chunkedRange) Read(data []byte) (int, error) {
 		}
 		next := r.spans[0]
 		r.spans = r.spans[1:]
-		body, _, err := r.files.ReadRange(r.ctx, next.blob, next.offset, next.length)
+		body, err := readRange(r.ctx, r.files, next.blob, next.offset, next.length)
 		if err != nil {
 			return 0, err
 		}

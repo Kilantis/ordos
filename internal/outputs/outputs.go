@@ -7,11 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -71,15 +71,17 @@ func (i Item) check() error {
 		return fmt.Errorf("name must contain 1–%d UTF-8 bytes without control characters: %w", maxNameBytes, ErrInvalid)
 	case len(i.Data) > MaxDataBytes:
 		return fmt.Errorf("data must contain at most %d bytes of JSON; attach a file for more: %w", MaxDataBytes, ErrInvalid)
-	case len(i.Data) > 0 && !json.Valid(i.Data):
-		return fmt.Errorf("data must be JSON: %w", ErrInvalid)
+	case len(i.Data) > 0 && (!utf8.Valid(i.Data) || !json.Valid(i.Data)):
+		return fmt.Errorf("data must be UTF-8 JSON: %w", ErrInvalid)
 	}
 	return nil
 }
 
+var outputID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
 // CheckID validates the ID a job chooses for an item before sending its files.
 func CheckID(id string) error {
-	if raw, err := hex.DecodeString(id); err != nil || len(raw) != 16 || strings.ToLower(id) != id {
+	if !outputID.MatchString(id) {
 		return fmt.Errorf("ID must be 32 lowercase hexadecimal digits: %w", ErrInvalid)
 	}
 	return nil

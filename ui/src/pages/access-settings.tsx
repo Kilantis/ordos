@@ -81,13 +81,11 @@ const naming = {
     label: "users",
     add: "addUser",
     table: "userAccounts",
-    intro: "userIntro",
   },
   serviceAccounts: {
     label: "serviceAccounts",
     add: "addServiceAccount",
     table: "serviceAccountList",
-    intro: "serviceAccountIntro",
   },
 } as const;
 
@@ -100,11 +98,6 @@ export function IAM({ section }: { section: IamSection }): ReactElement {
       {section === "roles" && <Roles />}
     </div>
   );
-}
-
-// Kept for callers written before identity moved to its own pages.
-export function Access(): ReactElement {
-  return <IAM section="users" />;
 }
 
 // One component per IAM route; router.tsx redirects the old ?section= URL
@@ -133,6 +126,20 @@ export function Credentials({
 }
 
 function Accounts({ kind }: { kind: AccountKind }): ReactElement {
+  const can = useAllowed();
+  const mayCreate = can(
+    kind === "users" ? "create-user" : "create-service-account",
+  );
+  const mayDelete = can(kind === "users" ? "delete-user" : "delete-service");
+  const mayOpenPanel =
+    kind === "users"
+      ? can("update-user") ||
+        can("reset-user-password") ||
+        can("list-user-sessions")
+      : can("update-service-account") ||
+        can("list-service-sessions") ||
+        can("list-service-keys") ||
+        can("create-service-key");
   const text = useMessages(messages);
   const label = text[naming[kind].label];
   const add = text[naming[kind].add];
@@ -279,7 +286,7 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
   function accountActions(account: Account, editing = true) {
     return (
       <div className="user-actions">
-        {editing && (
+        {editing && mayOpenPanel && (
           <IconButton
             label={text.editItem(account.id)}
             disabled={busy !== undefined}
@@ -319,7 +326,11 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
               disabled: busy !== undefined,
               onSelect: () => void remove(account.id),
             },
-          ]}
+          ].filter(
+            (item) =>
+              item.key === "view" ||
+              (item.key === "edit" ? mayOpenPanel : mayDelete),
+          )}
         />
       </div>
     );
@@ -351,29 +362,31 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
             <div className="user-page-actions">{accountActions(viewing)}</div>
           </>
         ) : (
-          <Button
-            variant="quiet"
-            type="button"
-            onClick={() => {
-              setCreating(true);
-              setOpen(undefined);
-              setMessage("");
-              setFailure("");
-            }}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              aria-hidden="true"
+          mayCreate && (
+            <Button
+              variant="quiet"
+              type="button"
+              onClick={() => {
+                setCreating(true);
+                setOpen(undefined);
+                setMessage("");
+                setFailure("");
+              }}
             >
-              <path d="M12 5v14M5 12h14" />
-            </svg>{" "}
-            {add}
-          </Button>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>{" "}
+              {add}
+            </Button>
+          )
         )}
       </PageActions>
 
@@ -383,7 +396,7 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
       )}
       {failure !== "" && <Note error>{failure}</Note>}
 
-      {creating && (
+      {creating && mayCreate && (
         <NewAccount
           kind={kind}
           onClose={() => setCreating(false)}
@@ -424,7 +437,9 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
                 <Table
                   mobileMetadata={(account) =>
                     account.roles.length
-                      ? text.rolesList(account.roles.map(assignmentLabel).join(", "))
+                      ? text.rolesList(
+                          account.roles.map(assignmentLabel).join(", "),
+                        )
                       : text.noRoles
                   }
                   caption={table}
@@ -524,7 +539,7 @@ function Accounts({ kind }: { kind: AccountKind }): ReactElement {
         )}
       </div>
 
-      {opened !== undefined && (
+      {opened !== undefined && mayOpenPanel && (
         <AccountDrawer
           key={opened.id}
           kind={kind}
@@ -720,7 +735,10 @@ function AccountDrawer({
     setBusy(true);
     setError(undefined);
     try {
-      const result = await writeAccount(kind, account.id, { name, enabled });
+      const result = await writeAccount(kind, account.id, {
+        ...(name !== savedDetails.name ? { name } : {}),
+        ...(enabled !== savedDetails.enabled ? { enabled } : {}),
+      });
       if (!result.ok) {
         setError(errorMessage(result.error));
         return;
@@ -742,8 +760,12 @@ function AccountDrawer({
     >
       <div className="drawer__b">
         <p>
-          {text.rolesLine(account.roles.map(assignmentLabel).join(", ") || text.noRole)}{" "}
-          <Link to="/iam/assignments">{text.manageRoles}</Link>
+          {text.rolesLine(
+            account.roles.map(assignmentLabel).join(", ") || text.noRole,
+          )}{" "}
+          {can("list-iam-bindings") && (
+            <Link to="/iam/assignments">{text.manageRoles}</Link>
+          )}
         </p>
         {can(kind === "users" ? "update-user" : "update-service-account") && (
           <form
@@ -823,10 +845,13 @@ function AccountDrawer({
             </fieldset>
           </form>
         )}
-        <Sessions kind={kind} id={account.id} />
-        {kind === "serviceAccounts" && (
-          <Keys id={account.id} publicId={account.publicId} />
-        )}
+        {can(
+          kind === "users" ? "list-user-sessions" : "list-service-sessions",
+        ) && <Sessions kind={kind} id={account.id} />}
+        {kind === "serviceAccounts" &&
+          (can("list-service-keys") || can("create-service-key")) && (
+            <Keys id={account.id} publicId={account.publicId} />
+          )}
       </div>
     </Drawer>
   );
@@ -839,6 +864,9 @@ function Sessions({
   kind: AccountKind;
   id: string;
 }): ReactElement {
+  const mayRevoke = useAllowed()(
+    kind === "users" ? "revoke-user-session" : "revoke-service-session",
+  );
   const cache = useQueryClient();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
@@ -882,14 +910,16 @@ function Sessions({
               {formatDateTime(session.created)}
               <small>{text.ends(formatDateTime(session.expires))}</small>
             </span>
-            <Button
-              variant="outline"
-              type="button"
-              disabled={busy !== undefined}
-              onClick={() => void revoke(session.id)}
-            >
-              {busy === session.id ? text.revoking : text.revoke}
-            </Button>
+            {mayRevoke && (
+              <Button
+                variant="outline"
+                type="button"
+                disabled={busy !== undefined}
+                onClick={() => void revoke(session.id)}
+              >
+                {busy === session.id ? text.revoking : text.revoke}
+              </Button>
+            )}
           </li>
         ))}
         {answer?.ok && sessionList.length === 0 && (
@@ -948,14 +978,17 @@ function Keys({
   id: string;
   publicId?: string;
 }): ReactElement {
+  const can = useAllowed();
+  const mayList = can("list-service-keys") === true;
   const cache = useQueryClient();
   const position = usePageCursor(id);
   const answer = useApiQuery(
     ["keys", id, position.cursor, position.limit],
     () => keys(id, position.cursor, position.limit),
     () => false,
+    !mayList,
   );
-  const keyList = answer?.ok ? answer.value : [];
+  const keyList = mayList && answer?.ok ? answer.value : [];
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -1011,57 +1044,65 @@ function Keys({
       <dl className="user-properties">
         <ServiceAccountPublicIdentity publicId={publicId} />
       </dl>
-      {answer === undefined && <p>{text.loadingKeys}</p>}
-      {answer !== undefined && !answer.ok && (
-        <Note error>{errorMessage(answer.error)}</Note>
-      )}
       {error !== "" && <Note error>{error}</Note>}
-      <ul className="admin-permissions" aria-label={text.keysOf(id)}>
-        {keyList.map((key) => (
-          <li key={key.id}>
-            <span>
-              {key.id}
-              <small className="admin-code">{key.publicKey}</small>
-            </span>
-            <Button
-              variant="danger"
-              type="button"
-              disabled={busy !== undefined}
-              aria-label={text.removeKey(key.id)}
-              onClick={() => void remove(key.id)}
-            >
-              {busy === key.id ? text.removing : text.remove}
+      {mayList && (
+        <>
+          {answer === undefined && <p>{text.loadingKeys}</p>}
+          {answer !== undefined && !answer.ok && (
+            <Note error>{errorMessage(answer.error)}</Note>
+          )}
+          <ul className="admin-permissions" aria-label={text.keysOf(id)}>
+            {keyList.map((key) => (
+              <li key={key.id}>
+                <span>
+                  {key.id}
+                  <small className="admin-code">{key.publicKey}</small>
+                </span>
+                {can("delete-service-key") && (
+                  <Button
+                    variant="danger"
+                    type="button"
+                    disabled={busy !== undefined}
+                    aria-label={text.removeKey(key.id)}
+                    onClick={() => void remove(key.id)}
+                  >
+                    {busy === key.id ? text.removing : text.remove}
+                  </Button>
+                )}
+              </li>
+            ))}
+            {answer?.ok && keyList.length === 0 && (
+              <li>
+                <span>{text.noKeys}</span>
+              </li>
+            )}
+          </ul>
+          <Pagination
+            position={position}
+            next={
+              answer?.ok && answer.value.length === position.limit
+                ? answer.value.at(-1)?.id
+                : undefined
+            }
+            label={text.keyPages}
+          />
+        </>
+      )}
+      {can("create-service-key") && (
+        <form
+          className="iam-line"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void generate();
+          }}
+        >
+          <fieldset disabled={busy !== undefined}>
+            <Button variant="outline" type="submit">
+              {busy === "generate" ? text.generating : text.generateKey}
             </Button>
-          </li>
-        ))}
-        {answer?.ok && keyList.length === 0 && (
-          <li>
-            <span>{text.noKeys}</span>
-          </li>
-        )}
-      </ul>
-      <Pagination
-        position={position}
-        next={
-          answer?.ok && answer.value.length === position.limit
-            ? answer.value.at(-1)?.id
-            : undefined
-        }
-        label={text.keyPages}
-      />
-      <form
-        className="iam-line"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void generate();
-        }}
-      >
-        <fieldset disabled={busy !== undefined}>
-          <Button variant="outline" type="submit">
-            {busy === "generate" ? text.generating : text.generateKey}
-          </Button>
-        </fieldset>
-      </form>
+          </fieldset>
+        </form>
+      )}
       <p className="admin-feedback" role="status">
         {message}
       </p>
@@ -1102,9 +1143,10 @@ function Roles(): ReactElement {
     setBusy(true);
     setFailure("");
     try {
-      const answer = await deleteRole(role.name);
+      const answer = await deleteRole(role.name, role.etag);
       if (!answer.ok) {
         setFailure(errorMessage(answer.error));
+        await refresh();
         return;
       }
       setMessage(text.roleDeleted(role.name));
@@ -1259,25 +1301,27 @@ function OpenedRole({
         </Button>
       </>
     );
-  return <RoleDrawer existing={answer.value} {...drawer} />;
+  return <RoleDrawer initial={answer.value} {...drawer} />;
 }
 
 // A searchable permission picker: the catalog can be large, so a name filter
 // narrows it rather than scrolling a long checkbox list.
 function RoleDrawer({
-  existing,
+  initial,
   permissions: catalog,
   permissionsReady,
   onClose,
   onSaved,
 }: {
-  existing?: RoleDescriptor;
+  initial?: RoleDescriptor;
   permissions: PermissionDescriptor[];
   permissionsReady: boolean;
   onClose: () => void;
   onSaved: (message: string, name: string) => Promise<void>;
 }): ReactElement {
   const frame = useRef<HTMLDialogElement>(null);
+  // A refresh must not attach a newer ETag to the permissions being edited.
+  const [existing] = useState(initial);
   const [editing, setEditing] = useState(existing === undefined);
   const [name, setName] = useState(existing?.name ?? "");
   const [chosen, setChosen] = useState<string[]>(existing?.permissions ?? []);
@@ -1305,7 +1349,7 @@ function RoleDrawer({
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await putRole(name.trim(), chosen, existing === undefined);
+      const answer = await putRole(name.trim(), chosen, existing?.etag);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
         return;
@@ -1494,10 +1538,15 @@ function RoleDrawer({
 // existing value and editing means replacing it.
 function SecretDrawer({
   replacing,
+  etag,
+  onRefused,
   onClose,
   onSaved,
 }: {
   replacing?: string;
+  etag?: string;
+  // Reads the list again: a retry needs the current version of the entry.
+  onRefused: () => Promise<void>;
   onClose: () => void;
   onSaved: (text: string) => Promise<void>;
 }): ReactElement {
@@ -1514,9 +1563,10 @@ function SecretDrawer({
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await putSecret(key, value, replacing === undefined);
+      const answer = await putSecret(key, value, replacing === undefined, etag);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
+        await onRefused();
         return;
       }
       await onSaved(
@@ -1629,7 +1679,7 @@ function CredentialDetails({
   title: string;
   items: { label: string; value: string }[];
   onClose: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }): ReactElement {
   const text = useMessages(messages);
   return (
@@ -1637,7 +1687,7 @@ function CredentialDetails({
       open
       title={title}
       onClose={onClose}
-      footer={<Button onClick={onEdit}>{text.edit}</Button>}
+      footer={onEdit && <Button onClick={onEdit}>{text.edit}</Button>}
     >
       <Properties items={items} />
     </FormPanel>
@@ -1645,12 +1695,16 @@ function CredentialDetails({
 }
 
 function Secrets(): ReactElement {
+  const can = useAllowed();
+  const mayWrite = can("put-secret");
+  const mayDelete = can("delete-secret");
   const cache = useQueryClient();
   const [filter, setFilter] = useState("");
   const [order, setOrder] = useState<"asc" | "desc">("asc");
   const [selected, setSelected] = useState<{
     key: string;
     updatedAt: string;
+    etag: string;
   }>();
   const position = usePageCursor(`secrets:${filter}:${order}`);
   const answer = useApiQuery(
@@ -1659,8 +1713,8 @@ function Secrets(): ReactElement {
     () => false,
   );
   const secretList = answer?.ok ? answer.value : [];
-  // undefined: no drawer. "" : adding. A name: replacing that secret's value.
-  const [drawer, setDrawer] = useState<string>();
+  // Keep the version seen when the editor opened, even if the list refreshes.
+  const [drawer, setDrawer] = useState<typeof selected | null>();
   const [yaml, setYaml] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
@@ -1671,14 +1725,15 @@ function Secrets(): ReactElement {
     await cache.invalidateQueries({ queryKey: ["secrets"] });
   }
 
-  async function remove(name: string): Promise<void> {
+  async function remove(name: string, etag: string): Promise<void> {
     if (busy !== undefined) return;
     if (!window.confirm(text.deleteSecretConfirm(name))) return;
     setBusy(name);
     try {
-      const answer = await deleteSecret(name);
+      const answer = await deleteSecret(name, etag);
       if (!answer.ok) {
         setFailure(errorMessage(answer.error));
+        await refresh();
         return;
       }
       setFailure("");
@@ -1708,16 +1763,18 @@ function Secrets(): ReactElement {
           <p>{text.secretsIntro}</p>
         </div>
         <PageActions>
-          <Button
-            variant="quiet"
-            type="button"
-            onClick={() => {
-              setDrawer("");
-              setMessage("");
-            }}
-          >
-            <Plus size={16} /> {text.addSecret}
-          </Button>
+          {mayWrite && (
+            <Button
+              variant="quiet"
+              type="button"
+              onClick={() => {
+                setDrawer(null);
+                setMessage("");
+              }}
+            >
+              <Plus size={16} /> {text.addSecret}
+            </Button>
+          )}
           <ModeSwitch yaml={false} show={setYaml} />
         </PageActions>
       </div>
@@ -1764,32 +1821,38 @@ function Secrets(): ReactElement {
             ),
           },
         ]}
-        rowActions={(secret) => (
-          <Menu
-            label={text.actionsFor(secret.key)}
-            items={[
-              {
-                key: "edit",
-                label: text.editItem(secret.key),
-                disabled: busy !== undefined,
-                onSelect: () => {
-                  setDrawer(secret.key);
-                  setMessage("");
-                },
-              },
-              {
-                key: "remove",
-                label:
-                  busy === secret.key
-                    ? text.removing
-                    : text.removeItem(secret.key),
-                danger: true,
-                disabled: busy !== undefined,
-                onSelect: () => void remove(secret.key),
-              },
-            ]}
-          />
-        )}
+        rowActions={
+          mayWrite || mayDelete
+            ? (secret) => (
+                <Menu
+                  label={text.actionsFor(secret.key)}
+                  items={[
+                    {
+                      key: "edit",
+                      label: text.editItem(secret.key),
+                      disabled: busy !== undefined,
+                      onSelect: () => {
+                        setDrawer(secret);
+                        setMessage("");
+                      },
+                    },
+                    {
+                      key: "remove",
+                      label:
+                        busy === secret.key
+                          ? text.removing
+                          : text.removeItem(secret.key),
+                      danger: true,
+                      disabled: busy !== undefined,
+                      onSelect: () => void remove(secret.key, secret.etag),
+                    },
+                  ].filter((item) =>
+                    item.key === "edit" ? mayWrite : mayDelete,
+                  )}
+                />
+              )
+            : undefined
+        }
         empty={
           answer?.ok
             ? filter
@@ -1816,16 +1879,22 @@ function Secrets(): ReactElement {
             { label: text.value, value: text.writeOnly },
           ]}
           onClose={() => setSelected(undefined)}
-          onEdit={() => {
-            setDrawer(selected.key);
-            setSelected(undefined);
-          }}
+          onEdit={
+            mayWrite
+              ? () => {
+                  setDrawer(selected);
+                  setSelected(undefined);
+                }
+              : undefined
+          }
         />
       )}
-      {drawer !== undefined && (
+      {mayWrite && drawer !== undefined && (
         <SecretDrawer
-          key={drawer}
-          replacing={drawer === "" ? undefined : drawer}
+          key={drawer?.key ?? ""}
+          replacing={drawer?.key}
+          etag={drawer?.etag}
+          onRefused={refresh}
           onClose={() => setDrawer(undefined)}
           onSaved={async (text) => {
             setFailure("");
@@ -1845,11 +1914,16 @@ function Secrets(): ReactElement {
 // password, so changing an entry means typing the password again.
 function RegistryDrawer({
   host,
+  etag,
+  onRefused,
   username,
   onClose,
   onSaved,
 }: {
   host?: string;
+  etag?: string;
+  // Reads the list again: a retry needs the current version of the entry.
+  onRefused: () => Promise<void>;
   username?: string;
   onClose: () => void;
   onSaved: (text: string) => Promise<void>;
@@ -1874,9 +1948,11 @@ function RegistryDrawer({
         account,
         password,
         host === undefined,
+        etag,
       );
       if (!answer.ok) {
         setError(errorMessage(answer.error));
+        await onRefused();
         return;
       }
       await onSaved(
@@ -1991,6 +2067,9 @@ function RegistryDrawer({
 
 // Registry permissions govern access; the operator API never returns a password.
 function Registries(): ReactElement {
+  const can = useAllowed();
+  const mayWrite = can("put-registry");
+  const mayDelete = can("delete-registry");
   const cache = useQueryClient();
   const [filter, setFilter] = useState("");
   const [order, setOrder] = useState<"asc" | "desc">("asc");
@@ -1998,6 +2077,7 @@ function Registries(): ReactElement {
     host: string;
     username: string;
     updatedAt: string;
+    etag: string;
   }>();
   const position = usePageCursor(`registries:${filter}:${order}`);
   const answer = useApiQuery(
@@ -2008,10 +2088,7 @@ function Registries(): ReactElement {
   const registryList = answer?.ok ? answer.value : [];
   const [yaml, setYaml] = useState(false);
   // undefined: no drawer. null: adding. An entry: editing that host.
-  const [drawer, setDrawer] = useState<{
-    host: string;
-    username: string;
-  } | null>();
+  const [drawer, setDrawer] = useState<typeof selected | null>();
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState<string>();
@@ -2021,14 +2098,15 @@ function Registries(): ReactElement {
     await cache.invalidateQueries({ queryKey: ["registries"] });
   }
 
-  async function remove(name: string): Promise<void> {
+  async function remove(name: string, etag: string): Promise<void> {
     if (busy !== undefined) return;
     if (!window.confirm(text.removeRegistryConfirm(name))) return;
     setBusy(name);
     try {
-      const answer = await deleteRegistry(name);
+      const answer = await deleteRegistry(name, etag);
       if (!answer.ok) {
         setFailure(errorMessage(answer.error));
+        await refresh();
         return;
       }
       setFailure("");
@@ -2058,16 +2136,18 @@ function Registries(): ReactElement {
           <p>{text.registriesIntro}</p>
         </div>
         <PageActions>
-          <Button
-            variant="quiet"
-            type="button"
-            onClick={() => {
-              setDrawer(null);
-              setMessage("");
-            }}
-          >
-            <Plus size={16} /> {text.addRegistry}
-          </Button>
+          {mayWrite && (
+            <Button
+              variant="quiet"
+              type="button"
+              onClick={() => {
+                setDrawer(null);
+                setMessage("");
+              }}
+            >
+              <Plus size={16} /> {text.addRegistry}
+            </Button>
+          )}
           <ModeSwitch yaml={false} show={setYaml} />
         </PageActions>
       </div>
@@ -2119,35 +2199,38 @@ function Registries(): ReactElement {
             ),
           },
         ]}
-        rowActions={(registry) => (
-          <Menu
-            label={text.actionsFor(registry.host)}
-            items={[
-              {
-                key: "edit",
-                label: text.editItem(registry.host),
-                disabled: busy !== undefined,
-                onSelect: () => {
-                  setDrawer({
-                    host: registry.host,
-                    username: registry.username,
-                  });
-                  setMessage("");
-                },
-              },
-              {
-                key: "remove",
-                label:
-                  busy === registry.host
-                    ? text.removing
-                    : text.removeItem(registry.host),
-                danger: true,
-                disabled: busy !== undefined,
-                onSelect: () => void remove(registry.host),
-              },
-            ]}
-          />
-        )}
+        rowActions={
+          mayWrite || mayDelete
+            ? (registry) => (
+                <Menu
+                  label={text.actionsFor(registry.host)}
+                  items={[
+                    {
+                      key: "edit",
+                      label: text.editItem(registry.host),
+                      disabled: busy !== undefined,
+                      onSelect: () => {
+                        setDrawer(registry);
+                        setMessage("");
+                      },
+                    },
+                    {
+                      key: "remove",
+                      label:
+                        busy === registry.host
+                          ? text.removing
+                          : text.removeItem(registry.host),
+                      danger: true,
+                      disabled: busy !== undefined,
+                      onSelect: () => void remove(registry.host, registry.etag),
+                    },
+                  ].filter((item) =>
+                    item.key === "edit" ? mayWrite : mayDelete,
+                  )}
+                />
+              )
+            : undefined
+        }
         empty={
           answer?.ok
             ? filter
@@ -2175,16 +2258,22 @@ function Registries(): ReactElement {
             { label: text.password, value: text.writeOnly },
           ]}
           onClose={() => setSelected(undefined)}
-          onEdit={() => {
-            setDrawer({ host: selected.host, username: selected.username });
-            setSelected(undefined);
-          }}
+          onEdit={
+            mayWrite
+              ? () => {
+                  setDrawer(selected);
+                  setSelected(undefined);
+                }
+              : undefined
+          }
         />
       )}
-      {drawer !== undefined && (
+      {mayWrite && drawer !== undefined && (
         <RegistryDrawer
           key={drawer?.host ?? ""}
           host={drawer?.host}
+          etag={drawer?.etag}
+          onRefused={refresh}
           username={drawer?.username}
           onClose={() => setDrawer(undefined)}
           onSaved={async (text) => {
@@ -2204,6 +2293,7 @@ function Registries(): ReactElement {
 // Retired signing keys verify existing tokens until they are removed. This
 // belongs to the installation's configuration, not to account administration.
 export function SigningKeys(): ReactElement {
+  const can = useAllowed();
   const cache = useQueryClient();
   const position = usePageCursor("signingKeys");
   const answer = useApiQuery(
@@ -2264,14 +2354,16 @@ export function SigningKeys(): ReactElement {
           <h2>{text.signingKeys}</h2>
           <p>{text.signingIntro}</p>
         </div>
-        <Button
-          variant="outline"
-          type="button"
-          disabled={busy !== undefined}
-          onClick={() => void rotate()}
-        >
-          {busy === "rotate" ? text.rotating : text.rotate}
-        </Button>
+        {can("rotate-signing-key") && (
+          <Button
+            variant="outline"
+            type="button"
+            disabled={busy !== undefined}
+            onClick={() => void rotate()}
+          >
+            {busy === "rotate" ? text.rotating : text.rotate}
+          </Button>
+        )}
       </div>
       {answer !== undefined && !answer.ok && (
         <Note error>{errorMessage(answer.error)}</Note>
@@ -2287,15 +2379,17 @@ export function SigningKeys(): ReactElement {
                 {text.created(formatDateTime(key.createdAt))}
               </small>
             </span>
-            <Button
-              variant="danger"
-              type="button"
-              disabled={key.active || busy !== undefined}
-              aria-label={text.deleteItem(key.id)}
-              onClick={() => void remove(key.id)}
-            >
-              {busy === key.id ? text.deleting : text.delete}
-            </Button>
+            {can("delete-signing-key") && (
+              <Button
+                variant="danger"
+                type="button"
+                disabled={key.active || busy !== undefined}
+                aria-label={text.deleteItem(key.id)}
+                onClick={() => void remove(key.id)}
+              >
+                {busy === key.id ? text.deleting : text.delete}
+              </Button>
+            )}
           </li>
         ))}
         {answer?.ok && keyList.length === 0 && (
@@ -2363,12 +2457,9 @@ const messages = defineMessages({
     users: "Users",
     addUser: "Add user",
     userAccounts: "User accounts",
-    userIntro: "Accounts that sign in with an identifier and a password.",
     serviceAccounts: "Service accounts",
     addServiceAccount: "Add service account",
     serviceAccountList: "Service account list",
-    serviceAccountIntro:
-      "Accounts that authenticate with an Ed25519 key, for the CLI and automation.",
     name: "Name",
     searchName: "Search name…",
     removeAccountConfirm: (id: string) =>
@@ -2426,7 +2517,7 @@ const messages = defineMessages({
     jwks: "Public key set (JWKS)",
     addressUnavailable: "Public address unavailable",
     downloaded:
-      "Credentials downloaded. Keep this file: the private key cannot be retrieved again.",
+      "Check that your credentials file downloaded. You cannot retrieve the private key again.",
     removeKeyConfirm: (key: string) =>
       `Remove key ${key}? Access obtained through it stops.`,
     keyRemoved: (key: string) => `Key ${key} removed.`,
@@ -2472,8 +2563,7 @@ const messages = defineMessages({
     secretReplaced: (key: string) => `Secret ${key} replaced.`,
     addSecretTitle: "Add a secret",
     replace: (name: string) => `Replace ${name}`,
-    secretNameHint:
-      "Used by jobs and hooks. An existing name replaces its value.",
+    secretNameHint: "Choose an unused name. Jobs and hooks refer to the secret by it.",
     secretReplaceHint: "Saving replaces the value used by jobs and hooks.",
     value: "Value",
     newValue: "New value",
@@ -2552,13 +2642,9 @@ const messages = defineMessages({
     users: "Utilisateurs",
     addUser: "Ajouter un utilisateur",
     userAccounts: "Comptes utilisateurs",
-    userIntro:
-      "Comptes qui se connectent avec un identifiant et un mot de passe.",
     serviceAccounts: "Comptes de service",
     addServiceAccount: "Ajouter un compte de service",
     serviceAccountList: "Liste des comptes de service",
-    serviceAccountIntro:
-      "Comptes qui s'authentifient avec une clé Ed25519, pour la CLI et l'automatisation.",
     name: "Nom",
     searchName: "Rechercher un nom…",
     removeAccountConfirm: (id) =>
@@ -2617,7 +2703,7 @@ const messages = defineMessages({
     jwks: "Jeu de clés publiques (JWKS)",
     addressUnavailable: "Adresse publique indisponible",
     downloaded:
-      "Identifiants téléchargés. Conservez ce fichier : la clé privée ne pourra plus être récupérée.",
+      "Vérifiez que le fichier a bien été téléchargé. La clé privée ne pourra plus être récupérée.",
     removeKeyConfirm: (key) =>
       `Supprimer la clé ${key} ? L'accès obtenu grâce à elle cesse.`,
     keyRemoved: (key) => `Clé ${key} supprimée.`,
@@ -2666,8 +2752,7 @@ const messages = defineMessages({
     secretReplaced: (key) => `Secret ${key} remplacé.`,
     addSecretTitle: "Ajouter un secret",
     replace: (name) => `Remplacer ${name}`,
-    secretNameHint:
-      "Utilisé par les jobs et les hooks. Un nom existant remplace sa valeur.",
+    secretNameHint: "Choisissez un nom non utilisé. Les jobs et les hooks désignent le secret par ce nom.",
     secretReplaceHint:
       "L'enregistrement remplace la valeur utilisée par les jobs et les hooks.",
     value: "Valeur",

@@ -140,9 +140,8 @@ func (c *client) address(at []string, query url.Values) (string, error) {
 		return "", err
 	}
 	server, err := url.Parse(c.server)
-	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Host == "" || server.RawQuery != "" || server.ForceQuery || server.Fragment != "" {
-		return "", fmt.Errorf("invalid server URL in %s or --server: %q",
-			serverEnv, cut(c.server))
+	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Hostname() == "" || server.User != nil || strings.Contains(c.server, "#") || server.RawQuery != "" || server.ForceQuery {
+		return "", fmt.Errorf("invalid server URL in %s or --server", serverEnv)
 	}
 	written := strings.TrimSuffix(c.server, "/") + userAPI
 	for _, segment := range at {
@@ -176,11 +175,15 @@ func showRefusal(err error) string {
 	if !errors.As(err, &refused) {
 		return oneLine(err.Error())
 	}
-	summary := failureSummary(refused)
+	shown := failureSummary(refused)
 	if correct := correctionOf(refused); correct != "" {
-		return oneLine(summary + ": " + correct)
+		shown += ": " + correct
 	}
-	return oneLine(summary)
+	// Keep what the command said around the server's answer.
+	if before, after, found := strings.Cut(err.Error(), refused.Message); found && refused.Message != "" {
+		shown = before + shown + after
+	}
+	return oneLine(shown)
 }
 
 // failureSummary summarizes known codes and preserves unknown codes from newer servers.
@@ -201,6 +204,12 @@ func failureSummary(refused *api.Failure) string {
 		return "insufficient permission"
 	case api.Conflict:
 		return "operation conflicts with current state"
+	case api.RevisionConflict:
+		return "changed since it was read"
+	case api.AlreadyExists:
+		return "already exists"
+	case api.PreconditionRequired:
+		return "a version is required"
 	case api.RateLimited:
 		if wait := waitOf(refused); wait > 0 {
 			return fmt.Sprintf("rate limited; retry after %d seconds", wait)

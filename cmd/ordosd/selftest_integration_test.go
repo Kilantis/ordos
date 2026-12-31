@@ -174,8 +174,7 @@ func settleCheck(t *testing.T, s *server) selftest.Report {
 	return selftest.Report{}
 }
 
-// A passing check reaches every stage and leaves nothing behind: its run,
-// attempts, logs and stored objects are removed, and only the report remains.
+// A passing check removes its run, attempts, logs and scratch files.
 func TestSelftest_PassesAndRemovesItsRun(t *testing.T) {
 	s, runtime := checkerServer(t)
 	if err := s.checker.Prepare(t.Context()); err != nil {

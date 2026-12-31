@@ -53,9 +53,9 @@ func TestRole_ViewerIsReadOnly(t *testing.T) {
 func TestRole_UserCannotControlExistingWork(t *testing.T) {
 	// Stopping, pausing, and resuming existing work are operator actions.
 	for _, permission := range []access.Permission{
-		access.RunsStop, access.RunsStop, access.RunsPause,
-		access.WorkflowsPause, access.WorkflowsPause, access.WorkflowsStop,
-		access.ProjectStandby, access.ProjectStandby,
+		access.RunsStop, access.RunsResume, access.RunsPause,
+		access.WorkflowsResume, access.WorkflowsPause, access.WorkflowsStop,
+		access.ProjectResume, access.ProjectStandby,
 	} {
 		if access.RoleUser.Holds(permission) {
 			t.Errorf("user grants operator-only permission %s", permission)

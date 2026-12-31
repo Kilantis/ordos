@@ -27,6 +27,7 @@ function setup(writable = true) {
     name: "ordos-board-ca",
     value: "line one\nline two\n",
     updatedAt: "2026-09-15T00:00:00Z",
+    etag: '"one"',
   };
   const saved: string[] = [];
   vi.stubGlobal(
@@ -41,7 +42,7 @@ function setup(writable = true) {
         });
       if (path.endsWith("/parameters"))
         return Response.json([
-          { name: stored.name, updatedAt: stored.updatedAt },
+          { name: stored.name, updatedAt: stored.updatedAt, etag: stored.etag },
         ]);
       if (path.endsWith("/parameters/ordos-board-ca") && options?.method === "PUT") {
         stored.value = JSON.parse(options.body as string).value;

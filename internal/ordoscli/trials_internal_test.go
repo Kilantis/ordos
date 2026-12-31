@@ -74,3 +74,10 @@ func TestListTrials(t *testing.T) {
 		t.Errorf("got %q", out)
 	}
 }
+
+func TestStartTrialRefusesTwoArmsOfOneExperiment(t *testing.T) {
+	transport, _, err := callOrdos(t, nil, "trial", "start", "build", "--draft", "d", "--arm", "a=one", "--arm", "a=two")
+	if err == nil || len(transport.requests) > 0 {
+		t.Errorf("made %d requests, error %v", len(transport.requests), err)
+	}
+}

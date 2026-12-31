@@ -2,6 +2,7 @@ package ordoscli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -128,7 +129,11 @@ func readFederation(ctx context.Context, c *client, id string) (access.Federatio
 }
 func putFederation(ctx context.Context, c *client, out io.Writer, f access.Federation) error {
 	body := federationBody{Name: f.Name, Issuer: f.Issuer, DiscoveryURL: f.DiscoveryURL, Audiences: f.Audiences, CABundle: f.CABundle, Attributes: f.Attributes, Subject: f.Subject, Enabled: f.Enabled}
-	return callDefinition(ctx, c, out, http.MethodPut, []string{"federations", f.ID}, nil, body)
+	var saved json.RawMessage
+	if err := c.callWithHeaders(ctx, http.MethodPut, []string{"federations", f.ID}, nil, body, &saved, matching(f.ETag)); err != nil {
+		return err
+	}
+	return printJSON(out, saved)
 }
 
 func federationAttribute(add bool) func(context.Context, *client, io.Writer, *parser) error {

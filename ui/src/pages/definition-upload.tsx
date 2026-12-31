@@ -9,6 +9,7 @@ import {
 } from "../api/errors";
 import { rememberDraft } from "./definitions-sync";
 import { readDefinitionsYAML } from "./definitions-yaml";
+import { readText } from "./text-file";
 import {
   currentLanguage,
   defineMessages,
@@ -23,8 +24,7 @@ const collections = [
   "elements",
 ] as const;
 
-// The definitions with those added, whose names must all be new. `refused`
-// makes the error for a name both hold.
+// Merge only new names. The caller distinguishes duplicates in the input from existing definitions.
 function withDefinitions(
   definitions: Definitions,
   added: Definitions,
@@ -53,10 +53,11 @@ export async function readDefinitions(
   let result: Definitions = { workflows: {}, triggers: {} };
   for (const file of files) {
     if (file.size > 1024 * 1024) throw new Error(text.tooLarge(file.name));
+    const source = await readText(file);
     try {
       result = withDefinitions(
         result,
-        readDefinitionsYAML(await file.text()),
+        readDefinitionsYAML(source),
         (name) => new Error(text.twice(name)),
       );
     } catch (error) {

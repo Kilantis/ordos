@@ -220,8 +220,28 @@ func (s *Store) ListKeys(ctx context.Context, account, after string, limit int) 
 	if limit < 1 || limit > 200 {
 		return nil, fmt.Errorf("%w: limit must be between 1 and 200", access.ErrInvalidIdentity)
 	}
+	return s.serviceKeys(ctx, "id", account, after, limit)
+}
+
+// ServicePublicKeys reads the account and all its keys in one snapshot.
+func (s *Store) ServicePublicKeys(ctx context.Context, publicID string) ([]Key, error) {
+	return s.serviceKeys(ctx, "public_id", publicID, "", -1)
+}
+
+func (s *Store) serviceKeys(ctx context.Context, column, value, after string, limit int) ([]Key, error) {
 	keys := []Key{}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
+		var account string
+		if value == "" {
+			return access.ErrNoIdentity
+		}
+		err := tx.QueryRowContext(ctx, "SELECT id FROM "+s.identities+" WHERE kind='service' AND "+column+"=?", value).Scan(&account)
+		if errors.Is(err, sql.ErrNoRows) {
+			return access.ErrNoIdentity
+		}
+		if err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, "SELECT key_id,public_key FROM "+s.keys+" WHERE account_id=? AND key_id>? ORDER BY key_id LIMIT ?", account, after, limit)
 		if err != nil {
 			return err

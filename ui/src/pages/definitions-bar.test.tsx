@@ -411,6 +411,7 @@ test("the confirmation lists the draft read when it opens and says who changed i
   const savedAt = new Date().toISOString();
   const changed: DefinitionsDraft = {
     ...draft,
+    assetsETag: "reviewed-assets",
     revision: 3,
     etag: "3",
     author: "paul",
@@ -456,6 +457,7 @@ test("the confirmation lists the draft read when it opens and says who changed i
   ).toBe("3");
   expect(publications[0].body, "the short name, trimmed").toEqual({
     name: "Cypress 15",
+    assetsETag: "reviewed-assets",
   });
 });
 

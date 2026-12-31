@@ -77,16 +77,30 @@ func (c *command) open(ctx context.Context, key string) (remoteFile, error) {
 	return remoteFile{etag: etag, kind: response.Header.Get("X-Object-Kind"), mode: os.FileMode(mode) & 0777, content: response.Body}, nil
 }
 
+// Check every destination before a batch starts, then recheck each path
+// just before downloading it.
+func checkDestination(local string) error {
+	if err := CheckParents(local); err != nil {
+		return err
+	}
+	info, err := os.Lstat(local)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return fmt.Errorf("destination %q is a directory", local)
+	}
+	return nil
+}
+
 // getFile downloads a file, or a part of it, to a local path or to the
 // command's output for "-".
 func (c *command) getFile(ctx context.Context, key, local string) error {
 	if local != "-" {
-		if err := CheckParents(local); err != nil {
-			return err
-		}
-		if info, err := os.Lstat(local); err == nil && info.IsDir() {
-			return fmt.Errorf("destination %q is a directory", local)
-		} else if err != nil && !os.IsNotExist(err) {
+		if err := checkDestination(local); err != nil {
 			return err
 		}
 	}
@@ -252,7 +266,7 @@ func (c *command) getDirectory(ctx context.Context, folder, destination string) 
 			return fmt.Errorf("keys %q and %q share a local path", other, file.Key)
 		}
 		keys[portablePath(local)] = file.Key
-		if err := CheckParents(local); err != nil {
+		if err := checkDestination(local); err != nil {
 			return err
 		}
 		locals = append(locals, local)

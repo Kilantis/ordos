@@ -167,6 +167,7 @@ export function jobSpec(job: JobDraft): JobSpec {
       ? { prompt: promptValue(item.prompt) }
       : {}),
     ...(item.input !== undefined ? { input: item.input } : {}),
+    ...(item.tokens && item.input === "acp" ? { tokens: true } : {}),
   }));
   const mapping = <Value extends WorkflowValue | FileValue>(
     pairs: { key: string; value: Value }[],
@@ -351,6 +352,7 @@ export function fromJob(
       ...(kind === "agent" && command.input !== undefined
         ? { input: command.input as JobInstruction["input"] }
         : {}),
+      ...(command.tokens ? { tokens: true } : {}),
     };
   });
   return {
@@ -363,7 +365,7 @@ export function fromJob(
     compute: declaredCompute(spec.compute),
     timeout: spec.timeout ?? "",
     access: structuredClone(spec.access ?? {}),
-    ...(spec.roles?.length ? { roles: structuredClone(spec.roles) } : {}),
+    roles: spec.roles?.length ? structuredClone(spec.roles) : undefined,
     env: Object.entries(spec.env ?? {}).map(([key, value]) => ({
       key,
       value,
@@ -372,12 +374,8 @@ export function fromJob(
       key,
       value,
     })),
-    ...(spec.context !== undefined
-      ? { context: piecesOf(spec.context) }
-      : {}),
-    ...(spec.inheritContext !== undefined
-      ? { inheritContext: spec.inheritContext }
-      : {}),
+    context: spec.context !== undefined ? piecesOf(spec.context) : undefined,
+    inheritContext: spec.inheritContext,
   };
 }
 export function fromStep(
@@ -512,17 +510,17 @@ const defaultsShape: Shape = {
   context: "prompt",
   inheritContext: "boolean",
 };
+const commandShape: Shape = {
+  ...Object.fromEntries(commandKinds.map((kind) => [kind, "string"])),
+  prompt: "prompt",
+  tokens: "boolean",
+};
 const jobShape: Shape = {
   ...defaultsShape,
   description: "string",
   image: "string",
   runnerTags: ["string"],
-  commands: [
-    {
-      ...Object.fromEntries(commandKinds.map((kind) => [kind, "string"])),
-      prompt: "prompt",
-    },
-  ],
+  commands: [commandShape],
   timeout: "string",
   access: accessShape,
   roles: rolesShape,
@@ -637,6 +635,13 @@ function shape(value: unknown, schema: Shape, path: string): void {
       (t.step || t.workflow || t.continue || t.emits || t.loopLimit)
     )
       throw new Error(messages[currentLanguage()].end(path));
+    if (!t.workflow && (t.continue || t.emits))
+      throw new Error(messages[currentLanguage()].handover(path));
+  }
+  if (schema === commandShape) {
+    const command = value as NonNullable<WorkflowJob["commands"]>[number];
+    if (command.tokens && (command.agent === undefined || command.input !== "acp"))
+      throw new Error(messages[currentLanguage()].tokens);
   }
   for (const [key, v] of Object.entries(value)) {
     if (schema === "map") shape(v, "string", `${path}.${key}`);
@@ -708,6 +713,8 @@ const messages = defineMessages({
     duplicate: (key: string) => `Duplicate destination ${key}.`,
     namedAction: "Transitions require a named action.",
     conflicting: (job: string) => `Job ${job} has conflicting definitions.`,
+    tokens: "Token reporting requires an agent with ACP input.",
+    handover: (path: string) => `${path}: continue and emits require a destination workflow.`,
     commandKind: "Each command requires exactly one command kind.",
     value: (path: string) =>
       `${path} must be a string, {secret: name}, {variable: name} or {parameter: name}.`,
@@ -728,6 +735,8 @@ const messages = defineMessages({
     namedAction: "Les transitions nécessitent une action nommée.",
     conflicting: (job) =>
       `Le job ${job} a des définitions contradictoires.`,
+    tokens: "Le suivi des tokens nécessite un agent avec une entrée ACP.",
+    handover: (path) => `${path} : continue et emits nécessitent un workflow de destination.`,
     commandKind:
       "Chaque commande nécessite exactement un type de commande.",
     value: (path) =>

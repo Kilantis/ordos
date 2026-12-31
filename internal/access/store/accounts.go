@@ -61,23 +61,3 @@ func (s *Store) GetKey(ctx context.Context, account, id string) (access.ServiceK
 	})
 	return key, err
 }
-
-// GetServiceAccountByPublicID resolves a public JWKS address without accepting a login.
-func (s *Store) GetServiceAccountByPublicID(ctx context.Context, publicID string) (access.Identity, error) {
-	var account access.Identity
-	if publicID == "" {
-		return account, access.ErrNoIdentity
-	}
-	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT id,kind,name,enabled,public_id FROM "+s.identities+" WHERE public_id=? AND kind='service'", publicID).Scan(&account.ID, &account.Kind, &account.Name, &account.Enabled, &account.PublicID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return access.ErrNoIdentity
-		}
-		if err != nil {
-			return err
-		}
-		account.Roles, err = s.assignmentsTx(ctx, tx, access.AccountPrincipal(account.Kind, account.ID))
-		return err
-	})
-	return account, err
-}

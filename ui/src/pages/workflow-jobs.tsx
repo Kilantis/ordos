@@ -1,5 +1,3 @@
-// The jobs of a workflow: the list, in step order then those without a step,
-// and the sheet of the job chosen, which can be created, renamed or deleted.
 import {
   usePromptOrigins,
   useWorkflowPrompts,
@@ -11,7 +9,6 @@ import { Button } from "../../../design-system/src/components/Button";
 import { ConfirmDialog } from "../../../design-system/src/components/Dialog";
 import { Plus } from "../../../design-system/src/components/icons";
 import { inheritDefaults } from "../api/workflow-defaults";
-import { defaultsSpec } from "./workflow-contract";
 import { JobEditor } from "./job-editor";
 import { partText } from "./workflow-steps";
 import {
@@ -21,9 +18,16 @@ import {
   orderedJobs,
   updateJob,
 } from "./workflow-draft";
-import type { JobDraft, WorkflowDraft } from "./workflow-draft";
+import type { JobDefaultsDraft, JobDraft, WorkflowDraft } from "./workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./workflow-jobs.css";
+
+// The editor only needs inherited hints. File and environment rows may
+// still contain duplicate keys until the user finishes editing them.
+function jobHints(defaults?: JobDefaultsDraft) {
+  const { image, workdir, runnerTags, access, compute } = defaults ?? {};
+  return { image, workdir, runnerTags, access, compute };
+}
 
 // Where each job is used: the step index and the line shown under its name.
 function uses(
@@ -181,8 +185,8 @@ export function JobsPanel({
                 : {}),
             }}
             inherited={inheritDefaults(
-              defaultsSpec(draft.defaults),
-              defaultsSpec(
+              jobHints(draft.defaults),
+              jobHints(
                 stepIndex === undefined
                   ? undefined
                   : draft.steps[stepIndex]?.defaults,

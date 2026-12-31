@@ -30,6 +30,8 @@ type agentCommand struct {
 	log    *recorder
 	index  int
 	prompt string
+	// tokens reports the consumption that the agent sends.
+	tokens bool
 	// shown receives what the log shows of the command.
 	shown      *commandStream
 	transcript *transcript
@@ -48,7 +50,7 @@ type agentCommand struct {
 	skipping bool
 }
 
-func newAgentCommand(job job, log *recorder, index int, prompt, input string) (*agentCommand, error) {
+func newAgentCommand(job job, log *recorder, index int, prompt protocol.Prompt, input string) (*agentCommand, error) {
 	if err := syscall.Mkfifo(input, 0600); err != nil {
 		return nil, err
 	}
@@ -56,7 +58,7 @@ func newAgentCommand(job job, log *recorder, index int, prompt, input string) (*
 	if err != nil {
 		return nil, err
 	}
-	return &agentCommand{log: log, index: index, prompt: prompt, shown: log.streamFor(job.Out, index, protocol.Out), transcript: log.newTranscript(index),
+	return &agentCommand{log: log, index: index, prompt: job.Brief + prompt.Body, tokens: prompt.Tokens, shown: log.streamFor(job.Out, index, protocol.Out), transcript: log.newTranscript(index),
 		in: in, outgoing: make(chan []byte, 16), closed: make(chan struct{})}, nil
 }
 
@@ -94,8 +96,9 @@ func (a *agentCommand) start(directory string) error {
 		Message:     a.keep,
 		Agent:       func(name string) { a.transcript.change(func(batch *conversations.Batch) { batch.Agent = name }) },
 		Title:       func(title string) { a.transcript.change(func(batch *conversations.Batch) { batch.Title = title }) },
-		Mask:        a.log.mask,
+		Mask:        a.log.mask.replace,
 		MaskedBytes: a.log.longestMasked,
+		Tokens:      a.tokens,
 	})
 	return nil
 }
@@ -189,6 +192,9 @@ func (a *agentCommand) end(errs io.Writer, status int) int {
 	a.turn.End()
 	a.shown.flushPartialLine()
 	reason, err := a.turn.Result()
+	if a.tokens {
+		a.reportTokens(errs, err == nil)
+	}
 	switch {
 	case errors.Is(err, acp.ErrUnanswered):
 		a.log.writeDiagnostic(errs, a.index, err.Error())
@@ -203,4 +209,16 @@ func (a *agentCommand) end(errs io.Writer, status int) int {
 		return 1
 	}
 	return 0
+}
+
+// reportTokens reports what the agent consumed, even when it failed or was
+// stopped. The job goes on without the reports that ordos does not accept.
+func (a *agentCommand) reportTokens(errs io.Writer, answered bool) {
+	consumed := a.turn.Tokens()
+	if len(consumed) == 0 && answered {
+		a.log.writeDiagnostic(errs, a.index, "the agent did not send its token consumption")
+	}
+	for _, err := range a.log.reportTokens(consumed) {
+		a.log.writeDiagnostic(errs, a.index, err.Error())
+	}
 }

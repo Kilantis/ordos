@@ -399,9 +399,13 @@ func (s *Store) CopyLayerTx(ctx context.Context, tx *sql.Tx, from, to string) er
 	return nil
 }
 
-// RemoveLayerTx forgets the memories an element changed, which sees the global
-// ones again. The recorded calls keep the content they cite.
+// RemoveLayerTx removes one element's changes so its jobs see global memory
+// again. Recorded calls keep the revisions they cite.
 func (s *Store) RemoveLayerTx(ctx context.Context, tx *sql.Tx, element string) error {
+	// The empty element selects global memory.
+	if element == "" {
+		return errors.New("removing a memory layer requires an element")
+	}
 	if err := corpus.CheckElement(element); err != nil {
 		return err
 	}

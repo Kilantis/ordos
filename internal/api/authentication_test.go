@@ -196,7 +196,7 @@ func TestAuthenticationServiceJWTAndKeyRevocation(t *testing.T) {
 		t.Fatalf("listed keys=%v", listed)
 	}
 	if _, err := access.ParseServicePublicKey(listed[0].PublicKey); err != nil {
-		t.Fatalf("GET public key cannot be reused as PUT publicKey: %v", err)
+		t.Fatalf("GET public key cannot be reused for key registration: %v", err)
 	}
 	response = authRequest(t, server, http.MethodDelete, "/iam/serviceAccounts/builder/keys/"+credentials.KeyID, "", headers)
 	if response.Code != 204 {
@@ -221,5 +221,29 @@ func TestAuditRecordsSignIns(t *testing.T) {
 	want := audit.Record{Class: audit.Writes, Principal: "alice", Proof: "session", Operation: "login", Method: "POST", Path: "/auth/login", Status: 200}
 	if got := log.take(t); response.Code != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Fatalf("sign-in: %d, record = %+v, want %+v", response.Code, got, want)
+	}
+}
+
+func TestServiceKeyParentAndDisabledCreation(t *testing.T) {
+	server, identities := authenticationAPI(t)
+	headers := operatorHeaders()
+	for _, kind := range []string{"user", "service"} {
+		path, body := "/iam/users/human", `{"enabled":false,"password":"safe test password"}`
+		id := "human"
+		if kind == "service" {
+			path, body, id = "/iam/serviceAccounts/builder", `{"enabled":false}`, "builder"
+		}
+		if response := authRequest(t, server, http.MethodPost, path, body, headers); response.Code != 204 {
+			t.Fatalf("create disabled %s: %d %s", kind, response.Code, response.Body)
+		}
+		if account, err := identities.GetIdentity(t.Context(), id, kind); err != nil || account.Enabled {
+			t.Errorf("created %s: %+v %v", kind, account, err)
+		}
+	}
+	for _, id := range []string{"human", "missing"} {
+		r := authRequest(t, server, http.MethodGet, "/iam/serviceAccounts/"+id+"/keys", "", headers)
+		if r.Code != http.StatusNotFound {
+			t.Errorf("%s keys: got %d, want 404", id, r.Code)
+		}
 	}
 }

@@ -16,6 +16,7 @@ type ParameterMetadata struct {
 	Preview   string    `json:"preview"`
 	Name      string    `json:"name"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	ETag      string    `json:"etag"`
 }
 
 // Parameter carries the stored value. Parameters hold configuration rather than
@@ -24,4 +25,5 @@ type Parameter struct {
 	Name      string    `json:"name"`
 	Value     string    `json:"value"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	ETag      string    `json:"etag"`
 }

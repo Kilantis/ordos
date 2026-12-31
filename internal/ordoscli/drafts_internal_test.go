@@ -42,7 +42,7 @@ func TestDefinitionsCommands_NoImplicitPublication(t *testing.T) {
 		{"save", http.MethodPut, "/draft-1", "", []string{"draft-1", "--file", file}, http.StatusOK},
 		{"check", http.MethodPost, "/draft-1:validate", "", []string{"draft-1"}, http.StatusOK},
 		{"publish", http.MethodPost, "/draft-1:publish", "{}", []string{"draft-1"}, http.StatusOK},
-		{"delete", http.MethodDelete, "/draft-1", "", []string{"draft-1"}, http.StatusNoContent},
+		{"delete", http.MethodDelete, "/draft-1?etag=1", "", []string{"draft-1", "--etag", "1"}, http.StatusNoContent},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := draftResponse
@@ -322,5 +322,18 @@ func TestSyncDefinitions_ProblemsOfTheFolderContactNoServer(t *testing.T) {
 	}
 	if transport, _, err := callOrdos(t, nil, "definitions", "sync", "draft-1"); err == nil || len(transport.requests) != 0 {
 		t.Error("sync accepted a missing folder")
+	}
+}
+
+func TestDeleteDraftRespectsAnExplicitVersion(t *testing.T) {
+	if transport, _, err := callOrdos(t, nil, "definitions", "delete", "draft-1", "--etag", ""); err == nil || len(transport.requests) != 0 {
+		t.Error("accepted an empty version")
+	}
+	if transport, _, err := callOrdos(t, []answer{{status: 204}}, "definitions", "delete", "draft-1"); err != nil || !slices.Equal(calls(transport), []string{"DELETE /api/v1/definitions/drafts/draft-1"}) {
+		t.Fatalf("delete without a version = %v, error = %v", calls(transport), err)
+	}
+	transport, _, err := callOrdos(t, []answer{{status: 409, body: `{"errorCode":"CONFLICT","message":"draft changed"}`}}, "definitions", "delete", "draft-1", "--etag", "3")
+	if err == nil || !slices.Equal(calls(transport), []string{"DELETE /api/v1/definitions/drafts/draft-1?etag=3"}) {
+		t.Fatalf("delete requests = %v, error = %v", calls(transport), err)
 	}
 }

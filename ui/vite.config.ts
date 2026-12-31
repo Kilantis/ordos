@@ -1,6 +1,7 @@
 // Use absolute asset paths so nested application routes load the same bundle.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -57,7 +58,12 @@ export default defineConfig({
   },
   plugins: [react()],
   server: {
-    fs: { allow: [new URL("..", import.meta.url).pathname] },
+    fs: {
+      allow: [
+        fileURLToPath(new URL(".", import.meta.url)),
+        fileURLToPath(new URL("../design-system/src", import.meta.url)),
+      ],
+    },
     proxy: {
       "/.well-known": { target: server, changeOrigin: false },
       "/api": {

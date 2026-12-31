@@ -56,7 +56,7 @@ async function publishWith(
   metadata: Record<string, string> = {},
 ): Promise<number> {
   const saved = await draftWith(edit);
-  const done = await publishDraft(saved.id, saved.etag, metadata);
+  const done = await publishDraft(saved, metadata);
   if (!done.ok) throw new Error(done.error.message);
   return latest();
 }

@@ -340,3 +340,43 @@ func (r *deleteBeforeRead) Read(p []byte) (int, error) {
 	}
 	return r.Reader.Read(p)
 }
+
+func TestReplacePreservesFrozenDestination(t *testing.T) {
+	s, database := setup(t)
+	ctx := t.Context()
+	put(t, s, "draft", "notes", "original")
+	if err := snapshot(t, database, s, "draft", "published"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, s, "draft", "notes", "edited")
+	replace := func(source, destination string) error {
+		return database.Write(ctx, func(tx *sql.Tx) error { return s.Replace(ctx, tx, source, destination) })
+	}
+	for _, source := range []string{"draft", "absent"} {
+		if err := replace(source, "published"); !errors.Is(err, objects.ErrReadOnly) {
+			t.Errorf("replace from %s: %v", source, err)
+		}
+		if got := read(t, s, "published", "notes"); got != "original" {
+			t.Fatalf("snapshot now holds %q", got)
+		}
+	}
+	if err := replace("published", "draft"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, s, "draft", "notes"); got != "original" {
+		t.Errorf("restored draft holds %q", got)
+	}
+}
+
+func TestOpenRefusesATruncatedBlob(t *testing.T) {
+	s, _, files := setupFiles(t)
+	address := objects.Address{Namespace: "files", Key: "notes"}
+	object := put(t, s, address.Namespace, address.Key, "complete")
+	if err := files.Write(t.Context(), blobKeyFor(object.ETag), strings.NewReader("part"), 4); err != nil {
+		t.Fatal(err)
+	}
+	if body, _, err := s.Open(t.Context(), address, "", objects.Range{Length: -1}); err == nil {
+		body.Close()
+		t.Error("opened a truncated blob")
+	}
+}

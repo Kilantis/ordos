@@ -45,7 +45,7 @@ func (j Job) Text() string {
 	var text strings.Builder
 	line := func(format string, values ...any) { fmt.Fprintf(&text, format+"\n", values...) }
 	line("# Your job\n")
-	line("You run in a job of ordos, which runs the workflows of the project %s.\n", code(j.Project))
+	line("You are running an ordos job for project %s.\n", code(j.Project))
 	line("- Workflow %s", described(j.WorkflowID, j.Workflow.Name, j.Workflow.Description))
 	line("- Step %s", described(step.Name, "", step.Description))
 	line("- Job %s", described(job.Name, "", job.Description))
@@ -55,7 +55,7 @@ func (j Job) Text() string {
 	if j.Spec.Access.ReadsInput() {
 		line("\n## Inputs\n")
 		if inputs := j.inputs(); len(inputs) > 0 {
-			line("`ordosw input` prints them.\n")
+			line("`ordosw input` prints the inputs.\n")
 			for _, input := range inputs {
 				line("- %s", input)
 			}
@@ -75,8 +75,7 @@ func (j Job) Text() string {
 	return text.String()
 }
 
-// WorkflowText lists the steps and jobs of the workflow, and marks those of the
-// job.
+// WorkflowText lists the steps and jobs of the workflow, and marks the current step and job.
 func (j Job) WorkflowText() string {
 	var text strings.Builder
 	line := func(format string, values ...any) { fmt.Fprintf(&text, format+"\n", values...) }
@@ -171,8 +170,8 @@ func (j Job) grants(step workflow.Step[definitions.Job], setsOutput bool) []stri
 	add("Memory", "ordosw memory", when(granted.ReadsMemory(), "read"), when(granted.Write.Memory, "write"))
 	add("Knowledge", "ordosw knowledge", reach("read", granted.KnowledgeRead()), reach("write", granted.KnowledgeWrite()))
 	add("Files", "ordosw files", when(granted.ReadsFiles(), "read"), when(granted.Write.Files, "write"))
-	add("Files the jobs of this run share", "ordosw scratch", when(granted.ReadsScratch(), "read"), when(granted.Write.Scratch, "write"))
-	add("Outputs for the later steps", "ordosw output add", when(granted.Write.Output, "write"))
+	add("Files shared within this run", "ordosw scratch", when(granted.ReadsScratch(), "read"), when(granted.Write.Scratch, "write"))
+	add("Outputs for later steps", "ordosw output add", when(granted.Write.Output, "write"))
 	if granted.Write.Output && setsOutput {
 		var actions []string
 		for _, transition := range step.Transitions {

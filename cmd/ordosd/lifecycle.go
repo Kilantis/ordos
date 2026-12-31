@@ -98,7 +98,7 @@ func (s *server) removeItem(ctx context.Context, kind lifecycle.Kind, item strin
 		return err
 	case lifecycle.Files:
 		return s.objects.Bind(objectstore.Binding{Guard: check}).Delete(ctx, objects.Address{Namespace: objects.Files, Key: item}, objects.Condition{})
-	case lifecycle.Scratch, lifecycle.Logs, lifecycle.Conversations:
+	case lifecycle.Scratch, lifecycle.Logs, lifecycle.Conversations, lifecycle.Unretained:
 		return s.database.Write(ctx, func(tx *sql.Tx) error {
 			if err := check(ctx, tx); err != nil {
 				return err
@@ -108,6 +108,8 @@ func (s *server) removeItem(ctx context.Context, kind lifecycle.Kind, item strin
 				return s.items.RemoveLogsTx(ctx, tx, item)
 			case lifecycle.Conversations:
 				return s.conversations.RemoveTx(ctx, tx, item)
+			case lifecycle.Unretained:
+				return s.activity.RemoveUnretainedTx(ctx, tx, item)
 			}
 			return s.objects.Remove(ctx, tx, objects.Scratch(item))
 		})

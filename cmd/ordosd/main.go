@@ -141,11 +141,7 @@ func run(args []string) error {
 		return err
 	}
 	defer server.close()
-	accounts, err := authstore.New(server.database, "ordos_")
-	if err != nil {
-		return err
-	}
-	if err := accounts.InitializeAdministrator(ctx, config.InitialAdmin, config.InitialPassword); err != nil {
+	if err := server.identities.InitializeAdministrator(ctx, config.InitialAdmin, config.InitialPassword); err != nil {
 		return err
 	}
 	// Publish the reserved definition before serving so its identifier is
@@ -294,6 +290,14 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		return nil, err
 	}
 	s.store = store
+	initialized, err := identities.Initialized(ctx)
+	if err == nil && !initialized {
+		err = objectstore.CheckNewCatalog(ctx, store.Files())
+	}
+	if err != nil {
+		s.close()
+		return nil, fmt.Errorf("checking project storage: %w", err)
+	}
 	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
 	if err != nil {
 		s.close()
@@ -345,6 +349,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 
 	files := store.Files()
 	s.launcher = &launcher{
+		workerDigests:     workers.digests(),
 		lifetime:          lifetime,
 		runner:            runtime,
 		signer:            signer,

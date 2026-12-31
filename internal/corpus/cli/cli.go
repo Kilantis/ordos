@@ -117,7 +117,7 @@ func (l *list) Set(value string) error {
 func (c *command) declare(flags *flag.FlagSet) {
 	person := !c.caller.Job
 	if person && c.collection == corpus.Memory {
-		flags.StringVar(&c.element, "element", "", "use what this element changed in memory, as type/id, instead of global memory")
+		cliargs.NonEmptyString(flags, &c.element, "element", "use what this element changed in memory, as type/id, instead of global memory")
 	}
 	if c.verb == "list" || c.verb == "search" {
 		c.declareFilters(flags)
@@ -162,7 +162,7 @@ func (c *command) declare(flags *flag.FlagSet) {
 	if slices.Contains([]string{"write", "delete", "exclude", "include"}, c.verb) {
 		flags.BoolVar(&c.force, "force", false, "change whatever version is there")
 		if person {
-			flags.StringVar(&c.etag, "etag", "", "change only the version with this ETag")
+			cliargs.NonEmptyString(flags, &c.etag, "etag", "change only the version with this ETag")
 		}
 	}
 }

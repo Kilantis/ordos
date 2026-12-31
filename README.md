@@ -16,9 +16,9 @@ Follow [Getting started](docs/getting-started.md) to build from source, start a
 local server and run your first workflow. It includes the build prerequisites;
 Linux production builds use Docker.
 
-For a complete example, [the factory](examples/factory/README.md) combines
-ordos, [ordos-board](https://github.com/Kilantis/ordos-board), Gitea and AI agents
-to develop a small application. It needs Docker and an OpenRouter API key.
+Then [deploy your first workflows](docs/first-workflows.md): an AI agent reviews
+the pull requests of GitHub, GitLab or Gitea, or asks what is missing from the
+requests written in [ordos-board](https://github.com/Kilantis/ordos-board).
 
 ## Documentation
 

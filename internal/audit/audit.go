@@ -38,7 +38,7 @@ type Record struct {
 	Proof     string    `json:"proof" doc:"How the caller was authenticated, such as session or job-token."`
 	Operation string    `json:"operation" doc:"The operation's identifier in the OpenAPI document."`
 	Method    string    `json:"method"`
-	Path      string    `json:"path" doc:"The path below /api/v1, with file and entry keys decoded, and the query of a request other than GET."`
+	Path      string    `json:"path" doc:"The path below /api/v1, with file and entry keys decoded, and declared query options for writes and refused mutations."`
 	Status    int       `json:"status" doc:"The HTTP status of the answer."`
 	RunID     string    `json:"runId,omitempty" doc:"The run of a calling job."`
 	JobRunID  string    `json:"jobRunId,omitempty" doc:"The calling job."`

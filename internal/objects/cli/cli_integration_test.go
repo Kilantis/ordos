@@ -429,6 +429,10 @@ func TestSync(t *testing.T) {
 		t.Run(fmt.Sprintf("job %v", job), func(t *testing.T) {
 			f := newFixture(t, job, map[string]string{"site/same": "same", "site/old": "old", "site/z/old": "old", "other": "other"})
 			write(t, "source/same", "same")
+			// Match the remote mode even when the process has a restrictive umask.
+			if err := os.Chmod("source/same", 0644); err != nil {
+				t.Fatal(err)
+			}
 			write(t, "source/new", "new")
 			writes := func() (keys []string) {
 				for _, request := range f.requests {
@@ -588,9 +592,12 @@ func TestPersonNamesTheVersion(t *testing.T) {
 	f.holds(map[string]string{"a": "2"})
 	f.refuses("choose --force or --etag", "files", "put", "a", "a", "--etag", "x", "--force")
 	f.refuses("another version", "files", "delete", "a", "--etag", "x")
+	f.run("files", "labels", "a", "stage=done")
+	f.run("files", "rename", "a", "b", "--etag", f.files["a"].ETag)
+	f.run("files", "rename", "b", "a")
 	f.run("files", "rename", "a", "b")
 	f.holds(map[string]string{"b": "2"})
-	if out := f.run("files", "delete", "b"); out != `{"operation":"delete","key":"b"}`+"\n" {
+	if out := f.run("files", "delete", "b", "--etag", f.files["b"].ETag); out != `{"operation":"delete","key":"b"}`+"\n" {
 		t.Errorf("printed %s", out)
 	}
 	for _, request := range f.requests {
@@ -683,5 +690,33 @@ func TestSendNew(t *testing.T) {
 	write(t, "report.json", "other")
 	if _, err := f.caller.SendNew(t.Context(), []string{"outputs", "id", "files"}, []string{"out/report.json", "report.json"}); err == nil || len(f.requests) != 0 {
 		t.Errorf("sent two files under one name: %v", err)
+	}
+}
+
+func TestDownloadChecksAllDestinationsBeforeReplacingFiles(t *testing.T) {
+	for name, args := range map[string][]string{
+		"folder":       {"docs", "copy", "-r"},
+		"several keys": {"docs/a", "docs/b", "copy"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, true, map[string]string{"docs/a": "replacement", "docs/b": "collision"})
+			write(t, "copy/a", "original")
+			if err := os.Mkdir("copy/b", 0755); err != nil {
+				t.Fatal(err)
+			}
+			f.refuses("is a directory", append([]string{"files", "get"}, args...)...)
+			contains(t, "copy/a", "original")
+		})
+	}
+}
+
+func TestEmptyOptionsCannotDeleteGlobalFiles(t *testing.T) {
+	for _, option := range []string{"--element", "--etag"} {
+		f := newFixture(t, false, map[string]string{"keep": "original"})
+		f.refuses("empty", "files", "delete", "keep", option, "")
+		f.holds(map[string]string{"keep": "original"})
+		if len(f.requests) != 0 {
+			t.Errorf("%s sent a request", option)
+		}
 	}
 }

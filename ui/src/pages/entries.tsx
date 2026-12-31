@@ -68,13 +68,17 @@ export function Entries({
       {element && (
         <p className="entries__owner">
           {text.changedBy}{" "}
-          <Link
-            to="/elements/$type/$id"
-            params={splitElement(element)}
-            search={{ tab: "memory" }}
-          >
-            {element}
-          </Link>
+          {can("read-element") ? (
+            <Link
+              to="/elements/$type/$id"
+              params={splitElement(element)}
+              search={{ tab: "memory" }}
+            >
+              {element}
+            </Link>
+          ) : (
+            element
+          )}
         </p>
       )}
       {ofElements ? (
@@ -302,13 +306,18 @@ function Row({
   const text = useMessages(messages);
   const location = locationOf(item);
   const route = entryRoute(location, item.key);
+  const canRead = useAllowed()(entryOperation("read", location));
   const { actions, failure } = useEntryActions(item, onDone);
   return (
     <EntryCard
       titleLink={
-        <Link className="entry__t" {...route}>
-          {item.key}
-        </Link>
+        canRead ? (
+          <Link className="entry__t" {...route}>
+            {item.key}
+          </Link>
+        ) : (
+          <span className="entry__t">{item.key}</span>
+        )
       }
       state={item.state}
       meta={[
@@ -320,7 +329,7 @@ function Row({
       ]}
       actions={actions}
       actionsLabel={text.actionsFor(item.key)}
-      onOpen={() => void navigate(route)}
+      onOpen={canRead ? () => void navigate(route) : undefined}
     >
       <p className="entry__p">{item.summary}</p>
       {item.source && (
@@ -430,6 +439,7 @@ function Results({
 }): ReactElement {
   const navigate = useNavigate();
   const text = useMessages(messages);
+  const can = useAllowed();
   if (!answer) return <Note>{text.searching}</Note>;
   if (!answer.ok)
     return (
@@ -451,20 +461,26 @@ function Results({
       )}
       {items.length === 0 && <Note>{text.noMatch}</Note>}
       {items.map((item) => {
-        const route = entryRoute(locationOf(item), item.key);
+        const location = locationOf(item);
+        const route = entryRoute(location, item.key);
+        const canRead = can(entryOperation("read", location));
         return (
           <EntryCard
             key={item.id}
             titleLink={
-              <Link className="entry__t" {...route}>
-                {item.key}
-              </Link>
+              canRead ? (
+                <Link className="entry__t" {...route}>
+                  {item.key}
+                </Link>
+              ) : (
+                <span className="entry__t">{item.key}</span>
+              )
             }
             meta={[
               ...(item.element ? [item.element] : []),
               text.updated(formatDateTime(item.updatedAt), item.updatedBy),
             ]}
-            onOpen={() => void navigate(route)}
+            onOpen={canRead ? () => void navigate(route) : undefined}
           >
             <p className="entry__p">{item.summary}</p>
             {item.excerpts.slice(0, 2).map((excerpt) => (

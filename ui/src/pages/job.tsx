@@ -35,6 +35,7 @@ import { Disclosure } from "../../../design-system/src/components/Disclosure";
 import { Note } from "../parts/note";
 import { Pill, stateName } from "../parts/pill";
 import { errorMessage } from "../api/errors";
+import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { JobConversations, useJobConversations } from "./conversations";
 import { groupCommandLogs } from "./job-log";
@@ -119,7 +120,10 @@ function ExecutionDetails({
         }
       : undefined;
 
-  const [tab, setTab] = useState("logs");
+  const can = useAllowed(execution.trial);
+  const logs = can("read-run-job-log");
+  const resources = can("list-run-activity");
+  const [selected, setTab] = useState("logs");
   const conversations = useJobConversations(
     execution.id,
     execution.trial ? "trial" : execution.element.type,
@@ -129,6 +133,16 @@ function ExecutionDetails({
     !!execution.usage &&
     (execution.usage.lines.length > 0 ||
       Object.keys(execution.usage.counts).length > 0);
+  const tabs = [
+    ...(logs ? [{ key: "logs", label: "Logs" }] : []),
+    ...(conversations.items.length > 0
+      ? [{ key: "conversations", label: text.conversations }]
+      : []),
+    ...(resources ? [{ key: "resources", label: text.resources }] : []),
+    { key: "details", label: text.details },
+    ...(hasUsage ? [{ key: "usage", label: text.usage }] : []),
+  ];
+  const tab = tabs.some(({ key }) => key === selected) ? selected : "details";
   const elapsed = elapsedSeconds(execution.startedAt, execution.endedAt);
 
   useTrail(
@@ -193,31 +207,25 @@ function ExecutionDetails({
         label={text.jobViews}
         active={tab}
         onChange={setTab}
-        tabs={[
-          { key: "logs", label: "Logs" },
-          ...(conversations.items.length > 0
-            ? [{ key: "conversations", label: text.conversations }]
-            : []),
-          { key: "resources", label: text.resources },
-          { key: "details", label: text.details },
-          ...(hasUsage ? [{ key: "usage", label: text.usage }] : []),
-        ]}
+        tabs={tabs}
       >
-        <div hidden={tab !== "logs"}>
-          <ExecutionLog
-            key={execution.id}
-            attempt={execution}
-            attempts={attempts}
-            open={(id) =>
-              void navigate({
-                to: "/runs/$run/attempts/$attempt",
-                search: true,
-                params: { run, attempt: id },
-              })
-            }
-          />
-        </div>
+        {logs && (
+          <div hidden={tab !== "logs"}>
+            <ExecutionLog
+              key={execution.id}
+              attempt={execution}
+              attempts={attempts}
+              open={(id) =>
+                void navigate({
+                  to: "/runs/$run/attempts/$attempt",
+                  search: true,
+                  params: { run, attempt: id },
+                })
+              }
+            />
+          </div>
 
+        )}
         {tab === "conversations" && (
           <JobConversations
             items={conversations.items}
@@ -478,7 +486,7 @@ export function ExecutionLog({
         records,
         attempt.commands?.map(commandText) ?? [],
         attempt.endedAt !== undefined || closed,
-      ),
+      ).filter((group) => group.state !== "Pending"),
     [records, attempt.commands, attempt.endedAt, closed, language],
   );
   const current = groups.find((group) => group.state === "Running")?.index;
@@ -574,94 +582,89 @@ export function ExecutionLog({
         }
         tabIndex={0}
       >
-        {groups
-          .filter((group) => group.state !== "Pending")
-          .map((group) => {
-            const command = attempt.commands?.[group.index];
-            const isOpen = expanded[group.index] ?? true;
-            return (
-              <section
-                className="command-log"
-                key={group.index}
-                data-current={group.index === current}
+        {groups.map((group) => {
+          const command = attempt.commands?.[group.index];
+          const isOpen = expanded[group.index] ?? true;
+          return (
+            <section
+              className="command-log"
+              key={group.index}
+              data-current={group.index === current}
+            >
+              <button
+                type="button"
+                className="command-log__heading"
+                aria-label={`$ ${group.text} ${text.commandState(group.state)}`}
+                aria-expanded={isOpen}
+                aria-controls={`command-output-${group.index}`}
+                onClick={() =>
+                  setExpanded((values) => ({
+                    ...values,
+                    [group.index]: !isOpen,
+                  }))
+                }
               >
-                <button
-                  type="button"
-                  className="command-log__heading"
-                  aria-label={`$ ${group.text} ${text.commandState(group.state)}`}
-                  aria-expanded={isOpen}
-                  aria-controls={`command-output-${group.index}`}
-                  onClick={() =>
-                    setExpanded((values) => ({
-                      ...values,
-                      [group.index]: !isOpen,
-                    }))
-                  }
-                >
-                  <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
-                  <span className="log-line-number" aria-hidden="true">
-                    {group.line}
-                  </span>
-                  <code>$ {group.text}</code>
-                  <span className="command-log__state">
-                    {group.exitCode === undefined
-                      ? text.commandState(group.state)
-                      : text.exit(group.exitCode)}
-                    {group.durationMillis === undefined
-                      ? ""
-                      : ` · ${formatDuration(group.durationMillis / 1000)}`}
-                  </span>
-                </button>
-                {isOpen && (
-                  <div id={`command-output-${group.index}`}>
-                    {command?.agent !== undefined && (
-                      <div className="command-prompt">
-                        <Disclosure
-                          title={text.agentPrompt(
-                            command.input === "env"
-                              ? "ORDOS_PROMPT"
-                              : command.input === "acp"
-                                ? "Agent Client Protocol"
-                                : text.standardInput,
-                          )}
+                <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+                <span className="log-line-number" aria-hidden="true">
+                  {group.line}
+                </span>
+                <code>$ {group.text}</code>
+                <span className="command-log__state">
+                  {group.exitCode === undefined
+                    ? text.commandState(group.state)
+                    : text.exit(group.exitCode)}
+                  {group.durationMillis === undefined
+                    ? ""
+                    : ` · ${formatDuration(group.durationMillis / 1000)}`}
+                </span>
+              </button>
+              {isOpen && (
+                <div id={`command-output-${group.index}`}>
+                  {command?.agent !== undefined && (
+                    <div className="command-prompt">
+                      <Disclosure
+                        title={text.agentPrompt(
+                          command.input === "env"
+                            ? "ORDOS_PROMPT"
+                            : command.input === "acp"
+                              ? "Agent Client Protocol"
+                              : text.standardInput,
+                        )}
+                      >
+                        <p className="sub">{text.afterBrief}</p>
+                        <pre>{promptText(command.prompt)}</pre>
+                      </Disclosure>
+                    </div>
+                  )}
+                  {group.output.length > 0 && (
+                    <pre className="watch__b">
+                      {group.output.map((record, at) => (
+                        <span
+                          key={at}
+                          className={
+                            record.stream === "stderr"
+                              ? "log-line e"
+                              : "log-line"
+                          }
                         >
-                          <p className="sub">{text.afterBrief}</p>
-                          <pre>{promptText(command.prompt)}</pre>
-                        </Disclosure>
-                      </div>
-                    )}
-                    {(group.output.length > 0 || group.state === "Pending") && (
-                      <pre className="watch__b">
-                        {group.output.map((record, at) => (
                           <span
-                            key={at}
-                            className={
-                              record.stream === "stderr"
-                                ? "log-line e"
-                                : "log-line"
-                            }
+                            className="log-line-number"
+                            aria-hidden="true"
                           >
-                            <span
-                              className="log-line-number"
-                              aria-hidden="true"
-                            >
-                              {group.line + group.text.split("\n").length + at}
-                            </span>
-                            <span className="log-line-text">
-                              {record.text || " "}
-                            </span>
+                            {group.line + group.text.split("\n").length + at}
                           </span>
-                        ))}
-                        {group.output.length === 0 && group.state === "Pending"
-                          ? text.notStarted
-                          : null}
-                      </pre>
-                    )}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+                          <span className="log-line-text">
+                            {record.text || " "}
+                          </span>
+                        </span>
+                      ))}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
         {loading ? (
           <p className="watch__empty">{text.reading}</p>
         ) : (
@@ -753,7 +756,6 @@ const messages = defineMessages({
     agentPrompt: (input: string) => `Agent prompt · ${input}`,
     afterBrief: "ordos adds a job brief in English before this prompt.",
     standardInput: "standard input",
-    notStarted: "Not started.",
     reading: "Reading this attempt's log…",
     noRetainedOutput: "No retained log output.",
     noOutputYet: "No log output yet.",
@@ -818,7 +820,6 @@ const messages = defineMessages({
     agentPrompt: (input) => `Prompt de l'agent · ${input}`,
     afterBrief: "ordos présente le job en anglais avant ce prompt.",
     standardInput: "entrée standard",
-    notStarted: "Non démarrée.",
     reading: "Lecture des logs de cette tentative…",
     noRetainedOutput: "Aucune sortie de log conservée.",
     noOutputYet: "Aucune sortie de log pour l'instant.",

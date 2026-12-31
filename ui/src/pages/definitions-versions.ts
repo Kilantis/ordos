@@ -1,7 +1,8 @@
 // The definitions shown on the Definitions pages: a draft, chosen with the
 // `draft` address parameter, or a published version, chosen with `version`.
 // Without either, the current published version.
-import { useMemo } from "react";
+import { useRegisteredEditor } from "./definitions-actions";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   definitions,
@@ -142,6 +143,7 @@ export interface DefinitionsView {
   // The draft the address names no longer exists: the pages show the
   // current version instead.
   redirect: boolean;
+  missingDraft?: boolean;
   // Undefined without permission to list versions.
   versions?: VersionList;
 }
@@ -222,7 +224,18 @@ export function useDefinitionsView(
       ? answers[0].value.items[0]
       : undefined;
 
-  const draft = draftAnswer?.ok ? draftAnswer.value : undefined;
+  // Keep the editor mounted when another tab publishes or deletes its draft.
+  const editor = useRegisteredEditor();
+  const lastDraft = useRef<DefinitionsDraft | undefined>(undefined);
+  const fetched = draftAnswer?.ok ? draftAnswer.value : undefined;
+  const missingDraft = draftId !== undefined && draftAnswer?.ok === true && !fetched;
+  const draft =
+    missingDraft && editor?.dirty && lastDraft.current?.id === draftId
+      ? lastDraft.current
+      : fetched;
+  useLayoutEffect(() => {
+    lastDraft.current = draft;
+  }, [draft]);
   const published =
     canReadPublished && publishedAnswer?.ok ? publishedAnswer.value : undefined;
   const draftRead = draftId === undefined || draftAnswer?.ok === true;
@@ -268,10 +281,7 @@ export function useDefinitionsView(
       : choice === "current"
         ? current
         : undefined;
-  const redirect =
-    draftId !== undefined &&
-    draftAnswer?.ok === true &&
-    draftAnswer.value === undefined;
+  const redirect = missingDraft && !draft;
   return {
     loaded: loaded && !redirect,
     error,
@@ -287,6 +297,7 @@ export function useDefinitionsView(
     current,
     readOnly: choice !== "draft" || draft === undefined,
     redirect,
+    missingDraft,
     versions,
   };
 }

@@ -241,6 +241,7 @@ type Command struct {
 	Parameter *string `json:"parameter,omitempty"`
 	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these, joined in order by a blank line. Not allowed for other commands."`
 	Input     string  `json:"input,omitempty" doc:"How the agent receives its prompt: stdin, env, or acp for the Agent Client Protocol, which also collects the conversation. Without an agent, the arguments of ordosw input."`
+	Tokens    bool    `json:"tokens,omitempty" doc:"Reports the token consumption that the agent sends over ACP. Requires the input acp."`
 }
 
 func (c Command) shell() (string, error) {
@@ -296,7 +297,13 @@ func (c Command) resolve() (string, error) {
 		if len(c.Prompt) > 0 {
 			return "", fmt.Errorf("only agent can declare a prompt")
 		}
+		if c.Tokens {
+			return "", fmt.Errorf("only agent can declare tokens")
+		}
 		return command, nil
+	}
+	if c.Tokens && c.Input != protocol.PromptOverACP {
+		return "", fmt.Errorf("tokens requires the prompt input acp")
 	}
 	if body, complete := c.Prompt.Body(); complete {
 		if err := (protocol.Prompt{Input: c.Input, Body: body}).Check(); err != nil {
@@ -321,7 +328,7 @@ func (j Job) ExecutionCommands() ([]string, []protocol.Prompt, error) {
 			if !complete {
 				return nil, nil, fmt.Errorf("command %d: prompt is not resolved", i+1)
 			}
-			prompts = append(prompts, protocol.Prompt{Command: i, Input: c.Input, Body: body})
+			prompts = append(prompts, protocol.Prompt{Command: i, Input: c.Input, Body: body, Tokens: c.Tokens})
 		}
 	}
 	return commands, prompts, nil

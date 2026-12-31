@@ -133,6 +133,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, parameters, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
 | `roles` | Roles of the job on the API, in addition to those of its workflow; see [Roles of a job](#roles-of-a-job). |
 
+Environment names must be nonempty and cannot contain `=` or NUL.
 An environment value is a string or an object referencing exactly one secret,
 variable or parameter.
 Reference names must be nonempty at publication; other object fields are rejected.
@@ -493,6 +494,7 @@ commands:
 | `run` | Shell command; mutually exclusive with `agent`. |
 | `agent` | Agent launch command; mutually exclusive with `run`. |
 | `input` | Required for an agent: `stdin`, `env` or `acp`. Not allowed for `run`. |
+| `tokens` | `true` counts the tokens that the agent sends over ACP. Requires `input: acp`. Off by default. |
 | `prompt` | Agent instructions: text, `{prompt: name}`, `{prompt: {variable: name}}` or a list of these; see [Prompts and context](#prompts-and-context). Joined with the context, 1 to 64 KiB of UTF-8 without NUL. Not allowed for `run`. |
 
 With `env`, the worker supplies `ORDOS_PROMPT` to that command alone. The unquoted
@@ -507,8 +509,9 @@ accepts stdin. This mode does not accept the `{{prompt}}` marker.
 
 With `acp`, the command starts an agent that speaks the Agent Client Protocol on
 its standard streams. The worker sends it the prompt and ordos
-[keeps the conversation](conversations.md). This mode does not accept the
-`{{prompt}}` marker either.
+[keeps the conversation](conversations.md). With `tokens: true`, it also
+[counts the tokens](conversations.md#count-the-tokens). This mode does not accept
+the `{{prompt}}` marker either.
 
 A `run` command uses the job's standard input and receives no
 `ORDOS_PROMPT` variable. Validation runs on draft check and publication.
@@ -516,8 +519,9 @@ Active runs retain their captured commands and prompts after a definition is
 edited. The worker records the command in its log header, not the prompt itself;
 a command may still print what it was given.
 
-Instructions do not infer provider usage. The command or model adapter reports
-tokens and measurements through [the worker commands](reporting.md#report-consumption).
+Without `tokens: true`, ordos does not know what an agent consumed. A command
+reports it, like any other measurement, through
+[the worker commands](reporting.md#report-consumption).
 
 ### Transitions
 
@@ -583,7 +587,7 @@ trigger name. One matching trigger can start several workflows.
     "triggers": {
       "push": {
         "when": "body.object_kind == 'push'",
-        "identifier": "'repo/' + body.project.path",
+        "identifier": "'repo/' + last(split(body.project.path_with_namespace, '/'))",
         "event": "push"
       }
     }
@@ -704,10 +708,9 @@ field on a webhook trigger.
 
 ## Element declarations
 
-The project may declare, per element type, the counters the element page
-shows as tiles, the sections of its tracking, each by key, in display order,
-and the entries each element of the type receives. They are published and
-versioned with the other definitions.
+For each element type, you can configure counter tiles, tracking sections
+in display order and initial entries. ordos publishes and versions these
+settings with the workflow definitions.
 
 ```yaml
 # project.yaml
@@ -735,29 +738,28 @@ elements:
 
 Element types, counter keys and section keys use lowercase letters, digits and
 single hyphens. The type `trial` is reserved for [trials](workflows.md#trials). Counter keys are limited to 64 bytes, matching usage reports;
-element type, section and entry keys to 120 bytes. A write naming an
+element type, section and entry keys to 120 bytes in declarations.
+Use at most 20 characters for element types assigned to new runs. A write naming an
 undeclared section or counter, or reporting a counter in the other mode,
 succeeds with a warning: an entry outside the declared sections appears under
 Other, and moves to its section once declared;
 such a counter appears only in the element's statistics. See
 [Usage and statistics](reporting.md#elements).
 
-Each run gives its element, from ordos, the declared entries it never
-had: a new element receives them at its first run, an existing one at its
-next run after a publication declaring them. An element that had an entry
-with the key, even since deleted, does not receive it again, and a received
-entry changes like any other: a later change of its declaration does not
-alter it. A received entry fires the [entries triggers](workflows.md#entries-triggers)
-watching it as a created entry. If an element already has 1,000 entries, remaining
-declared entries wait until a later run with room for them.
+At the start of each run, ordos creates any declared entries whose keys
+the element has never had. Changing a declaration leaves existing entries
+untouched. Deleting an entry prevents ordos from recreating it.
+
+Each new entry can fire [entries triggers](workflows.md#entries-triggers).
+If the element reaches 1,000 entries, ordos defers the remaining entries
+until a later run has room for them.
 
 ## Project folders
 
-A project folder holds the definitions of a project, the files published with
-them and its configuration. `ordos apply` brings the project to it (see
-[Operations](operations.md#apply-a-project-folder)), the Workflows page imports its
-definitions as an archive, and `ordos export` writes one. Files can be arranged
-freely:
+A project folder contains definitions, assets and configuration.
+Use [`ordos apply`](operations.md#apply-a-project-folder) to apply the folder
+and `ordos export` to create one. The Workflows page can import definitions
+from an archive. Here is one possible layout.
 
 ```text
 intent-delivery/
@@ -992,9 +994,9 @@ Any job with `access.write.output` can add items with `ordosw output add`.
 Whether it may also set the action depends on its place in each step. Only
 `after`, or the sole ordinary job when there is no `after`, may set it.
 
-In the form editor and step YAML, removing a job's last reference also
-removes that job declaration. Declarations already unused before the edit are
-kept. Whole-workflow YAML controls the map explicitly, including unused jobs.
+Removing a job from a step keeps its declaration, even if no other step uses
+it. This lets you move jobs between steps. To delete the job itself, use the
+Jobs tab or remove its declaration from `jobs` in the whole workflow YAML.
 
 The 16 MiB draft request limit also applies to the total resolved job declarations:
 reusing a job counts its contents once per use. This bounds snapshot size when a

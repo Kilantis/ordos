@@ -95,3 +95,13 @@ test("the form names what the server would refuse", () => {
     ),
   ).toContain("No space at the start or end.");
 });
+
+test("YAML keeps numeric-looking names and rejects duplicate string keys", () => {
+  const header = "type: variables\nvariables:\n";
+  expect(readVariablesYAML(header + "  01: first\n").variables).toEqual({
+    "01": "first",
+  });
+  expect(() =>
+    readVariablesYAML(header + '  1: first\n  "1": second\n'),
+  ).toThrow();
+});

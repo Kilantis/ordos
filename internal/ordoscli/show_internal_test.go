@@ -40,3 +40,10 @@ func TestWriteFieldsEscapesControlCharacters(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestContinuationQuotesCursor(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeNext(&out, "", "a;b"); err != nil || !strings.Contains(out.String(), "--cursor 'a;b'") {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+}

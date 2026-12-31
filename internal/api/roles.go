@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -15,14 +16,20 @@ type Roles interface {
 	ListRoles(ctx context.Context) ([]access.RoleDescriptor, error)
 	GetRole(ctx context.Context, name string) (access.RoleDescriptor, error)
 	PutRole(ctx context.Context, role access.CustomRole, allowMissing bool) error
-	DeleteRole(ctx context.Context, name string) error
+	DeleteRole(ctx context.Context, name, expected string) error
 	ResolveGrants(ctx context.Context, assignments []access.Assignment) ([]access.Grant, error)
 }
 
 type roleNameInput struct {
 	Name string `path:"name"`
 }
+type deleteRoleInput struct {
+	Name    string `path:"name"`
+	IfMatch string `header:"If-Match"`
+}
 type putRoleInput struct {
+	IfMatch      string `header:"If-Match"`
+	IfNoneMatch  string `header:"If-None-Match"`
 	Name         string `path:"name"`
 	AllowMissing bool   `query:"allowMissing"`
 	Body         struct {
@@ -32,13 +39,20 @@ type putRoleInput struct {
 
 // RoleSummary names a role without its permissions.
 type RoleSummary struct {
+	ETag       string                  `json:"etag,omitempty"`
 	Name       string                  `json:"name"`
 	Builtin    bool                    `json:"builtin"`
 	Conditions []access.ConditionField `json:"conditions" doc:"What an assignment of the role can be limited to."`
 }
 
 type roleListOutput struct{ Body []RoleSummary }
-type roleOutput struct{ Body access.RoleDescriptor }
+type roleOutput struct {
+	ETag string `header:"ETag"`
+	Body struct {
+		access.RoleDescriptor
+		Version string `json:"etag"`
+	}
+}
 type permissionListOutput struct{ Body []access.PermissionDescriptor }
 
 func (s *Server) mountRoles(group huma.API) {
@@ -53,28 +67,40 @@ func (s *Server) mountRoles(group huma.API) {
 		}
 		summaries := make([]RoleSummary, 0, len(items))
 		for _, item := range items {
-			summaries = append(summaries, RoleSummary{Name: item.Name, Builtin: item.Builtin, Conditions: access.LimitedBy(item.Permissions)})
+			summaries = append(summaries, RoleSummary{ETag: strconv.Quote(item.ETag()), Name: item.Name, Builtin: item.Builtin, Conditions: access.LimitedBy(item.Permissions)})
 		}
 		return &roleListOutput{Body: summaries}, nil
 	})
 	mount(group, access.IAMRolesGet, huma.Operation{OperationID: "read-role", Summary: "Read one role with its permissions", Method: http.MethodGet, Path: "/iam/roles/{name}", Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*roleOutput, error) {
 		item, err := s.opts.Roles.GetRole(ctx, in.Name)
-		return &roleOutput{Body: item}, s.rolesError(ctx, err)
+		out := &roleOutput{ETag: strconv.Quote(item.ETag())}
+		out.Body.RoleDescriptor = item
+		out.Body.Version = out.ETag
+		return out, s.rolesError(ctx, err)
 	})
 	mount(group, access.IAMRolesUpdate, huma.Operation{
 		OperationID: "put-role", Summary: "Create or replace a custom role",
-		Description: "Fails with 404 unless the role already exists, or allowMissing=true is given to create it.",
-		Method:      http.MethodPut, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals,
+		Description: "Fails with 404 unless the role already exists, or allowMissing=true is given to create it. " + conditionalWrite,
+		Method:      http.MethodPut, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: conditionalRefusals,
 	}, func(ctx context.Context, in *putRoleInput) (*struct{}, error) {
 		caller, _ := CallerOf(ctx)
 		if err := access.CheckCeiling(caller, in.Body.Permissions, access.Condition{}); err != nil {
 			return nil, s.rolesError(ctx, err)
 		}
-		err := s.opts.Roles.PutRole(ctx, access.CustomRole{Name: in.Name, Permissions: in.Body.Permissions}, in.AllowMissing)
-		return nil, s.rolesError(ctx, err)
+		role := access.CustomRole{Name: in.Name, Permissions: in.Body.Permissions}
+		var err error
+		role.CreateOnly, role.IfMatch, err = optionalPrecondition(in.IfMatch, in.IfNoneMatch, in.AllowMissing)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.rolesError(ctx, s.opts.Roles.PutRole(ctx, role, in.AllowMissing))
 	})
-	mount(group, access.IAMRolesDelete, huma.Operation{OperationID: "delete-role", Method: http.MethodDelete, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*struct{}, error) {
-		return nil, s.rolesError(ctx, s.opts.Roles.DeleteRole(ctx, in.Name))
+	mount(group, access.IAMRolesDelete, huma.Operation{OperationID: "delete-role", Method: http.MethodDelete, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, Errors: conditionalRefusals}, func(ctx context.Context, in *deleteRoleInput) (*struct{}, error) {
+		tag, err := strongETag(in.IfMatch)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.rolesError(ctx, s.opts.Roles.DeleteRole(ctx, in.Name, tag))
 	})
 	mountAuthenticated(group, huma.Operation{OperationID: "list-permissions", Method: http.MethodGet, Path: "/iam/permissions", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*permissionListOutput, error) {
 		return &permissionListOutput{Body: permissionCatalog()}, nil
@@ -86,6 +112,10 @@ func (s *Server) rolesError(ctx context.Context, err error) error {
 		return nil
 	}
 	switch {
+	case errors.Is(err, access.ErrRoleConflict):
+		return refusePrecondition(RevisionConflict, err.Error())
+	case errors.Is(err, access.ErrRoleExists):
+		return refusePrecondition(AlreadyExists, err.Error())
 	case errors.Is(err, access.ErrNoRole):
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrBuiltinRole):

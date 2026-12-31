@@ -503,8 +503,7 @@ func TestGuard_UnauthenticatedCaller(t *testing.T) {
 }
 
 func TestGuard_AuthenticationBackendFailure(t *testing.T) {
-	// Backend failure is 500, not denied credentials. Sanitize private addresses
-	// and secrets from the response while retaining the cause in operator logs.
+	// Authentication backend errors can contain credentials and private addresses.
 	f := &testProject{authErr: errors.New(
 		"reading the session at postgres://ordos:hunter2@10.0.0.5:5432/ordos: dial tcp 10.0.0.5:5432: connection refused")}
 	server, _ := newTestServer(t, f)

@@ -9,10 +9,14 @@ import (
 	"os"
 	"strconv"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/cliargs"
 )
 
 func putSecret(ctx context.Context, c *client, _ io.Writer, p *parser) error {
 	file := p.flags.String("file", "", "UTF-8 secret file, or - for stdin; bytes are preserved")
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
@@ -36,7 +40,7 @@ func putSecret(ctx context.Context, c *client, _ io.Writer, p *parser) error {
 	if len(value) == 0 || len(value) > 64<<10 || !utf8.Valid(value) {
 		return fmt.Errorf("secret must contain 1 to 65536 bytes of UTF-8 text")
 	}
-	return c.call(ctx, http.MethodPut, []string{"secrets", named[0]}, url.Values{"allowMissing": {"true"}}, map[string]string{"value": string(value)}, nil)
+	return c.callWithHeaders(ctx, http.MethodPut, []string{"secrets", named[0]}, url.Values{"allowMissing": {"true"}}, map[string]string{"value": string(value)}, nil, matching(etag))
 }
 
 type vaultCommands struct{ resource string }
@@ -50,11 +54,13 @@ func (v vaultCommands) list(ctx context.Context, c *client, out io.Writer, p *pa
 	return callDefinition(ctx, c, out, http.MethodGet, []string{v.resource}, url.Values{"after": {*after}, "limit": {strconv.Itoa(*limit)}}, nil)
 }
 func deleteSecret(ctx context.Context, c *client, _ io.Writer, p *parser) error {
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodDelete, []string{"secrets", named[0]}, nil, nil, nil)
+	return c.callWithHeaders(ctx, http.MethodDelete, []string{"secrets", named[0]}, nil, nil, nil, matching(etag))
 }
 func rotateSigningKey(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	if _, err := p.read(0); err != nil {

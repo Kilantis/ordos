@@ -36,6 +36,9 @@ func TestPrincipalBindingsPreconditions(t *testing.T) {
 	}
 	headers = operatorHeaders()
 	headers["If-Match"] = response.Header().Get("ETag")
+	rolePath := "/iam/bindings/roles/user"
+	roleHeaders := operatorHeaders()
+	roleHeaders["If-Match"] = authRequest(t, server, "GET", rolePath, "", operatorHeaders()).Header().Get("ETag")
 	response = authRequest(t, server, http.MethodPatch, path, `{"add":[{"role":"user"}]}`, operatorHeaders())
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("patch: %d %s", response.Code, response.Body)
@@ -43,6 +46,16 @@ func TestPrincipalBindingsPreconditions(t *testing.T) {
 	response = authRequest(t, server, http.MethodPut, path, `{"roles":[{"role":"viewer"}]}`, headers)
 	if response.Code != http.StatusPreconditionFailed {
 		t.Fatalf("stale replacement: %d %s", response.Code, response.Body)
+	}
+	for target, stale := range map[string]map[string]string{path: headers, rolePath: roleHeaders} {
+		response = authRequest(t, server, "DELETE", target, "", stale)
+		if response.Code != http.StatusPreconditionFailed {
+			t.Errorf("stale deletion %s: %d %s", target, response.Code, response.Body)
+		}
+	}
+	headers["If-Match"] = authRequest(t, server, "GET", path, "", operatorHeaders()).Header().Get("ETag")
+	if response := authRequest(t, server, "DELETE", path, "", headers); response.Code != http.StatusNoContent {
+		t.Fatalf("current deletion: %d %s", response.Code, response.Body)
 	}
 }
 

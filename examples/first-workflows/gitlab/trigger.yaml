@@ -1,0 +1,16 @@
+type: trigger
+id: gitlab
+definition:
+  name: GitLab
+  path: /api/v1/hooks/gitlab
+  # GitLab sends the secret token of the webhook in a header.
+  proof: {type: token, header: x-gitlab-token, secret: gitlab-hook}
+  triggers:
+    merge-request:
+      description: A merge request is opened, or receives commits. Forks and drafts start nothing.
+      when: >-
+        body.object_kind == 'merge_request' && !body.object_attributes.draft
+        && body.object_attributes.source_project_id == body.object_attributes.target_project_id
+        && (body.object_attributes.action in ['open', 'reopen'] || (body.object_attributes.oldrev ?? '') != '')
+      identifier: >-
+        'merge-request/' + last(split(body.project.path_with_namespace, '/')) + '-' + string(body.object_attributes.iid)

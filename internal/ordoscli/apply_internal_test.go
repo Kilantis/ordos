@@ -71,15 +71,6 @@ func versionAssets(t *testing.T) string {
 	return `{"items":[{"key":"skills/SKILL.md","etag":"` + etag + `"},{"key":"stale.txt","etag":"0000"}],"prefixes":[]}`
 }
 
-// ok answers 200 with each body.
-func ok(bodies ...string) []answer {
-	answers := make([]answer, len(bodies))
-	for index, body := range bodies {
-		answers[index] = answer{status: http.StatusOK, body: body}
-	}
-	return answers
-}
-
 // shows fails unless output holds every line, its columns joined by one space.
 func shows(t *testing.T, output string, lines ...string) {
 	t.Helper()
@@ -439,6 +430,7 @@ func TestApply_ProblemsOfTheFolderContactNoServer(t *testing.T) {
 		{[]string{"apply", demoFolder(t), "--draft", "--version-name", "Cypress 15"}, "do not apply to --draft"},
 		{[]string{"apply", demoFolder(t), "--meta", "Ticket=FAC-12"}, "field metadata: want keys"},
 		{[]string{"apply", demoFolder(t), "--version-name", " padded"}, "--version-name: field name"},
+		{[]string{"apply", demoFolder(t), "--prune", "--ignore", ""}, "empty ignore path"},
 		{[]string{"apply", demoFolder(t), "--prune="}, "empty prune prefix"},
 		{[]string{"apply", demoFolder(t), "--draft", "--name", " trailing "}, "no space"},
 		{[]string{"apply", demoFolder(t), "--prune=users/"}, "users"},
@@ -547,4 +539,17 @@ func TestApply_EmptyVariablesDocumentPrunesOnlyItsType(t *testing.T) {
 		t.Fatalf("%v %s", err, output)
 	}
 	shows(t, output, "variables/obsolete removed")
+}
+
+func TestApply_NamesTheDraftItCouldNotDelete(t *testing.T) {
+	answers := slices.Concat(ok(currentVersion, versionFour, versionAssets(t), noRoleChanges), []answer{
+		{status: http.StatusCreated, body: newDraft},
+		{status: http.StatusUnprocessableEntity, body: `{"errorCode":"INVALID_ARGUMENT","message":"too many workflows"}`},
+		{status: http.StatusConflict, body: `{"errorCode":"CONFLICT","message":"draft changed"}`},
+	})
+	_, _, err := callOrdos(t, answers, "apply", demoFolder(t))
+	const want = "invalid request: too many workflows; draft draft-1 was left: operation conflicts with current state: draft changed"
+	if err == nil || showRefusal(err) != want {
+		t.Errorf("shown = %q, want %q", showRefusal(err), want)
+	}
 }

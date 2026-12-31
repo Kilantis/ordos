@@ -95,14 +95,14 @@ export function elementEntries(
 
 export function decideEntry(
   element: Element,
-  key: string,
+  entry: Entry,
   decision: "approve" | "refuse",
   comment: string,
 ): Promise<ApiResult<Entry>> {
   return mutate<Entry>(
     "POST",
-    path(element, `/entries/${encodeURIComponent(key)}:${decision}`),
-    { body: { comment: comment || undefined } },
+    path(element, `/entries/${encodeURIComponent(entry.key)}:${decision}`),
+    { body: { expectedVersion: entry.version, comment: comment || undefined } },
   );
 }
 

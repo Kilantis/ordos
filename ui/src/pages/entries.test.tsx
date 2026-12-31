@@ -130,6 +130,8 @@ test("a past revision is read as such, and a revision without its text is not of
   expect(screen.getByText("Old summary")).toBeDefined();
   expect(screen.queryByText(entry.summary)).toBeNull();
   expect(screen.getByText("This is revision 1.")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Entry actions" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   expect(screen.queryByText("Run the linter.")).toBeNull();
   await screen.findByRole("link", { name: "Revision 3" });
   expect(screen.queryByRole("link", { name: "Revision 2" })).toBeNull();
@@ -180,4 +182,13 @@ test("reading a layer alone does not grant comparison with global memory", async
   expect(
     screen.queryByRole("button", { name: "Compare with global memory" }),
   ).toBeNull();
+});
+
+test("list access alone shows the key without a detail link", async () => {
+  denied.add("read-memories");
+  serve({ "/memories": () => ({ items: [entry] }) });
+  draw(<Entries collection="memory" search={{}} />);
+  const key = await screen.findByText(entry.key);
+  expect(key.closest("a")).toBeNull();
+  expect(key.closest("article")?.classList.contains("entry--clickable")).toBe(false);
 });

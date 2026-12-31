@@ -473,3 +473,21 @@ func TestLoadRenewsLeafThatIsNotYetValid(t *testing.T) {
 		t.Fatalf("reused an unusable leaf: %v", err)
 	}
 }
+
+func TestRenewalProtectsTheNewKey(t *testing.T) {
+	dir := t.TempDir()
+	config := settings.TLS{Enabled: true}
+	if _, err := Load(config, dir, []string{"old.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, dirName, "server.key")
+	if err := os.Chmod(key, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(config, dir, []string{"new.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(key); err != nil || info.Mode().Perm() != 0600 {
+		t.Errorf("renewed key permissions: %v, %v", info, err)
+	}
+}

@@ -162,7 +162,7 @@ func (s *Store) List(ctx context.Context, filter Filter) (Page, error) {
 	}
 	args = append(args, filter.Limit+1)
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT * FROM (SELECT "+latest+" AS id,job_run_id,api,resource,operation,outcome,element,key,query,submitted,item,revision,before_item,before_revision,"+
+		rows, err := tx.QueryContext(ctx, "SELECT * FROM (SELECT "+latest+" AS id,job_run_id,api,resource,operation,outcome,element,key,query,submitted,item,revision,before_item,before_revision,content_removed,"+
 			"group_id,group_operation,group_root,"+count+",at FROM ordos_activity WHERE "+strings.Join(where, " AND ")+grouping+") WHERE "+paged+" ORDER BY id DESC LIMIT ?", args...)
 		if err != nil {
 			return err
@@ -178,7 +178,7 @@ func (s *Store) List(ctx context.Context, filter Filter) (Page, error) {
 			var group Group
 			var at string
 			if err := rows.Scan(&call.ID, &call.JobRunID, &call.API, &call.Resource, &call.Operation, &call.Outcome, &call.Element, &call.Key, &call.Query, &call.Submitted,
-				&version.Item, &version.Revision, &before.Item, &before.Revision, &group.ID, &group.Operation, &group.Root, &group.Count, &at); err != nil {
+				&version.Item, &version.Revision, &before.Item, &before.Revision, &call.ContentRemoved, &group.ID, &group.Operation, &group.Root, &group.Count, &at); err != nil {
 				return err
 			}
 			if group.ID != "" {
@@ -207,6 +207,19 @@ func (s *Store) Forget(ctx context.Context, runID string) error {
 		return fmt.Errorf("a run is required: %w", ErrInvalid)
 	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.ForgetTx(ctx, tx, runID) })
+}
+
+// UnretainedContent is the SQL condition that an activity row still holds what
+// an unretained write sent.
+func UnretainedContent(row string) string {
+	return row + ".outcome='" + string(Unretained) + "' AND (" + row + ".item<>'' OR " + row + ".submitted<>'')"
+}
+
+// RemoveUnretainedTx drops what the run's unretained writes sent. Their calls
+// stay.
+func (s *Store) RemoveUnretainedTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE ordos_activity AS a SET item='',revision=0,submitted='',content_removed=1 WHERE a.run_id=? AND "+UnretainedContent("a"), runID)
+	return err
 }
 
 func (s *Store) ForgetTx(ctx context.Context, tx *sql.Tx, runID string) error {

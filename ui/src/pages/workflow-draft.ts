@@ -96,6 +96,8 @@ export interface JobInstruction {
   // An agent's instructions, in order.
   prompt?: PromptPiece[];
   input?: "stdin" | "env" | "acp";
+  // Reports the consumption that the agent sends over ACP.
+  tokens?: boolean;
 }
 
 export interface JobDraft {
@@ -250,27 +252,14 @@ export function nextJobName(draft: WorkflowDraft): string {
   return `job-${index}`;
 }
 
-// Removing the last use in the editor removes that job; deliberately unused declarations remain.
-export function removeUnreferencedJobs(
-  previous: WorkflowDraft,
-  next: WorkflowDraft,
-): WorkflowDraft {
-  const references = (draft: WorkflowDraft) =>
-    new Set(
-      draft.steps.flatMap((step) =>
-        orderedJobs(step).map(({ job }) => job.name),
-      ),
-    );
-  const before = references(previous),
-    after = references(next);
-  return {
-    ...next,
-    jobDefinitions: Object.fromEntries(
-      Object.entries(next.jobDefinitions ?? {}).filter(
-        ([name]) => !before.has(name) || after.has(name),
-      ),
-    ),
-  };
+// Step edits change references. Only the Jobs view or whole-workflow YAML
+// deletes a declaration. Missing references must stay unresolved.
+export function declaredJobs(draft: WorkflowDraft): Record<string, JobDraft> {
+  const added = [...jobsByName(draft)].filter(
+    ([name, job]) =>
+      !job.missing && !Object.hasOwn(draft.jobDefinitions ?? {}, name),
+  );
+  return { ...draft.jobDefinitions, ...Object.fromEntries(added) };
 }
 
 // Every job of the workflow by name: those of its steps and those it declares

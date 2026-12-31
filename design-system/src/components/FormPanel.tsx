@@ -23,7 +23,7 @@ export interface FormPanelProps {
   title: string;
   /** Called once a close path is allowed to proceed. */
   onClose: (reason: CloseReason) => void;
-  /** Guard for every close path: Escape, backdrop, and the close/back button.
+  /** Guard for Escape, backdrop presses and the close/back button.
    *  Return false, or resolve false, to keep the panel open. Route blockers
    *  belong in the application's router adapter, not here. */
   beforeClose?: (reason: CloseReason) => boolean | Promise<boolean>;
@@ -72,7 +72,8 @@ export function FormPanel({
   const dialog = useModalDialog({
     open,
     onClose,
-    beforeClose: (reason) => !busy && (beforeClose?.(reason) ?? true),
+    busy,
+    beforeClose,
   });
   const mobile = useMediaQuery("(max-width: 640px)");
 

@@ -102,13 +102,16 @@ func (s *Store) DeleteEntry(ctx context.Context, typ, id, key string, author ele
 // DecideEntry approves an open entry awaiting a person, which becomes done,
 // or refuses it, which becomes failed. The comment replaces the detail,
 // which is cleared without one.
-func (s *Store) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment string, author elements.Author, at time.Time) (elements.Entry, error) {
+func (s *Store) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment, expectedVersion string, author elements.Author, at time.Time) (elements.Entry, error) {
 	if err := elements.CheckNote("comment", comment); err != nil {
 		return elements.Entry{}, err
 	}
 	return s.change(ctx, typ, id, key, author, at, func(current *elements.Entry) (*elements.Entry, elements.EntryAction, map[string][2]*string, string, error) {
 		if current == nil {
 			return nil, "", nil, "", elements.ErrEntryNotFound
+		}
+		if expectedVersion != "" && current.Version() != expectedVersion {
+			return nil, "", nil, "", elements.ErrEntryChanged
 		}
 		if !current.AwaitsPerson() {
 			return nil, "", nil, "", elements.ErrNotAwaitingPerson

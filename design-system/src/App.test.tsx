@@ -36,3 +36,22 @@ it("protects access edits when the footer Cancel button is used", demoTimeout, (
   fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
   expect(screen.queryByRole("combobox", { name: "Role" })).toBeNull();
 });
+
+it("restores the last saved workflow when edits are cancelled", demoTimeout, () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+  fireEvent.click(screen.getByRole("link", { name: "Workflow editor" }));
+  const duration = screen.getByLabelText<HTMLInputElement>("Maximum duration");
+  fireEvent.change(duration, { target: { value: "45" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));
+  fireEvent.change(duration, { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(duration.value).toBe("45");
+  fireEvent.click(screen.getByRole("tab", { name: /Steps/ }));
+  const kind = screen.getByRole("combobox", { name: "Step type" });
+  fireEvent.click(kind);
+  fireEvent.click(screen.getByRole("option", { name: "Human approval" }));
+  expect(kind.textContent).toContain("Human approval");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(kind.textContent).toContain("Script");
+});

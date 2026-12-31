@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -8,11 +9,21 @@ import (
 	"unicode/utf8"
 )
 
+// MaxModelBytes bounds the name of a model.
+const MaxModelBytes = 120
+
 // UsageReport identifies an incremental statistics or token report. A retry
 // reuses ID; a new invocation adds measurements under a new ID.
 type UsageReport struct {
 	ID string `json:"id" doc:"Unique 32-character lowercase hexadecimal report ID, reused on retries."`
 	Usage
+}
+
+// NewUsageReport gives usage its report ID.
+func NewUsageReport(usage Usage) UsageReport {
+	var id [16]byte
+	_, _ = rand.Read(id[:])
+	return UsageReport{ID: hex.EncodeToString(id[:]), Usage: usage}
 }
 
 // Check requires one report kind and bounds its metadata and counters.
@@ -48,8 +59,8 @@ func (r UsageReport) Check() error {
 	}
 	if r.Tokens != nil {
 		model := r.Tokens.Model
-		if len(model) == 0 || len(model) > 120 || !utf8.ValidString(model) || strings.TrimSpace(model) != model {
-			return fmt.Errorf("usage.tokens.model must contain 1 to 120 UTF-8 bytes without surrounding whitespace")
+		if len(model) == 0 || len(model) > MaxModelBytes || !utf8.ValidString(model) || strings.TrimSpace(model) != model {
+			return fmt.Errorf("usage.tokens.model must contain 1 to %d UTF-8 bytes without surrounding whitespace", MaxModelBytes)
 		}
 		counts := r.Tokens.Counts
 		if cached, ok := counts["cached-input"]; ok {

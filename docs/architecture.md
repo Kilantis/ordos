@@ -138,9 +138,9 @@ the run, event and delivery identity in one SQL transaction. If the sender retri
 the same delivery, the server finds that run instead of adding the event twice.
 The upload to the blob store happens outside the database transaction.
 
-Hooks computes the delivery key; the server adapter passes it to workflow's
-admission operation. Workflow stores the key-to-run association with the run
-and event. Hooks stores its diagnostic hook call separately.
+The `hooks` package computes the delivery key and records the hook call
+separately for diagnostics. The `workflow` store associates the key with the
+run during admission.
 
 A job's inputs are the events that started its run, then what the earlier steps
 and phases produced. They follow from the run's state, so every retry reads the same

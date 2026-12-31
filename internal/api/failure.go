@@ -209,6 +209,14 @@ func Refusef(code Code, format string, a ...any) *Failure {
 	return Refuse(code, fmt.Sprintf(format, a...))
 }
 
+// refusePrecondition reports a write whose If-Match or If-None-Match no longer
+// holds: 412 instead of the 409 of its category.
+func refusePrecondition(code Code, message string) *Failure {
+	failure := Refuse(code, message)
+	failure.status = http.StatusPreconditionFailed
+	return failure
+}
+
 // maxMessageValueBytes limits previews of untrusted input in responses and logs.
 // The 64-byte preview is a diagnostic policy, independent of input validation limits.
 const maxMessageValueBytes = 64

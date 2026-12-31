@@ -18,7 +18,7 @@ With the example paths:
   config.yaml         Network, database, storage and driver
   secrets.yaml        Master key, initial password and S3 credentials
   data/
-    ordos.db             Definitions, executions, settings and identities
+    ordos.db          Definitions, executions, settings and identities
     store/            Local object storage (disk mode only)
       listing.db      Bolt index (disk mode only)
       files/          Archives and logs (disk mode only)
@@ -123,7 +123,7 @@ for the job's lifetime. Downloads use it to verify the worker certificate.
 
 `ordosw` reads the PEM directly from the environment and adds it to system trust;
 it does not read `ORDOS_CA_FILE`. Invalid PEM stops the worker before API calls.
-BusyBox wget downloads without verification and prints a warning. See
+With BusyBox wget, the script warns and checks the worker with `sha256sum`. See
 [Security](security.md#trusting-the-generated-ca). With an operator-supplied
 certificate, configure trust in the job images yourself.
 
@@ -148,6 +148,10 @@ Explicit backend paths remain relative to the process working directory.
 | `store.s3.endpoint` | Required URL including `http://` or `https://`. |
 | `store.s3.bucket` | Required existing bucket. |
 | `store.s3.region` | As required by the S3 service. |
+
+Keep `listing.db` and `files/` together under the disk store path: ordos does
+not start when only one of them is there.
+[Restore the matching backup](production.md#backup-and-restore).
 
 A build with the squo driver reads nonsecret options from
 `database.squo.options` in `config.yaml` and credentials directly from
@@ -287,9 +291,8 @@ The initial password is never reapplied on restart and can be removed after setu
 
 `GET /api/v1/settings` returns all effective values.
 `PATCH /api/v1/settings` updates only supplied fields, including inside `limits`.
-Validation precedes persistence: an invalid request changes nothing. Unknown
-fields are rejected. Independent changes accumulate; the last update wins for
-the same field. There is no revision number to supply. Omitted or `null` fields
+An invalid request changes nothing. Unknown fields are rejected. Independent
+changes accumulate. The last update wins for the same field. There is no revision number to supply. Omitted or `null` fields
 remain unchanged.
 
 ```sh
@@ -403,6 +406,7 @@ rules:
   - {kind: context, elementClosedFor: 30d}
   - {kind: scratch, runEndedFor: 0s}
   - {kind: trials, runEndedFor: 30d}
+  - {kind: unretained, runEndedFor: 30d}
   - {kind: audit, entryUnchangedFor: 365d}
 limits:
   memory: {entryKiB: 64}
@@ -415,8 +419,9 @@ limits:
 
 A rule deletes the items of its kind that meet all its conditions. ordos applies
 the rules every five minutes, and keeps what no rule matches. The list you set
-replaces the previous one. An empty list deletes nothing. Each rule needs at
-least one condition. A project can have up to 100 rules.
+replaces the previous one. An empty list disables rule-based deletion. It
+does not cancel pending archive deletions or disable log limits, cache eviction
+or cleanup of unreferenced data. Each rule needs at least one condition. A project can have up to 100 rules.
 
 | Kind | Deletes | Conditions |
 |---|---|---|
@@ -429,13 +434,14 @@ least one condition. A project can have up to 100 rules.
 | `trials` | A [trial](workflows.md#trials), with the context it had. | `runEndedFor` |
 | `logs` | The logs of a run's jobs. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
 | `conversations` | A [conversation](conversations.md) that has ended, once its run has finished. | `entryUnchangedFor`, `elementClosedFor`, `elementOlderThan`, `sizeOver` |
+| `unretained` | What the jobs of a run sent in [unretained writes](files.md#run-activity): texts, files and data. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
 | `audit` | A record of the [audit](security.md#audit). | `entryUnchangedFor` |
 
 | Condition | Meets it |
 |---|---|
 | `elementClosedFor` | An element closed for that long. An open element never does. |
 | `elementOlderThan` | An element ordos has known for that long. |
-| `runEndedFor` | A run that ended that long ago. `0s` selects every finished run. |
+| `runEndedFor` | Time since the recorded end of a run. With `0s`, no waiting period applies. A missing end time prevents a match. |
 | `entryUnchangedFor` | An entry or a file last written that long ago, a conversation whose last message is that old, or a record of that age. |
 | `sizeOver` | A content larger than that size. The size of a knowledge entry includes its files, and that of scratch adds up the run's files. |
 
@@ -453,19 +459,23 @@ its logs.
 - After a `context` or `logs` rule, the run stays. Its page and the API say that
   the outputs or the logs were deleted. A trial can no longer replay a run whose
   outputs it would need.
-- A deleted run leaves the statistics, with its usage. A webhook delivery sent
-  again after its run was deleted starts another run.
+- After an `unretained` rule, the run's activity still lists the calls, with
+  `contentRemoved`. What the jobs were allowed to write stays.
+- Deleting a run removes its usage reports from the statistics. Replaying a
+  webhook delivery after deleting its run can start another run.
 - A deleted run leaves its conversations. A deleted trial does not.
 - The memories and files an element changed outlive the run that wrote them:
   only a `context` rule deletes them. Rules on `memory` and `files` cover global
   ones.
-- The contents nothing uses any more leave the storage in the background.
+- Background cleanup removes unreferenced content.
 
 Configuration → Lifecycle in the interface shows how many items each rule
 matches, and asks before saving a new or changed rule with matches.
 `POST /api/v1/settings:previewLifecycle` takes `{"rules": [...]}` and
 returns `{"counts": [...]}` in the same order. Rules can overlap. Each count
 uses the same snapshot, so adding them can count an item more than once.
+The next cleanup checks the rules again and may delete items that did not
+match at preview time.
 
 ### Limits
 

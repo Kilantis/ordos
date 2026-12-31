@@ -5,10 +5,14 @@ package worker
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +90,17 @@ func runTestAgent(behavior string) {
 		update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Half of"}}`)
 		answer(prompt.ID, `{"stopReason":"max_tokens"}`)
 		return
+	case "calls", "fail", "wait":
+		update(`{"sessionUpdate":"token_usage","model":"big","usage":{"totalTokens":12,"inputTokens":10,"outputTokens":2,"cachedReadTokens":4}}`)
+		update(`{"sessionUpdate":"token_usage","model":"small","usage":{"totalTokens":4,"inputTokens":3,"outputTokens":1}}`)
+		switch behavior {
+		case "fail":
+			send(`"id":` + string(prompt.ID) + `,"error":{"code":-32000,"message":"overloaded"}`)
+			return
+		case "wait":
+			_ = os.WriteFile("waiting", nil, 0600)
+			time.Sleep(time.Minute)
+		}
 	default:
 		update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"I read hidden-"}}`)
 		update(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"value in ` + session.Params["cwd"].(string) + `."}}`)
@@ -258,5 +273,104 @@ func TestRun_AJobOutlivesARefusedConversation(t *testing.T) {
 	}
 	if strings.Count(errs, "the conversation is no longer collected") != 1 {
 		t.Errorf("stderr = %q", errs)
+	}
+}
+
+func countingJob(commands ...string) protocol.Job {
+	job := agentJob(commands...)
+	job.Prompts[0].Tokens = true
+	return job
+}
+
+// checkTokens requires one report for each model of the test agent. The host may
+// have received a report more than once, with the same ID.
+func checkTokens(t *testing.T, host *testHost) {
+	t.Helper()
+	want := []protocol.TokenUsage{
+		{Model: "big", Counts: map[string]int64{"input": 10, "cached-input": 4, "output": 2}},
+		{Model: "small", Counts: map[string]int64{"input": 3, "output": 1}},
+	}
+	var got []protocol.TokenUsage
+	seen := map[string]protocol.UsageReport{}
+	for _, report := range host.usage {
+		if err := report.Check(); err != nil {
+			t.Error(err)
+		}
+		if earlier, known := seen[report.ID]; !known {
+			got = append(got, *report.Tokens)
+		} else if !reflect.DeepEqual(earlier, report) {
+			t.Errorf("report %s changed: %v, then %v", report.ID, earlier, report)
+		}
+		seen[report.ID] = report
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("tokens = %v, want %v", got, want)
+	}
+}
+
+func TestRun_ReportsTheTokensOfAnAgent(t *testing.T) {
+	for behavior, status := range map[string]int{"calls": 0, "fail": 1} {
+		t.Run(behavior, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			lost := 1
+			host := &testHost{usageFailure: func() error {
+				if lost--; lost >= 0 {
+					return errors.New("the answer was lost")
+				}
+				return nil
+			}}
+			converse(t, host, countingJob(testAgent(t, behavior)))
+			if got := commandStatus(t, host); got != status {
+				t.Errorf("status = %d, want %d", got, status)
+			}
+			if len(host.usage) != 3 {
+				t.Errorf("the host received %d reports, want 3", len(host.usage))
+			}
+			checkTokens(t, host)
+		})
+	}
+}
+
+func TestRun_ReportsTheTokensOfAStoppedAgent(t *testing.T) {
+	t.Chdir(t.TempDir())
+	host := &testHost{}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat("waiting"); err == nil {
+				stop()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	if err := Run(ctx, countingJob(testAgent(t, "wait")), IO{Out: io.Discard, Errs: io.Discard}, host); err != nil {
+		t.Fatal(err)
+	}
+	checkTokens(t, host)
+}
+
+func TestRun_AJobOutlivesItsTokens(t *testing.T) {
+	for name, test := range map[string]struct {
+		job     func(...string) protocol.Job
+		agent   string
+		failure error
+		log     string
+	}{
+		"not asked": {agentJob, "calls", nil, ""},
+		"not sent":  {countingJob, "work", nil, "the agent did not send its token consumption\n"},
+		"refused":   {countingJob, "calls", ErrPermanentRejection, "the tokens of small may be missing: reporting usage: request permanently rejected\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			host := &testHost{usageFailure: func() error { return test.failure }}
+			converse(t, host, test.job(testAgent(t, test.agent)))
+			if status := commandStatus(t, host); status != 0 || test.failure == nil && len(host.usage) > 0 {
+				t.Errorf("status = %d, reports = %v", status, host.usage)
+			}
+			if log := logText(host); !strings.Contains(log, test.log) || test.log == "" && strings.Contains(log, "token") {
+				t.Errorf("log = %s", log)
+			}
+		})
 	}
 }

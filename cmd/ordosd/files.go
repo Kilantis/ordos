@@ -82,9 +82,10 @@ func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.File
 		}
 		// Publishing or discarding the draft removes its files in the
 		// transaction that removes it.
-		session.Files = s.objects.Bind(objectstore.Binding{Guard: allGuards(running, func(ctx context.Context, tx *sql.Tx) error {
+		bound := s.objects.Bind(objectstore.Binding{Guard: allGuards(running, func(ctx context.Context, tx *sql.Tx) error {
 			return s.definitionsStore.CheckDraftRevisionTx(ctx, tx, set.Draft, draft.Revision)
 		})})
+		session.Files = bound
 		session.Namespace = draftAssetsNamespace(set.Draft)
 		allow := allowPaths(caller, access.DefinitionsDraftsUpdate)
 		if set.Import != nil {
@@ -94,6 +95,14 @@ func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.File
 			after, err := draftDefinitions(ctx, set.Import.Definitions)
 			if err != nil {
 				return session, err
+			}
+			session.CommitImport = func(tag string, changes []objectstore.FileChange) (api.DefinitionsDraft, error) {
+				apply, release, err := bound.StageChanges(ctx, draftAssetsNamespace(set.Draft), changes)
+				if err != nil {
+					return api.DefinitionsDraft{}, err
+				}
+				defer release()
+				return draftRepresentation(s.definitionsStore.SaveDraftWithAssets(ctx, set.Draft, after, draft.Revision, draftEdit(ctx, caller.ID), tag, apply))
 			}
 			if allow != nil {
 				session.AllowResources = func(keys ...string) error {

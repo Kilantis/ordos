@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 
@@ -15,6 +16,15 @@ type workers struct {
 	binaries map[string][]byte
 	// names is sorted so unsupported-architecture errors are deterministic.
 	names []string
+}
+
+// digests lets the launcher authenticate downloads when wget cannot use a custom CA.
+func (w *workers) digests() map[string]string {
+	digests := make(map[string]string, len(w.binaries))
+	for arch, binary := range w.binaries {
+		digests[arch] = fmt.Sprintf("%x", sha256.Sum256(binary))
+	}
+	return digests
 }
 
 // ReadWorker returns the binary for arch, or a refusal listing available

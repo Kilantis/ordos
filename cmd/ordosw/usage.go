@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -32,15 +30,14 @@ func sendUsage(ctx context.Context, to *host, args []string, errs io.Writer) int
 		fmt.Fprintln(errs, "usage accepts only --count and --value flags, and requires one")
 		return failureExitCode
 	}
+	var reports []protocol.UsageReport
 	if len(counts) > 0 {
-		if status := submitUsage(ctx, to, protocol.Usage{Counts: counts}, errs); status != 0 {
-			return status
-		}
+		reports = append(reports, protocol.NewUsageReport(protocol.Usage{Counts: counts}))
 	}
 	if len(values) > 0 {
-		return submitUsage(ctx, to, protocol.Usage{Values: values}, errs)
+		reports = append(reports, protocol.NewUsageReport(protocol.Usage{Values: values}))
 	}
-	return 0
+	return submitUsage(ctx, to, errs, reports...)
 }
 
 func sendTokens(ctx context.Context, to *host, args []string, errs io.Writer) int {
@@ -77,30 +74,28 @@ func sendTokens(ctx context.Context, to *host, args []string, errs io.Writer) in
 		fmt.Fprintln(errs, "cached-input must be between zero and input")
 		return failureExitCode
 	}
-	return submitUsage(ctx, to, protocol.Usage{Tokens: &protocol.TokenUsage{Model: *model, Counts: counts}}, errs)
+	return submitUsage(ctx, to, errs, protocol.NewUsageReport(protocol.Usage{Tokens: &protocol.TokenUsage{Model: *model, Counts: counts}}))
 }
 
-func submitUsage(ctx context.Context, to *host, usage protocol.Usage, errs io.Writer) int {
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		fmt.Fprintln(errs, err)
-		return failureExitCode
+func submitUsage(ctx context.Context, to *host, errs io.Writer, reports ...protocol.UsageReport) int {
+	for _, report := range reports {
+		if err := report.Check(); err != nil {
+			fmt.Fprintln(errs, err)
+			return failureExitCode
+		}
 	}
-	report := protocol.UsageReport{ID: hex.EncodeToString(id[:]), Usage: usage}
-	if err := report.Check(); err != nil {
-		fmt.Fprintln(errs, err)
-		return failureExitCode
-	}
-	var warnings []string
-	if err := worker.CallWithRetries(ctx, "reporting usage", defaultRetryLimit, func() (err error) {
-		warnings, err = to.reportUsage(ctx, report)
-		return err
-	}); err != nil {
-		fmt.Fprintln(errs, err)
-		return failureExitCode
-	}
-	for _, warning := range warnings {
-		fmt.Fprintln(errs, "warning:", warning)
+	for _, report := range reports {
+		var warnings []string
+		if err := worker.CallWithRetries(ctx, "reporting usage", defaultRetryLimit, func() (err error) {
+			warnings, err = to.reportUsage(ctx, report)
+			return err
+		}); err != nil {
+			fmt.Fprintln(errs, err)
+			return failureExitCode
+		}
+		for _, warning := range warnings {
+			fmt.Fprintln(errs, "warning:", warning)
+		}
 	}
 	return 0
 }
@@ -161,6 +156,12 @@ func (h *host) reportUsage(ctx context.Context, report protocol.UsageReport) ([]
 		return nil, err
 	}
 	return answer.Warnings, nil
+}
+
+// ReportUsage sends what an agent consumed.
+func (h *host) ReportUsage(ctx context.Context, report protocol.UsageReport) error {
+	_, err := h.reportUsage(ctx, report)
+	return err
 }
 
 type usageValues map[string]float64

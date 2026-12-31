@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"strconv"
 
+	"code.kilantis.com/ordos/internal/cliargs"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
@@ -22,7 +22,7 @@ func runSecret(ctx context.Context, h *host, args []string, errs io.Writer) int 
 	flags := flag.NewFlagSet("ordosw secret file", flag.ContinueOnError)
 	flags.SetOutput(errs)
 	mode := flags.String("mode", "0600", "file permissions in octal")
-	values, err := parseFlags(flags, args[1:])
+	values, err := cliargs.Parse(flags, args[1:])
 	if err != nil {
 		return failureExitCode
 	}
@@ -46,14 +46,12 @@ func runSecret(ctx context.Context, h *host, args []string, errs io.Writer) int 
 		return failureExitCode
 	}
 	defer response.Body.Close()
-	var secret struct {
-		Value string `json:"value"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&secret); err != nil {
+	value, ok := responseValue(response.Body)
+	if !ok {
 		fmt.Fprintln(errs, "could not decode secret response")
 		return failureExitCode
 	}
-	if err := worker.WriteFile(values[1], secret.Value, os.FileMode(bits)); err != nil {
+	if err := worker.WriteFile(values[1], value, os.FileMode(bits)); err != nil {
 		fmt.Fprintf(errs, "writing secret file: %v\n", err)
 		return failureExitCode
 	}

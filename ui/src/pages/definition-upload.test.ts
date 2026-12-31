@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { readDefinitions } from "./definition-upload";
 
 function file(name: string, text: string): File {
-  return { name, size: text.length, text: async () => text } as File;
+  const bytes = new TextEncoder().encode(text);
+  return { name, size: bytes.length, arrayBuffer: async () => bytes.buffer } as File;
 }
 const trigger = (id: string) =>
   JSON.stringify({
@@ -55,4 +56,12 @@ test("refuses documents that declare no definition", async () => {
   await expect(
     readDefinitions([file("secrets.yaml", "type: secrets\nsecrets: [a]\n")]),
   ).rejects.toThrow("secrets.yaml: Document 1: expected type: workflow");
+});
+
+test("refuses invalid UTF-8 before a replacement character enters a definition", async () => {
+  const damaged = file("bad.yaml", "type: variables\nvariables: {key: �}");
+  const bytes = new TextEncoder().encode("type: variables\nvariables: {key: X}");
+  bytes[bytes.length - 2] = 255;
+  Object.defineProperty(damaged, "arrayBuffer", { value: async () => bytes.buffer });
+  await expect(readDefinitions([damaged])).rejects.toThrow("bad.yaml");
 });

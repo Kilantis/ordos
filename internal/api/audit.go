@@ -139,7 +139,7 @@ type auditInput struct {
 	Operation string      `query:"operation" maxLength:"200" doc:"The operation's identifier in the OpenAPI document."`
 	Run       string      `query:"run" maxLength:"200" doc:"Select the requests of the jobs of this run."`
 	JobRun    string      `query:"jobRun" maxLength:"200"`
-	Text      string      `query:"text" maxLength:"512" doc:"Match part of the path or of the path of a changed object, in any case."`
+	Text      string      `query:"text" maxLength:"512" doc:"Match part of the request path or a changed object's path. ASCII letters match either case."`
 	From      time.Time   `query:"from" doc:"Inclusive RFC3339 timestamp."`
 	To        time.Time   `query:"to" doc:"Exclusive RFC3339 timestamp."`
 	PageSize  int         `query:"pageSize" default:"50" minimum:"1" maximum:"1000"`

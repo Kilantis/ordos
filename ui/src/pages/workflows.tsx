@@ -11,7 +11,6 @@ import {
 import { Menu } from "../../../design-system/src/components/Menu";
 import { Button } from "../../../design-system/src/components/Button";
 import { Picker } from "../../../design-system/src/components/Picker";
-import { removeUnreferencedJobs } from "./workflow-draft";
 import { fromWorkflow, workflowSpec } from "./workflow-contract";
 
 import { type TriggerDefinitions } from "./hook-triggers";
@@ -128,7 +127,8 @@ export function Workflows({
   const editing = useDraftEditing({
     upstream,
     dirty: unsaved,
-    hold: held,
+    // Keep the revision the user saw when opening the dialog.
+    hold: held || removal !== undefined || copying !== undefined,
     editor,
   });
   // The draft view shows the server state the edits build on.
@@ -863,10 +863,9 @@ function Project({
     },
   });
 
-  // A change from the forms: a job no step uses any more leaves the workflow.
   function change(what: Partial<WorkflowDraft>): boolean {
     if (!canEdit) return false;
-    setDraft((old) => removeUnreferencedJobs(old, { ...old, ...what }));
+    setDraft((old) => ({ ...old, ...what }));
     return true;
   }
   // A change from the step panel or the jobs, written as it is.
@@ -1021,7 +1020,7 @@ function Project({
                           {
                             key: "duplicate-workflow",
                             label: text.duplicate,
-                            disabled: busy || saving,
+                            disabled: busy || saving || dirty || sourceDirty,
                             onSelect: duplicate,
                           },
                         ]
@@ -1032,7 +1031,7 @@ function Project({
                             key: "remove-workflow",
                             label: text.removeWorkflow,
                             danger: true,
-                            disabled: busy || saving,
+                            disabled: busy || saving || dirty || sourceDirty,
                             onSelect: requestRemoval,
                           },
                         ]

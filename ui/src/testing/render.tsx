@@ -29,7 +29,7 @@ if (
   };
 }
 
-export function renderPage(at: string): void {
+export function renderPage(at: string) {
   onTestFinished(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -58,4 +58,5 @@ export function renderPage(at: string): void {
       <RouterProvider router={testRouter} />
     </QueryClientProvider>,
   );
+  return testRouter;
 }

@@ -1,9 +1,7 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -46,9 +44,7 @@ func (DefinitionsPatch) TransformSchema(_ huma.Registry, schema *huma.Schema) *h
 // when the API decodes the JSON into typed declarations.
 func (d *DraftPatch) UnmarshalJSON(data []byte) error {
 	type patch DraftPatch
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode((*patch)(d))
+	return decodeStrict(data, (*patch)(d))
 }
 
 type patchDraftInput struct {

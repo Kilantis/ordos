@@ -54,7 +54,8 @@ type bucket struct {
 
 // object stores the bytes for one key.
 type object struct {
-	bytes []byte
+	bytes    []byte
+	modified time.Time
 }
 
 type multipartUpload struct {
@@ -82,7 +83,7 @@ func unchunked(body []byte) ([]byte, error) {
 		if size == 0 {
 			return content, nil
 		}
-		if int64(len(body)) < size+2 {
+		if size > int64(len(body))-2 {
 			return nil, fmt.Errorf("chunk size is %d but only %d bytes remain", size, len(body))
 		}
 		content = append(content, body[:size]...)
@@ -149,10 +150,7 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPut:
-		// Move's ComposeObject/CopyObject send a bodyless PUT naming the source
-		// object in this header; UploadPartCopy is not modeled, since only a
-		// whole-object copy is exercised (compose only falls back to multipart
-		// copy above 5GiB).
+		// CopyObject sends the source key in a header and no body.
 		if source := r.Header.Get("X-Amz-Copy-Source"); source != "" {
 			b.copyObject(w, key, source)
 			return
@@ -166,7 +164,7 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b.writeBadRequest(w, "IncompleteBody")
 			return
 		}
-		b.objects[key] = object{bytes: content}
+		b.objects[key] = object{bytes: content, modified: time.Now().UTC()}
 		w.Header().Set("ETag", `"0f1e2d"`)
 	case http.MethodHead, http.MethodGet:
 		stored, found := b.objects[key]
@@ -175,7 +173,7 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("ETag", `"0f1e2d"`)
-		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+		w.Header().Set("Last-Modified", stored.modified.Format(http.TimeFormat))
 		size := int64(len(stored.bytes))
 		if b.contentLength != 0 {
 			size = b.contentLength
@@ -242,7 +240,7 @@ func (b *bucket) copyObject(w http.ResponseWriter, destinationKey, source string
 		b.writeError(w, http.StatusNotFound, "NoSuchKey")
 		return
 	}
-	b.objects[destinationKey] = object{bytes: append([]byte(nil), stored.bytes...)}
+	b.objects[destinationKey] = object{bytes: append([]byte(nil), stored.bytes...), modified: time.Now().UTC()}
 	w.Header().Set("Content-Type", "application/xml")
 	fmt.Fprintf(w, `<CopyObjectResult><ETag>"0f1e2d"</ETag><LastModified>%s</LastModified></CopyObjectResult>`,
 		time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
@@ -314,7 +312,7 @@ func (b *bucket) multipart(w http.ResponseWriter, r *http.Request, key string) {
 			}
 			content = append(content, bytes...)
 		}
-		b.objects[key] = object{bytes: content}
+		b.objects[key] = object{bytes: content, modified: time.Now().UTC()}
 		delete(b.uploads, id)
 		b.completedUploads++
 		xml.NewEncoder(w).Encode(struct {
@@ -397,7 +395,7 @@ func (b *bucket) listObjects(w http.ResponseWriter, prefix, delimiter, after str
 			}
 		}
 		answer.Contents = append(answer.Contents, listedObject{
-			Key: key, Size: len(stored.bytes), LastModified: time.Now().UTC(),
+			Key: key, Size: len(stored.bytes), LastModified: stored.modified,
 		})
 	}
 	b.mu.Unlock()

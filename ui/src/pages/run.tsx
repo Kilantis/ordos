@@ -50,7 +50,6 @@ import { useAllowed } from "../shell/permissions";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./run.css";
 
-// Run details combine the run, its attempts, events and workflow definition.
 export function RunPage({
   run,
   showResources = false,
@@ -148,8 +147,8 @@ function RunDetails({
   const navigate = useNavigate();
   const runSearch = useRunNavigationSearch();
   const { search } = useLocation();
-  const tab =
-    search.tab === "resources" || showResources ? "resources" : "overview";
+  const resources = can("list-run-activity");
+  const tab = resources && (search.tab === "resources" || showResources) ? "resources" : "overview";
   function setTab(next: "overview" | "resources") {
     void navigate({
       to: "/runs/$run",
@@ -373,7 +372,7 @@ function RunDetails({
           onChange={(key) => setTab(key as "overview" | "resources")}
           tabs={[
             { key: "overview", label: text.overview },
-            { key: "resources", label: text.resources },
+            ...(resources ? [{ key: "resources", label: text.resources }] : []),
           ]}
         />
       )}

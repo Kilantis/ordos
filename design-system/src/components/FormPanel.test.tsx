@@ -111,3 +111,22 @@ it("does not close a reopened panel when an earlier close guard resolves", async
   await act(async () => { allow(true); await pending; });
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("ignores an earlier discard decision once saving begins", async () => {
+  let resolve!: (allowed: boolean) => void;
+  const promise = new Promise<boolean>((done) => { resolve = done; });
+  const onClose = vi.fn();
+  const panel = (busy: boolean) => (
+    <FormPanel open busy={busy} title="Edit" onClose={onClose} beforeClose={() => promise}>
+      Draft
+    </FormPanel>
+  );
+  const { rerender } = render(panel(false));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  rerender(panel(true));
+  await act(async () => {
+    resolve(true);
+    await promise;
+  });
+  expect(onClose).not.toHaveBeenCalled();
+});

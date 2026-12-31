@@ -295,3 +295,18 @@ func TestPublicationMovesRolesWhenJobIsRenamed(t *testing.T) {
 		t.Fatal("roles did not follow the job")
 	}
 }
+
+func TestJobStartsRunsOnlyWithPermission(t *testing.T) {
+	for _, tc := range []struct {
+		role   access.Role
+		status int
+	}{{access.RoleViewer, http.StatusForbidden}, {access.RoleUser, http.StatusCreated}} {
+		t.Run(string(tc.role), func(t *testing.T) {
+			s, draft := rolesServer(t, access.Everywhere(tc.role), nil)
+			publishAs(t, s, "operator", draft, http.StatusOK)
+			run := startRun(t, s, "nightly", "one")
+			job := startAttempt(t, s, run, "work", 1, "import", objects.Access{})
+			call(t, s, job.token, "POST", "/api/v1/runs", api.StartRun{Workflow: "nightly", Element: api.Element{Type: "ticket", ID: "two"}}, tc.status)
+		})
+	}
+}

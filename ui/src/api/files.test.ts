@@ -91,25 +91,40 @@ test("a write creates the file, or replaces the version shown with its mode", as
 test("the version of a global file says when there is none", async () => {
   const sent = answering(
     new Response("", { headers: { ETag: '"two"' } }),
+    // As a compressing proxy rewrites it.
+    new Response("", { headers: { ETag: 'W/"two"' } }),
     Response.json({ errorCode: "NOT_FOUND", message: "none" }, { status: 404 }),
     Response.json({ errorCode: "INTERNAL", message: "down" }, { status: 500 }),
   );
   expect(await globalFileVersion(key)).toEqual({ ok: true, value: "two" });
   expect(sent.url(0).searchParams.get("length")).toBe("0");
+  expect(await globalFileVersion(key)).toEqual({ ok: true, value: "two" });
   expect(await globalFileVersion(key)).toEqual({ ok: true, value: "none" });
   expect((await globalFileVersion(key)).ok).toBe(false);
 });
 
-test("an import replaces what its key holds", async () => {
+test("an import replaces only the version it read and keeps its mode", async () => {
   const taken = { errorCode: "REVISION_CONFLICT", message: "exists" };
   const sent = answering(
     Response.json(taken, { status: 412 }),
+    Response.json({ items: [file], prefixes: [] }),
     Response.json(file),
   );
   const result = await importFile(globalFiles, key, new File(["new"], "a"));
   expect(result.ok).toBe(true);
   expect(sent.headers(0).get("If-None-Match")).toBe("*");
-  expect(sent.headers(1).get("If-Match")).toBe("*");
+  expect(sent.headers(2).get("If-Match")).toBe('"one"');
+  expect(sent.url(2).searchParams.get("mode")).toBe(String(file.mode));
+});
+
+test("a changed or missing import target stops the upload", async () => {
+  const conflict = () => Response.json({ errorCode: "REVISION_CONFLICT", message: "changed" }, { status: 412 });
+  const sent = answering(conflict(), Response.json({ items: [file] }), conflict());
+  expect((await importFile(globalFiles, key, new File(["new"], "a"))).ok).toBe(false);
+  expect(sent.calls()).toBe(3);
+  const missing = answering(conflict(), Response.json({ items: [{ ...file, key: key + ".bak" }] }));
+  expect((await importFile(globalFiles, key, new File(["new"], "a"))).ok).toBe(false);
+  expect(missing.calls()).toBe(2);
 });
 
 test("a preview reads the beginning of the version shown", async () => {

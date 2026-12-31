@@ -158,3 +158,11 @@ func TestUsage_ReceivesWarningsForEveryValidCounter(t *testing.T) {
 		t.Fatalf("received %d of %d warnings: %v", len(got), len(warnings), err)
 	}
 }
+
+func TestUsageValidatesBothReportsBeforeSending(t *testing.T) {
+	client, server := serving(t, nil)
+	var errs bytes.Buffer
+	if sendUsage(t.Context(), client, []string{"--count", "files=1", "--value", " bad=1"}, &errs) == 0 || len(server.calls()) != 0 {
+		t.Errorf("sent %d requests for invalid usage", len(server.calls()))
+	}
+}

@@ -59,6 +59,7 @@ func scanFederation(row rowScanner) (access.Federation, error) {
 	f.Enabled = enabled != 0
 	f.Created = time.Unix(0, created).UTC()
 	f.Updated = time.Unix(0, updated).UTC()
+	f.ETag = access.ChangeTag(f.Updated)
 	if err := json.Unmarshal([]byte(audiences), &f.Audiences); err != nil {
 		return access.Federation{}, err
 	}
@@ -90,7 +91,8 @@ func (s *Store) getFederationTx(ctx context.Context, tx *sql.Tx, id string) (acc
 	return f, err
 }
 
-// PutFederation creates or replaces a federation. Editing attributes
+// PutFederation requires create permission for new IDs. A given ETag
+// requires the stored version to match. Editing attributes
 // refuses (access.ErrAttributeOrphaned) if it would drop an attribute name
 // an existing grant still requires. The caller must hold every permission
 // granted through this federation, checked in the mutation transaction.
@@ -112,6 +114,9 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 	if err := access.CheckDiscoveryURL(f.DiscoveryURL); err != nil {
 		return err
 	}
+	if err := access.CheckFederationCA(f.CABundle); err != nil {
+		return err
+	}
 	if err := access.CheckAudiences(f.Audiences); err != nil {
 		return err
 	}
@@ -126,7 +131,7 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC().UnixNano()
+
 	enabled := 0
 	if f.Enabled {
 		enabled = 1
@@ -136,7 +141,24 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 		if err != nil && !errors.Is(err, access.ErrNoFederation) {
 			return err
 		}
+		now := time.Now().UnixNano()
+		if !create && f.ETag != "" {
+			if err != nil {
+				return err
+			}
+			if existing.ETag != f.ETag {
+				return access.ErrFederationChanged
+			}
+		}
+		if err != nil && !create {
+			if err := caller.Allow(access.FederationsCreate, access.Condition{}); err != nil {
+				return err
+			}
+		}
 		if err == nil {
+			if now <= existing.Updated.UnixNano() {
+				now = existing.Updated.UnixNano() + 1
+			}
 			if create {
 				return access.ErrFederationExists
 			}

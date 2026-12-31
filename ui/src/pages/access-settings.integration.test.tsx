@@ -69,7 +69,7 @@ test("an account is created without roles and removed", async () => {
   draw(<IAM section="users" />);
   await screen.findByRole("table", { name: "User accounts" });
   answerConfirmations();
-  fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add user" }));
   fireEvent.change(screen.getByLabelText("Username"), {
     target: { value: "a-reader" },
   });
@@ -167,7 +167,7 @@ test("a secret is written from the drawer, recorded in the audit, replaced and r
   draw(<Credentials section="secrets" />);
   const listed = await screen.findByRole("region", { name: "Secrets" });
 
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add secret" }));
   const adding = screen.getByRole("dialog", { name: "Add a secret" });
   fireEvent.change(within(adding).getByLabelText("Name"), {
     target: { value: "a-test-secret" },
@@ -248,7 +248,7 @@ test("a registry credential is written from the drawer, edited and removed again
   const listed = await screen.findByRole("region", { name: "Registries" });
   await within(listed).findByText("No registry credentials configured.");
 
-  fireEvent.click(screen.getByRole("button", { name: "Add registry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add registry" }));
   const adding = screen.getByRole("dialog", {
     name: "Add registry credentials",
   });
@@ -314,7 +314,7 @@ test("the signing key is rotated, and the one it replaced is retired", async () 
   draw(<SigningKeys />);
   const card = await screen.findByRole("region", { name: "Signing keys" });
   const before = (await within(card).findAllByRole("listitem")).length;
-  fireEvent.click(within(card).getByRole("button", { name: "Rotate" }));
+  fireEvent.click(await within(card).findByRole("button", { name: "Rotate" }));
 
   await waitFor(() =>
     expect(

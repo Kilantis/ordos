@@ -129,8 +129,7 @@ func (r *Receiver) RefuseEntries(ctx context.Context, call EntriesCall, fault st
 	return nil
 }
 
-// matchesEntries evaluates a trigger's when expression on its input; no
-// expression matches.
+// matchesEntries accepts every selected change when the trigger omits when.
 func matchesEntries(trigger trigger, input []byte) (bool, error) {
 	if trigger.when == nil {
 		return true, nil

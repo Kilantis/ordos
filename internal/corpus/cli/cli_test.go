@@ -154,6 +154,8 @@ func TestWrongArgumentsSendNothing(t *testing.T) {
 		{true, "memory write a --summary s --document -"},
 		{true, "memory write a --source-name handbook --text t"},
 		{false, "memory delete a"},
+		{false, "memory delete a --element= --force"},
+		{false, "memory delete a --etag= --force"},
 		{false, "memory delete a --etag e --force"},
 		{false, "memory search a --element ticket/7"},
 		{false, "knowledge list --element ticket/7"},

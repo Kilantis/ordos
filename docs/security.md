@@ -46,10 +46,11 @@ tool needs to trust it once, out of band, the same as any self-signed root.
 Job containers receive the generated public CA in `ORDOS_CA_PEM`. The startup
 script writes it to `ORDOS_CA_FILE` (default `$HOME/.ordos/ca.pem`) and exports the
 path for job commands. The path can be overridden in the container environment.
-The worker download uses this file with
-curl or a wget that supports custom CAs. With BusyBox wget, the download proceeds without certificate
-verification and prints a warning. This keeps BusyBox images usable, but the
-initial binary download is not protected against server impersonation.
+The startup script uses curl or a wget that supports custom CAs to verify
+the server certificate. With BusyBox wget, it warns that the certificate
+cannot be checked and uses `sha256sum` to verify the binary against a digest
+provided separately by the launcher. A missing or mismatched digest stops
+the job before the binary runs.
 `ordosw` still verifies its API calls using the PEM from its environment. The
 file remains in the container and can be modified by its user; modifying it
 does not change the CA already loaded by `ordosw`. Only the public certificate
@@ -126,7 +127,7 @@ only the public key. To keep the private key off the server, create an Ed25519
 key pair locally, register its public PEM with
 `ordos service-account key register ACCOUNT --file FILE`, and write the
 credential file yourself with the key ID that command returns. Protect the
-credential file like a password.
+credential file like a password. Registration accepts one public PEM file of at most 4,096 bytes.
 Use `--credentials FILE` or `ORDOS_CREDENTIALS` with `ordos`; it obtains short-lived
 access tokens automatically. See [operations](operations.md).
 
@@ -231,6 +232,13 @@ ordos iam-binding create --principal alice@example.com --role release-approver
 ordos iam-binding create --principal sa:ci-bot --role viewer
 ordos permission list
 ```
+
+`ordos role create` refuses an existing name. Omit `--permission` to create
+an empty role for an [identity-authenticated hook](#identity-authenticated-hooks).
+`ordos role update NAME` replaces the entire permission list. Repeat
+`--permission` for each permission to keep, or use `--clear` to remove them all.
+To refuse a role or assignments that changed since you read them, pass the `etag`
+from `ordos role show NAME` or `ordos iam-binding show PRINCIPAL` with `--etag`.
 
 Permissions are resolved on each request. You can grant only permissions you
 hold, within your own limits. Built-in roles are read-only. You can delete a
@@ -366,7 +374,12 @@ different identities render the same value (`{{a}}{{b}}` matches `x`+`yz` and
 `xy`+`z` alike); choosing the format is the operator's.
 
 `ordos federation update` changes the issuer, audiences, display name or CA bundle.
-Use `--ca-bundle FILE` for a private CA. Discovery and key fetches verify TLS,
+The CLI and web editor reject stale updates. Reload the federation and review
+the latest settings before retrying. Use `--ca-bundle FILE` for a private CA.
+Supply only PEM certificates (up to 64 KiB). Anyone who can list federations
+can read the bundle.
+
+Discovery and key fetches verify TLS,
 reject redirects, and have bounded response sizes and timeouts. Cached keys expire
 after ten minutes; refreshes for unknown key IDs are throttled. Disabling a
 federation stops authentication on the next request.
@@ -461,7 +474,8 @@ An upload may transfer bytes while the job is active, but publication rechecks
 the attempt in the catalog transaction. Unpublished bytes do not grant access
 to a resource.
 
-Manifest reads, final records and outcomes follow separate delivery rules.
+The worker can still fetch its manifest, including masking secrets, until the
+log closes. Closing the log also stops token renewal.
 Only the result producer in the run's captured definition can submit an action. Its successive accepted actions replace each other until
 completion; an outcome or final result settlement closes further changes.
 Logs accept final batches until the stream closes after container exit.
@@ -542,6 +556,10 @@ ordos parameters get ordos-board-ca
 ordos parameters delete unused-parameter
 ```
 
+For parameters, secrets and registries, `put` creates the entry or replaces its
+value. With `--etag ETAG`, `put` and `delete` refuse an entry that changed since
+`list` printed this version.
+
 `put --file -` reads stdin. `get` returns the name, value and modification date.
 The admin API exposes the same operations at `/api/v1/parameters` and
 `/api/v1/parameters/{name}`. List responses include previews of up to 240
@@ -570,8 +588,7 @@ Values are not added to log masking. Their size is limited to 64 KiB.
 
 ## Named secrets
 
-`ordos secrets put KEY --file FILE` creates or replaces a UTF-8 value. `--file -`
-reads stdin; bytes, including trailing newlines, are preserved. Values are limited
+`ordos secrets put KEY --file FILE` stores a UTF-8 value. `--file -` reads stdin; bytes, including trailing newlines, are preserved. Values are limited
 to 64 KiB. They never appear in management responses or in the audit.
 `ordos secrets list` returns keys and modification dates, with `--after` and
 `--limit` pagination. `ordos secrets delete KEY` refuses a secret still referenced
@@ -621,15 +638,14 @@ Removing the last credential leaves an empty secret, which new pods do not
 reference. Keep the secret permissions until this cleanup has completed. Runtime
 diagnostics mask registry passwords as they mask job tokens.
 
-A referenced pull secret is **not** readable by the job it pulls. The kubelet
-reads it before the container starts; it is never mounted into the container,
-never placed in its environment, and the pod specification carries only its
-name. Jobs also run without a service account token, so a job cannot ask the
-cluster for the credential that fetched its own image.
+ordos refuses to modify a secret with a different project label.
 
-The credential is, however, an ordinary secret in that namespace: anyone with
-`get` on secrets there can read it, as can any other pod configured to mount
-it. Give ordos its own namespace when its registry credentials should not
+By default, the kubelet reads the pull secret before starting a job. The pod
+references the secret by name and receives no service account token. Review
+custom pod settings and runner tags carefully. They can grant access through
+mounted volumes or projected tokens. Anyone with permission to read secrets
+or create pods that mount them in that namespace can obtain the credentials.
+Give ordos its own namespace when its registry credentials should not
 be readable by the rest of the cluster. On Docker, the equivalent boundary is
 the daemon: the credential is sent with the pull request and is not exposed to
 containers. Restrict access to the daemon to trusted users.
@@ -686,6 +702,7 @@ returns 403 and stores no trigger call.
 |---|---|
 | `token` | Constant-time comparison of a header with the shared secret. |
 | `hmac` | Hexadecimal HMAC-SHA-256 of the body, with the configured header prefix. |
+| `identity` | A [machine identity](#identity-authenticated-hooks) with an allowed role. |
 | `none` | Any caller that reaches the endpoint may invoke its triggers. |
 
 Token/HMAC proofs require credentials. `none` rejects credentials, and token
@@ -709,8 +726,9 @@ Runtime stdout/stderr remain unmasked. Someone who can read Docker or Kubernetes
 logs may see the original output. ordos's masking applies to its records and local
 worker diagnostics, with the following limits:
 
-- Output is processed in chunks of at most 32 KiB. A secret split across chunks
-  or records can remain visible because neither fragment matches the full value.
+- For long lines the worker checks either side of each 32 KiB record boundary
+  for matches, up to the length of the longest secret. Extra whitespace beyond
+  that window or a value split across streams can still expose fragments.
 - Short values and common multiline text can mask unrelated output, including
   matches inside words.
 - Driver startup errors are masked before truncation. The server also masks
@@ -770,7 +788,7 @@ a refusal. The API independently authorizes every read and mutation. Memory edit
 send the ETag obtained from the server; a conflict never triggers an automatic
 retry with a newer ETag. Drafts stay in the current page, not browser storage.
 
-### Identity-authenticated hooks
+## Identity-authenticated hooks
 
 A hook endpoint can require a machine bearer identity and at least one allowed
 IAM role:

@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactElement } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../design-system/src/components/Button";
@@ -150,8 +151,7 @@ function ConversationTable({
   const answer = useApiQuery(
     ["conversations", filters, position.cursor, position.limit],
     () => conversations(filters, position),
-    (result) =>
-      result.ok && result.value.items.some((one) => !one.closed),
+    (result) => result.ok && result.value.items.some((one) => !one.closed),
   );
   const rows = answer?.ok ? answer.value.items : [];
   return (
@@ -287,10 +287,7 @@ export function RunConversations({
   if (!answer.ok) return <Note error>{errorMessage(answer.error)}</Note>;
   if (answer.value.items.length === 0) return null;
   return (
-    <section
-      className="run-items run-conversations"
-      aria-label={text.title}
-    >
+    <section className="run-items run-conversations" aria-label={text.title}>
       <h2>{text.title}</h2>
       <ul>
         {answer.value.items.map((one) => (
@@ -425,11 +422,21 @@ function UploadDrawer({
     title.trim() !== "" &&
     file !== undefined &&
     Object.values(target).every((value) => value !== "");
-  const dirty = !busy && (title !== "" || agent !== "" || file !== undefined);
+  const dirty =
+    title !== "" ||
+    agent !== "" ||
+    file !== undefined ||
+    run !== "" ||
+    element.elementType !== "" ||
+    element.elementId !== "";
 
   async function send(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (!ready || busy) return;
+    if (file.size > 100 * 1024 * 1024) {
+      setFailure(text.tooLarge);
+      return;
+    }
     setFailure("");
     setBusy(true);
     let content: NewConversation["messages"];
@@ -459,7 +466,8 @@ function UploadDrawer({
       return;
     }
     await cache.invalidateQueries({ queryKey: ["conversations"] });
-    close();
+    // An open drawer refuses the navigation.
+    flushSync(close);
     if (!place && can("read-conversation"))
       void navigate({
         to: "/conversations/$conversation",
@@ -475,79 +483,72 @@ function UploadDrawer({
       dirty={dirty}
       onClose={close}
     >
-      <form
-        className="conversation-upload"
-        onSubmit={(event) => void send(event)}
-      >
-        <Text
-          label={text.name}
-          value={title}
-          set={setTitle}
-          required
-          focus
-        />
-        <Text
-          label={text.agent}
-          hint={text.agentHint}
-          value={agent}
-          set={setAgent}
-        />
-        {!place && (
-          <>
-            <Choice
-              label={text.attach}
-              value={to}
-              options={["element", "run"]}
-              optionLabel={(value) =>
-                value === "run" ? text.run : text.element
-              }
-              set={(value) => setTo(value as typeof to)}
-            />
-            {to === "run" ? (
-              <Text label={text.runId} value={run} set={setRun} required />
-            ) : (
-              <>
-                <Text
-                  label={text.elementType}
-                  value={element.elementType}
-                  set={(elementType) =>
-                    setElement({ ...element, elementType })
-                  }
-                  required
-                />
-                <Text
-                  label={text.elementId}
-                  value={element.elementId}
-                  set={(elementId) => setElement({ ...element, elementId })}
-                  required
-                />
-              </>
-            )}
-          </>
-        )}
-        <div>
-          <FileDropzone
-            file={file}
-            onSelect={setFile}
-            disabled={busy}
-            label={text.drop}
+      <form onSubmit={(event) => void send(event)}>
+        <fieldset className="conversation-upload" disabled={busy}>
+          <Text label={text.name} value={title} set={setTitle} required focus />
+          <Text
+            label={text.agent}
+            hint={text.agentHint}
+            value={agent}
+            set={setAgent}
           />
-          <p className="sub">{text.fileHint}</p>
-        </div>
-        {failure && <Note error>{failure}</Note>}
-        <div className="conversation-upload__actions">
-          <Button
-            onClick={() => {
-              if (confirmDiscard(dirty)) close();
-            }}
-            disabled={busy}
-          >
-            {text.cancel}
-          </Button>
-          <Button variant="primary" type="submit" disabled={!ready || busy}>
-            {text.send}
-          </Button>
-        </div>
+          {!place && (
+            <>
+              <Choice
+                label={text.attach}
+                value={to}
+                options={["element", "run"]}
+                optionLabel={(value) =>
+                  value === "run" ? text.run : text.element
+                }
+                set={(value) => setTo(value as typeof to)}
+              />
+              {to === "run" ? (
+                <Text label={text.runId} value={run} set={setRun} required />
+              ) : (
+                <>
+                  <Text
+                    label={text.elementType}
+                    value={element.elementType}
+                    set={(elementType) =>
+                      setElement({ ...element, elementType })
+                    }
+                    required
+                  />
+                  <Text
+                    label={text.elementId}
+                    value={element.elementId}
+                    set={(elementId) => setElement({ ...element, elementId })}
+                    required
+                  />
+                </>
+              )}
+            </>
+          )}
+          <div>
+            <FileDropzone
+              file={file}
+              onSelect={setFile}
+              disabled={busy}
+              label={text.drop}
+            />
+            <p className="sub">{text.fileHint}</p>
+          </div>
+          {failure && <Note error>{failure}</Note>}
+          <div className="conversation-upload__actions">
+            <Button
+              onClick={() => {
+                if (confirmDiscard(dirty)) close();
+              }}
+              disabled={busy}
+            >
+              {text.cancel}
+            </Button>
+            <Button variant="primary" type="submit" disabled={!ready || busy}>
+              {text.send}
+            </Button>
+          </div>
+        </fieldset>
       </form>
     </Drawer>
   );
@@ -589,7 +590,8 @@ const messages = defineMessages({
     attach: "Attach to",
     drop: "Drop a file here",
     fileHint:
-      "A .json, .jsonl or .ndjson file holds messages with their role. Any other text becomes one message of the agent.",
+      "A .json, .jsonl or .ndjson file holds messages with their role. Other text is split into agent messages of up to 128 KiB.",
+    tooLarge: "Choose a file up to 100 MiB.",
     malformed: (file: string) =>
       `${file} is not UTF-8 text, or not valid JSON for a file of messages.`,
     empty: (file: string) => `${file} holds no message.`,
@@ -626,7 +628,8 @@ const messages = defineMessages({
     attach: "Rattacher à",
     drop: "Déposez un fichier ici",
     fileHint:
-      "Un fichier .json, .jsonl ou .ndjson contient des messages avec leur rôle. Tout autre texte devient un message de l'agent.",
+      "Un fichier .json, .jsonl ou .ndjson contient des messages avec leur rôle. Les autres textes sont découpés en messages de 128 Kio maximum.",
+    tooLarge: "Choisissez un fichier de 100 Mio maximum.",
     malformed: (file) =>
       `${file} n'est pas du texte UTF-8, ou pas du JSON valide pour un fichier de messages.`,
     empty: (file) => `${file} ne contient aucun message.`,

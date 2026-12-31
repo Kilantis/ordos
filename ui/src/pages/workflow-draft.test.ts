@@ -5,7 +5,7 @@ import {
   blank,
   emptyJob,
   updateJob,
-  removeUnreferencedJobs,
+  declaredJobs,
 } from "./workflow-draft";
 import {
   checkShape,
@@ -237,39 +237,13 @@ test("missing draft references remain unresolved until the job is edited", () =>
   expect(workflowSpec(edited).jobs.missing.image).toBe("alpine");
 });
 
-test("removing a last use deletes its job but preserves other references and unused declarations", () => {
+test("step edits preserve unused jobs without defining missing references", () => {
   const spec = workflowSpec(example());
-  spec.jobs.setup = { image: "alpine" };
-  spec.jobs.finish = { image: "alpine" };
   spec.jobs.unused = { image: "alpine" };
-  spec.steps[0].before = "setup";
-  spec.steps[0].after = "finish";
-  spec.steps.push({ name: "repeat", jobs: ["build"] });
+  spec.steps[0].before = "missing";
   const draft = fromWorkflow(spec);
-  const withoutExtras = removeUnreferencedJobs(draft, {
-    ...draft,
-    steps: [
-      { ...draft.steps[0], before: undefined, after: undefined },
-      draft.steps[1],
-    ],
-  });
-  expect(Object.keys(workflowSpec(withoutExtras).jobs).sort()).toEqual([
-    "build",
-    "unused",
-  ]);
-  const withoutFirst = removeUnreferencedJobs(withoutExtras, {
-    ...withoutExtras,
-    steps: withoutExtras.steps.slice(1),
-  });
-  expect(Object.keys(workflowSpec(withoutFirst).jobs).sort()).toEqual([
-    "build",
-    "unused",
-  ]);
-  const withoutLast = removeUnreferencedJobs(withoutFirst, {
-    ...withoutFirst,
-    steps: [{ ...withoutFirst.steps[0], jobs: [] }],
-  });
-  expect(Object.keys(workflowSpec(withoutLast).jobs)).toEqual(["unused"]);
+  const next = { ...draft, steps: [], jobDefinitions: declaredJobs(draft) };
+  expect(Object.keys(workflowSpec(next).jobs).sort()).toEqual(["build", "unused"]);
   expect(() =>
     updateJob(draft, draft.steps[0].jobs[0], { name: "unused" }),
   ).toThrow("already exists");
@@ -288,6 +262,7 @@ test("command shortcuts and agent input modes survive editor round trips", () =>
     { secret: "file gitlab-token token --mode 0400" },
     { variable: "get ordos-board-ca --out ca.pem" },
     { agent: "claude -p", input: "env", prompt: "Review the code." },
+    { agent: "coder", input: "acp", tokens: true, prompt: "Fix it." },
   ];
   spec.jobs.build.access = {
     read: { secrets: ["gitlab-token"], memory: false },

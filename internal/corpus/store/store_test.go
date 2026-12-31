@@ -481,3 +481,31 @@ func TestActivityFailureRollsBackEntryAndSearch(t *testing.T) {
 		t.Fatalf("search returned unrecorded results: %+v %v", got, err)
 	}
 }
+
+func TestRemoveLayerRequiresAnElement(t *testing.T) {
+	f := setup(t)
+	f.put(global, "notes", "shared")
+	f.put(job, "notes", "adapted")
+	remove := func(element string) error {
+		return f.db.Write(t.Context(), func(tx *sql.Tx) error {
+			return f.records.RemoveLayerTx(t.Context(), tx, element)
+		})
+	}
+	if err := remove(""); err == nil {
+		t.Error("empty element accepted")
+	}
+	f.sees(global, "notes", "shared")
+	f.sees(job, "notes", "adapted")
+	if err := remove(job.Element); err != nil {
+		t.Fatal(err)
+	}
+	f.sees(job, "notes", "shared")
+}
+
+func TestRevisionsRefuseAnEmptyPage(t *testing.T) {
+	f := setup(t)
+	f.put(global, "key", "text")
+	if _, err := f.records.Revisions(t.Context(), global, "key", 0, 0); !errors.Is(err, corpus.ErrInvalid) {
+		t.Errorf("zero page size: %v", err)
+	}
+}

@@ -42,7 +42,11 @@ func TestFederationTrustChangeChecksGrantsAtCommit(t *testing.T) {
 		o.Federations = federationGrantBeforeUpdate{identities}
 	})
 	body := `{"issuer":"https://attacker.example","audiences":["ordos"],"attributes":[{"name":"team","value":"{{team}}"}],"subject":{"value":"{{sub}}"},"enabled":true}`
-	response := authRequest(t, server, http.MethodPut, "/federations/external", body, operatorHeaders())
+	before, err := identities.GetFederation(t.Context(), "external")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := authRequest(t, server, http.MethodPut, "/federations/external", body, withVersion(before.ETag))
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("trust change after concurrent grant: %d %s", response.Code, response.Body)
 	}

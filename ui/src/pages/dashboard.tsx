@@ -257,6 +257,7 @@ function Filters({
                 <input
                   type="date"
                   value={from}
+                  min="2000-01-01"
                   max={today}
                   required
                   onChange={(event) => setFrom(event.target.value)}
@@ -294,11 +295,12 @@ function RunFigures({
   live?: ApiResult<Record<string, number>>;
 }): ReactElement {
   const text = useMessages(messages);
+  const canList = useAllowed()("list-runs") === true;
   const liveCounts = live?.ok ? live.value : undefined;
   return (
     <Card
       label={text.runs}
-      aside={
+      aside={canList && (
         <Link
           className="dashboard__link"
           to="/runs"
@@ -306,7 +308,7 @@ function RunFigures({
         >
           {text.allRuns}
         </Link>
-      }
+      )}
     >
       <div className="metrics dashboard__metrics">
         <Metric
@@ -434,13 +436,14 @@ function LatestRun({ workflow }: { workflow?: string }): ReactElement {
     () => latestRun(workflow, usage),
     () => true,
   );
+  const canRead = useAllowed()("read-run") === true;
   const latest = answer?.ok ? answer.value.run : undefined;
   const runSearch = useRunNavigationSearch();
   return (
     <Card
       label={text.latest}
       aside={
-        latest && (
+        canRead && latest && (
           <Link
             className="dashboard__link"
             to="/runs/$run"
@@ -474,7 +477,7 @@ function LatestRunContent({ latest }: { latest: RunWithUsage }): ReactElement {
   const text = useMessages(messages);
   const names = useWorkflowNames();
   const { run, usage } = latest;
-  const started = run.startedAt ?? run.createdAt;
+  const started = run.startedAt;
   const seconds = elapsedSeconds(run.startedAt, run.endedAt);
   const steps = run.pipeline ?? [];
   return (
@@ -500,7 +503,7 @@ function LatestRunContent({ latest }: { latest: RunWithUsage }): ReactElement {
         ))}
       </ol>
       <p className="latest__foot">
-        <span>{text.started(formatRelative(started))}</span>
+        <span>{started ? text.started(formatRelative(started)) : text.created(formatRelative(run.createdAt))}</span>
         <span>
           {[
             seconds === undefined
@@ -754,6 +757,7 @@ function RecentRun({
   const seconds = elapsedSeconds(run.startedAt, run.endedAt);
   const tokens = Number(usage?.tokens ?? 0);
   const failure = failureSummary(run.result);
+  const canRead = useAllowed()("read-run") === true;
   const runSearch = useRunNavigationSearch();
   const names = useWorkflowNames();
   return (
@@ -762,14 +766,16 @@ function RecentRun({
         <StateBadge state={run.state} />
       </td>
       <td>
-        <Link
-          className="dashboard__run"
-          to="/runs/$run"
-          params={{ run: run.id }}
-          search={runSearch}
-        >
-          {formatElement(run.element)}
-        </Link>
+        {canRead ? (
+          <Link
+            className="dashboard__run"
+            to="/runs/$run"
+            params={{ run: run.id }}
+            search={runSearch}
+          >
+            {formatElement(run.element)}
+          </Link>
+        ) : formatElement(run.element)}
       </td>
       <td title={run.workflow.id}>{workflowTitle(run.workflow.id, names)}</td>
       <td>
@@ -960,6 +966,7 @@ const messages = defineMessages({
     latest: "Latest active workflow",
     openRun: "View run",
     noRuns: "No run yet.",
+    created: (ago: string) => `Created ${ago}`,
     started: (ago: string) => `Started ${ago}`,
     duration: (duration: string) => `Duration ${duration}`,
     tokenCount: (tokens: string) => `${tokens} tokens`,
@@ -1036,6 +1043,7 @@ const messages = defineMessages({
     latest: "Workflow actif le plus récent",
     openRun: "Voir le run",
     noRuns: "Aucun run pour l'instant.",
+    created: (ago) => `Créé ${ago}`,
     started: (ago) => `Démarré ${ago}`,
     duration: (duration) => `Durée ${duration}`,
     tokenCount: (tokens) => `${tokens} tokens`,

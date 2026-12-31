@@ -44,7 +44,7 @@ export function ConversationPage({ id }: { id: string }): ReactElement {
   return (
     <div className="conversation-page">
       <Facts about={answer.value} />
-      <ConversationMessages about={answer.value} />
+      <ConversationMessages key={id} about={answer.value} />
     </div>
   );
 }
@@ -355,7 +355,7 @@ const messages = defineMessages({
     cut: "The end was left out for its size.",
     none: "This conversation has no message.",
     leftOut:
-      "The following messages were left out: the conversation reached the size the project keeps.",
+      "The conversation reached the project size limit. Later messages were omitted.",
     more: "Show the next messages",
   },
   fr: {
@@ -391,7 +391,7 @@ const messages = defineMessages({
     cut: "La fin a été laissée de côté à cause de sa taille.",
     none: "Cette conversation n'a aucun message.",
     leftOut:
-      "Les messages suivants ont été laissés de côté : la conversation a atteint la taille que conserve le projet.",
+      "La conversation a atteint la limite de taille du projet. Les messages suivants ont été omis.",
     more: "Afficher les messages suivants",
   },
 });

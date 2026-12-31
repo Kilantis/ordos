@@ -396,3 +396,18 @@ func TestCompose_SetsJobVariables(t *testing.T) {
 		}
 	}
 }
+
+func TestCompose_SecureServerOverridesInsecureEnvironment(t *testing.T) {
+	signer, err := access.NewSigner(access.HS256, []byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &launcher{signer: signer}
+	launch, _, err := l.compose(t.Context(), "attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run", Job: definitions.Job{Env: map[string]string{insecureVariable: "1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := launch.Environment[insecureVariable]; !ok || v != "" {
+		t.Fatal("the image or job can disable worker TLS checks")
+	}
+}

@@ -46,7 +46,7 @@ func writePanicResponse(w *responseWriter) {
 	}
 	// A handler may have prepared archive headers before failing to open its
 	// body. Those headers must not describe or cache the replacement JSON.
-	for _, name := range []string{"Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range", "ETag", "Last-Modified", "Trailer"} {
+	for _, name := range []string{"Set-Cookie", "Location", "Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range", "ETag", "Last-Modified", "Trailer"} {
 		w.Header().Del(name)
 	}
 	w.Header().Set("Cache-Control", "no-store")

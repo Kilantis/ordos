@@ -75,6 +75,8 @@ type FileStore interface {
 
 // FileSession is what one request may do with a set of files.
 type FileSession struct {
+	// CommitImport saves the candidate and all file changes in one transaction.
+	CommitImport func(string, []objectstore.FileChange) (DefinitionsDraft, error)
 	// AllowResources checks draft keys against the revision guarded by Files.
 	AllowResources func(...string) error
 	Files          FileStore
@@ -1025,8 +1027,7 @@ func strongETag(value string) (string, error) {
 	return etag, nil
 }
 
-// precondition reads what a change must hold. Every change needs one, so two
-// writers never overwrite each other unknowingly.
+// precondition requires an explicit creation or replacement policy.
 func precondition(ifMatch, ifNoneMatch, noun string) (create bool, etag string, err error) {
 	switch {
 	case ifMatch != "" && ifNoneMatch != "" || ifNoneMatch != "" && ifNoneMatch != "*":
@@ -1038,6 +1039,20 @@ func precondition(ifMatch, ifNoneMatch, noun string) (create bool, etag string, 
 	}
 	etag, err = strongETag(ifMatch)
 	return false, etag, err
+}
+
+const conditionalWrite = "If-Match with an ETag refuses to replace any other version; If-None-Match: * with allowMissing=true refuses to replace any."
+
+// optionalPrecondition reads the condition of a change that can go without.
+func optionalPrecondition(ifMatch, ifNoneMatch string, allowMissing bool) (create bool, etag string, err error) {
+	if ifMatch == "" && ifNoneMatch == "" {
+		return false, "", nil
+	}
+	create, etag, err = precondition(ifMatch, ifNoneMatch, "")
+	if err == nil && create && !allowMissing {
+		err = Refuse(InvalidArgument, "creation requires allowMissing=true")
+	}
+	return create, etag, err
 }
 
 func filePrecondition(ifMatch, ifNoneMatch string) (objects.Condition, error) {
@@ -1054,9 +1069,7 @@ func (s *Server) fileError(ctx context.Context, err error) error {
 	case errors.Is(err, objects.ErrReadOnly):
 		return Refuse(Forbidden, "these files are closed and cannot be changed")
 	case errors.Is(err, objects.ErrConflict):
-		failure := Refuse(RevisionConflict, "the key holds another version, or is already in use")
-		failure.status = http.StatusPreconditionFailed
-		return failure
+		return refusePrecondition(RevisionConflict, "the key holds another version, or is already in use")
 	case errors.Is(err, objects.ErrTooLarge):
 		return failureOf(http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, objects.ErrInvalid):

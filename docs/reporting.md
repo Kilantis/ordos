@@ -1,7 +1,8 @@
 # Usage, model prices and statistics
 
-Jobs report their consumption through `ordosw tokens` and other measurements through
-`ordosw usage`. The server retains each accepted report and provides totals for a
+Jobs report their consumption through `ordosw tokens`, or let ordos
+[read it from the agent](conversations.md#count-the-tokens), and other measurements
+through `ordosw usage`. The server retains each accepted report and provides totals for a
 run, an execution, an element, or a filtered period. Count and token reports are
 incremental: a second command adds consumption. Retrying delivery of the same
 report does not add it again.
@@ -18,8 +19,8 @@ preserves existing reports and applies to subsequent admissions.
 ## Model prices
 
 All routes below use `/api/v1` and operator authentication. The `operator` role
-can manage tariffs; `user` and `viewer` can read them. Worker credentials cannot
-manage prices or query aggregate statistics.
+can manage tariffs; `user` and `viewer` can read them. A job needs a [role](security.md#job-roles) with the corresponding
+permissions to manage prices or query statistics through the standard API.
 
 | Method and route | Purpose |
 |---|---|
@@ -32,7 +33,8 @@ A model name is opaque and may contain a provider prefix and slashes, so
 `{name}` carries its base64url encoding (RFC 4648 §5, unpadded) — the same
 addressing object, knowledge and memory keys use.
 
-Use `?allowMissing=true` to create a tariff. Supply this JSON body to PUT;
+Send `?allowMissing=true` with `If-None-Match: *` to create a tariff, or
+`If-Match` with its ETag to replace it. Supply this JSON body to PUT;
 these are illustrative prices, not provider rates:
 
 ```json
@@ -60,9 +62,7 @@ arithmetic. Editing or deleting a tariff affects later reports; it does not
 change past costs. Reports accepted before a tariff exists stay unpriced.
 A missing category is unpriced; an explicit `"0"` price means free.
 
-This keeps historical totals stable without a public tariff-version workflow.
-Acceptance time determines the price: a delayed report uses the tariff in effect
-when the server first accepts it, not when the provider performed the request.
+A delayed report uses the tariff in effect when the server first accepts it.
 
 ## Report consumption
 
@@ -159,8 +159,7 @@ grouping use the run's end time, so only completed runs are selected. A route
 answers `INVALID_ARGUMENT` to a filter or grouping its row does not list, and to
 `time` on usage and job statistics.
 
-Usage statistics include [trials](workflows.md#trials), which cost as much as other
-runs. Run and job statistics leave them out, unless `run` or the element type
+Usage statistics include [trials](workflows.md#trials), which can incur costs like any other run. Run and job statistics leave them out, unless `run` or the element type
 `trial` selects them.
 
 `groupBy=arm` compares the arms of an [experiment](formats.md#experiments), named
@@ -245,7 +244,7 @@ any report.
 |---|---|
 | `byWorkflow` | Runs, costs, tokens and compute seconds per workflow. |
 | `byModel` | Costs and tokens per model. |
-| `steps` | Completed step visits per workflow and step, each from the start of its first attempt to the end of its last: `executions`, `medianSeconds` and `p95Seconds` by nearest rank. |
+| `steps` | Completed step visits per workflow and step, each from the start of its first attempt to the end of its last: `executions`, the median duration (`medianSeconds`) and the 95th percentile by nearest rank (`p95Seconds`). |
 | `counters` | Every counter reported for the element, declared or not, in both modes: the sum of its count reports and its latest value report. |
 | `states` | Its runs by current state. |
 

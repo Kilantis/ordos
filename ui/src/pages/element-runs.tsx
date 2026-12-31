@@ -1,13 +1,11 @@
-import type { ReactElement } from "react";
+import { useAllowed } from "../shell/permissions";
+import type { ReactElement, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Table,
   type Column,
 } from "../../../design-system/src/components/Table";
-import {
-  defineMessages,
-  useMessages,
-} from "../../../design-system/src/i18n";
+import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import type { Element } from "../api/api";
 import { errorMessage } from "../api/errors";
 import {
@@ -33,10 +31,31 @@ import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
 import { formatNumber } from "./element";
 
+export function ElementRunLink({
+  id,
+  children,
+  className,
+}: {
+  id: string;
+  children: ReactNode;
+  className?: string;
+}): ReactElement {
+  return useAllowed()("read-run") ? (
+    <Link
+      className={className}
+      to="/runs/$run"
+      params={{ run: id }}
+      search={{}}
+    >
+      {children}
+    </Link>
+  ) : (
+    <span className={className}>{children}</span>
+  );
+}
+
 const unfinished = (run: ElementRun) =>
-  run.state === "queued" ||
-  run.state === "running" ||
-  run.state === "paused";
+  run.state === "queued" || run.state === "running" || run.state === "paused";
 
 // A pause between two runs of a lane longer than this is shown as waiting time.
 const visibleWaitSeconds = 10 * 60;
@@ -50,13 +69,7 @@ export function ElementRunsTab({
   const names = useWorkflowNames();
   const position = usePageCursor(JSON.stringify(element), 100);
   const answer = useApiQuery(
-    [
-      "element-runs",
-      element.type,
-      element.id,
-      position.cursor,
-      position.limit,
-    ],
+    ["element-runs", element.type, element.id, position.cursor, position.limit],
     () =>
       elementRuns(element, {
         cursor: position.cursor,
@@ -80,9 +93,9 @@ export function ElementRunsTab({
       header: text.workflow,
       cell: (run) => (
         <span className="elr__workflow">
-          <Link to="/runs/$run" params={{ run: run.id }} search={{}}>
+          <ElementRunLink id={run.id}>
             {workflowTitle(run.workflow, names)}
-          </Link>
+          </ElementRunLink>
           {run.step && <span className="elr__step">{run.step}</span>}
         </span>
       ),
@@ -126,10 +139,7 @@ export function ElementRunsTab({
       header: text.created,
       align: "end",
       cell: (run) => (
-        <time
-          dateTime={run.createdAt}
-          title={formatDateTime(run.createdAt)}
-        >
+        <time dateTime={run.createdAt} title={formatDateTime(run.createdAt)}>
           {formatRelative(run.createdAt)}
         </time>
       ),
@@ -138,16 +148,20 @@ export function ElementRunsTab({
 
   return (
     <div className="elr">
-      {runs.length > 0 && <Journey
-        runs={runs}
-        paginated={position.page > 1 || !!answer.value.next}
-      />}
+      {runs.length > 0 && (
+        <Journey
+          runs={runs}
+          paginated={position.page > 1 || !!answer.value.next}
+        />
+      )}
       <Table
         appearance="rows"
         density="compact"
         columns={columns}
         rows={runs}
-        empty={<Note>{position.page > 1 ? text.noRunsOnPage : text.noRuns}</Note>}
+        empty={
+          <Note>{position.page > 1 ? text.noRunsOnPage : text.noRuns}</Note>
+        }
         rowKey={(run) => run.id}
         caption={text.allRuns}
         resizable={false}
@@ -181,7 +195,9 @@ function Journey({
     const at =
       run.endedAt ??
       (unfinished(run) ? new Date().toISOString() : run.createdAt);
-    return latest === undefined || Date.parse(at) > Date.parse(latest) ? at : latest;
+    return latest === undefined || Date.parse(at) > Date.parse(latest)
+      ? at
+      : latest;
   }, undefined);
   const span = first && last ? elapsedSeconds(first, last) : undefined;
   return (
@@ -230,11 +246,9 @@ function Journey({
                       ) : (
                         <span className="elr__link" />
                       ))}
-                    <Link
+                    <ElementRunLink
                       className={`elr__node elr__node--${run.state}`}
-                      to="/runs/$run"
-                      params={{ run: run.id }}
-                      search={{}}
+                      id={run.id}
                     >
                       <span className="elr__node-name">
                         {workflowTitle(run.workflow, names)}
@@ -265,7 +279,7 @@ function Journey({
                                 .filter(Boolean)
                                 .join(" · ")}
                       </span>
-                    </Link>
+                    </ElementRunLink>
                   </li>
                 );
               })}
@@ -288,6 +302,7 @@ export function OriginText({
 }): ReactElement {
   const text = useMessages(messages);
   const names = useWorkflowNames();
+  const can = useAllowed();
   if (origin.kind === "hook") {
     return (
       <span className="elr__origin">
@@ -307,15 +322,14 @@ export function OriginText({
   }
   const other =
     origin.element &&
-    (origin.element.type !== element.type ||
-      origin.element.id !== element.id)
+    (origin.element.type !== element.type || origin.element.id !== element.id)
       ? origin.element
       : undefined;
   const source = `${workflowTitle(origin.workflow ?? origin.run ?? "", names)} › ${origin.step}`;
   return (
     <span className="elr__origin">
       ←{" "}
-      {plain || !origin.run ? (
+      {plain || !origin.run || !can("read-run") ? (
         source
       ) : (
         <Link to="/runs/$run" params={{ run: origin.run }} search={{}}>
@@ -323,7 +337,7 @@ export function OriginText({
         </Link>
       )}{" "}
       <span className="elr__muted">({origin.action})</span>
-      {other && (
+      {other && can("read-element") && (
         <>
           {" · "}
           <Link to="/elements/$type/$id" params={other} search={{}}>
@@ -344,6 +358,7 @@ export function ElementStatisticsTab({
 }): ReactElement {
   const text = useMessages(messages);
   const names = useWorkflowNames();
+  const can = useAllowed();
   const answer = useApiQuery(
     ["element-statistics", element.type, element.id],
     () => elementStatistics(element),
@@ -381,9 +396,7 @@ export function ElementStatisticsTab({
               header: text.compute,
               align: "end",
               cell: (row) =>
-                row.computeSeconds
-                  ? formatDuration(row.computeSeconds)
-                  : "—",
+                row.computeSeconds ? formatDuration(row.computeSeconds) : "—",
             },
             {
               key: "tokens",
@@ -396,9 +409,7 @@ export function ElementStatisticsTab({
               header: text.cost,
               align: "end",
               cell: (row) =>
-                Object.keys(row.costs).length
-                  ? formatMoney(row.costs)
-                  : "—",
+                Object.keys(row.costs).length ? formatMoney(row.costs) : "—",
             },
           ]}
         />
@@ -418,9 +429,7 @@ export function ElementStatisticsTab({
               {
                 key: "model",
                 header: text.model,
-                cell: (row) => (
-                  <span className="elr__mono">{row.model}</span>
-                ),
+                cell: (row) => <span className="elr__mono">{row.model}</span>,
               },
               {
                 key: "tokens",
@@ -518,7 +527,7 @@ export function ElementStatisticsTab({
           ]}
         />
       </section>
-      <JobDurations element={element} />
+      {can("query-job-statistics") && <JobDurations element={element} />}
       <section className="elstats__block">
         <h3 className="elr__group-name">{text.byState}</h3>
         <p className="elstats__states">

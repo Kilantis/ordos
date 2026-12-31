@@ -53,7 +53,7 @@ func TestParameters_ReadableThroughTheAPIAndProtectedWhileReferenced(t *testing.
 		t.Fatalf("filtered listing=%+v", page)
 	}
 	definitionRequest(t, s, http.MethodGet, "/api/v1/parameters/absent", nil, http.StatusNotFound)
-	definitionRequest(t, s, http.MethodPut, "/api/v1/parameters/%20padded%20", map[string]string{"value": "x"}, http.StatusBadRequest)
+	definitionRequest(t, s, http.MethodPut, "/api/v1/parameters/%20padded%20?allowMissing=true", map[string]string{"value": "x"}, http.StatusBadRequest)
 
 	draft := createDraft(t, s)
 	draft.Definitions.Workflows["build"] = parameterWorkflow("region")
@@ -113,7 +113,7 @@ func (customRoleAuthenticator) Identify(_ context.Context, token, origin string)
 	return access.Caller{ID: "editor", Roles: access.Everywhere("config-editor"), Proof: access.ByServiceToken, Origin: origin}, nil
 }
 
-func TestParameters_PublicationUsesResolvedPermissions(t *testing.T) {
+func TestParameters_DraftSaveUsesResolvedPermissions(t *testing.T) {
 	editing := []access.Permission{access.DefinitionsGet, access.DefinitionsDraftsCreate, access.DefinitionsDraftsUpdate, access.DefinitionsDraftsPublish, access.ParametersUpdate}
 	for _, tc := range []struct {
 		name    string
@@ -136,9 +136,9 @@ func TestParameters_PublicationUsesResolvedPermissions(t *testing.T) {
 	}
 }
 
-// A role limited to a prefix publishes definitions that read the parameters
+// A role limited to a prefix can save drafts that read parameters
 // under it, and no other.
-func TestParameters_PublicationComparesNamesWithTheCondition(t *testing.T) {
+func TestParameters_DraftSaveChecksNamePrefix(t *testing.T) {
 	editing := []access.Permission{access.DefinitionsGet, access.DefinitionsDraftsCreate, access.DefinitionsDraftsUpdate}
 	s := definitionServer(t, func(o *api.Options) {
 		o.Authenticator = customRoleAuthenticator{}
@@ -154,7 +154,7 @@ func TestParameters_PublicationComparesNamesWithTheCondition(t *testing.T) {
 	}
 }
 
-func TestSecrets_PublicationUsesResolvedPermissions(t *testing.T) {
+func TestSecrets_DraftSaveUsesResolvedPermissions(t *testing.T) {
 	editing := []access.Permission{access.DefinitionsGet, access.DefinitionsDraftsCreate, access.DefinitionsDraftsUpdate, access.DefinitionsDraftsPublish, access.SecretsUpdate}
 	for _, tc := range []struct {
 		name    string
@@ -173,8 +173,6 @@ func TestSecrets_PublicationUsesResolvedPermissions(t *testing.T) {
 			draft := createDraft(t, s)
 			spec := parameterWorkflow("unused")
 			job := spec.Jobs["build"]
-			job.Env = nil
-			job.Files = nil
 			job.Env = map[string]api.WorkflowValue{"TOKEN": {Secret: new("token")}}
 			spec.Jobs["build"] = job
 			draft.Definitions.Workflows["build"] = spec
@@ -253,22 +251,13 @@ func TestParameters_ManifestDeliversFilesAndEnvironmentWithoutMasking(t *testing
 		t.Fatalf("secret files=%+v", manifest.SecretFiles)
 	}
 	for _, name := range []string{"LEVEL", "TOKEN", "REGION"} {
-		if !contains(manifest.Environment, name) {
+		if !slices.Contains(manifest.Environment, name) {
 			t.Fatalf("environment %v omits %s", manifest.Environment, name)
 		}
 	}
-	if !contains(manifest.MaskValues, "private-deploy-value") || contains(manifest.MaskValues, "eu-west") {
+	if !slices.Contains(manifest.MaskValues, "private-deploy-value") || slices.Contains(manifest.MaskValues, "eu-west") {
 		t.Fatalf("masking covers the wrong values: %v", manifest.MaskValues)
 	}
-}
-
-func contains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 // attachExecutions adds the execution state the manifest reads for a run.

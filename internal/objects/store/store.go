@@ -3,6 +3,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -387,6 +388,79 @@ func (s *Store) StageFile(ctx context.Context, address objects.Address, content 
 		}
 		return s.Freeze(ctx, tx, address.Namespace)
 	}, ready.release, nil
+}
+
+// FileChange is one file in a batch protected by a collection-wide version.
+type FileChange struct {
+	Key    string
+	Remove bool
+	Mode   uint32
+	Data   []byte
+}
+
+// StageChanges keeps uploaded blobs leased until the caller commits or rolls
+// back the catalog transaction. The caller checks the collection version.
+func (s *Store) StageChanges(ctx context.Context, namespace string, changes []FileChange) (func(context.Context, *sql.Tx) error, func(), error) {
+	ready := make([]staged, len(changes))
+	release := func() {
+		for _, file := range ready {
+			file.release()
+		}
+	}
+	for i, change := range changes {
+		address := objects.Address{Namespace: namespace, Key: change.Key}
+		if err := validateAddress(address); err != nil {
+			release()
+			return nil, nil, err
+		}
+		if change.Remove {
+			continue
+		}
+		var err error
+		ready[i], err = s.stage(ctx, address, objects.Object{Kind: objects.File, Mode: change.Mode}, bytes.NewReader(change.Data), int64(len(change.Data)))
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+	}
+	return func(ctx context.Context, tx *sql.Tx) error {
+		if err := s.check(ctx, tx); err != nil {
+			return err
+		}
+		if err := mutable(ctx, tx, namespace); err != nil {
+			return err
+		}
+		for i, change := range changes {
+			address := objects.Address{Namespace: namespace, Key: change.Key}
+			old, err := lookup(ctx, tx, address)
+			if err != nil {
+				return err
+			}
+			if err := cite(ctx, tx, old); err != nil {
+				return err
+			}
+			if change.Remove {
+				if err := remove(ctx, tx, address); err != nil {
+					return err
+				}
+				if err := s.record(ctx, tx, activity.Delete, address, nil, old); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := ready[i].publish(ctx, tx); err != nil {
+				return err
+			}
+			next, err := save(ctx, tx, old, ready[i].record)
+			if err != nil {
+				return err
+			}
+			if err := s.record(ctx, tx, activity.Write, address, &next, old); err != nil {
+				return err
+			}
+		}
+		return s.checkTotal(ctx, tx, namespace)
+	}, release, nil
 }
 
 // Put creates or replaces an object. An element's first version of a global

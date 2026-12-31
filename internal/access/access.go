@@ -6,8 +6,8 @@
 // assignment gives a principal a role, everywhere or under a condition.
 // Refusal reports the missing permission for the API to display.
 //
-// Job tokens identify an execution and grant no operator permissions.
-// Job routes resolve resource access from the captured workflow definition.
+// A job token identifies an execution. Job routes use the captured workflow
+// grants. The standard API checks the roles assigned to the workflow and job.
 package access
 
 import (

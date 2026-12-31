@@ -73,6 +73,7 @@ export function Files({ search }: { search: FilesSearch }): ReactElement {
   const navigate = useNavigate();
   const text = useMessages(messages);
   const { element } = search;
+  const can = useAllowed();
   const ofElements = search.view === "elements" && !element;
   const show = (next: FilesSearch) =>
     void navigate({ to: "/files", search: next });
@@ -90,13 +91,17 @@ export function Files({ search }: { search: FilesSearch }): ReactElement {
         {element && (
           <p className="file-browser__note">
             {text.changedBy}{" "}
-            <Link
-              to="/elements/$type/$id"
-              params={splitElement(element)}
-              search={{ tab: "files" }}
-            >
-              {element}
-            </Link>
+            {can("read-element") ? (
+              <Link
+                to="/elements/$type/$id"
+                params={splitElement(element)}
+                search={{ tab: "files" }}
+              >
+                {element}
+              </Link>
+            ) : (
+              element
+            )}
           </p>
         )}
         {ofElements ? (

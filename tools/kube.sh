@@ -25,7 +25,7 @@ It deletes any existing cluster with the configured name before creating one.
 
 Environment variables:
 
-  ORDOS_KUBE_CLUSTER    cluster name        ordos
+  ORDOS_KUBE_CLUSTER    cluster name        ordos-test
   ORDOS_KUBE_NAMESPACE  job namespace       ordos
 
 Requires a reachable Docker daemon, k3d, and kubectl.
@@ -36,7 +36,7 @@ api-url setting (including http:// or https://). Host loopback (127.0.0.1) is no
 TEXT
 }
 
-cluster="${ORDOS_KUBE_CLUSTER:-ordos}"
+cluster="${ORDOS_KUBE_CLUSTER:-ordos-test}"
 namespace="${ORDOS_KUBE_NAMESPACE:-ordos}"
 
 # A cluster-specific file lets down remove only this script's kubeconfig.

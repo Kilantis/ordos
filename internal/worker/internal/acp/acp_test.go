@@ -268,3 +268,12 @@ func TestTurn_MasksEscapedErrorData(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+func TestBoundedKeepsOnlyAPrefix(t *testing.T) {
+	b := bounded{limit: 4}
+	b.add("abc界")
+	b.add("z")
+	if !b.cut || b.text.String() != "abc" {
+		t.Errorf("prefix = %q", b.text.String())
+	}
+}

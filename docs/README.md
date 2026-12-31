@@ -21,9 +21,10 @@ or YAML files.
 ## Reading paths
 
 - **Deciding whether to use ordos:** [Why ordos](why.md),
-  [From idea to delivery](delivery-flow.md), [Is a project ready?](adoption.md),
-  then the [factory example](../examples/factory/README.md).
+  [From idea to delivery](delivery-flow.md), then
+  [Is a project ready?](adoption.md).
 - **Writing workflows:** [Getting started](getting-started.md),
+  [Deploy your first workflows](first-workflows.md),
   [Workflow and hook declarations](formats.md), [Workflow behavior](workflows.md),
   [Writing agent instructions](agent-instructions.md),
   [Knowledge and memory](knowledge-and-memory.md) and [Proof of work](proof.md).
@@ -40,6 +41,7 @@ or YAML files.
 | [From idea to delivery](delivery-flow.md) | An intent flow with ordos-board, its building blocks and guardrails |
 | [Is a project ready?](adoption.md) | Readiness criteria, preparing a project and roles day to day |
 | [Getting started](getting-started.md) | Prerequisites, building from source, creating an ordos project and running a job |
+| [Deploy your first workflows](first-workflows.md) | An agent on the events of GitHub, GitLab, Gitea or ordos-board |
 | [Installation and updates](distribution.md) | Run a server distribution directly, with Docker Compose or Helm, and update it |
 | [Production checklist](production.md) | Access, TLS, exposure, backups, monitoring and upgrades |
 | [Configuration](configuration.md) | Server settings, backends, limits, and secrets |

@@ -75,6 +75,8 @@ type noResources struct{}
 
 func (noResources) Converse(context.Context, conversations.Batch) error { return nil }
 
+func (noResources) ReportUsage(context.Context, protocol.UsageReport) error { return nil }
+
 func (noResources) Resources(context.Context) (io.ReadCloser, error) {
 	return nil, errors.New("this job declares no resource")
 }
@@ -611,6 +613,42 @@ func TestTranscript_SurvivesAnOutageAndGivesUpAfterALongOne(t *testing.T) {
 				}
 				if transcript.pending() || commandStatus(t, host) != 0 {
 					t.Error("the job did not end")
+				}
+			})
+		})
+	}
+}
+
+func TestReportTokens_SurvivesAnOutageAndGivesUpAfterALongOne(t *testing.T) {
+	for name, test := range map[string]struct {
+		outage, stopAfter, takes time.Duration
+		failures                 int
+	}{
+		"restart": {outage: 30 * time.Second, takes: 30 * time.Second},
+		"broken":  {outage: time.Hour, takes: deliveryPatience, failures: 2},
+		"stopped": {outage: time.Hour, stopAfter: 10 * time.Second, takes: 10*time.Second + deliveryTimeout, failures: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				if test.stopAfter > 0 {
+					time.AfterFunc(test.stopAfter, stop)
+				}
+				started := time.Now()
+				host := &testHost{usageFailure: func() error {
+					if time.Since(started) < test.outage {
+						return errors.New("unavailable")
+					}
+					return nil
+				}}
+				w := newRecorder(ctx, job{MaxRetryDelay: time.Second}, host)
+				failures := w.reportTokens([]protocol.TokenUsage{{Model: "big"}, {Model: "small"}})
+				if len(failures) != test.failures {
+					t.Errorf("failures = %v, want %d", failures, test.failures)
+				}
+				if took := time.Since(started); took < test.takes || took > test.takes+time.Second {
+					t.Errorf("reporting took %s, want %s", took, test.takes)
 				}
 			})
 		})

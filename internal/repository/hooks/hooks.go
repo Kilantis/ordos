@@ -59,7 +59,7 @@ func writeJSON(value any) (string, error) {
 func readJSON[T any](text string) (T, error) {
 	var value T
 	if err := json.Unmarshal([]byte(text), &value); err != nil {
-		return value, fmt.Errorf("decode %T from JSON %q: %w", value, text, err)
+		return value, fmt.Errorf("decode %T from JSON: %w", value, err)
 	}
 	return value, nil
 }

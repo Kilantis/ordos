@@ -51,8 +51,7 @@ func (in *cacheWriteInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// mountCache registers the job-facing cache routes. Cache may be absent from
-// a deployment, same as Objects.
+// mountCache registers the optional job cache routes.
 func (s *Server) mountCache(group huma.API) {
 	if s.opts.Cache == nil {
 		return

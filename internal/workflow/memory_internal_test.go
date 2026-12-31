@@ -265,6 +265,9 @@ func (m *memory) AdmitRun(_ context.Context, admission RunAdmission[string]) (Ru
 	joined := false
 	if admission.Aggregate {
 		for index, run := range m.runs {
+			if _, ending := m.endings[run.ID]; ending || run.Spec.StartStep != "" || run.Spec.Handover != nil {
+				continue
+			}
 			if run.Status.State != RunQueued || run.Spec.WorkflowID != accepted.Spec.WorkflowID || run.Spec.WorkflowRevision != accepted.Spec.WorkflowRevision || run.Spec.Element != accepted.Spec.Element {
 				continue
 			}
@@ -722,6 +725,13 @@ func (m *memory) AppendHistory(_ context.Context, runID string, entry HistoryEnt
 	if m.refuseHistory != nil {
 		return m.refuseHistory
 	}
+	if entry.Kind == HistoryStepStopped {
+		for _, prior := range m.history[runID] {
+			if prior.Kind == entry.Kind && prior.StepEntry == entry.StepEntry && prior.Step == entry.Step {
+				return nil
+			}
+		}
+	}
 	m.history[runID] = append(m.history[runID], entry)
 	return nil
 }
@@ -733,7 +743,7 @@ func (m *memory) ListHistory(_ context.Context, runID string, q HistoryQuery) (P
 	for _, entry := range m.history[runID] {
 		if q.ProblemsOnly {
 			switch entry.Kind {
-			case HistoryJobRunRetried, HistoryTimeoutHit, HistoryRunCancelled, HistoryRunPaused:
+			case HistoryJobRunRetried, HistoryTimeoutHit, HistoryRunCancelled, HistoryRunPaused, HistoryStepStopped:
 			case HistoryJobRunEnded, HistoryRunEnded:
 				if entry.Detail == "succeeded" {
 					continue

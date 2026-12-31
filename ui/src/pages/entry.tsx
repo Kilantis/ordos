@@ -146,12 +146,14 @@ function Detail({
           {text.refresh}
         </Button>
         <div className="entry-page-actions">
-          {can(entryOperation("write", location)) && (
+          {!past && can(entryOperation("write", location)) && (
             <Button variant="outline" type="button" onClick={onEdit}>
               {text.edit}
             </Button>
           )}
-          {actions.length > 0 && <Menu label={text.actions} items={actions} />}
+          {!past && actions.length > 0 && (
+            <Menu label={text.actions} items={actions} />
+          )}
         </div>
       </PageActions>
       <section className="entry-detail" aria-label={entry.key}>
@@ -185,6 +187,7 @@ function EntryMetadata({
   entry: TextEntryContent | TextEntryDetail;
 }): ReactElement {
   const text = useMessages(messages);
+  const can = useAllowed();
   return (
     <>
       <p className="entry-lead">{entry.summary}</p>
@@ -195,13 +198,17 @@ function EntryMetadata({
           <>
             <dt>{text.element}</dt>
             <dd>
-              <Link
-                to="/elements/$type/$id"
-                params={splitElement(entry.element)}
-                search={{ tab: "memory" }}
-              >
-                {entry.element}
-              </Link>
+              {can("read-element") ? (
+                <Link
+                  to="/elements/$type/$id"
+                  params={splitElement(entry.element)}
+                  search={{ tab: "memory" }}
+                >
+                  {entry.element}
+                </Link>
+              ) : (
+                entry.element
+              )}
             </dd>
           </>
         )}
@@ -495,7 +502,8 @@ const messages = defineMessages({
     actions: "Actions de l'entrée",
     hidden:
       "Les runs de l'élément ont supprimé cette mémoire pour eux-mêmes. La mémoire globale est inchangée.",
-    excluded: "Cette entrée est masquée dans le contexte des jobs et dans les recherches.",
+    excluded:
+      "Cette entrée est masquée dans le contexte des jobs et dans les recherches.",
     stale:
       "La mémoire globale a changé depuis que les runs de l'élément ont écrit cette version.",
     compareGlobal: "Comparer avec la mémoire globale",

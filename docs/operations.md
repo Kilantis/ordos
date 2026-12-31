@@ -12,9 +12,11 @@ ordosd check --config config.yaml
 ordosd --config config.yaml
 ```
 
-Both default to `./config.yaml` when the option is omitted. Startup initializes
-an empty database and applies migrations. Updating consists of replacing
-binaries and restarting with the same configuration. Relative paths always use the current directory.
+Both commands default to `./config.yaml`. Relative paths use the working
+directory. `check` validates configuration without starting the server.
+Startup initializes a new database or applies pending migrations. Before
+updating, check the [changelog](../CHANGELOG.md) for incompatible formats and
+[back up the project](production.md#backup-and-restore).
 
 For lost administrative access, stop the server, set `initial-password` in
 its configured secrets file, then run:
@@ -23,8 +25,14 @@ its configured secrets file, then run:
 ordosd recover-admin admin --config config.yaml
 ```
 
+Recovery requires the existing database. If it is missing, check the working
+directory, configured paths and mounted volumes before starting the server.
+Restore the [matching backup](production.md#backup-and-restore)
+if needed.
+
 Recovery creates or restores that user with the operator role and revokes their
-sessions. Ordinary password changes use the API or interface.
+sessions. Remove `initial-password` from the secrets file after recovery.
+Use the API or interface for ordinary password changes.
 See [Configuration](configuration.md) and [Security](security.md).
 
 ## CLI help
@@ -179,7 +187,9 @@ ordos service-account key list automation
 ordos service-account key delete automation <key-id>
 ```
 
-Key generation returns a private credential once; the CLI writes it with mode 0600.
+The server returns the private credential once. The CLI writes it with mode
+0600. If the response was lost, check the account's keys and revoke the unused
+key before retrying.
 To keep private-key generation local, generate an Ed25519 key yourself and register its public key. Existing private files are not overwritten. Initial administrator
 setup is covered in [Getting started](getting-started.md). The interface can
 also generate a one-time credential download. See [Security](security.md) for sessions
@@ -208,9 +218,9 @@ ordos project selftest status
 ```
 
 Run this check after installation or an upgrade, or to investigate execution
-failures. The server publishes a small check file into the project
-collection, then the reserved `ordos-selftest` workflow starts two containers: the
-first reads that file and publishes a resource; the second reads it back.
+failures. The server writes the global file `ordos-selftest/probe.txt`, then
+the reserved `ordos-selftest` workflow starts two containers. The first
+reads the global file and writes to scratch. The second reads from scratch.
 The report also checks worker access and logs.
 
 The command waits for the result and exits nonzero on failure or timeout.
@@ -225,7 +235,7 @@ report without starting another check.
 | `container` | The runtime pulled the image and started the container. |
 | `worker` | The container downloaded `ordosw` and reached the API at `worker-api-url`, or `api-url` when no worker override is set. |
 | `probe-job` | The job read the global check file and wrote a file to scratch. |
-| `verify-job` | A second container read that file from the same run’s scratch space. |
+| `verify-job` | A second container read that file from the same run's scratch space. |
 | `logs` | Job output reached the server and is readable. |
 | `log-archive` | The run's logs were archived to the object store. |
 
@@ -253,6 +263,9 @@ ordos registry list
 ordos registry delete registry.example
 ```
 
+`--etag` with the version from `ordos registry list` refuses to replace or
+delete a credential that changed since.
+
 Images from a registry with a stored credential are pulled with it; the rest
 are pulled anonymously. Use the host as written in the image reference, and
 `docker.io` for unqualified images. Credentials apply from the next launch,
@@ -269,11 +282,11 @@ brings the project to what the folder declares:
 ```sh
 ordos apply ./project --dry-run
 ordos apply ./project --env-file .env --version-name "Cypress 15" --meta intent=FAC-12
-ordos apply ./project --prune
+ordos apply ./project --prune --dry-run
 ordos apply ./project --draft
 ordos patch priority.yaml
-ordos delete old-workflows.yaml
-ordos export --output ./project
+ordos delete old-workflows.yaml --dry-run
+ordos export --output ./exported-project
 ```
 
 | Command | Effect |
@@ -303,16 +316,16 @@ They work in this order:
 
 An invalid definition, a missing value or a refused permission found in step 2
 changes nothing. The later steps are not one transaction: when a publication
-fails, the configuration stays applied, and the command says so. It discards the
-draft it created only if its revision still matches. If another version is published meanwhile, the publication is
-refused: run the command again.
+fails, the configuration stays applied, and the command says so. The CLI then
+deletes the draft it created, unless someone else changed it meanwhile. If
+another version was published in the meantime, run the command again.
 
 | Option | Effect |
 |---|---|
 | `--dry-run` | Lists the changes without making them. |
 | `--prune` | Deletes undeclared objects only for document types present. A `variables` document covers variables and experiments. A `project` document covers prompts, context and element declarations. Resources are pruned only if the folder contains assets. Settings are never pruned. |
 | `--prune=PREFIX` | Deletes undeclared objects under a prefix such as `workflows/team/` or `secrets/`, even if the corresponding type is absent. |
-| `--ignore PATH` | Leaves an object unchanged, such as `secrets/legacy-token` or `execution/limits.job`, or every object of a kind, such as `prices`. Repeat it for several. |
+| `--ignore PATH` | Leaves an object unchanged, such as `secrets/legacy-token` or `execution/limits.job`, or every object of a kind, such as `prices`. Repeat it for several. An empty path is an error. |
 | `--env-file FILE` | Reads [values](#values-of-the-configuration) from `NAME=value` lines before the environment. |
 | `--draft` | Saves the definitions in a new [draft](#publish-definitions) instead of publishing them, to review or [try](#try-a-draft) it. The configuration has no draft: it is applied, except for its deletions. |
 | `--name NAME` | With `--draft`, names the draft; the folder's name by default. |
@@ -492,6 +505,9 @@ ordos definitions save DRAFT --file draft.json
 ordos definitions delete DRAFT
 ```
 
+`ordos definitions delete` takes the `etag` of `ordos definitions read DRAFT`
+with `--etag`, and refuses a draft whose definitions changed since.
+
 `--file -` reads stdin. The file of a workflow or a trigger declares that object
 alone, with its `type` and `id`. Saving a complete draft accepts the output of
 `definitions read DRAFT`, including its `etag`. A save replaces the draft
@@ -542,7 +558,8 @@ ordos trial list --draft DRAFT
 
 The commands `run show`, `run jobs`, `run events`, `run stop` and `log` accept the
 ID of a trial. Starting one requires `trials.create`, which a role can limit to
-[some workflows](security.md#limit-a-role), and `iam.bindings.update` to assign
+[some workflows](security.md#limit-a-role), `definitions.drafts.get` to read the
+draft, and `iam.bindings.update` to assign
 [temporary roles](security.md#roles-of-a-trial).
 
 What the jobs do with their roles or outside ordos is real: replace the commands
@@ -651,8 +668,14 @@ or mode changed, at the versions it just listed; `--delete` removes those the
 directory does not have. [Commands on files](files.md#commands-on-files)
 describes the options, archives and conflicts.
 
-With `--element ticket/a-1`, the same commands work on what one element changed,
-except `rename`. Find those elements with:
+`labels`, `rename` and `delete` also take `--etag`, to refuse a file whose content
+changed since. Label edits do not change the content ETag.
+
+Use `--element ticket/a-1` to work on that element's changes. Only `rename`
+requires global files. For files and memory, omitting `--element` selects
+global data. An explicitly empty `--element` or `--etag` is an error.
+
+The following command lists elements with local changes.
 
 ```sh
 ordos contexts list --element-type ticket --updated-after 2026-05-01T00:00:00Z
@@ -661,9 +684,9 @@ ordos contexts list --element-type ticket --updated-after 2026-05-01T00:00:00Z
 `ordos knowledge files` manages the files of a knowledge entry, whose key comes
 first: `ordos knowledge files put guide/architecture ./queue.svg queue.svg`.
 
-The `artifactMaxMiB` setting bounds a file's size. The ETag of a file below 8 MiB
-is the SHA-256 of its content. A larger file is cut into content-defined chunks,
-and its ETag is the SHA-256 of the list of chunks.
+The `artifactMaxMiB` setting bounds a file's size. Files of 8 MiB or more
+are split into chunks. The ETag is the SHA-256 of the file contents for a
+single blob or chunk, and of the chunk list for a file with multiple chunks.
 
 ## Run and inspect work
 
@@ -872,9 +895,9 @@ seconds, then waits longer each time, up to one minute. `ordos health` reports
 the `search` component down until the index is ready, without the model's name or
 error; jobs still run.
 
-An entry and its embeddings are in the database and change together, so a backup
-of the database holds a coherent index and a restore needs no reindexing. Do not
-restore a live database under a running ordosd.
+Entries and their embeddings share a database, so restoring a consistent
+snapshot preserves the index. Attachments live in the object store. Follow
+[backup and restore](production.md#backup-and-restore) to recover both.
 
 ## Control execution
 
@@ -983,7 +1006,7 @@ the complete reporting contract.
 | Worker cannot download or contact its API | Reachability of `worker-api-url` (or `api-url` without an override) from the container network, and a `listen` address that accepts those connections |
 | Jobs fail on Docker Desktop (macOS, Windows) while the server runs on the host | Containers run in a VM and cannot reach the host's `127.0.0.1`. Set `worker-api-url` to `https://host.docker.internal:8444` and make `listen` accept connections forwarded by Docker Desktop, or run ordos with [Docker Compose](distribution.md#test-with-docker) |
 | Container log shows `worker download requires curl or wget in the job image` | The job image lacks both tools. Use an image with `/bin/sh` and `curl` or `wget` |
-| Container log warns that `wget cannot verify the generated certificate` | BusyBox wget downloaded the worker without verification. Add `curl` to the image or supply a certificate from a trusted authority. See [security](security.md#trusting-the-generated-ca) |
+| Container log warns that `wget cannot verify the generated certificate` | The launcher checks the worker digest with `sha256sum` because wget cannot load the CA. Add `curl` to the image or supply a certificate from a trusted authority. See [security](security.md#trusting-the-generated-ca) |
 | Jobs or runs remain queued | Pauses, workflow/group run limits, group/element exclusion, job capacity, retry delays and runtime health |
 | Runtime unavailable | Docker socket or Kubernetes credentials, namespace and permissions |
 | Image cannot start | Image name, registry access and runtime diagnostics. For a private registry, check `ordos registry list` and that the host matches the image reference |

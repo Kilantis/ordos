@@ -391,7 +391,11 @@ func TestConditionsBoundRequests(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f.T, f.project.condition = t, test.condition
 			for _, r := range test.allowed {
-				if got := f.call(r.method, r.path, r.body, anyVersion); got.status >= 300 {
+				version := anyVersion
+				if strings.HasSuffix(r.path, ":rename") {
+					version = "If-Match: " + f.call("GET", strings.TrimSuffix(r.path, ":rename"), "").etag
+				}
+				if got := f.call(r.method, r.path, r.body, version); got.status >= 300 {
 					t.Errorf("%s %s: %d %v", r.method, r.path, got.status, got.body)
 				}
 			}

@@ -113,7 +113,7 @@ func (s *Store) openContent(ctx context.Context, entry record, lease *transfer, 
 	if entry.Kind == objects.Chunked {
 		body, err = s.openChunked(lease.ctx, entry.blob, part.Offset, length)
 	} else {
-		body, _, err = s.files.ReadRange(lease.ctx, entry.blob, part.Offset, length)
+		body, err = readRange(lease.ctx, s.files, entry.blob, part.Offset, length)
 	}
 	if err != nil {
 		lease.close()

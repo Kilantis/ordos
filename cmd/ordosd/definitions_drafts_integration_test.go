@@ -128,8 +128,16 @@ func TestDefinitionsDrafts_RunInParallelAndUpdate(t *testing.T) {
 
 	// A draft from the first version, published as it is, brings it back.
 	back := createNamedDraft(t, s, api.DraftCreation{Name: "back", From: one})
-	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+back.ID+":publish?etag="+back.ETag, api.DraftPublication{}, http.StatusConflict)
-	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+back.ID+":publish?etag="+back.ETag, api.DraftPublication{AsIs: true}, http.StatusOK)
+	path := "/api/v1/definitions/drafts/" + back.ID
+	publish := path + ":publish?etag=" + back.ETag
+	definitionRequest(t, s, http.MethodPost, publish, api.DraftPublication{AssetsETag: back.AssetsETag}, http.StatusConflict)
+	seen := readJSON[api.DefinitionsDraft](t, s, path)
+	putDraftAsset(t, s, back, "late.md", "saved after review")
+	definitionRequest(t, s, http.MethodPost, publish, api.DraftPublication{AsIs: true, AssetsETag: seen.AssetsETag}, http.StatusConflict)
+	if currentVersion(t, s) != three || readJSON[api.DefinitionsDraft](t, s, path).AssetsETag == seen.AssetsETag {
+		t.Fatal("refused publication changed the current version or lost the late asset")
+	}
+	definitionRequest(t, s, http.MethodPost, publish, api.DraftPublication{AsIs: true, AssetsETag: readJSON[api.DefinitionsDraft](t, s, path).AssetsETag}, http.StatusOK)
 	four := currentVersion(t, s)
 	version := readJSON[api.DefinitionsVersion](t, s, "/api/v1/definitions/versions/"+strconv.FormatInt(four, 10))
 	if restored := version.Workflows["build"]; restored.Description != "Workflow of a test." || restored.Priority != 0 || len(version.Workflows) != 1 {
@@ -173,7 +181,14 @@ func TestDefinitionsDrafts_UpdatePreservesAssetMode(t *testing.T) {
 	mine, theirs := createDraft(t, s), createDraft(t, s)
 	rawRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+theirs.ID+"/assets/objects/"+key64("build.sh")+"?mode=493", "application/octet-stream", []byte("#!/bin/sh\n"), http.StatusOK, anyVersion)
 	draftAction(t, s, theirs, "publish", http.StatusOK)
-	definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":rebase", api.DraftRebase{ETag: mine.ETag}, http.StatusOK)
+	var updated api.DefinitionsDraft
+	if err := json.Unmarshal(definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+mine.ID+":rebase", api.DraftRebase{ETag: mine.ETag}, http.StatusOK), &updated); err != nil {
+		t.Fatal(err)
+	}
+	current := readJSON[api.DefinitionsDraft](t, s, "/api/v1/definitions/drafts/"+mine.ID)
+	if updated.AssetsETag == "" || updated.AssetsETag != current.AssetsETag || updated.AssetsETag == mine.AssetsETag {
+		t.Fatal("rebase did not return the updated asset snapshot")
+	}
 	assets := readJSON[objects.Page](t, s, "/api/v1/definitions/drafts/"+mine.ID+"/assets/objects?orderBy=size")
 	if len(assets.Items) != 1 || assets.Items[0].Mode != 0o755 {
 		t.Fatalf("updated assets = %+v, want executable build.sh", assets.Items)
@@ -212,4 +227,13 @@ func TestDefinitionsDrafts_UpdateRejectsExpandedDefinitionsAboveLimit(t *testing
 	if after.Revision != mine.Revision || after.BaseVersion != mine.BaseVersion || len(after.Definitions.Workflows) != 0 {
 		t.Fatalf("refused update changed the draft: %+v", after.DefinitionsDraftSummary)
 	}
+}
+
+func TestDraftVersionsAreOptional(t *testing.T) {
+	s := definitionServer(t)
+	published, deleted := createDraft(t, s), createDraft(t, s)
+	drafts := "/api/v1/definitions/drafts/"
+	definitionRequest(t, s, http.MethodPost, drafts+published.ID+":publish?etag="+published.ETag, api.DraftPublication{AsIs: true}, http.StatusOK)
+	definitionRequest(t, s, http.MethodDelete, drafts+deleted.ID+"?etag=99", nil, http.StatusConflict)
+	definitionRequest(t, s, http.MethodDelete, drafts+deleted.ID, nil, http.StatusNoContent)
 }

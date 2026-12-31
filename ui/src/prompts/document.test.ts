@@ -22,3 +22,10 @@ test("fence-like code with trailing text does not end a code block", () => {
   expect(sections.map((section) => section.title)).toEqual(["Task", "Output"]);
   expect(sections.map((section) => body.slice(section.start, section.end)).join("")).toBe(body);
 });
+
+test("Windows line endings keep the original section offsets", () => {
+  const body = "# Task\r\n~~~\r\n# Sample\r\n~~~\r\n# Result\r\nOK";
+  const sections = documentSections(body);
+  expect(sections.map(({ title }) => title)).toEqual(["Task", "Result"]);
+  expect(body.slice(sections[1].start)).toBe("# Result\r\nOK");
+});

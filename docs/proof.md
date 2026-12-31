@@ -6,8 +6,8 @@ status, database rows, screenshots. Reviewers judge the result from it before
 reading the code, and testers see what was already checked.
 
 ordos has no proof feature of its own. A workflow produces proof with ordinary
-jobs and files it where people read it. The pattern below is the one the
-[factory example](../examples/factory/README.md) follows with ordos-board.
+jobs and files it where people read it. The pattern below files it on the
+intent in ordos-board.
 
 ## Principles
 

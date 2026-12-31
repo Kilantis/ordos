@@ -19,6 +19,10 @@ checkout, that guide is `docs/distribution.md`.
 
 The following examples are source files, not included in server archives.
 
+`first-workflows/` runs an AI agent on the events of GitHub, GitLab, Gitea or
+ordos-board: one folder per tool, and the job image they share. Follow
+[Deploy your first workflows](../docs/first-workflows.md).
+
 `workflows/resource-access.yaml` is a small workflow demonstrating explicit
 access, input reads and outputs. Create a draft and run these commands from the
 repository root to try it before publication. Its Alpine image needs access to

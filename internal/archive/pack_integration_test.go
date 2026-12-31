@@ -188,3 +188,11 @@ func TestPackStopsWhenCanceled(t *testing.T) {
 		t.Fatalf("got %v, want %v", err, context.Canceled)
 	}
 }
+
+func TestPackRejectsNamesThatCannotBeRestored(t *testing.T) {
+	root := t.TempDir()
+	build(t, root, spec{path: "c:notes", content: "keep", mode: 0600})
+	if err := archive.Pack(t.Context(), &bytes.Buffer{}, root, false, ""); err == nil {
+		t.Fatal("packed an unrestorable archive")
+	}
+}

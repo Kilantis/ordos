@@ -27,6 +27,10 @@
   overflow-wrap: anywhere;
 }
 .conversation-upload {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
   display: grid;
   gap: var(--space-4);
 }

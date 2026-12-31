@@ -204,6 +204,9 @@ func (s *Store) List(ctx context.Context, query ListQuery) (corpus.Page[Item], e
 // Revisions lists an entry's changes, latest first.
 func (s *Store) Revisions(ctx context.Context, view View, key string, before int64, limit int) (corpus.Page[corpus.Revision], error) {
 	page := corpus.Page[corpus.Revision]{Items: []corpus.Revision{}}
+	if limit < 1 {
+		return page, &corpus.ValidationError{Field: "pageSize", Problem: "must be positive"}
+	}
 	if err := checkTarget(view, key); err != nil {
 		return page, err
 	}

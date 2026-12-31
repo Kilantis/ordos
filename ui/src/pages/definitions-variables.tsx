@@ -102,7 +102,8 @@ export function DefinitionsVariables({
   const { rows, experiments } = form;
   const problems = formProblems(form);
   const dirty =
-    edits !== undefined && !sameSet(setOf(edits), variableSetOf(current));
+    edits !== undefined &&
+    (problems.any || !sameSet(setOf(edits), variableSetOf(current)));
   const blocked = source?.error
     ? text.invalidYaml
     : problems.any
@@ -182,7 +183,7 @@ export function DefinitionsVariables({
     cancel: reset,
     yaml: {
       shown: yamlShown,
-      available: true,
+      available: yamlShown || !problems.any,
       show: (shown) => {
         if (!shown && source?.error) return;
         if (!shown) setSource(undefined);

@@ -37,7 +37,7 @@ import type {
   Identity as Account,
   RegistryMetadata,
   Result,
-  RoleDescriptor,
+  RoleOutputBody as RoleDescriptor,
   RoleSummary,
   Run,
   NewTrial,
@@ -115,7 +115,7 @@ export type {
   RegistryMetadata,
   Result,
   RoleChange,
-  RoleDescriptor,
+  RoleOutputBody as RoleDescriptor,
   RoleSummary,
   Run,
   Settings,
@@ -421,22 +421,7 @@ export async function saveDraft(
   );
 }
 
-// restoreDraftVersion replaces the draft named by etag with the definitions
-// and assets of a published version, without publishing them.
-export async function restoreDraftVersion(
-  id: string,
-  version: number,
-  etag: string,
-): Promise<ApiResult<DefinitionsDraft>> {
-  return mutate<DefinitionsDraft>(
-    "POST",
-    `/definitions/drafts/${encodeURIComponent(id)}:restore`,
-    { body: { version, etag } },
-  );
-}
-
-// importDraftArchive uploads the assets of a project folder's archive, then saves its
-// definitions in the draft version named by etag, without publishing them.
+// Import definitions and assets together without publishing the draft.
 export async function importDraftArchive(
   id: string,
   archive: Blob,
@@ -463,13 +448,13 @@ export async function checkDraft(id: string): Promise<ApiResult<DraftCheck>> {
 // A draft that did not start from the current version is refused unless
 // `asIs` publishes its contents as they are.
 export async function publishDraft(
-  id: string,
-  etag: string,
+  { id, etag, assetsETag }: Pick<DefinitionsDraft, "id" | "etag" | "assetsETag">,
   metadata: Record<string, string> = {},
   asIs = false,
   name = "",
 ): Promise<ApiResult<void>> {
   const body = {
+    assetsETag,
     ...(name ? { name } : {}),
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
     ...(asIs ? { asIs: true } : {}),
@@ -479,7 +464,7 @@ export async function publishDraft(
     `/definitions/drafts/${encodeURIComponent(id)}:publish`,
     {
       query: { etag },
-      ...(Object.keys(body).length > 0 ? { body } : {}),
+      body,
       responseFormat: "none",
     },
   );
@@ -525,11 +510,14 @@ export function draftPresence(
   );
 }
 
-export async function discardDraft(id: string): Promise<ApiResult<void>> {
+export async function discardDraft(
+  { id, etag }: Pick<DefinitionsDraft, "id" | "etag">,
+): Promise<ApiResult<void>> {
   return mutate<void>(
     "DELETE",
     `/definitions/drafts/${encodeURIComponent(id)}`,
     {
+      query: { etag },
       responseFormat: "none",
     },
   );
@@ -661,17 +649,20 @@ export async function role(name: string): Promise<ApiResult<RoleDescriptor>> {
 export async function putRole(
   name: string,
   permissions: string[],
-  allowMissing: boolean,
+  etag: string | undefined,
 ): Promise<ApiResult<void>> {
   return mutate<void>("PUT", `/iam/roles/${encodeURIComponent(name)}`, {
-    query: { allowMissing },
+    query: { allowMissing: etag === undefined },
+    createOnly: etag === undefined,
+    etag,
     responseFormat: "none",
     body: { permissions },
   });
 }
 
-export async function deleteRole(name: string): Promise<ApiResult<void>> {
+export async function deleteRole(name: string, etag?: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/iam/roles/${encodeURIComponent(name)}`, {
+    etag,
     responseFormat: "none",
   });
 }
@@ -691,14 +682,13 @@ export async function bindings(
   filters: BindingFilters = {},
   after?: string,
   limit = 50,
-): Promise<ApiResult<Binding[]>> {
-  const answer = await get<{ items: Binding[]; next?: string }>(
+): Promise<ApiResult<{ items: Binding[]; next?: string }>> {
+  return get<{ items: Binding[]; next?: string }>(
     "/iam/bindings",
     {
       query: { principal: filters.principal, role: filters.role, after, limit },
     },
   );
-  return answer.ok ? { ...answer, value: answer.value.items } : answer;
 }
 
 export function createBinding(
@@ -733,11 +723,11 @@ export function putBinding(
   );
 }
 
-export function deleteBinding(principal: string): Promise<ApiResult<void>> {
+export function deleteBinding(principal: string, etag: string): Promise<ApiResult<void>> {
   return mutate<void>(
     "DELETE",
     `/iam/bindings/principals/${encodeURIComponent(principal)}`,
-    { responseFormat: "none" },
+    { etag, responseFormat: "none" },
   );
 }
 
@@ -777,8 +767,10 @@ export async function createFederation(
 export async function putFederation(
   id: string,
   body: FederationBody,
+  etag: string,
 ): Promise<ApiResult<Federation>> {
   return mutate<Federation>("PUT", `/federations/${encodeURIComponent(id)}`, {
+    etag,
     body,
   });
 }
@@ -900,16 +892,20 @@ export async function putSecret(
   key: string,
   value: string,
   allowMissing: boolean,
+  etag?: string,
 ): Promise<ApiResult<void>> {
   return mutate<void>("PUT", `/secrets/${encodeURIComponent(key)}`, {
     query: { allowMissing },
+    createOnly: allowMissing,
+    etag,
     body: { value },
     responseFormat: "none",
   });
 }
 
-export async function deleteSecret(key: string): Promise<ApiResult<void>> {
+export async function deleteSecret(key: string, etag: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/secrets/${encodeURIComponent(key)}`, {
+    etag,
     responseFormat: "none",
   });
 }
@@ -932,16 +928,20 @@ export async function putRegistry(
   username: string,
   password: string,
   allowMissing: boolean,
+  etag?: string,
 ): Promise<ApiResult<void>> {
   return mutate<void>("PUT", `/registries/${encodeURIComponent(host)}`, {
     query: { allowMissing },
+    createOnly: allowMissing,
+    etag,
     body: { username, password },
     responseFormat: "none",
   });
 }
 
-export async function deleteRegistry(host: string): Promise<ApiResult<void>> {
+export async function deleteRegistry(host: string, etag: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/registries/${encodeURIComponent(host)}`, {
+    etag,
     responseFormat: "none",
   });
 }

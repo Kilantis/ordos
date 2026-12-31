@@ -5,12 +5,7 @@ All operator routes use `/api/v1`. Job-scoped worker routes use
 token. A job with [roles](security.md#job-roles) can also call the operator
 routes — see [route and execution confinement](security.md#route-and-execution-confinement).
 `/.well-known/openid-configuration` and `/.well-known/jwks.json` sit at the
-origin's root, outside `/api/v1`, for workload identity discovery. This page
-covers the API's own structural conventions — the permission rule, the route
-catalog, write semantics, errors and pagination. For how a caller
-authenticates in the first place (session cookies and CSRF, service-account
-assertions, job tokens, CLI device approval, incoming federation, webhook
-proof), see [security](security.md); that page is not repeated here.
+origin's root, outside `/api/v1`, for workload identity discovery. See [security](security.md) for authentication and access rules.
 
 The generated OpenAPI document declares four security schemes: `sessionCookie`
 (the browser's `__Host-ordos-session` cookie) plus `csrfToken` (`X-CSRF-Token`,
@@ -34,7 +29,7 @@ compatibility:
 | --- | --- | --- |
 | Resource paths | Nest resources under their owner. Collection segments are plural camelCase: `serviceAccounts`, `jobRuns`. Singletons such as `project` and `settings` have no ID segment. | [AIP-122](https://google.aip.dev/122) |
 | Standard operations | Use `list`, `get`, `create`, `update`, `delete` in permissions. GET reads a collection or resource; POST creates; PATCH updates selected fields; PUT replaces; DELETE removes. | [AIP-131–135](https://google.aip.dev/131) |
-| Optional creation on update | `allowMissing=true` permits creation at a caller-selected address. Omission requires an existing resource; version conditions still apply. | [AIP-134](https://google.aip.dev/134#create-or-update) |
+| Optional creation on update | `allowMissing=true` permits creation at a caller-selected address. Without it, an absent resource answers 404. Creating a role, a model tariff, a secret, a registry credential or a parameter needs it. | [AIP-134](https://google.aip.dev/134#create-or-update) |
 | Resource actions | Only for what a standard operation cannot express. Use a camelCase verb suffix such as `:resetPassword`, `:publish` or `:rename`, never a standard verb such as `:update`. Mutating actions use POST. | [AIP-136](https://google.aip.dev/136) |
 | Permissions | `<resource>.<verb>`, named after the operation. Operations on the same data share a permission. Callers receive permissions through roles only. | [IAM](https://cloud.google.com/iam/docs/overview), [AIP-211](https://google.aip.dev/211) |
 | Collections | Filter and sort on the server before pagination, with a stable tie-breaker. Document limits and continuation fields. | [AIP-132](https://google.aip.dev/132) |
@@ -90,15 +85,15 @@ Permissions are not inferred from the HTTP method.
 Permissions are granted through roles only, never one by one: the built-in
 `viewer`, `user` and `operator` roles group them, and a custom role groups
 any set of them (see [roles and permissions](security.md#roles-and-permissions)).
-An assignment can limit a role by key prefix or element type. The routes that
-read or change memory, knowledge and files compare what the request reaches with
-that limit; every other route requires the permission without a limit.
+An assignment can restrict access by key, parameter name, definition path or
+element type. See [Limit a role](security.md#limit-a-role) for the operations
+that accept each restriction.
 A test checks that every route's permission is in the catalog and that every
 permission in the catalog is required by some operation.
 
 `mount` records the permission on the operation; `operatorGuard` authenticates
 and checks it before the handler runs. `mountAuthenticated` requires identity
-only, for operations such as reading one's own account or the role catalog.
+only, for operations such as reading one's own account or the permission catalog.
 Worker routes instead enforce the authenticated execution and captured job access.
 
 Cookie-authenticated requests using methods other than GET, HEAD and OPTIONS
@@ -217,7 +212,7 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `GET /definitions/drafts/{id}` | Read a draft by ID. | `definitions.drafts.get` |
 | `PUT /definitions/drafts/{id}` | Replace draft contents using the last read `etag`; stale writes return 409. | `definitions.drafts.update` |
 | `PATCH /definitions/drafts/{id}` | Set or remove some workflows, triggers, variables, experiments, project prompts or element declarations, by name, and leave the others; see [patching a draft](#patching-a-draft). | `definitions.drafts.update` |
-| `POST /definitions/drafts/{id}:import?etag=…` | Apply the definitions and assets of a project folder's archive to that draft version; see [importing a folder](#importing-a-folder). | `definitions.drafts.update` |
+| `POST /definitions/drafts/{id}:import?etag=…&assetsETag=…` | Apply the definitions and assets of a project folder's archive to that draft version; see [importing a folder](#importing-a-folder). | `definitions.drafts.update` |
 | `POST /definitions:validate` | Validate definitions as a publication replacing the current version would, without a draft. The body holds the `definitions`, the keys of their `resources`, the `changedResources` among them, and the `secrets` and `parameters` about to be created. The response is that of `:validate` on a draft. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:restore` | Replace the definitions and assets of the draft revision named by `etag` in the body with those of `version`, as a new revision. The draft keeps the version it started from, so publishing it brings `version` back. Nothing is published. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:rebase` | Bring the draft up to the current version; see [rebasing a draft](#rebasing-a-draft). | `definitions.drafts.update` |
@@ -262,6 +257,9 @@ version (`baseVersion`), current `revision` and opaque `etag`. `author` and
 `savedAt` identify the last save when it was recorded. An unnamed
 draft omits `name`, and clients display its creator instead.
 
+Creation, GET, save and rebase return `assetsETag`, which covers file keys,
+contents, kinds and permissions. Individual file edits leave `etag` unchanged.
+
 Listings include `changes`: the number of added, changed or removed workflows,
 triggers, variables, experiments, project prompts and element declarations, plus one when the context changes.
 Assets are excluded. A draft that cannot be read omits the count.
@@ -284,6 +282,9 @@ another publication. Publishing it returns 409 with the versions in `args`:
 Either [rebase it](#rebasing-a-draft) first, or publish it with
 `{"asIs": true}` in the body: its contents then replace the current version's,
 which undoes the changes published since its `baseVersion`.
+
+With the optional `assetsETag` of the draft in the body, the publication is
+refused with 409 when its assets changed since you read it.
 
 #### Rebasing a draft
 
@@ -320,7 +321,7 @@ or `["assets", key]` for an asset, whose values contain `etag` and `mode`
 omitted. `order: true` marks steps both sides reordered differently; the
 values are then the step names in order. Send the update again with one
 resolution per conflict, `mine` to keep the draft's value or `theirs` to take
-the version's:
+the published value:
 
 ```json
 {"etag": "7", "resolutions": [
@@ -362,7 +363,8 @@ changed leaves the others to whoever changed them.
 entry removes it; names absent from the maps are left as they are. `context`,
 when present, replaces the project context; an empty list removes it. The
 change applies to the revision `etag` names: a stale `etag` returns 409 like a
-save, and unknown fields return 422.
+save. PUT and PATCH reject duplicate JSON keys and unknown fields with 422.
+Use the exact field names shown below, including their capitalization.
 
 ```json
 {
@@ -377,27 +379,22 @@ save, and unknown fields return 422.
 #### Importing a folder
 
 An import sends a [project folder](formats.md#project-folders) as the request
-body, a ZIP or gzip-compressed tar archive, with the draft's `etag` as a query
-parameter. Its configuration documents are ignored. The declared objects are
-created or replaced and the others are kept:
+body, a ZIP or gzip-compressed tar archive, with the draft's `etag` and,
+optionally, its `assetsETag` as query parameters. Its configuration documents are
+ignored. The declared objects are created or replaced and the others are kept:
 
 | Query parameter | Effect |
 |---|---|
 | `patch=true` | Change only the fields the documents declare, as a JSON merge patch. |
 | `prune=true` | Delete undeclared objects of the [types present](operations.md#apply-a-project-folder) in the archive. Cannot be combined with `patch`. |
 | `prefix` | Limit `prune` to the [paths](operations.md#object-paths) starting with it, such as `workflows/team/`. |
+| `ignore` | Leave this object path unchanged. Repeat for multiple paths. |
 
-Before uploading assets, the server checks the draft version,
-assembles the definitions and checks the archive paths (no absolute path, `..`
-or symbolic link), asset keys and size limits. It then uploads the assets that
-differ into the draft's assets in key order, and deletes the pruned ones. It
-saves the definitions as one new draft version, unless they are all unchanged.
-A failed upload stops the import before the
-definitions are saved; the error's `assets` field violation lists the assets
-already uploaded or removed.
-Saving the draft can still fail, for example if another edit changed its version
-or the caller lacks permission to use a referenced secret. These errors also
-report the assets already uploaded or removed.
+The server checks archive paths, size limits and permissions before saving.
+It stages file contents, then checks both tags and commits the definitions,
+file replacements and removals in one transaction. A rejected import leaves
+the draft unchanged. A successful change creates one revision, including
+when only files changed. Publication is a separate request.
 
 | Limit | Value | Refusal |
 |---|---|---|
@@ -412,7 +409,7 @@ Invalid documents return 400 with one field violation per problem, each naming
 its files. The response lists in `changes` the [path](operations.md#object-paths)
 of each declared or removed object with its `change`: `created`, `updated`,
 `unchanged` or `removed`. It also gives the draft's `etag` and `revision` after
-the import, to publish that version.
+the import. Read the draft again to review its files before publishing.
 
 Draft revisions start at 1 and number each saved change. Publishing or
 discarding a draft removes its revisions; definitions versions, published
@@ -491,7 +488,7 @@ published definitions, the first publication records version 1.
 `GET /definitions`. An unknown number returns 404.
 
 The publish request takes an optional JSON body such as
-`{"name": "Cypress 15", "metadata": {"intent": "FAC-12", "git.commit": "4f2a9c1"}}`,
+`{"assetsETag": "asset-snapshot", "name": "Cypress 15", "metadata": {"intent": "FAC-12", "git.commit": "4f2a9c1"}}`,
 limited to 64 KiB. The name has at most 24 characters, without control
 characters or leading and trailing spaces. A name or metadata outside these
 limits is refused with 400 and a field violation for each problem, and nothing
@@ -636,7 +633,7 @@ behavior is in [Element status](workflows.md#element-status) and
 | `GET /elements/{type}/{id}/entries` | Read its tracking: the sections its type declares, in order, each with the entries triggers watching it, and its entries in creation order, with the triggers watching each by key. | `elements.entries.list` |
 | `PUT /elements/{type}/{id}/entries/{key}` | Create an entry, which requires `title`, or change the fields the body names: an absent field is left as it is, `null` clears it. A section the element type does not declare is accepted with a `warnings` item. | `elements.entries.update` |
 | `DELETE /elements/{type}/{id}/entries/{key}` | Delete an entry; its history keeps the deletion. | `elements.entries.delete` |
-| `POST /elements/{type}/{id}/entries/{key}:approve`, `:refuse` | Set an open entry awaiting a person to `done` or `failed`. The optional `comment` replaces its detail, which is cleared without one. Any other entry returns 409. | `elements.entries.approve` |
+| `POST /elements/{type}/{id}/entries/{key}:approve`, `:refuse` | Set an open entry awaiting a person to `done` or `failed`. `expectedVersion` can name the `version` the person read; another version then answers 409. The optional `comment` replaces its detail, which is cleared without one. Any other entry returns 409. | `elements.entries.approve` |
 | `GET /elements/{type}/{id}/entries/{key}/history` | Read an entry's changes, newest first: author, time, action (`created`, `updated`, `deleted`, `approved`, `refused`), changed fields as `[previous, new]` and the decision comment. | `elements.entries.list` |
 | `GET /elements/{type}/{id}/runs` | List its runs, newest first (`limit` up to 200, default 100, and `cursor`), each with its concurrency group, costs and origin. | `runs.list` |
 | `GET /elements/{type}/{id}/statistics` | Read its costs and tokens by workflow and model, step durations, counters and runs by state. | `statistics.usage.get` |
@@ -673,18 +670,18 @@ characters; details, notes and comments at most 500. An element holds at most
 | `POST /auth/renew` | Renew a browser session. | *(authenticated)* |
 | `POST /auth/logout` | Log out. | *(authenticated)* |
 | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` | List/revoke the caller's own sessions. | *(authenticated)* |
-| `GET /iam/roles` | Return `name`, `builtin` and `conditions` for each role: the fields that can limit it. | `iam.roles.list` |
+| `GET /iam/roles` | Return `name`, `builtin`, `etag` and `conditions` for each role. The conditions describe the fields that can limit it. | `iam.roles.list` |
 | `GET /iam/roles/{name}` | Read one role with its permissions. | `iam.roles.get` |
 | `GET /iam/permissions` | Read the full permission catalog, with descriptions and the fields that can limit each permission. | *(authenticated)* |
 | `PUT /iam/roles/{name}` | Create (`?allowMissing=true` required) or replace a custom role, within the caller's own ceiling. | `iam.roles.update` |
 | `DELETE /iam/roles/{name}` | Delete a custom role not currently assigned. | `iam.roles.delete` |
 | `GET /iam/users`, `GET /iam/serviceAccounts` | List identities of that kind. | `iam.users.list` / `iam.serviceAccounts.list` |
 | `POST /iam/users/{id}:resetPassword` | Set a password without changing roles; revoke all user sessions. | `iam.users.resetPassword` |
-| `POST`/`PATCH /iam/users/{id}`, `/iam/serviceAccounts/{id}` | Create an account without roles; PATCH its name or enabled state. | `iam.users.create`/`update`, `iam.serviceAccounts.create`/`update` |
+| `POST`/`PATCH /iam/users/{id}`, `/iam/serviceAccounts/{id}` | Create an account without roles. Omit `enabled` to activate it or pass `false` to keep it disabled. PATCH changes its name or enabled state. | `iam.users.create`/`update`, `iam.serviceAccounts.create`/`update` |
 | `DELETE /iam/users/{id}`, `/iam/serviceAccounts/{id}` | Delete an identity. | `iam.users.delete` / `iam.serviceAccounts.delete` |
 | `GET /iam/users/{id}/sessions`, `/iam/serviceAccounts/{id}/sessions` | List an identity's sessions. | `iam.users.sessions.list` / `iam.serviceAccounts.sessions.list` |
 | `DELETE .../{id}/sessions/{session}` | Revoke one session. | `iam.users.sessions.revoke` / `iam.serviceAccounts.sessions.revoke` |
-| `GET /iam/serviceAccounts/{id}/keys` | List a service account's public keys. | `iam.serviceAccounts.get` |
+| `GET /iam/serviceAccounts/{id}/keys` | List a service account's public keys. A missing account or a user ID returns 404. | `iam.serviceAccounts.get` |
 | `GET .../keys/{key}` | Read the public key. | `iam.serviceAccounts.get` |
 | `POST .../keys` | Register or generate a key; server assigns its ID. | `iam.serviceAccounts.keys.create` |
 | `DELETE .../keys/{key}` | Revoke the key and its sessions. | `iam.serviceAccounts.keys.delete` |
@@ -697,6 +694,11 @@ characters; details, notes and comments at most 500. An element holds at most
 | `POST /auth/cli/device`, `/exchange`, `/refresh` | CLI device authorization flow. | public |
 | `POST /auth/cli/approve` | Approve a pending device code from a browser session. | *(authenticated, session only)* |
 
+For `PUT /federations/{id}`, the optional `If-Match` header takes the `etag` of
+the last read: a change since that read returns 412. Use POST to create a
+federation.
+A body ID, when supplied, must match the path.
+
 Account creation accepts `name` (default empty), `enabled` (default true), and a
 required `password` for users. PATCH accepts only `name` and `enabled`;
 roles are assigned through bindings. Disabling an account revokes its sessions.
@@ -705,10 +707,18 @@ Key creation accepts `mode: register` with `publicKey`, or `mode: generate`.
 The response contains `id`, `publicKey`, and, only for generation, `credentials`
 (`account`, `keyID`, `privateKey`). `Location` identifies the public-key resource.
 
-Binding PUTs require the ETag returned by GET in `If-Match`. For a principal's
+`PUT /iam/roles/{name}` replaces a custom role, and `?allowMissing=true` also
+creates it. Add `If-None-Match: *` to create a role without replacing one. To
+refuse a role that changed since you read it, copy the `ETag` header of its GET
+response into the `If-Match` of the PUT or DELETE, including the quotes. A failed
+condition returns 412.
+
+Binding PUTs require the ETag returned by GET in `If-Match`, and return 428
+without it. For a principal's
 first assignment, use `allowMissing=true` and `If-None-Match: *` with at least
 one role. Replacing an existing principal's roles with an empty list clears
-its assignments. Removing the last active human administrator is refused.
+its assignments. `If-Match` is optional on DELETE. A stale version returns 412.
+Removing the last active human administrator is refused.
 
 | View | Body |
 |---|---|
@@ -746,8 +756,16 @@ When a role gives the permission only within a limit the request exceeds, the
 | `DELETE /signingKeys/{id}` | Delete a retired key (`force` for immediate). | `signingKeys.delete` |
 | `GET /workloadKeys`, `POST /workloadKeys:rotate`, `DELETE /workloadKeys/{id}` | List, rotate or retire workload identity keys. | `workloadKeys.list`/`.rotate`/`.delete` |
 
-`secrets.use` gates referencing a secret in a published definition; it has no
-dedicated route (checked where definitions are validated/published).
+Validating or publishing a definition that references a secret requires
+`secrets.use`.
+
+For secrets, registries and parameters, `PUT` replaces an entry, and
+`?allowMissing=true` also creates it. Two conditions are optional:
+
+- `If-None-Match: *` with `allowMissing=true` only creates: an existing name
+  returns 412 and keeps its value.
+- `If-Match`, on a PUT or DELETE, takes the `etag` of the last list or read: a
+  value changed since returns 412.
 
 ### Parameters
 
@@ -806,6 +824,11 @@ period. `operation` is an operation's identifier in the OpenAPI document.
 | `GET /statistics/usage` | Aggregate measurements, tokens and historical costs; repeatable `runState` selects reports by their run's current state, and `groupBy=run` gives one group per run. | `statistics.usage.get` |
 | `GET /statistics/runs` | Aggregate run states and active durations, with medians and 95th percentiles; `time=ended` selects and groups runs by end time. | `statistics.runs.get` |
 | `GET /statistics/jobs` | Aggregate attempt states, retries and durations, with medians and 95th percentiles. | `statistics.jobs.get` |
+
+To create a tariff without replacing an existing one, use `?allowMissing=true`
+with `If-None-Match: *`. To refuse a tariff that changed since you read it, send
+`If-Match` with the `ETag` from the individual GET or the quoted `etag` from the
+list. A failed condition returns 412.
 
 #### Applying configuration
 
@@ -919,8 +942,9 @@ other unknowingly:
 - `If-Match: *` replaces whatever is there.
 
 Without one of them, the server answers `PRECONDITION_REQUIRED` (428). `DELETE`,
-and `:exclude` and `:include` for entries, take `If-Match` the same way. It is
-optional for labels and `:rename`. A knowledge entry whose source another entry
+and `:exclude` and `:include` for entries, take `If-Match` the same way.
+`If-Match` is optional to rename a file or change its labels, which the ETag does
+not cover. A knowledge entry whose source another entry
 already copies is refused with `ALREADY_EXISTS`. A deleted key can be created
 again.
 
@@ -959,14 +983,14 @@ Failures share one JSON shape (`internal/api/failure.go`'s `Failure`):
 {
   "errorCode": "INSUFFICIENT_PERMISSION",
   "message": "missing permission runs.stop",
-  "args": {"permission": "runs.stop"},
-  "details": [{"type": "field_violations", "violations": [...]}]
+  "args": {"permission": "runs.stop"}
 }
 ```
 
 Clients branch on `errorCode`, not the English message. `args` supplies values
 for localized messages. `details` contains per-field diagnostics
-(`field_violations`) or a retry delay (`retry_info`, with `retryAfterSeconds`).
+(`field_violations`), a retry delay (`retry_info`, with `retryAfterSeconds`),
+merge conflicts (`merge_conflicts`) or access restrictions (`permission_limits`).
 
 `Code` is a stable, append-only category:
 
@@ -977,25 +1001,15 @@ for localized messages. `details` contains per-field diagnostics
 | `METHOD_NOT_ALLOWED` | 405 |
 | `FORBIDDEN` | 403 — credential, domain or origin rejection; discloses no permission because authorization never reached that check |
 | `INSUFFICIENT_PERMISSION` | 403 — an authenticated caller lacking a specific permission; `args.permission` names it |
-| `CONFLICT`, `ALREADY_EXISTS`, `REVISION_CONFLICT` | 409, except a version conflict on a write to a file, a memory or knowledge, which answers `REVISION_CONFLICT` with 412 (Precondition Failed) |
+| `CONFLICT`, `ALREADY_EXISTS`, `REVISION_CONFLICT` | 409, or 412 (Precondition Failed) when an `If-Match` or `If-None-Match` condition fails |
 | `PRECONDITION_REQUIRED` | 428 |
 | `INDEX_UNAVAILABLE` | 503 |
 | `RATE_LIMITED` | 429; a `retry_info` detail supplies the delay, also echoed in `Retry-After` |
 | `INTERNAL` | 500; the underlying error is logged server-side, never disclosed in the response |
 
-Two code paths build a `Failure`: `Refuse(code, message, ...)` derives the
-HTTP status from the code (`Code.status()`), used when a handler already
-knows the category; `failureOf(status, message, ...)` does the reverse,
-deriving a category from a framework/router status (`codeForStatus`), used
-for statuses Huma itself produces (validation failures, 405, framework-level
-413) and for a few handlers that construct the status directly.
-
-Clients should branch on `errorCode`, not on the English `message`. `Refusal`
-errors from the permission and IAM-ceiling checks are translated by
-`translateAccessError`; each domain's errors (workflow, project, memory and
-knowledge, files, access) are translated in `internal/api/answer.go` and the
-per-domain files; anything unrecognized becomes a logged, sanitized `INTERNAL` failure
-rather than leaking a backend error string.
+A failed validation can also return HTTP 422 with `INVALID_ARGUMENT`.
+Unexpected server errors return a generic message. Check the server logs
+for diagnostic information.
 
 ## Pagination
 

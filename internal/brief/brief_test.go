@@ -44,7 +44,7 @@ func review() brief.Job {
 
 func TestText(t *testing.T) {
 	want := "# Your job\n" + `
-You run in a job of ordos, which runs the workflows of the project ~acme~.
+You are running an ordos job for project ~acme~.
 
 - Workflow ~team/review~ (Change review): Reviews a change.
 - Step ~check~: Runs the checks.
@@ -57,7 +57,7 @@ jobs of the workflow.
 
 ## Inputs
 
-~ordosw input~ prints them.
+~ordosw input~ prints the inputs.
 
 - ~comment~, an event, 2 times
 - ~plan~, an output of job plan
@@ -66,8 +66,8 @@ jobs of the workflow.
 
 - Memory, with ~ordosw memory~: read, write
 - Knowledge, with ~ordosw knowledge~: read keys that start with ~docs/~, ~api/~
-- Files the jobs of this run share, with ~ordosw scratch~: read
-- Outputs for the later steps, with ~ordosw output add~: write
+- Files shared within this run, with ~ordosw scratch~: read
+- Outputs for later steps, with ~ordosw output add~: write
 - Step result, with ~ordosw output action~: set the step's action (transitions for ~approved~, ~rework~)
 - Entries of the element, with ~ordosw entries~: read
 - Secrets, with ~ordosw secret~: ~token~

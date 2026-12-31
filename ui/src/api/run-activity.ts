@@ -81,7 +81,7 @@ export async function comparable(
     return {
       ok: true,
       value: {
-        size: content.length,
+        size: new TextEncoder().encode(content).length,
         text: content,
         about: { summary, mediaType, language, source, refs },
       },

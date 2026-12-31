@@ -469,3 +469,22 @@ test.each([true, false])("link to a workflow when permitted (%s)", async (canRea
   expect(drawer.getByText(/The next publication restores the roles/)).toBeTruthy();
   client.clear();
 });
+
+test("removing an assignment checks the version shown in the list", async () => {
+  const calls = server({
+    "GET /api/v1/iam/bindings": [
+      { principal: "ana", kind: "user", roles: [{ role: "viewer" }], etag: '"ana-v1"' },
+    ],
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const client = draw();
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for ana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove role assignment" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "DELETE")
+      ?.headers.get("If-Match")).toBe('"ana-v1"'));
+  } finally {
+    confirm.mockRestore();
+    client.clear();
+  }
+});

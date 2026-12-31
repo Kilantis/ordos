@@ -234,7 +234,7 @@ func after(cursor string) (int64, error) {
 	}
 	rowID, err := strconv.ParseInt(cursor, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("field cursor: want an integer row cursor, got %q", cursor)
+		return 0, referenceFault("cursor", "an integer row cursor", cursor)
 	}
 	return rowID, nil
 }

@@ -41,7 +41,9 @@ export function PromptEditor({
       wasExpanded.current = false;
     }
   }, [expanded]);
-  const [selected, select] = useState<DocumentSection>();
+  // Section offsets only apply to the text from which they were computed.
+  const [selection, select] = useState<DocumentSection & { body: string }>();
+  const selected = selection?.body === body ? selection : undefined;
   const [preview, showPreview] = useState(false);
   const sections = documentSections(body);
   const showSections =
@@ -66,7 +68,6 @@ export function PromptEditor({
         <div className="prompt-actions">
           <Button
             ref={opener}
-
             type="button"
             onClick={() => {
               if (expanded && compact) select(undefined);
@@ -101,7 +102,7 @@ export function PromptEditor({
                 type="button"
                 key={at}
                 aria-pressed={selected?.start === one.start}
-                onClick={() => select(one)}
+                onClick={() => select({ ...one, body })}
               >
                 {one.title}
               </button>
@@ -141,18 +142,18 @@ export function PromptEditor({
                   section && section.end < body.length && !next.endsWith("\n")
                     ? `${next}\n`
                     : next;
-                if (section)
-                  select({
-                    ...section,
-                    end: section.start + replacement.length,
-                  });
-                set(
-                  section
-                    ? body.slice(0, section.start) +
-                        replacement +
-                        body.slice(section.end)
-                    : next,
-                );
+                if (!section) {
+                  set(next);
+                  return;
+                }
+                const updated =
+                  body.slice(0, section.start) + replacement + body.slice(section.end);
+                select({
+                  ...section,
+                  body: updated,
+                  end: section.start + replacement.length,
+                });
+                set(updated);
               }}
             />
             {!compact && (

@@ -96,9 +96,19 @@ docker compose -f project/compose.yaml up -d --no-build
 
 ## Update
 
-Read the release notes and back up the installation state. Replace `ordosd/` with
-the new distribution for the same platform. Keep `project/` unchanged, then run
-from `ordos/`:
+Check the release notes for incompatible database formats. Databases created
+before the switch to element contexts cannot be upgraded in place. Keep the
+old installation intact and use a separate empty database and object store
+for a new project.
+
+For a compatible update, pause new work and let running jobs finish. Stop
+the server and back up the database, object store, configuration and secrets
+together. Keep a separate protected copy of the master key. If you used the
+quick test layout, move the installation files and data outside the distribution
+before replacing it.
+
+Replace `ordosd/` with the new distribution for the same platform. Keep
+`project/` unchanged, then run the following command from `ordos/`.
 
 ```bash
 docker compose -f project/compose.yaml up -d --build

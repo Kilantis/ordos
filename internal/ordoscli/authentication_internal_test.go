@@ -156,3 +156,22 @@ func TestGenerateServiceKeyWritesPrivateFile(t *testing.T) {
 		t.Fatal("public key never registered")
 	}
 }
+
+func TestRegisterServiceKeyRejectsOversizeFileBeforeUpload(t *testing.T) {
+	_, public, err := access.GenerateServiceCredentials("builder", "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "public.pem")
+	if err := os.WriteFile(path, []byte(public+strings.Repeat(" ", 4097)+"other content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("uploaded a truncated key file")
+	}))
+	defer server.Close()
+	c := &client{server: server.URL, web: server.Client()}
+	if err := run(t.Context(), c, []string{"service-account", "key", "register", "builder", "--file", path}, io.Discard, io.Discard); err == nil {
+		t.Fatal("accepted oversized key file")
+	}
+}

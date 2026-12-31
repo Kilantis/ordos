@@ -3,8 +3,8 @@
 package lifecycle
 
 import (
-	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"regexp"
@@ -36,7 +36,9 @@ const (
 	Logs Kind = "logs"
 	// Conversations are those that have ended.
 	Conversations Kind = "conversations"
-	Audit         Kind = "audit"
+	// Unretained is what the jobs of one run sent without the right to keep it.
+	Unretained Kind = "unretained"
+	Audit      Kind = "audit"
 )
 
 // conditions lists what each kind can be selected on.
@@ -50,6 +52,7 @@ var conditions = map[Kind][]string{
 	Trials:        {runEndedFor},
 	Logs:          {runEndedFor, elementOlderThan, elementClosedFor},
 	Conversations: {entryUnchangedFor, elementOlderThan, elementClosedFor, sizeOver},
+	Unretained:    {runEndedFor, elementOlderThan, elementClosedFor},
 	Audit:         {entryUnchangedFor},
 }
 
@@ -63,7 +66,7 @@ const (
 
 // Rule deletes the items of a kind that meet all its conditions.
 type Rule struct {
-	Kind              Kind  `json:"kind" enum:"context,memory,knowledge,files,scratch,runs,trials,logs,conversations,audit"`
+	Kind              Kind  `json:"kind" enum:"context,memory,knowledge,files,scratch,runs,trials,logs,conversations,unretained,audit"`
 	ElementOlderThan  *Age  `json:"elementOlderThan,omitempty" doc:"Time since ordos has known the element."`
 	ElementClosedFor  *Age  `json:"elementClosedFor,omitempty" doc:"Time since the element was closed. An open element does not match."`
 	EntryUnchangedFor *Age  `json:"entryUnchangedFor,omitempty" doc:"Time since the entry, the file or the record was last written, or since the last message of the conversation."`
@@ -113,11 +116,9 @@ type Rules []Rule
 
 func (r *Rules) UnmarshalJSON(data []byte) error {
 	// A misspelled condition must not leave a rule that deletes more.
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	// Decoding into a slice in use would keep the conditions a rule omits.
 	var fresh []Rule
-	if err := decoder.Decode(&fresh); err != nil {
+	if err := jsonv2.Unmarshal(data, &fresh, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
 	*r = fresh
@@ -195,6 +196,7 @@ func Defaults() Settings {
 			{Kind: Context, ElementClosedFor: new(30 * day)},
 			{Kind: Scratch, RunEndedFor: new(Age(0))},
 			{Kind: Trials, RunEndedFor: new(30 * day)},
+			{Kind: Unretained, RunEndedFor: new(30 * day)},
 			{Kind: Audit, EntryUnchangedFor: new(365 * day)},
 		},
 		Limits: Limits{Memory: EntryLimit{EntryKiB: 64}, Knowledge: EntryLimit{EntryKiB: 1024}, Scratch: ScratchLimit{RunGiB: 10}, Conversations: ConversationLimit{ConversationMiB: 16}},

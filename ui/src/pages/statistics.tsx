@@ -501,7 +501,7 @@ function ArmTable({ statistics }: { statistics: ArmStatistics }): ReactElement {
                   className="r"
                   data-label={text.counterColumn(counter)}
                 >
-                  {group?.runCount && counter in group.usage.counts
+                  {group?.runCount && Object.hasOwn(group.usage.counts, counter)
                     ? (
                         Number(group.usage.counts[counter]) / group.runCount
                       ).toLocaleString(currentLocale(), {

@@ -126,12 +126,6 @@ const assignmentFilterFields = (roleNames: string[]) => {
   ];
 };
 
-// The one list of role assignments across every principal kind: users,
-// service accounts, federation grants, and the workflows and jobs that declare
-// roles. Accounts themselves, authentication
-// keys, federation configuration and role definitions are separate resources
-// reached from their own pages; this page only reads and writes roles,
-// uniformly, through /iam/bindings.
 export function Assignments(): ReactElement {
   const cache = useQueryClient();
   const can = useAllowed();
@@ -175,7 +169,7 @@ export function Assignments(): ReactElement {
   const federationNames: Record<string, string> = {};
   for (const one of federationList)
     federationNames[one.id] = one.name || one.id;
-  const bindingList = answer?.ok ? answer.value : [];
+  const bindingList = answer?.ok ? answer.value.items : [];
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Binding>();
   const [message, setMessage] = useState("");
@@ -195,9 +189,10 @@ export function Assignments(): ReactElement {
       return;
     setBusy(binding.principal);
     try {
-      const result = await deleteBinding(binding.principal);
+      const result = await deleteBinding(binding.principal, binding.etag);
       if (!result.ok) {
         setFailure(errorMessage(result.error));
+        await refresh();
         return;
       }
       setFailure("");
@@ -309,11 +304,7 @@ export function Assignments(): ReactElement {
       />
       <Pagination
         position={position}
-        next={
-          answer?.ok && answer.value.length === position.limit
-            ? answer.value.at(-1)?.principal
-            : undefined
-        }
+        next={answer?.ok ? answer.value.next : undefined}
         label={text.pages}
       />
       {adding && canWrite && (
@@ -377,7 +368,7 @@ function AddAssignmentDrawer({
       ? federationId === "" || attribute === "" || value === ""
         ? ""
         : `fed:${federationId}:${attribute}:${value}`
-      : id.trim() === "" || /^(sa|fed|wf):/.test(id.trim())
+      : id.trim() === "" || /^(sa|fed|wf|trial):/.test(id.trim())
         ? ""
         : kind === "service"
           ? `sa:${id.trim()}`
@@ -699,9 +690,6 @@ function AssignmentDrawer({
   );
 }
 
-// Reached directly from the IAM route; access-settings.tsx's IAM combinator
-// wraps the same `Assignments` in the same layout for its own "assignments"
-// section, so router navigation and that combinator produce the same page.
 export function IAMAssignments(): ReactElement {
   return (
     <div className="admin-layout admin-layout--one">

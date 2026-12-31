@@ -32,11 +32,13 @@ func (s *Store[J]) CreateRun(ctx context.Context, run workflow.Run, definition w
 
 func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run *workflow.Run, definition workflow.Spec[J]) error {
 	if source := run.Spec.Handover; source != nil {
-		var blocked bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE id = ? AND (state != 'running' OR NOT ("+s.progressAllowedSQL()+")))", source.RunID).Scan(&blocked); err != nil {
+		var current bool
+		query := "SELECT EXISTS(SELECT 1 FROM " + s.tables.runs +
+			" WHERE id = ? AND state = 'running' AND step = ? AND step_entry = ? AND " + s.progressAllowedSQL() + ")"
+		if err := tx.QueryRowContext(ctx, query, source.RunID, source.Step, source.StepEntry).Scan(&current); err != nil {
 			return err
 		}
-		if blocked {
+		if !current {
 			return workflow.ErrRunMoved
 		}
 	}
@@ -86,9 +88,10 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run *workflow.Run,
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx,
+	inserted, err := tx.ExecContext(ctx,
 		"INSERT INTO "+s.tables.runs+" ("+runColumns+", effective_arrival, workflow_spec, group_name)"+
-			" VALUES ("+placeholders(27)+")",
+			" VALUES ("+placeholders(27)+")"+
+			" ON CONFLICT(handover_run, handover_step, handover_step_entry) WHERE handover_run IS NOT NULL DO NOTHING",
 		run.ID, run.Spec.WorkflowID, run.Spec.WorkflowRevision, run.Spec.StartStep,
 		run.Spec.Element.Type, run.Spec.Element.ID, events, run.Spec.Priority,
 		handoverRun, handoverStep, handoverEntry,
@@ -98,12 +101,13 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run *workflow.Run,
 		nullableTime(run.Status.StartTime), nullableTime(run.Status.EndTime),
 		followed, passes, nullableVersion(run.Spec.DefinitionsVersion), trial, arms,
 		formatTime(policy.Position(run.Status.CreationTime, run.Spec.Priority)), snapshot, group)
-	if db.ConflictOf(err) == db.UniqueConflict && run.Spec.Handover != nil {
-		// A conflicting insert leaves the existing run unchanged.
-		return workflow.ErrHandoverTaken
-	}
 	if err != nil {
 		return fmt.Errorf("writing the run %s: %w", run.ID, err)
+	}
+	if n, err := inserted.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return workflow.ErrHandoverTaken
 	}
 	// Assemblers validate references owned by other domains against the newly
 	// captured snapshot, before it becomes runnable. This also covers handovers.
@@ -288,8 +292,7 @@ type runListCursor struct {
 	Rank                   int
 }
 
-// subjectSQL gives the columns of the element the jobs of the listed runs are
-// told.
+// subjectSQL selects the displayed element, including the subject of a trial.
 func subjectSQL(kind workflow.RunKind) (elementType, elementID, name string) {
 	elementType, elementID = "element_type", "element_id"
 	if kind == workflow.AllRuns {
@@ -374,7 +377,7 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 		if q.Cursor != "" {
 			var cursor runListCursor
 			if err := json.Unmarshal([]byte(q.Cursor), &cursor); err != nil || cursor.Sort != q.Sort || cursor.Order != direction || cursor.ID == "" {
-				return workflow.Page[workflow.Run]{}, fmt.Errorf("field cursor: invalid run ordering cursor")
+				return workflow.Page[workflow.Run]{}, referenceFault("cursor", "a valid position for the selected run order", "invalid position")
 			}
 			predicate := "(" + column + comparison + "? OR (" + column + "=? AND id" + comparison + "?))"
 			if rank != "" {

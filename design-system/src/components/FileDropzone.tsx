@@ -17,8 +17,9 @@ export function FileDropzone({
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [error, setError] = useState("");
+  const isDisabled = () => disabled || picker.current?.matches(":disabled");
   const select = (files: FileList | null) => {
-    if (disabled || !files?.length) return;
+    if (isDisabled() || !files?.length) return;
     if (files.length !== 1) {
       setError(text.oneFile);
       return;
@@ -31,7 +32,7 @@ export function FileDropzone({
       className={`ds-file-dropzone${over ? " ds-file-dropzone--over" : ""}`}
       onDragOver={(event) => {
         event.preventDefault();
-        if (!disabled) setOver(true);
+        if (!isDisabled()) setOver(true);
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))

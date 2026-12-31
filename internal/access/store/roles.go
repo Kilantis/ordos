@@ -74,11 +74,8 @@ func (s *Store) getRoleTx(ctx context.Context, tx *sql.Tx, name string) (access.
 	return access.RoleDescriptor{Name: name, Builtin: false, Permissions: perms}, nil
 }
 
-// PutRole creates or replaces a custom role. The caller (API layer) must
-// perform the privilege-ceiling check against the acting caller's freshly
-// resolved permissions before calling PutRole; this method only enforces
-// structural validity. Fails with ErrNoRole unless the role already exists,
-// or allowMissing is set to create it.
+// PutRole checks the write condition and protects the last administrator in
+// one transaction. The API checks the caller's permissions.
 func (s *Store) PutRole(ctx context.Context, role access.CustomRole, allowMissing bool) error {
 	if err := access.CheckRoleName(role.Name); err != nil {
 		return err
@@ -95,6 +92,18 @@ func (s *Store) PutRole(ctx context.Context, role access.CustomRole, allowMissin
 	now := time.Now().UTC().UnixNano()
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
 		return s.keepAdministrator(ctx, tx, func() error {
+			if role.CreateOnly || role.IfMatch != "" {
+				current, err := s.getRoleTx(ctx, tx, role.Name)
+				if err != nil && !(role.CreateOnly && errors.Is(err, access.ErrNoRole)) {
+					return err
+				}
+				if role.CreateOnly && err == nil {
+					return access.ErrRoleExists
+				}
+				if role.IfMatch != "" && current.ETag() != role.IfMatch {
+					return access.ErrRoleConflict
+				}
+			}
 			if allowMissing {
 				_, err := tx.ExecContext(ctx, "INSERT INTO "+s.customRoles+"(name,permissions,created,updated) VALUES(?,?,?,?) "+
 					"ON CONFLICT(name) DO UPDATE SET permissions=excluded.permissions,updated=excluded.updated",
@@ -114,18 +123,19 @@ func (s *Store) PutRole(ctx context.Context, role access.CustomRole, allowMissin
 	})
 }
 
-// DeleteRole refuses to remove a role a binding still assigns.
-func (s *Store) DeleteRole(ctx context.Context, name string) error {
+// DeleteRole refuses to remove a role a binding still assigns, or another
+// version than expected when given.
+func (s *Store) DeleteRole(ctx context.Context, name, expected string) error {
 	if err := access.CheckRoleName(name); err != nil {
 		return err
 	}
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		var exists int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+s.customRoles+" WHERE name=?", name).Scan(&exists); err != nil {
+		current, err := s.getRoleTx(ctx, tx, name)
+		if err != nil {
 			return err
 		}
-		if exists == 0 {
-			return access.ErrNoRole
+		if expected != "" && current.ETag() != expected {
+			return access.ErrRoleConflict
 		}
 		var inUse int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+s.bindings+" WHERE role=?", name).Scan(&inUse); err != nil {
@@ -134,7 +144,7 @@ func (s *Store) DeleteRole(ctx context.Context, name string) error {
 		if inUse > 0 {
 			return access.ErrRoleInUse
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM "+s.customRoles+" WHERE name=?", name)
+		_, err = tx.ExecContext(ctx, "DELETE FROM "+s.customRoles+" WHERE name=?", name)
 		return err
 	})
 }

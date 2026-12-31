@@ -29,7 +29,7 @@ export async function discardDrafts(): Promise<void> {
   const list = await listDrafts();
   if (!list.ok) throw new Error(list.error.message);
   for (const draft of list.value) {
-    const removed = await discardDraft(draft.id);
+    const removed = await discardDraft(draft);
     if (!removed.ok) throw new Error(removed.error.message);
   }
 }

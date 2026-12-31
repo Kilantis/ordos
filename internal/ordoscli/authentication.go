@@ -1,7 +1,6 @@
 package ordoscli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -288,7 +287,10 @@ func registerServiceKey(ctx context.Context, c *client, out io.Writer, p *parser
 	if err != nil {
 		return err
 	}
-	if _, err := access.ParseServicePublicKey(string(bytes.TrimSpace(raw)) + "\n"); err != nil {
+	if len(raw) > 4096 {
+		return fmt.Errorf("public key file exceeds 4096 bytes")
+	}
+	if _, err := access.ParseServicePublicKey(string(raw)); err != nil {
 		return err
 	}
 	return callDefinition(ctx, c, out, http.MethodPost, []string{"iam", "serviceAccounts", named[0], "keys"}, nil, map[string]string{"mode": "register", "publicKey": string(raw)})

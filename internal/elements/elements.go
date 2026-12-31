@@ -4,6 +4,8 @@
 package elements
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -100,6 +102,15 @@ type Entry struct {
 	UpdatedBy Author     `json:"updatedBy"`
 }
 
+// Version identifies the entry a person reviewed, including its author and update time.
+func (e Entry) Version() string {
+	data, err := json.Marshal(e)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
 // AwaitsPerson reports an open entry a person must act on.
 func (e Entry) AwaitsPerson() bool { return e.State == EntryOpen && e.Who == Person }
 
@@ -148,6 +159,7 @@ var (
 	// ErrNotAwaitingPerson refuses a decision on an entry that is not open
 	// or does not await a person.
 	ErrNotAwaitingPerson = errors.New("only an open entry awaiting a person can be approved or refused")
+	ErrEntryChanged      = errors.New("the entry changed, review it again before deciding")
 	// ErrTooManyEntries refuses a new entry beyond MaxEntries.
 	ErrTooManyEntries = fmt.Errorf("an element holds at most %d entries", MaxEntries)
 )

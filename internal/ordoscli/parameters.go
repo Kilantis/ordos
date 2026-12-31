@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/cliargs"
 )
 
 func listParameters(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -34,6 +36,8 @@ func getParameter(ctx context.Context, c *client, out io.Writer, p *parser) erro
 
 func putParameter(ctx context.Context, c *client, _ io.Writer, p *parser) error {
 	file := p.flags.String("file", "", "UTF-8 parameter file, or - for stdin; bytes are preserved")
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
@@ -57,13 +61,15 @@ func putParameter(ctx context.Context, c *client, _ io.Writer, p *parser) error 
 	if len(value) > 64<<10 || !utf8.Valid(value) || strings.ContainsRune(string(value), 0) {
 		return fmt.Errorf("parameter must contain at most 65536 bytes of UTF-8 text without NUL")
 	}
-	return c.call(ctx, http.MethodPut, []string{"parameters", named[0]}, url.Values{"allowMissing": {"true"}}, map[string]string{"value": string(value)}, nil)
+	return c.callWithHeaders(ctx, http.MethodPut, []string{"parameters", named[0]}, url.Values{"allowMissing": {"true"}}, map[string]string{"value": string(value)}, nil, matching(etag))
 }
 
 func deleteParameter(ctx context.Context, c *client, _ io.Writer, p *parser) error {
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodDelete, []string{"parameters", named[0]}, nil, nil, nil)
+	return c.callWithHeaders(ctx, http.MethodDelete, []string{"parameters", named[0]}, nil, nil, nil, matching(etag))
 }

@@ -173,7 +173,7 @@ func (p *elementsPort) Entries(ctx context.Context, typ, id string) (api.EntryLi
 }
 
 func entryView(entry elements.Entry, triggers []elements.Trigger) api.EntryView {
-	view := api.EntryView{Entry: entry, Watchers: watchers(triggers, func(t elements.Trigger) bool { return t.Entry != "" && t.Entry == entry.Key })}
+	view := api.EntryView{Entry: entry, Version: entry.Version(), Watchers: watchers(triggers, func(t elements.Trigger) bool { return t.Entry != "" && t.Entry == entry.Key })}
 	if len(view.Watchers) == 0 {
 		view.Watchers = nil
 	}
@@ -225,8 +225,8 @@ func (p *elementsPort) DeleteEntry(ctx context.Context, typ, id, key string, aut
 	return nil
 }
 
-func (p *elementsPort) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment string, author elements.Author) (api.EntryView, error) {
-	entry, err := p.records().DecideEntry(ctx, typ, id, key, approve, comment, author, time.Now())
+func (p *elementsPort) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment, expectedVersion string, author elements.Author) (api.EntryView, error) {
+	entry, err := p.records().DecideEntry(ctx, typ, id, key, approve, comment, expectedVersion, author, time.Now())
 	if err != nil {
 		return api.EntryView{}, err
 	}

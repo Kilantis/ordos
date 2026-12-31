@@ -11,11 +11,23 @@ import (
 	"os"
 	"strconv"
 
+	"code.kilantis.com/ordos/internal/cliargs"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
-// runValue reads a variable or a parameter the job declaration names, as noun
-// says. Without --out the value goes to stdout, so a command can capture it.
+// responseValue reports whether the response holds a value. An error must not
+// quote the response, which may contain a secret.
+func responseValue(body io.Reader) (string, bool) {
+	var reply struct {
+		Value *string `json:"value"`
+	}
+	if err := json.NewDecoder(io.LimitReader(body, 1<<20)).Decode(&reply); err != nil || reply.Value == nil {
+		return "", false
+	}
+	return *reply.Value, true
+}
+
+// runValue writes a job variable or parameter to stdout or the requested file.
 func runValue(ctx context.Context, h *host, noun string, args []string, out io.Writer, errs io.Writer) int {
 	if len(args) == 0 || args[0] != "get" {
 		fmt.Fprintf(errs, "usage: ordosw %s get <name> [--out <path>] [--mode 0644]\n", noun)
@@ -25,7 +37,7 @@ func runValue(ctx context.Context, h *host, noun string, args []string, out io.W
 	flags.SetOutput(errs)
 	destination := flags.String("out", "", "write the value to this file instead of standard output")
 	mode := flags.String("mode", "0644", "file permissions in octal, with --out")
-	values, err := parseFlags(flags, args[1:])
+	values, err := cliargs.Parse(flags, args[1:])
 	if err != nil {
 		return failureExitCode
 	}
@@ -49,21 +61,19 @@ func runValue(ctx context.Context, h *host, noun string, args []string, out io.W
 		return failureExitCode
 	}
 	defer response.Body.Close()
-	var read struct {
-		Value *string `json:"value"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&read); err != nil || read.Value == nil {
+	value, ok := responseValue(response.Body)
+	if !ok {
 		fmt.Fprintf(errs, "could not decode %s response\n", noun)
 		return failureExitCode
 	}
 	if *destination == "" {
-		if _, err := io.WriteString(out, *read.Value); err != nil {
+		if _, err := io.WriteString(out, value); err != nil {
 			fmt.Fprintf(errs, "writing %s: %v\n", noun, err)
 			return failureExitCode
 		}
 		return 0
 	}
-	if err := worker.WriteFile(*destination, *read.Value, os.FileMode(bits)); err != nil {
+	if err := worker.WriteFile(*destination, value, os.FileMode(bits)); err != nil {
 		fmt.Fprintf(errs, "writing %s file: %v\n", noun, err)
 		return failureExitCode
 	}

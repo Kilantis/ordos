@@ -8,6 +8,10 @@ Notable changes to this project are listed here. The format follows
 
 No version has been released yet.
 
+ordos cannot migrate databases created before the switch to element contexts.
+If you used an earlier schema, back up your project and start with a new data
+directory and an empty database.
+
 ### Changed
 
 - Memory has a global part and, for each element, what its runs changed. A job
@@ -56,12 +60,12 @@ No version has been released yet.
   `knowledgeIndexConcurrency`.
 - Lifecycle rules delete what a project no longer needs, by age, size or the
   state of the element. By default, ordos deletes the context of an element
-  closed for 30 days, scratch files at the end of the run, trials after 30 days
-  and audit records after a year. It keeps runs, logs and global entries.
+  closed for 30 days, scratch files at the end of the run, trials and the content
+  of unretained writes after 30 days, and audit records after a year. It keeps
+  runs, logs and global entries.
 - Memory and knowledge share one search index, in the database instead of
   separate directories. The `knowledge` and `memory` sections of `config.yaml`
-  no longer exist. A database created before this change refuses to start;
-  delete it and start again.
+  no longer exist.
 - Workflow IDs can have several parts, such as `team/review`. Every ID uses
   lowercase letters, digits and single hyphens; an ID published with another
   syntax must change before the next publication.
@@ -89,8 +93,7 @@ No version has been released yet.
 - Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
   library uses ONNX Runtime 1.31.0.
 - Definitions migrations 0002 to 0004 changed so that they keep working with
-  SQLite 3.54. A database created before this change refuses to start; delete
-  it and start again.
+  SQLite 3.54.
 - Role assignments are objects: `{"role": "user"}`, with an optional
   `condition`. The routes under `/iam/bindings`, accounts and `GET /auth/me`
   use this form. Removing an assignment the principal does not hold answers 404.
@@ -140,6 +143,22 @@ No version has been released yet.
 
 ### Added
 
+- A change or a deletion can name the version it read, and is refused with 409 or
+  412 when the data changed since. Without a version, it applies to the data as
+  it is.
+
+  | Data | API | `ordos` |
+  | --- | --- | --- |
+  | Secrets, parameters, registry credentials | `If-Match` | `--etag` |
+  | Identity federations | `If-Match` | sent by the command |
+  | Roles, deletion of role assignments | `If-Match` | `--etag` |
+  | Model prices | `If-Match` | |
+  | Publication of a draft, import of a folder into it | `assetsETag` | |
+  | Deletion of a draft | | `--etag` |
+  | Approval or refusal of an entry | `expectedVersion` | |
+  | `POST /configuration:apply` | `expectedRevision` of a dry run | sent by the command |
+- `If-None-Match: *` with `allowMissing=true` creates a secret, a parameter,
+  a registry credential, a role or a model price without replacing one.
 - Workflows and jobs can declare `roles`. Such a job uses the API with the
   `ordos` command that every job now has. Publishing assigns the roles with the
   publisher's rights, and the run's activity records the requests.
@@ -174,6 +193,8 @@ No version has been released yet.
   Protocol, and ordos keeps the conversation. `ordos conversations`, the routes
   under `/conversations` and the interface list, read and upload conversations,
   with the permissions `conversations.*`. The lifecycle can delete them.
+- `tokens: true` on an agent that speaks the Agent Client Protocol counts the
+  tokens it sends, by model.
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
   variables, experiments, prompts or element declarations of a draft and leaves
   the others.

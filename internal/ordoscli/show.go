@@ -36,7 +36,7 @@ func writeFields(out io.Writer, fields []field) error {
 		if field.value == "" {
 			continue
 		}
-		if _, err := fmt.Fprintf(to, "%s\t%s\n", field.name, oneLine(field.value)); err != nil {
+		if _, err := fmt.Fprintf(to, "%s\t%s\n", oneLine(field.name), oneLine(field.value)); err != nil {
 			return err
 		}
 	}
@@ -226,7 +226,7 @@ func writeRunJobs(out io.Writer, page api.JobList, run string) error {
 	if err := writeTable(out, []string{"ID", "STEP", "ENTRY", "JOB", "NUMBER", "STATE", "STARTED", "ENDED", "RESULT"}, rows); err != nil {
 		return err
 	}
-	return writeNext(out, run, page.Next)
+	return writeNext(out, shellArgument(run), page.Next)
 }
 
 // showEvent displays the event's name and its inline content.
@@ -276,10 +276,15 @@ func showFilters(draft, workflow, element, id string, states []string) string {
 
 // showFlag quotes shell metacharacters so continuation hints can be copied safely.
 func showFlag(name, value string) string {
+	return "--" + name + " " + shellArgument(value)
+}
+
+func shellArgument(value string) string {
+	value = oneLine(value)
 	if strings.ContainsAny(value, " \t\r\n\"'\\$`;&|<>(){}[]*?!~#") {
 		value = "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 	}
-	return "--" + name + " " + value
+	return value
 }
 
 // writeRunEvents displays entries and a continuation hint bound to the same
@@ -293,7 +298,7 @@ func writeRunEvents(out io.Writer, page api.RunEvents, run string) error {
 	if err := writeTable(out, []string{"AT", "KIND", "STEP", "ENTRY", "ATTEMPT", "DETAIL"}, rows); err != nil {
 		return err
 	}
-	return writeNext(out, run, page.Next)
+	return writeNext(out, shellArgument(run), page.Next)
 }
 
 // writeNext displays a nonempty cursor with any required filters or run ID.
@@ -305,7 +310,7 @@ func writeNext(out io.Writer, under, next string) error {
 	if under != "" {
 		hint += under + " "
 	}
-	return writeLine(out, hint+"--cursor "+next)
+	return writeLine(out, hint+showFlag("cursor", next))
 }
 
 // writeStatus displays scheduling state and counters.

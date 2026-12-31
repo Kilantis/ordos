@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/cliargs"
 )
 
 // maxRegistryFieldBytes matches the server's bound. Checking locally reports a
@@ -22,6 +24,8 @@ const maxRegistryFieldBytes = 512
 func putRegistry(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	username := p.flags.String("username", "", "registry account")
 	file := p.flags.String("password-file", "", "file holding the password or access token, or - for stdin")
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
@@ -51,7 +55,7 @@ func putRegistry(ctx context.Context, c *client, out io.Writer, p *parser) error
 		return fmt.Errorf("password must contain 1 to %d bytes of UTF-8 text", maxRegistryFieldBytes)
 	}
 	body := map[string]string{"username": *username, "password": password}
-	if err := c.call(ctx, http.MethodPut, []string{"registries", named[0]}, url.Values{"allowMissing": {"true"}}, body, nil); err != nil {
+	if err := c.callWithHeaders(ctx, http.MethodPut, []string{"registries", named[0]}, url.Values{"allowMissing": {"true"}}, body, nil, matching(etag)); err != nil {
 		return err
 	}
 	return writeLine(out, "registry "+named[0]+" stored for "+*username)
@@ -67,6 +71,7 @@ func listRegistries(ctx context.Context, c *client, out io.Writer, p *parser) er
 		Host      string `json:"host"`
 		Username  string `json:"username"`
 		UpdatedAt string `json:"updatedAt"`
+		ETag      string `json:"etag"`
 	}
 	query := url.Values{"after": {*after}, "limit": {strconv.Itoa(*limit)}}
 	if err := c.call(ctx, http.MethodGet, []string{"registries"}, query, nil, &items); err != nil {
@@ -74,17 +79,19 @@ func listRegistries(ctx context.Context, c *client, out io.Writer, p *parser) er
 	}
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
-		rows = append(rows, []string{item.Host, item.Username, item.UpdatedAt})
+		rows = append(rows, []string{item.Host, item.Username, item.UpdatedAt, strings.Trim(item.ETag, `"`)})
 	}
-	return writeTable(out, []string{"HOST", "USERNAME", "UPDATED"}, rows)
+	return writeTable(out, []string{"HOST", "USERNAME", "UPDATED", "ETAG"}, rows)
 }
 
 func deleteRegistry(ctx context.Context, c *client, out io.Writer, p *parser) error {
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
 	}
-	if err := c.call(ctx, http.MethodDelete, []string{"registries", named[0]}, nil, nil, nil); err != nil {
+	if err := c.callWithHeaders(ctx, http.MethodDelete, []string{"registries", named[0]}, nil, nil, nil, matching(etag)); err != nil {
 		return err
 	}
 	return writeLine(out, "registry "+named[0]+" deleted; its images are now pulled anonymously")

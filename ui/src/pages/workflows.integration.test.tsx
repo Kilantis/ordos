@@ -407,7 +407,7 @@ test("publishing lists every change for confirmation, then publishes the whole d
       );
       expect(saved.ok).toBe(true);
       if (saved.ok)
-        expect((await publishDraft(open.value.id, saved.value.etag)).ok).toBe(true);
+        expect((await publishDraft(saved.value)).ok).toBe(true);
     }
   }
 });
@@ -1139,4 +1139,23 @@ test("moving a step keeps its editor on that step", async () => {
     (moved.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value,
   ).toBe("triage");
   expect(moved.getByText(/^Step 2 of/)).toBeDefined();
+});
+
+test("deleting a draft preserves edits saved while confirmation is open", async () => {
+  const id = await renderInDraft("/workflows?workflow=review");
+  await screen.findByRole("button", { name: "Workflow actions" });
+  await deleteDraft();
+  const confirmation = await screen.findByRole("dialog", {
+    name: /^Delete the draft/,
+  });
+  const latest = await draftWith((content) => {
+    content.workflows.review.timeout = "43m";
+  });
+  fireEvent.click(
+    within(confirmation).getByRole("button", { name: "Delete the draft" }),
+  );
+  await waitFor(() => expect(confirmation.hasAttribute("open")).toBe(false));
+  const kept = await getDraft(id);
+  expect(kept.ok && kept.value?.definitions).toEqual(latest);
+  expect(screen.getByRole("alert")).toBeDefined();
 });

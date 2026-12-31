@@ -87,7 +87,7 @@ kubeconfig="${ORDOS_SMOKE_KUBECONFIG:-}"
 ownsCluster=""
 
 # Match kube.sh's cluster, namespace, and Docker network settings.
-kubeCluster="${ORDOS_KUBE_CLUSTER:-ordos}"
+kubeCluster="${ORDOS_KUBE_CLUSTER:-ordos-test}"
 kubeNamespace="${ORDOS_KUBE_NAMESPACE:-ordos}"
 
 # store is assigned for each pass.
@@ -204,8 +204,7 @@ work=""
 binaries=""
 
 # Each pass generates a six-letter project ID to label its containers for
-# cleanup. Kubernetes cluster names and host ports need separate isolation:
-# concurrent Kubernetes runs must use different ORDOS_KUBE_CLUSTER values, and
+# cleanup. The disposable cluster has its own random name, shared by the passes;
 # freePort plus startup retries handle port contention.
 letters=abcdefghijklmnopqrstuvwxyz
 projectID=""
@@ -309,6 +308,7 @@ dropCluster() {
 
 # Run both cleanup levels on normal exit and failure.
 leave() {
+	trap '' INT TERM HUP
 	clean
 	dropCluster
 	if [ -n "$binaries" ]; then
@@ -568,10 +568,10 @@ openCluster() {
 			return
 		fi
 		printf '\n######## create test Kubernetes cluster\n'
-		# Claim cleanup ownership before creation, which can fail after making
-		# the cluster. kube.sh down also tolerates an absent cluster.
+		kubeCluster="ordos-smoke-$(od -An -N6 -tx1 /dev/urandom | tr -d ' ')"
+		# Set first: a failed creation can leave a cluster behind.
 		ownsCluster=yes
-		kubeconfig="$("$here/tools/kube.sh" up)" ||
+		kubeconfig="$(ORDOS_KUBE_CLUSTER="$kubeCluster" "$here/tools/kube.sh" up)" ||
 			fail "test cluster creation failed" "./tools/kube.sh up did not return a kubeconfig"
 		;;
 	esac
@@ -647,7 +647,7 @@ configure() {
 	printf '%s' "$operatorPassword" | python3 -c 'import json,sys; print("initial-password: " + json.dumps(sys.stdin.read()))' >>"$work/secrets.yaml"
 
 	note "configuration: $(configSummary "$work/config.yaml")"
-	note "listen: 0.0.0.0:$port; container callback address: $containerAddress"
+	note "listen: $listen; container callback address: $containerAddress"
 }
 
 # Update both listening and callback addresses when selecting or retrying a port.
@@ -676,7 +676,7 @@ fillConfig() {
 		skipping { skipping = 0 }
 		/^store:/ { print store; skipping = 1; next }
 		/^driver:/ { print driver; skipping = 1; next }
-		/^listen:/ { print "listen: 0.0.0.0:" port; next }
+		/^listen:/ { print "listen: [127.0.0.1:" port ", " address "]"; next }
 		/^project-id:/ { print "project-id: " id; next }
 		/^#?api-url:/ { print "api-url: http://" address; addressed = 1; next }
 		{ print }
@@ -1079,7 +1079,7 @@ start() {
 				"last error: $(tail -n 1 "$work/ordosd.log")"
 		note "port $port was claimed before binding: $(tail -n 1 "$work/ordosd.log")"
 		usePort "$(freePort "${minioPort:-}")"
-		note "retry address: 0.0.0.0:$port; container callback: $containerAddress"
+		note "retry address: $listen; container callback: $containerAddress"
 	done
 	note "verified listener ownership: PID $serverPID on port $port"
 	local pollDeadline=$((SECONDS + longestStart))
@@ -1946,11 +1946,11 @@ readSecondWaits() {
 			"want run $second queued while run $first is running, got ${secondState:-missing}" \
 			"both runs share an element and concurrency group; the lock must serialize them even with a free capacity slot"
 	note "run $second is queued while run $first is running"
-	awaitEnd "$first" "$longestRun" ||
-		fail "first run did not finish" \
+	awaitEnd "$first" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "first run did not succeed" \
 			"want a run that ends within ${longestRun}s, got one still ${endedAs:-nothing at all}"
-	awaitEnd "$second" "$longestRun" ||
-		fail "queued run did not finish after its predecessor" \
+	awaitEnd "$second" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "queued run did not succeed after its predecessor" \
 			"want the run $second ended within ${longestRun}s of the first ending, got one still ${endedAs:-nothing at all}" \
 			"completion of the first run must release its concurrency lock and allow the second to start"
 	local ended launched
@@ -1989,11 +1989,11 @@ checkConcurrentRuns() {
 			"want run $first still running when run $second starts, got ${firstState:-missing}" \
 			"these runs use independent concurrency locks and should overlap within the available capacity"
 	note "runs $first and $second are running concurrently"
-	awaitEnd "$first" "$longestRun" ||
-		fail "the first of the two runs never ended" \
+	awaitEnd "$first" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "the first of the two runs did not succeed" \
 			"want a run that ends within ${longestRun}s, got one still ${endedAs:-nothing at all}"
-	awaitEnd "$second" "$longestRun" ||
-		fail "the second of the two runs never ended" \
+	awaitEnd "$second" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "the second of the two runs did not succeed" \
 			"want a run that ends within ${longestRun}s, got one still ${endedAs:-nothing at all}"
 }
 
@@ -2254,7 +2254,7 @@ checkCompute() {
 	[ "$code" = 400 ] && grep -q 'compute.limits.memory' "$work/draft-result.json" ||
 		fail "validation accepted a memory limit above the project maximum" \
 			"want HTTP 400 naming compute.limits.memory, got HTTP $code: $(cat "$work/draft-result.json")"
-	requestAPI DELETE "/api/v1/definitions/drafts/$draftID" >/dev/null || fail "could not delete the refused draft"
+	requestAPI DELETE "/api/v1/definitions/drafts/$draftID" --fail >/dev/null || fail "could not delete the refused draft"
 	note "validation refused a 1Gi memory limit above the 256Mi project maximum"
 	writeSizedWorkflow 64Mi
 	publishDeclarations

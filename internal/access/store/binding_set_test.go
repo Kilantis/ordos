@@ -312,7 +312,10 @@ func TestConditionalRoleChangeAndWithdrawal(t *testing.T) {
 	if err := s.EditBindingSet(ctx, access.BindingScope{Role: "reader"}, access.BindingEdit{Remove: remove}, operator); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteRole(ctx, "reader"); err != nil {
+	if err := s.DeleteRole(ctx, "reader", "stale"); !errors.Is(err, access.ErrRoleConflict) {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRole(ctx, "reader", access.RoleDescriptor{Name: "reader", Permissions: role.Permissions}.ETag()); err != nil {
 		t.Fatal(err)
 	}
 }

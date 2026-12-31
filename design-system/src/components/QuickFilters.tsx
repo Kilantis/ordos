@@ -10,8 +10,7 @@ const messages = defineMessages({
 export interface QuickFilterOption {
   value: string;
   label: string;
-  /** Only pass a count the server actually aggregated. A count of the loaded
-   *  page presented as a total would be a lie; leaving it out is fine. */
+  /** Omit the count unless the server returned a total for this option. */
   count?: number;
   tone?: StatusTone;
 }

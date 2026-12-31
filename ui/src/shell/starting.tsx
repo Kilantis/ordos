@@ -55,6 +55,7 @@ export function StartRunDialog({
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (sending) return;
     setError(undefined);
     setSending(true);
     const started = await startRun({
@@ -63,15 +64,15 @@ export function StartRunDialog({
       name: name === "" ? undefined : name,
       content: content === "" ? undefined : content,
     });
-    setSending(false);
     if (!started.ok) {
+      setSending(false);
       setError(started.error);
       return;
     }
     // Refresh run lists before opening the new run.
-    await cache.invalidateQueries({ queryKey: ["doing"] });
-    await cache.invalidateQueries({ queryKey: ["standing"] });
-    await cache.invalidateQueries({ queryKey: ["runs"] });
+    void cache.invalidateQueries({ queryKey: ["doing"] });
+    void cache.invalidateQueries({ queryKey: ["standing"] });
+    void cache.invalidateQueries({ queryKey: ["runs"] });
     flushSync(close);
     await navigate({
       to: "/runs/$run",

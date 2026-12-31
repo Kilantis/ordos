@@ -32,10 +32,14 @@ func TestObjectCleanupAppliesConfiguredCacheThresholds(t *testing.T) {
 
 	// The default cacheMaxAge (14 days) leaves a freshly written archive alone.
 	s.objectCleanupOnce(t.Context())
-	if _, _, found, err := s.cache.Get(t.Context(), "archive-one"); err != nil || !found {
+	content, _, found, err := s.cache.Get(t.Context(), "archive-one")
+	if err != nil || !found {
 		t.Fatalf("archive evicted under default settings: found=%v err=%v", found, err)
 	}
 
+	if err := content.Close(); err != nil {
+		t.Fatal(err)
+	}
 	tiny := workflow.Duration(time.Millisecond)
 	if _, err := s.runtimeSettings.Patch(t.Context(), configuration.Patch{CacheMaxAge: &tiny}); err != nil {
 		t.Fatal(err)

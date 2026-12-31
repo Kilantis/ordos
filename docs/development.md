@@ -69,7 +69,7 @@ Build one platform at a time in a checkout: prepared UI/native resources are sha
 requires prepared UI and native resources. The root script prepares them,
 builds all workers, copies model files alongside the binaries and packages the
 results. `./run.sh package --examples-only` regenerates the Docker YAML examples
-from each application's reference configuration. The production tags are
+from the reference configuration. The production tags are
 `ui,native`.
 
 Vector search needs the embedding model, whose library requires Rust and a C/C++ compiler on the builder.
@@ -140,7 +140,7 @@ Commit the copy with the change that uses it. `./run.sh design-system check`
 fails when `design-system/` differs from the copy recorded in `SOURCE`; CI runs
 it, so edits made directly in `design-system/` are refused.
 
-Its own commands:
+Run the interface commands from the repository root.
 
 ```sh
 npm --prefix ui run types
@@ -271,8 +271,8 @@ ORDOS_PROBE_KUBECONFIG=/path/to/kubeconfig ORDOS_KUBE_NAMESPACE=ordos \
 
 [`kube.sh`](../tools/kube.sh) can create a disposable cluster using Docker, k3d and
 kubectl. It does not install those tools or change the default kubeconfig.
-`up` replaces any existing cluster with the configured name, so use a dedicated
-test name. From the repository root:
+`up` replaces any existing cluster with the configured name, `ordos-test` by
+default, so use a dedicated test name. From the repository root:
 
 ```sh
 export ORDOS_KUBE_CLUSTER=ordos-development

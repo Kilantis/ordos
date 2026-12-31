@@ -85,7 +85,7 @@ func storeContract(t *testing.T, open func(t *testing.T) blobstore.Backend) {
 
 	// Move publishes a staging object under its final key without a
 	// caller-visible copy step, then removes the staging key. This is how
-	// resources/store promotes a hashed blob once its content is known.
+	// objects/store promotes a hashed blob once its content is known.
 	t.Run("move publishes the source under a new key and removes it", func(t *testing.T) {
 		backend := open(t)
 		const staging, final = "resources/blob/staging/one", "resources/blob/sha256/final"
@@ -102,7 +102,7 @@ func storeContract(t *testing.T, open func(t *testing.T) blobstore.Backend) {
 		}
 
 		// A second, independent upload of identical content racing to the
-		// same final key (the concurrent-duplicate case in resources/store)
+		// same final key (the concurrent-duplicate case in objects/store)
 		// must still leave that key holding one complete object.
 		const otherStaging = "resources/blob/staging/two"
 		putBackendObject(t, backend, otherStaging, "moved content")

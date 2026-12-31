@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -90,4 +91,14 @@ func (r *contentErrors) Read(buffer []byte) (int, error) {
 		return n, r.err
 	}
 	return n, err
+}
+
+// FilesETag identifies the same set of files during planning and publication.
+func FilesETag(files map[string]FileState) (string, error) {
+	// JSON sorts the keys. Each file state includes content, kind and mode.
+	data, err := json.Marshal(files)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }

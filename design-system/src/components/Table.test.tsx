@@ -156,7 +156,12 @@ describe("Table", () => {
 
 it("offers every server sort and direction on mobile without reordering rows", () => {
   const original = window.matchMedia;
-  window.matchMedia = (query) => ({ ...original(query), matches: true });
+  window.matchMedia = (query) => {
+    // Keep the list's methods: they live on its prototype.
+    const list = original(query);
+    Object.defineProperty(list, "matches", { value: true });
+    return list;
+  };
   try {
     const onSortChange = vi.fn();
     render(

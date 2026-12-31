@@ -90,6 +90,10 @@ func saveProfiles(config profileConfig) error {
 	if err != nil {
 		return err
 	}
+	// Write through a linked file: renaming would replace the link.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}

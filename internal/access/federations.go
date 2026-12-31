@@ -1,6 +1,7 @@
 package access
 
 import (
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 // Federation management errors.
 var (
+	ErrFederationChanged = errors.New("federation changed, reload it before saving")
 	ErrNoFederation      = errors.New("federation does not exist")
 	ErrFederationExists  = errors.New("federation already exists")
 	ErrInvalidFederation = errors.New("invalid federation")
@@ -50,12 +52,13 @@ type Federation struct {
 	Enabled      bool        `json:"enabled"`
 	Created      time.Time   `json:"created"`
 	Updated      time.Time   `json:"updated"`
+	ETag         string      `json:"etag"`
 }
 
 // CheckIssuer requires an absolute HTTPS issuer URL without query or fragment.
 func CheckIssuer(issuer string) error {
 	parsed, err := url.Parse(issuer)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Fragment != "" || parsed.User != nil || parsed.RawQuery != "" {
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || strings.ContainsAny(issuer, " #?") || parsed.User != nil || parsed.RawQuery != "" {
 		return fmt.Errorf("%w: issuer must be an absolute https URL", ErrInvalidFederation)
 	}
 	return nil
@@ -68,8 +71,20 @@ func CheckDiscoveryURL(discoveryURL string) error {
 		return nil
 	}
 	parsed, err := url.Parse(discoveryURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Fragment != "" || parsed.User != nil {
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || strings.ContainsAny(discoveryURL, " #") || parsed.User != nil {
 		return fmt.Errorf("%w: discovery URL must be an absolute https URL", ErrInvalidFederation)
+	}
+	return nil
+}
+
+// CheckFederationCA requires PEM certificates and refuses private keys, which
+// readers of the federation could retrieve.
+func CheckFederationCA(bundle string) error {
+	if bundle == "" {
+		return nil
+	}
+	if len(bundle) > 65536 || strings.Contains(bundle, "PRIVATE KEY") || !x509.NewCertPool().AppendCertsFromPEM([]byte(bundle)) {
+		return fmt.Errorf("%w: CA bundle must contain only PEM certificates up to 65536 bytes", ErrInvalidFederation)
 	}
 	return nil
 }

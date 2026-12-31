@@ -4,13 +4,8 @@ import { Close, Plus } from "../../../design-system/src/components/icons";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../design-system/src/components/Button";
-import {
-  models,
-  model as readModel,
-  saveModel,
-  deleteModel,
-} from "../api/models";
-import type { ModelPrice } from "../api/models";
+import { models, saveModel, deleteModel } from "../api/models";
+import type { ListedModelPrice } from "../api/models";
 import { errorMessage } from "../api/errors";
 import {
   currentLocale,
@@ -30,7 +25,8 @@ import { Pagination, usePageCursor } from "../parts/pagination";
 import "./model-prices.css";
 
 type Action =
-  { type: "edit"; price?: ModelPrice } | { type: "delete"; price: ModelPrice };
+  | { type: "edit"; price?: ListedModelPrice }
+  | { type: "delete"; price: ListedModelPrice };
 
 export function ModelPrices() {
   const can = useAllowed();
@@ -63,6 +59,10 @@ export function ModelPrices() {
   function saved(message: string) {
     setAction(undefined);
     setNotice(message);
+    void client.invalidateQueries({ queryKey: ["model-prices"] });
+  }
+  // The next attempt then starts from the current version.
+  function refused() {
     void client.invalidateQueries({ queryKey: ["model-prices"] });
   }
   if (yaml && can("list-models"))
@@ -137,7 +137,7 @@ export function ModelPrices() {
                           className="model-prices-value"
                           data-label={category.replaceAll("-", " ")}
                         >
-                          {price.prices[category] === undefined
+                          {!Object.hasOwn(price.prices, category)
                             ? "—"
                             : Number(price.prices[category]).toLocaleString(
                                 currentLocale(),
@@ -196,12 +196,14 @@ export function ModelPrices() {
             price={action.price}
             onClose={() => setAction(undefined)}
             onSave={() => saved(text.saved)}
+            onRefused={refused}
           />
         ) : (
           <DeletePrice
             price={action.price}
             onClose={() => setAction(undefined)}
             onSave={() => saved(text.deleted)}
+            onRefused={refused}
           />
         ))}
     </section>
@@ -212,10 +214,12 @@ function PriceEditor({
   price,
   onClose,
   onSave,
+  onRefused,
 }: {
-  price?: ModelPrice;
+  price?: ListedModelPrice;
   onClose: () => void;
   onSave: () => void;
+  onRefused: () => void;
 }) {
   const frame = useRef<HTMLDialogElement>(null);
   const text = useMessages(messages);
@@ -264,27 +268,22 @@ function PriceEditor({
       return setError(text.rateFormat);
     setBusy(true);
     try {
-      if (!price) {
-        const current = await readModel(model);
-        if (current.ok) {
-          setError(text.exists);
-          return;
-        }
-        if (current.error.code !== "NOT_FOUND") {
-          setError(errorMessage(current.error));
-          return;
-        }
-      }
       const result = await saveModel(
         {
           model,
           currency,
           prices: Object.fromEntries(pricedRows),
         },
-        !price,
+        price,
       );
-      if (!result.ok) setError(errorMessage(result.error));
-      else onSave();
+      if (!result.ok) {
+        setError(
+          result.error.code === "ALREADY_EXISTS"
+            ? text.exists
+            : errorMessage(result.error),
+        );
+        onRefused();
+      } else onSave();
     } finally {
       setBusy(false);
     }
@@ -388,10 +387,12 @@ function DeletePrice({
   price,
   onClose,
   onSave,
+  onRefused,
 }: {
-  price: ModelPrice;
+  price: ListedModelPrice;
   onClose: () => void;
   onSave: () => void;
+  onRefused: () => void;
 }) {
   const frame = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
@@ -414,9 +415,12 @@ function DeletePrice({
             setBusy(true);
             setError("");
             try {
-              const result = await deleteModel(price.model);
+              const result = await deleteModel(price);
               if (result.ok) onSave();
-              else setError(errorMessage(result.error));
+              else {
+                setError(errorMessage(result.error));
+                onRefused();
+              }
             } finally {
               setBusy(false);
             }

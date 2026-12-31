@@ -1,7 +1,7 @@
 # ordos on Kubernetes
 
 This chart installs one ordos server with a persistent volume. Jobs run as pods in
-another namespace, using the server's Kubernetes service account. No Docker socket
+another namespace. The server uses its service account to manage those pods. No Docker socket
 or kubeconfig is needed. Helm 3 or 4 and a cluster with a volume provisioner are
 required.
 
@@ -17,7 +17,7 @@ kubectl create namespace ordos-runners
 
 Create a private `secrets.yaml` containing `master-key` (32 random bytes encoded in
 base64) and `initial-password` (12–72 bytes), as in `examples/secrets.yaml`. Keep
-this file out of source control, and keep a backup of the master key with the data.
+this file out of source control. Back up the master key separately from the data.
 
 ```sh
 kubectl -n ordos create secret generic ordos-secrets --from-file=secrets.yaml

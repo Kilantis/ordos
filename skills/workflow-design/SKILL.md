@@ -209,12 +209,13 @@ Choose each agent's model for its task: a strong model where reasoning decides
 the result, such as planning, review or arbitration, and a faster, cheaper one
 for summaries, formatting or simple checks.
 
-Every job with an agent reports its consumption with `ordosw tokens`, even when the
-agent fails. The model name and the token categories must be those of the
-project's model prices, or the cost stays unknown. Call the agent directly in
-the job, preserve its exit status, report consumption, then propagate that
-status. Token reporting can be a shared shell function; it does not need a
-wrapper around the agent's execution.
+For ACP agents that send usage data, set `tokens: true`. The worker reports
+usage even when the agent fails. Reporting the same usage with `ordosw tokens`
+would count it twice.
+
+For other agents, preserve the exit status, report usage with `ordosw tokens`
+and return the original status. Match model names and token categories to
+the project's prices so ordos can calculate costs.
 
 ## Answer comments in their own workflow
 

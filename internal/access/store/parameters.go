@@ -87,6 +87,7 @@ func (v *Vault) ListParameters(ctx context.Context, query access.CredentialQuery
 				return err
 			}
 			item.UpdatedAt = time.Unix(0, at).UTC()
+			item.ETag = access.ChangeTag(item.UpdatedAt)
 			out = append(out, item)
 		}
 		return rows.Err()
@@ -106,6 +107,7 @@ func (v *Vault) GetParameter(ctx context.Context, name string) (access.Parameter
 			return err
 		}
 		parameter.UpdatedAt = time.Unix(0, at).UTC()
+		parameter.ETag = access.ChangeTag(parameter.UpdatedAt)
 		return nil
 	})
 	return parameter, err

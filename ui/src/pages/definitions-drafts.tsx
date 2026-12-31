@@ -217,6 +217,7 @@ export function DraftDialog({
               <>
                 <label htmlFor={startId}>{text.start}</label>
                 <Picker
+                  disabled={busy}
                   id={startId}
                   aria-label={text.start}
                   value={
@@ -276,6 +277,8 @@ export function useDraftUpdate(
   const [panel, setPanel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  // The draft revision whose conflicts the panel shows.
+  const reviewed = useRef("");
   // The server's path of each conflict, by conflict key.
   const serverPaths = useRef(new Map<string, unknown[]>());
 
@@ -284,7 +287,8 @@ export function useDraftUpdate(
     setBusy(true);
     setFailure("");
     try {
-      const answer = await rebaseDraft(draft.id, draft.etag, resolutions);
+      const etag = resolutions ? reviewed.current : draft.etag;
+      const answer = await rebaseDraft(draft.id, etag, resolutions);
       if (answer.ok) {
         rememberDraft(queryClient, answer.value);
         setConflicts([]);
@@ -294,6 +298,7 @@ export function useDraftUpdate(
       }
       const found = updateConflicts(answer.error);
       if (found.length > 0) {
+        reviewed.current = etag;
         serverPaths.current = new Map();
         setConflicts(
           found.map((one) => {
@@ -313,6 +318,8 @@ export function useDraftUpdate(
         setPanel(true);
         return;
       }
+      setPanel(false);
+      setConflicts([]);
       const change = refusedRevision(answer.error);
       setFailure(
         change

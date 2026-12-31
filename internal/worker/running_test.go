@@ -35,6 +35,10 @@ type testHost struct {
 	// says what answers each one.
 	conversation        []conversations.Batch
 	conversationFailure func() error
+	// usage holds the reports received. usageFailure, when set, says what answers
+	// each one.
+	usage        []protocol.UsageReport
+	usageFailure func() error
 	// resources are the archives successive calls answer.
 	resources [][]byte
 	// batchesBeforeOutcome checks outcome ordering relative to log delivery.
@@ -69,6 +73,19 @@ func (h *testHost) Converse(ctx context.Context, batch conversations.Batch) erro
 	}
 	h.conversation = append(h.conversation, batch)
 	return ctx.Err()
+}
+
+func (h *testHost) ReportUsage(ctx context.Context, report protocol.UsageReport) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.usage = append(h.usage, report)
+	if h.usageFailure != nil {
+		return h.usageFailure()
+	}
+	return nil
 }
 
 // ReportOutcome records the outcome and the number of preceding log requests.

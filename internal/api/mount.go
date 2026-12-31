@@ -321,3 +321,10 @@ var refusals = []int{
 	http.StatusConflict,
 	http.StatusTooManyRequests,
 }
+
+// conditionalRefusals adds the 412 of a write that can name a version, or
+// refuse to replace anything.
+var conditionalRefusals = append([]int{http.StatusPreconditionFailed}, refusals...)
+
+// versionedRefusals adds the 428 of a write that must name the version it read.
+var versionedRefusals = append([]int{http.StatusPreconditionRequired}, conditionalRefusals...)

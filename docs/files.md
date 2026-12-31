@@ -59,7 +59,7 @@ An element's version records the global file's ETag as its base. It is
 **behind** when the current global ETag differs. A change to labels alone
 leaves the ETag unchanged. The element keeps its version until someone
 replaces or deletes it. Deleting the local change through `ordos files delete
---element ticket/a-1 KEY` gives the global file back to the element.
+--element ticket/a-1 KEY --etag ETAG` gives the global file back to the element.
 
 After merging global changes, a client writing through
 `PUT /contexts/{type}/{id}/files/{key}` can pass the global ETag as the `base`
@@ -126,6 +126,11 @@ local path first: it refuses keys that are not relative paths, or that cannot
 coexist in a directory, such as `report` and `report/annex`. Download those one
 by one. A folder without files succeeds and creates nothing.
 
+Downloads replace existing files at the destination. For a batch, ordos
+checks all paths for conflicts before replacing any file. A later network or
+disk error can still leave a partially updated directory. Download into a new
+directory if you need to keep the original tree intact.
+
 `-` as the destination writes one file to standard output.
 
 A file that does not exist fails the command:
@@ -171,7 +176,10 @@ the files the directory does not have, at the version just listed, and only when
 every file was sent. `--dry-run` prints the changes, with the version each one
 requires.
 
-For people, `ordos files sync` replaces the versions it lists.
+For people, `ordos files sync` replaces the versions it lists. Check the
+source directory and review `--dry-run` before using `--delete`. An empty
+source can remove every file under the selected prefix. A dry run does not
+reserve versions or freeze the list for the next command.
 
 ### Archives
 
@@ -184,9 +192,12 @@ ordosw scratch get site.tar.gz ./site --extract
 compressed one. It keeps empty directories and links.
 
 `--extract` checks the whole archive, then merges it into the destination. It
-refuses paths outside the destination and writes through links. Other local
-files stay. By default it accepts 1 GiB of extracted files and 10,000 entries;
-change this with `--max-extracted-bytes` and `--max-archive-entries`.
+rejects paths outside the destination and never writes through a symbolic
+link. Matching files and links are replaced. Unrelated files stay in place. A
+conflict or a failure during the merge can leave some files updated.
+
+The default limits are 1 GiB of extracted data and 10,000 entries. Use
+`--max-extracted-bytes` and `--max-archive-entries` to change them.
 
 The version of an archive is the one of the whole file. A later
 `put --archive` of the extracted directory replaces that version.
@@ -398,9 +409,14 @@ apply before pagination:
 
 The `submitted` field holds the JSON sent with an output, an action or a label
 change the job could not retain. A call names the version it read or wrote and,
-for a change, the version it replaced. These versions stay readable as long as
-the activity exists. This includes the text and files of unretained writes, even
-after the target's lifecycle rule has removed its current contents.
+for a change, the version it replaced. Versions of retained writes stay readable while the
+activity references them, even after a lifecycle rule removes the current
+contents.
+
+What an unretained write sent has its own
+[lifecycle rule](configuration.md#lifecycle), `unretained`: by default, ordos
+deletes it 30 days after the run ended. The call stays in the activity with
+`contentRemoved: true`, without its version or `submitted`.
 
 | Route under `/api/v1/runs/{run}/activity` | Answer |
 | --- | --- |
@@ -438,7 +454,7 @@ The bucket must already exist; the local directory is created at startup. The
 credentials stay on the server. Operator diagnostics can identify configuration
 errors; what a job receives does not disclose the store's location.
 
-The server stores a content before the change that refers to it. Versions are
-checked, and the job still has to be running, when the change is recorded.
-Background cleanup removes a content once no file, recorded version, input or
-transfer in progress uses it.
+The server stores file contents before committing the catalog change. At commit
+time it checks the requested version and verifies that the job is still running.
+Background cleanup removes unused data once no file, recorded version, input
+or transfer in progress needs it.

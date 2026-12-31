@@ -229,7 +229,7 @@ test("a file read failure stays in the import dialog", async () => {
     await screen.findByRole("dialog", { name: "Import a configuration" }),
   );
   const file = new File([""], "parameters.yaml");
-  file.text = async () => {
+  file.arrayBuffer = async () => {
     throw new Error("The selected file could not be read.");
   };
   fireEvent.change(
@@ -268,5 +268,22 @@ test("two files with the same name cannot overwrite each other before review", a
   expect((await importing.findByRole("alert")).textContent).toContain(
     "Two files are named project.yaml",
   );
+  expect(requests).toEqual([]);
+});
+
+test("an invalid UTF-8 secret never reaches the preview", async () => {
+  const requests: unknown[] = [];
+  serve(requests);
+  shown(<ConfigurationTransfer />);
+  fireEvent.click(screen.getByRole("button", { name: "Import a configuration" }));
+  const importing = within(await screen.findByRole("dialog"));
+  fireEvent.change(importing.getByLabelText("Configuration files (ZIP, tar.gz, YAML or JSON)"), {
+    target: { files: [new File(["type: secrets"], "secrets.yaml")] },
+  });
+  fireEvent.change(importing.getByLabelText(".env file (optional)"), {
+    target: { files: [new File(["TOKEN=", new Uint8Array([255])], ".env")] },
+  });
+  fireEvent.click(importing.getByRole("button", { name: "Review the changes" }));
+  await waitFor(() => expect(requests.length || importing.queryByRole("alert")).toBeTruthy());
   expect(requests).toEqual([]);
 });

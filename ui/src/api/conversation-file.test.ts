@@ -22,3 +22,9 @@ test("a long text becomes several messages, cut between characters", () => {
   const texts = readMessages("notes", text).map((message) => message.text);
   expect(texts).toEqual(["a".repeat(maxTextBytes - 1), "ééé"]);
 });
+
+test("splitting plain text preserves a byte order mark inside the text", () => {
+  const text = "a".repeat(maxTextBytes) + "\ufeffend";
+  const parts = readMessages("chat.txt", text);
+  expect(parts[1]?.text).toBe("\ufeffend");
+});

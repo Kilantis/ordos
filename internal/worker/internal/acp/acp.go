@@ -47,6 +47,8 @@ type Options struct {
 	// size of the longest one.
 	Mask        func(string) string
 	MaskedBytes int
+	// Tokens asks the agent for its token consumption.
+	Tokens bool
 }
 
 // Turn is one prompt and all that the agent does until it answers it. Its
@@ -61,7 +63,8 @@ type Turn struct {
 	// open is the message the agent is writing.
 	open *text
 	// calls are the tool calls that have not ended, in the order they began.
-	calls []*call
+	calls  []*call
+	tokens tokens
 }
 
 // stage is the request whose answer the turn waits for. Its value is the ID of
@@ -105,11 +108,16 @@ type rpcError struct {
 
 // Start sends the first request.
 func Start(options Options) *Turn {
-	t := &Turn{options: options, stage: initializing, answered: make(chan struct{})}
+	t := &Turn{options: options, stage: initializing, answered: make(chan struct{}), tokens: tokens{calls: split{}, unnamed: split{}, models: split{}}}
+	capabilities := map[string]any{}
+	if options.Tokens {
+		// An agent sends its tokens only to a client that says it takes them.
+		capabilities["session"] = map[string]any{"tokenUsage": map[string]any{}}
+	}
 	t.message(conversations.Message{At: time.Now().UTC(), Role: conversations.User, Text: options.Prompt}, false)
 	t.request("initialize", map[string]any{
 		"protocolVersion":    protocolVersion,
-		"clientCapabilities": map[string]any{},
+		"clientCapabilities": capabilities,
 		"clientInfo":         map[string]any{"name": "ordos", "title": "ordos", "version": "1"},
 	})
 	return t
@@ -213,7 +221,8 @@ func (t *Turn) answer(received envelope) {
 		t.request("session/new", map[string]any{"cwd": t.options.Directory, "mcpServers": []any{}})
 	case opening:
 		var result struct {
-			SessionID string `json:"sessionId"`
+			SessionID string   `json:"sessionId"`
+			Options   []option `json:"configOptions"`
 		}
 		if err = json.Unmarshal(received.Result, &result); err != nil {
 			break
@@ -222,6 +231,7 @@ func (t *Turn) answer(received envelope) {
 			t.finish("", errors.New("the agent opened a session without an ID"))
 			return
 		}
+		t.selectModel(result.Options)
 		t.stage = prompting
 		t.request("session/prompt", map[string]any{"sessionId": t.session, "prompt": []any{map[string]any{"type": "text", "text": t.options.Prompt}}})
 	case prompting:
@@ -334,7 +344,7 @@ func (t *Turn) update(params json.RawMessage) {
 		SessionID string          `json:"sessionId"`
 		Update    json.RawMessage `json:"update"`
 	}
-	if json.Unmarshal(params, &received) != nil || received.SessionID != t.session {
+	if json.Unmarshal(params, &received) != nil {
 		return
 	}
 	var update struct {
@@ -345,7 +355,24 @@ func (t *Turn) update(params json.RawMessage) {
 	if json.Unmarshal(received.Update, &update) != nil {
 		return
 	}
+	// A subagent's calls come with its own session. The total of the session
+	// already includes them.
+	if update.Kind == "token_usage" {
+		t.addCall(received.SessionID, received.Update)
+	}
+	if received.SessionID != t.session {
+		return
+	}
 	switch update.Kind {
+	case "usage_update":
+		t.setTotal(received.Update)
+	case "config_option_update":
+		var settings struct {
+			Options []option `json:"configOptions"`
+		}
+		if json.Unmarshal(received.Update, &settings) == nil {
+			t.selectModel(settings.Options)
+		}
 	case "agent_message_chunk", "agent_thought_chunk":
 		var chunk struct {
 			Content block `json:"content"`
@@ -415,6 +442,9 @@ type bounded struct {
 }
 
 func (b *bounded) add(more string) {
+	if b.cut {
+		return
+	}
 	if room := b.limit - b.text.Len(); len(more) > room {
 		more, b.cut = conversations.Cut(more, max(room, 0)), true
 	}

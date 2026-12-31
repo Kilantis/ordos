@@ -173,6 +173,7 @@ func TestConfigurationApply_DryRunThenApply(t *testing.T) {
 	if len(changes) != 5 {
 		t.Fatalf("changes = %v", changes)
 	}
+	request.ExpectedRevision = body["revision"].(string)
 	request.DryRun = false
 	request.Ignore = []string{"parameters/stale"}
 	status, body = requestJSON(t, server, http.MethodPost, "/api/v1/configuration:apply", applyBody(t, request), operatorHeaders())

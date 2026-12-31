@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/cliargs"
 )
 
 func listIAMBindings(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -92,7 +93,7 @@ func updateIAMBinding(ctx context.Context, c *client, out io.Writer, p *parser) 
 	if err != nil {
 		return err
 	}
-	return c.callWithHeaders(ctx, http.MethodPut, []string{"iam", "bindings", "principals", named[0]}, nil, assignmentsBody{roles}, nil, http.Header{"If-Match": {*etag}})
+	return c.callWithHeaders(ctx, http.MethodPut, []string{"iam", "bindings", "principals", named[0]}, nil, assignmentsBody{roles}, nil, http.Header{"If-Match": {quoted(*etag)}})
 }
 
 func addIAMRoles(ctx context.Context, c *client, out io.Writer, p *parser) error {
@@ -117,9 +118,11 @@ func patchIAMBinding(ctx context.Context, c *client, p *parser, change string) e
 }
 
 func deleteIAMBinding(ctx context.Context, c *client, out io.Writer, p *parser) error {
+	var etag string
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to delete any other version than this one")
 	named, err := p.read(1)
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodDelete, []string{"iam", "bindings", "principals", named[0]}, nil, nil, nil)
+	return c.callWithHeaders(ctx, http.MethodDelete, []string{"iam", "bindings", "principals", named[0]}, nil, nil, nil, matching(etag))
 }

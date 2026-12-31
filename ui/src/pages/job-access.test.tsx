@@ -91,3 +91,16 @@ test("an inherited memory write grant cannot be denied by the job", () => {
   expect(mode.selectedOptions[0].text).toBe("Inherited / default (allowed)");
   expect(Array.from(mode.options, (option) => option.value)).not.toContain("false");
 });
+
+test("cache and element grants are opt-in and entry writes allow reading", () => {
+  render(<Editor />);
+  for (const label of ["Build cache read", "Build cache write", "Element entries read", "Element entries write", "Element write"]) {
+    const field = screen.getByLabelText(label + " mode") as HTMLSelectElement;
+    expect(field.selectedOptions[0].text).toBe("Inherited / default (denied)");
+    expect(Array.from(field.options, (option) => option.value)).toEqual(["default", "true"]);
+  }
+  fireEvent.change(screen.getByLabelText("Element entries write mode"), { target: { value: "true" } });
+  expect(saved()).toBe('{"write":{"entries":true}}');
+  const read = screen.getByLabelText("Element entries read mode") as HTMLSelectElement;
+  expect(read.selectedOptions[0].text).toContain("(allowed)");
+});

@@ -128,7 +128,7 @@ func (v *Vault) ListSecrets(ctx context.Context, query access.CredentialQuery) (
 	}
 	out := []access.SecretMetadata{}
 	err := v.database.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT key,updated_at FROM "+v.prefix+"auth_secrets WHERE (?='' OR key"+comparison+"?) AND instr(lower(key),lower(?))>0 ORDER BY key "+direction+" LIMIT ?", query.After, query.After, query.Filter, query.Limit)
+		rows, err := tx.QueryContext(ctx, "SELECT key,updated_at FROM "+v.prefix+"auth_secrets WHERE (?='' OR key"+comparison+"?) AND (?='' OR key=?) AND instr(lower(key),lower(?))>0 ORDER BY key "+direction+" LIMIT ?", query.After, query.After, query.Exact, query.Exact, query.Filter, query.Limit)
 		if err != nil {
 			return err
 		}
@@ -140,6 +140,7 @@ func (v *Vault) ListSecrets(ctx context.Context, query access.CredentialQuery) (
 				return err
 			}
 			item.UpdatedAt = time.Unix(0, at).UTC()
+			item.ETag = access.ChangeTag(item.UpdatedAt)
 			out = append(out, item)
 		}
 		return rows.Err()

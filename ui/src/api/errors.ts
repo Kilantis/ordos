@@ -18,7 +18,7 @@ const codes = defineMessages({
     REVISION_CONFLICT:
       "The item changed. Read its current revision before trying again.",
     PRECONDITION_REQUIRED: "This operation requires the item's current ETag.",
-    ALREADY_EXISTS: "An entry already has this key, or copies this source.",
+    ALREADY_EXISTS: "This name, key or source is already used.",
     INDEX_UNAVAILABLE:
       "Searching by meaning is unavailable. Check the search index.",
     CONFLICT: "The request conflicts with the current state.",
@@ -40,7 +40,7 @@ const codes = defineMessages({
       "L'élément a changé. Relisez sa révision actuelle avant de réessayer.",
     PRECONDITION_REQUIRED:
       "Cette opération nécessite l'ETag actuel de l'élément.",
-    ALREADY_EXISTS: "Une entrée a déjà cette clé, ou copie cette source.",
+    ALREADY_EXISTS: "Ce nom, cette clé ou cette source est déjà utilisé.",
     INDEX_UNAVAILABLE:
       "La recherche par sens est indisponible. Vérifiez l'index de recherche.",
     CONFLICT: "La requête est en conflit avec l'état actuel.",

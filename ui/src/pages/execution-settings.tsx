@@ -349,6 +349,15 @@ function Policy({
   });
 
   const dirty = edited.length > 0;
+  function edit(name: (typeof fields)[number]["name"], value: string) {
+    // Reverting a field releases it to subsequent server updates.
+    setDraft((previous) => {
+      const next = { ...previous };
+      if (value === settingValue(settings, name)) delete next[name];
+      else next[name] = value;
+      return next;
+    });
+  }
   useEffect(
     () => onEditStateChange({ dirty, busy: sending }),
     [dirty, sending, onEditStateChange],
@@ -418,7 +427,7 @@ function Policy({
                         settingValue(settings, field.name)) === "true"
                     }
                     set={(on) =>
-                      setDraft({ ...draft, [field.name]: String(on) })
+                      edit(field.name, String(on))
                     }
                   />
                 ) : (
@@ -443,7 +452,7 @@ function Policy({
                         }
                         aria-describedby={`setting-${field.name}-hint`}
                         onChange={(event) =>
-                          setDraft({ ...draft, [field.name]: event.target.value })
+                          edit(field.name, event.target.value)
                         }
                       />
                     ) : (
@@ -762,7 +771,7 @@ const fieldTexts = defineMessages({
       "One line per log record, after ORDOS-LOG, for a log collector. The logs are also kept in ordos.",
     checkImage: "Check image",
     checkImageHint:
-      "Image the installation check runs. Empty uses the built-in default. It needs a shell and curl or wget.",
+      "Image the installation check runs. Empty uses the built-in default. Include a shell, mktemp, mv, rm and curl or wget. BusyBox wget also needs sha256sum.",
     cpuRequest: "Default CPU request",
     cpuLimit: "Default CPU limit",
     memoryRequest: "Default memory request",
@@ -841,7 +850,7 @@ const fieldTexts = defineMessages({
       "Une ligne par enregistrement de log, après ORDOS-LOG, pour un collecteur de logs. Les logs sont aussi conservés dans ordos.",
     checkImage: "Image de vérification",
     checkImageHint:
-      "Image exécutée par la vérification de l'installation. Si ce champ est vide, l'image intégrée par défaut est utilisée. Elle nécessite un shell et curl ou wget.",
+      "Image exécutée par la vérification de l'installation. Si ce champ est vide, l'image intégrée par défaut est utilisée. Prévoyez un shell, mktemp, mv, rm et curl ou wget. Le wget de BusyBox nécessite aussi sha256sum.",
     cpuRequest: "Demande de CPU par défaut",
     cpuLimit: "Limite de CPU par défaut",
     memoryRequest: "Demande de mémoire par défaut",

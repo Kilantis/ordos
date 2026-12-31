@@ -21,7 +21,7 @@ export interface SelectionActionsProps {
   /** Only the actions the application actually implements, on explicit ids. */
   children?: ReactNode;
   clearLabel?: string;
-  /** Receives the count, e.g. `(n) => `${n} selected``. */
+  /** Formats the number of selected rows. */
   countLabel?: (count: number) => string;
 }
 

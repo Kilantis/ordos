@@ -52,7 +52,7 @@ export async function publishChanged(
     change(content);
     const saved = await saveDraft(opened.value.id, content, opened.value.etag);
     if (!saved.ok) throw new Error(saved.error.message);
-    const done = await publishDraft(saved.value.id, saved.value.etag);
+    const done = await publishDraft(saved.value);
     if (!done.ok) throw new Error(done.error.message);
   };
   await publish(edit);
@@ -74,9 +74,7 @@ function cookieHeader(): string {
 }
 
 function storeResponseCookies(answer: Response): void {
-  // Only the name and the value are kept. The attributes decide when a browser
-  // sends a cookie and to whom; there is one project here and one document, so
-  // what they would decide is already decided.
+  // The jar is scoped to one test origin.
   for (const set of answer.headers.getSetCookie()) {
     const [pair] = set.split(";");
     const cut = pair.indexOf("=");
@@ -97,10 +95,7 @@ const browserFormData = globalThis.FormData;
 const browserBlob = globalThis.Blob;
 const browserFile = globalThis.File;
 
-// The bridge is put up once for the file and the session is opened once, which
-// is a browser somebody signed into and then read several pages in. Signing in
-// before every test would be a different browser each time, and ordos
-// rightly refuses a source that signs in over and over.
+// Reuse the suite session to avoid triggering the login rate limit.
 beforeAll(() => {
   // Node fetch needs its own multipart and Blob implementations, not jsdom objects.
   globalThis.FormData = NodeFormData as unknown as typeof FormData;
@@ -139,10 +134,6 @@ beforeAll(() => {
     return answer as unknown as Response;
   };
 
-  // The browser these tests read in is one that has signed in: the session was
-  // opened once for the whole level, and every file is given it. A test about
-  // the way in signs in again with what it is about, which ordos answers
-  // on its own terms and which leaves this session as it stands.
   const session = process.env.ORDOS_INTERFACE_SESSION;
   if (session !== undefined && session.includes("=")) {
     jar.set(

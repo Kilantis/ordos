@@ -85,7 +85,7 @@ func made(changes []api.DefinitionChange) []string {
 
 func importFolder(t *testing.T, s *server, token string, draft api.DefinitionsDraft, etag string, archive []byte, status int) api.DraftImport {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+etag, bytes.NewReader(archive))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+etag+"&assetsETag="+draft.AssetsETag, bytes.NewReader(archive))
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/zip")
 	response := httptest.NewRecorder()
@@ -125,7 +125,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 	}
 
 	// The same folder again changes no definition and keeps the draft version.
-	again := importFolder(t, s, "test-operator", draft, imported.ETag, archive, http.StatusOK)
+	again := importFolder(t, s, "test-operator", saved, imported.ETag, archive, http.StatusOK)
 	if got := made(again.Changes); !slices.Equal(got, []string{"unchanged triggers/source", "unchanged workflows/build", "unchanged resources/tools/check.sh"}) || again.ETag != imported.ETag {
 		t.Fatalf("second import = %+v", again)
 	}
@@ -163,8 +163,56 @@ func TestDefinitionsImport_AssetsGoToTheDraft(t *testing.T) {
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+key64("tools/check.sh"), nil, http.StatusOK)
 }
 
-func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
-	root := "../../examples/definitions"
+func TestDefinitionsImport_ExampleFoldersPublish(t *testing.T) {
+	for folder, example := range map[string]struct{ secrets, parameters, changes []string }{
+		"definitions": {
+			changes: []string{"created triggers/demo-source", "created workflows/review", "created resources/skills/review/SKILL.md"},
+		},
+		"first-workflows/gitea": {
+			secrets: []string{"anthropic-api-key", "gitea-token", "gitea-hook"},
+			changes: []string{"created triggers/gitea", "created workflows/review"},
+		},
+		"first-workflows/github": {
+			secrets: []string{"anthropic-api-key", "github-token", "github-hook"},
+			changes: []string{"created triggers/github", "created workflows/review"},
+		},
+		"first-workflows/gitlab": {
+			secrets: []string{"anthropic-api-key", "gitlab-token", "gitlab-hook"},
+			changes: []string{"created triggers/gitlab", "created workflows/review"},
+		},
+		"first-workflows/ordos-board": {
+			secrets:    []string{"anthropic-api-key"},
+			parameters: []string{"ordos-board-url", "ordos-board-ca"},
+			changes:    []string{"created triggers/ordos-board", "created workflows/questions"},
+		},
+	} {
+		t.Run(folder, func(t *testing.T) {
+			s := definitionServer(t)
+			secrets := map[string]string{}
+			for _, name := range example.secrets {
+				secrets[name] = "synthetic-" + name
+			}
+			putTestSecrets(t, s, secrets)
+			for _, name := range example.parameters {
+				if err := s.vault.PutParameter(t.Context(), name, "value", "operator", true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			draft := createDraft(t, s)
+			imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, readExample(t, folder)), http.StatusOK)
+			if got := made(imported.Changes); !slices.Equal(got, example.changes) {
+				t.Fatalf("summary = %+v", imported)
+			}
+			published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}
+			draftAction(t, s, published, "validate", http.StatusOK)
+			draftAction(t, s, published, "publish", http.StatusOK)
+		})
+	}
+}
+
+func readExample(t *testing.T, folder string) map[string]string {
+	t.Helper()
+	root := filepath.Join("../../examples", folder)
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -181,13 +229,37 @@ func TestDefinitionsImport_ExampleFolderPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return files
+}
+
+func TestImportRollbackIncludesReplacedAndPrunedAssets(t *testing.T) {
 	s := definitionServer(t)
 	draft := createDraft(t, s)
-	imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, files), http.StatusOK)
-	if got := made(imported.Changes); !slices.Equal(got, []string{"created triggers/demo-source", "created workflows/review", "created resources/skills/review/SKILL.md"}) {
-		t.Fatalf("summary = %+v", imported)
+	putDraftAsset(t, s, draft, "tools/check.sh", "original")
+	putDraftAsset(t, s, draft, "keep", "untouched")
+	path := "/api/v1/definitions/drafts/" + draft.ID
+	draft = readJSON[api.DefinitionsDraft](t, s, path)
+	recoverySQL(t, s.database, `CREATE TRIGGER refuse_import BEFORE UPDATE ON ordos_definitions_drafts BEGIN SELECT RAISE(ABORT,'save unavailable'); END`)
+	folder := maps.Clone(importedFolder)
+	folder["project/assets/added"] = "new"
+	rawRequest(t, s, http.MethodPost, path+":import?prune=true&etag="+draft.ETag+"&assetsETag="+draft.AssetsETag, "application/zip", zipFolder(t, folder), http.StatusInternalServerError)
+	after := readJSON[api.DefinitionsDraft](t, s, path)
+	if after.ETag != draft.ETag || after.AssetsETag != draft.AssetsETag {
+		t.Fatal("failed save changed the draft or its files")
 	}
-	published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}
-	draftAction(t, s, published, "validate", http.StatusOK)
-	draftAction(t, s, published, "publish", http.StatusOK)
+	for key, want := range map[string]string{"tools/check.sh": "original", "keep": "untouched"} {
+		if got := definitionRequest(t, s, http.MethodGet, path+"/assets/objects/"+key64(key), nil, 200); string(got) != want {
+			t.Fatalf("%s = %s", key, got)
+		}
+	}
+}
+
+func TestImportRefusesStaleAssetSnapshot(t *testing.T) {
+	s := definitionServer(t)
+	draft := createDraft(t, s)
+	putDraftAsset(t, s, draft, "tools/check.sh", "other edit")
+	importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, importedFolder), 409)
+	if got := definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+key64("tools/check.sh"), nil, 200); string(got) != "other edit" {
+		t.Fatal("overwrote concurrent edit")
+	}
 }

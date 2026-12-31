@@ -99,6 +99,7 @@ export function ConfigurationChanges({
             <li key={changeKey(change)}>
               <Checkbox
                 label={`${text.subject(change.subject)} · ${change.name}`}
+                disabled={busy}
                 checked={!excluded.has(changeKey(change))}
                 onChange={(event) => {
                   const next = new Set(excluded);

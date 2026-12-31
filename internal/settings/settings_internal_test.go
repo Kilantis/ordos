@@ -77,10 +77,7 @@ func TestRead_CollectsFaultsFromBothFiles(t *testing.T) {
 		"secrets.yaml: field master-key: want a nonempty secret value, got nothing")
 }
 
-// httpsBase drops wholeConfig's explicit "https: false" and switches api-url
-// to https://, so tests of https itself start from a fixture where the
-// default (enabled) is internally consistent, rather than the shared
-// fixture's proxy-in-front scenario.
+// httpsBase pairs the default HTTPS listener with an HTTPS origin.
 func httpsBase(t *testing.T) string {
 	t.Helper()
 	const line = "https: false\n"
@@ -202,7 +199,7 @@ func TestReadSecrets_MasterKey(t *testing.T) {
 }
 
 func TestReadSecrets_ErrorsDoNotExposeValues(t *testing.T) {
-	for _, fragment := range []string{"master-key: private-value!", "master-key: [private-value]", "master-key: !!binary private-value", "store: {s3: {secret-key: [private-value]}}", "store: {s3: {secret-key: !!binary private-value}}", "master-key: \"private-value"} {
+	for _, fragment := range []string{"master-key: *private-value", "master-key: private-value!", "master-key: [private-value]", "master-key: !!binary private-value", "store: {s3: {secret-key: [private-value]}}", "store: {s3: {secret-key: !!binary private-value}}", "master-key: \"private-value"} {
 		_, faults := readSecrets([]byte(fragment))
 		if len(faults) == 0 {
 			t.Fatal("invalid secret accepted")

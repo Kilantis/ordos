@@ -37,6 +37,7 @@ test("trials are listed with what they run and their draft", async () => {
   const table = await screen.findByRole("table", { name: "Trials" });
   expect(await within(table).findByText("Release")).toBeDefined();
   expect(within(table).getByText("step plan · job write")).toBeDefined();
+  expect(within(table).queryByRole("link")).toBeNull();
   expect(screen.queryByRole("button", { name: "Start a run" })).toBeNull();
   expect(new URL(asked[0], "http://localhost").searchParams.get("draft")).toBe("draft-1");
   client.clear();

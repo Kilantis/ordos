@@ -13,6 +13,7 @@ import {
   type ConfigurationResult,
 } from "../api/configuration";
 import { ConfigurationChanges } from "./configuration-changes";
+import { readText } from "./text-file";
 import "./configuration-changes.css";
 
 const archive = /\.(zip|tgz|tar\.gz)$/i;
@@ -24,6 +25,7 @@ export function ConfigurationTransfer(): ReactElement {
   const text = useMessages(messages);
   const cache = useQueryClient();
   const id = useId();
+  const [selection, setSelection] = useState(0);
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [envFile, setEnvFile] = useState<File>();
@@ -45,6 +47,11 @@ export function ConfigurationTransfer(): ReactElement {
     setMessage(undefined);
   }
 
+  function cancel(): void {
+    reset();
+    setOpen(false);
+  }
+
   async function review(): Promise<void> {
     setBusy(true);
     setMessage(undefined);
@@ -61,11 +68,11 @@ export function ConfigurationTransfer(): ReactElement {
             setMessage({ text: text.duplicate(file.name), error: true });
             return;
           }
-          upload.files![file.name] = await file.text();
+          upload.files![file.name] = await readText(file);
         }
       if (archives.length)
         upload.archive = base64(await archives[0].arrayBuffer());
-      if (envFile) upload.envFile = await envFile.text();
+      if (envFile) upload.envFile = await readText(envFile);
       const answer = await applyConfiguration({ ...upload, dryRun: true });
       if (!answer.ok) {
         setMessage({ text: errorMessage(answer.error), error: true });
@@ -99,6 +106,7 @@ export function ConfigurationTransfer(): ReactElement {
           variant="outline"
           onClick={() => {
             reset();
+            setSelection((key) => key + 1);
             setOpen(true);
           }}
         >
@@ -114,14 +122,15 @@ export function ConfigurationTransfer(): ReactElement {
         </p>
       )}
       <Dialog
+        key={selection}
         open={open && planned === undefined}
         title={text.importTitle}
         description={text.importDescription}
-        onClose={() => setOpen(false)}
+        onClose={cancel}
         beforeClose={() => !busy}
         footer={
           <>
-            <Button disabled={busy} onClick={() => setOpen(false)}>
+            <Button disabled={busy} onClick={cancel}>
               {text.cancel}
             </Button>
             <Button
@@ -141,6 +150,7 @@ export function ConfigurationTransfer(): ReactElement {
           <input
             id={`${id}-files`}
             type="file"
+            disabled={busy}
             multiple
             accept=".zip,.tgz,.tar.gz,.yaml,.yml,.json"
             onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
@@ -153,6 +163,7 @@ export function ConfigurationTransfer(): ReactElement {
           <input
             id={`${id}-env`}
             type="file"
+            disabled={busy}
             aria-describedby={`${id}-env-hint`}
             onChange={(event) => setEnvFile(event.target.files?.[0])}
           />
@@ -162,6 +173,7 @@ export function ConfigurationTransfer(): ReactElement {
         </div>
         <Checkbox
           label={text.prune}
+          disabled={busy}
           checked={prune}
           onChange={(event) => setPrune(event.target.checked)}
         />
@@ -173,7 +185,10 @@ export function ConfigurationTransfer(): ReactElement {
       </Dialog>
       <ConfigurationChanges
         planned={planned}
-        close={() => setPlanned(undefined)}
+        close={() => {
+          setRequest(undefined);
+          setPlanned(undefined);
+        }}
         apply={(ignore) =>
           applyConfiguration({
             ...request!,

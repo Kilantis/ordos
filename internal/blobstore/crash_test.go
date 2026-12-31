@@ -5,7 +5,6 @@ package blobstore_test
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -74,45 +73,35 @@ func verifyReopenedStore(t *testing.T, folder string, killDelay time.Duration, v
 	verify(t, store.Files(), killDelay)
 }
 
-// verifyListedObjects requires every index entry to have a readable object after a write.
-func verifyListedObjects(t *testing.T, files *blobstore.Files, killDelay time.Duration) {
-	t.Helper()
-	for _, key := range listCrashTestKeys(t, files, killDelay) {
-		reader, _, err := files.Read(t.Context(), key)
-		if err != nil {
-			t.Fatalf("after interruption at %v, listed key %s is unreadable: %v",
-				killDelay, key, err)
-		}
-		reader.Close()
-	}
-}
-
-// verifySurvivingObjectIsListed requires surviving data to remain indexed after deletion.
+// An interrupted first write or deletion can leave a stale key.
 func verifySurvivingObjectIsListed(t *testing.T, files *blobstore.Files, killDelay time.Duration) {
 	t.Helper()
-	listed := listCrashTestKeys(t, files, killDelay)
-	reader, size, err := files.Read(t.Context(), crashTestKey)
-	if errors.Is(err, blobstore.ErrNotFound) {
-		return
-	}
-	if err != nil {
-		t.Fatalf("reading %s after interruption at %v: %v", crashTestKey, killDelay, err)
-	}
-	reader.Close()
-	if !slices.Contains(listed, crashTestKey) {
-		t.Fatalf("deletion interrupted at %v left %s readable (%d bytes) but absent from index %v",
-			killDelay, crashTestKey, size, listed)
+	if content, exists := readObject(t, files, crashTestKey); exists {
+		if content != "one" {
+			t.Fatalf("interrupted at %v, surviving content = %q", killDelay, content)
+		}
+		requireCrashTestKey(t, files, killDelay)
 	}
 }
 
-// listCrashTestKeys lists keys in the subprocess test's namespace.
-func listCrashTestKeys(t *testing.T, files *blobstore.Files, killDelay time.Duration) []string {
+func verifyReplacement(t *testing.T, files *blobstore.Files, killDelay time.Duration) {
+	t.Helper()
+	content, exists := readObject(t, files, crashTestKey)
+	if !exists || (content != "old" && content != "one") {
+		t.Fatalf("replacement interrupted at %v, content = %q, exists = %v", killDelay, content, exists)
+	}
+	requireCrashTestKey(t, files, killDelay)
+}
+
+func requireCrashTestKey(t *testing.T, files *blobstore.Files, killDelay time.Duration) {
 	t.Helper()
 	keys, err := files.List(t.Context(), "element/tea")
 	if err != nil {
 		t.Fatalf("listing keys after interruption at %v: %v", killDelay, err)
 	}
-	return keys
+	if !slices.Contains(keys, crashTestKey) {
+		t.Fatalf("interruption at %v left data absent from index %v", killDelay, keys)
+	}
 }
 
 // measureOperation estimates operation duration on this machine to calibrate kill delays.
@@ -235,8 +224,12 @@ func TestDurability_Subprocess(t *testing.T) {
 		os.Exit(2)
 	}
 	ctx := context.Background()
-	if os.Getenv(operationEnv) == "delete" {
-		if err := store.Files().Write(ctx, crashTestKey, strings.NewReader("one"), 3); err != nil {
+	if operation := os.Getenv(operationEnv); operation == "delete" || operation == "replace" {
+		initial := "one"
+		if operation == "replace" {
+			initial = "old"
+		}
+		if err := store.Files().Write(ctx, crashTestKey, strings.NewReader(initial), 3); err != nil {
 			os.Exit(3)
 		}
 	}

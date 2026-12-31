@@ -344,3 +344,35 @@ func TestProfileCanBeAddedBeforeLogin(t *testing.T) {
 		t.Fatalf("existing session was changed: %v", err)
 	}
 }
+
+func TestProfilesWriteThroughALink(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, err := profileFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "kept.json")
+	if err := os.WriteFile(target, []byte(`{"profiles":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	config, err := readProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Profiles["a"] = connectionProfile{Server: "https://a.example"}
+	if err := saveProfiles(config); err != nil {
+		t.Fatal(err)
+	}
+	if linked, err := os.Readlink(path); err != nil || linked != target {
+		t.Fatalf("the link was replaced: %q, %v", linked, err)
+	}
+	if got, err := readProfiles(); err != nil || got.Profiles["a"].Server != "https://a.example" {
+		t.Fatalf("profiles = %+v, %v", got.Profiles, err)
+	}
+}

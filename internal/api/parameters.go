@@ -39,7 +39,17 @@ func (in *parameterNameInput) reach() (access.Condition, error) {
 	return access.Condition{Prefix: in.Name}, nil
 }
 
+func (in *deleteParameterInput) reach() (access.Condition, error) {
+	return access.Condition{Prefix: in.Name}, nil
+}
+
+type deleteParameterInput struct {
+	Name    string `path:"name" minLength:"1" maxLength:"200"`
+	IfMatch string `header:"If-Match"`
+}
 type putParameterInput struct {
+	IfMatch      string `header:"If-Match"`
+	IfNoneMatch  string `header:"If-None-Match"`
 	Name         string `path:"name" minLength:"1" maxLength:"200"`
 	AllowMissing bool   `query:"allowMissing"`
 	Body         struct {
@@ -52,7 +62,10 @@ func (in *putParameterInput) reach() (access.Condition, error) {
 }
 
 type parameterListOutput struct{ Body []access.ParameterMetadata }
-type parameterOutput struct{ Body access.Parameter }
+type parameterOutput struct {
+	ETag string `header:"ETag"`
+	Body access.Parameter
+}
 
 func (s *Server) mountParameters(group huma.API) {
 	mountReaching(group, access.ParametersList, (*parameterListInput).reach, huma.Operation{OperationID: "list-parameters", Summary: "List parameters", Description: "Return a page of parameter names, previews of up to 240 characters, and their last change. Read one parameter to obtain its complete value.", Method: http.MethodGet, Path: "/parameters", Errors: refusals}, func(ctx context.Context, in *parameterListInput) (*parameterListOutput, error) {
@@ -61,17 +74,31 @@ func (s *Server) mountParameters(group huma.API) {
 	})
 	mountReaching(group, access.ParametersGet, (*parameterNameInput).reach, huma.Operation{OperationID: "read-parameter", Summary: "Read a parameter", Description: "Return the parameter with its value. Parameters hold configuration rather than credentials, so the value is not withheld.", Method: http.MethodGet, Path: "/parameters/{name}", Errors: refusals}, func(ctx context.Context, in *parameterNameInput) (*parameterOutput, error) {
 		parameter, err := s.opts.Parameters.GetParameter(ctx, in.Name)
-		return &parameterOutput{Body: parameter}, s.parameterError(ctx, err)
+		return &parameterOutput{ETag: parameter.ETag, Body: parameter}, s.parameterError(ctx, err)
 	})
-	mountReaching(group, access.ParametersUpdate, (*putParameterInput).reach, huma.Operation{OperationID: "put-parameter", Summary: "Create or replace a parameter", Description: "Fails with 404 unless the name already exists, or allowMissing=true is given to create it. Later attempts receive the new value; existing attempts keep their captured values.", Method: http.MethodPut, Path: "/parameters/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 512 << 10, Errors: refusals}, func(ctx context.Context, in *putParameterInput) (*struct{}, error) {
+	mountReaching(group, access.ParametersUpdate, (*putParameterInput).reach, huma.Operation{OperationID: "put-parameter", Summary: "Create or replace a parameter", Description: "Fails with 404 unless the name already exists, or allowMissing=true is given to create it. Later attempts receive the new value; existing attempts keep their captured values. " + conditionalWrite, Method: http.MethodPut, Path: "/parameters/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 512 << 10, Errors: conditionalRefusals}, func(ctx context.Context, in *putParameterInput) (*struct{}, error) {
 		s.configurationMu.Lock()
 		defer s.configurationMu.Unlock()
 		caller, _ := CallerOf(ctx)
+		create, version, err := optionalPrecondition(in.IfMatch, in.IfNoneMatch, in.AllowMissing)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkCredentialVersion(ctx, "parameters", in.Name, create, version); err != nil {
+			return nil, err
+		}
 		return nil, s.parameterError(ctx, s.opts.Parameters.PutParameter(ctx, in.Name, in.Body.Value, caller.ID, in.AllowMissing))
 	})
-	mountReaching(group, access.ParametersDelete, (*parameterNameInput).reach, huma.Operation{OperationID: "delete-parameter", Summary: "Delete a parameter", Description: "Remove a parameter. Deletion is refused while a published definition or an unfinished run still references it.", Method: http.MethodDelete, Path: "/parameters/{name}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *parameterNameInput) (*struct{}, error) {
+	mountReaching(group, access.ParametersDelete, (*deleteParameterInput).reach, huma.Operation{OperationID: "delete-parameter", Summary: "Delete a parameter", Description: "Remove a parameter. Deletion is refused while a published definition or an unfinished run still references it.", Method: http.MethodDelete, Path: "/parameters/{name}", DefaultStatus: http.StatusNoContent, Errors: conditionalRefusals}, func(ctx context.Context, in *deleteParameterInput) (*struct{}, error) {
 		s.configurationMu.Lock()
 		defer s.configurationMu.Unlock()
+		version, err := strongETag(in.IfMatch)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkCredentialVersion(ctx, "parameters", in.Name, false, version); err != nil {
+			return nil, err
+		}
 		return nil, s.parameterError(ctx, s.opts.Parameters.DeleteParameter(ctx, in.Name))
 	})
 }

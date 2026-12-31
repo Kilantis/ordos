@@ -79,7 +79,7 @@ func (v *Vault) ListRegistries(ctx context.Context, query access.CredentialQuery
 	out := []access.RegistryMetadata{}
 	err := v.database.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
-			"SELECT host,username,updated_at FROM "+v.prefix+"auth_registries WHERE (?='' OR host"+comparison+"?) AND instr(lower(host),lower(?))>0 ORDER BY host "+direction+" LIMIT ?", query.After, query.After, query.Filter, query.Limit)
+			"SELECT host,username,updated_at FROM "+v.prefix+"auth_registries WHERE (?='' OR host"+comparison+"?) AND (?='' OR host=?) AND instr(lower(host),lower(?))>0 ORDER BY host "+direction+" LIMIT ?", query.After, query.After, query.Exact, query.Exact, query.Filter, query.Limit)
 		if err != nil {
 			return err
 		}
@@ -91,6 +91,7 @@ func (v *Vault) ListRegistries(ctx context.Context, query access.CredentialQuery
 				return err
 			}
 			item.UpdatedAt = time.Unix(0, at).UTC()
+			item.ETag = access.ChangeTag(item.UpdatedAt)
 			out = append(out, item)
 		}
 		return rows.Err()

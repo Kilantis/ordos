@@ -75,7 +75,7 @@ flowchart LR
 | Project | One configured server and its declarations, state, and storage |
 | Definitions | Workflows, triggers, element declarations, variables, experiments, prompts and context, edited and published together |
 | Parameter | A non-secret value of the project, such as a service address, that jobs reference by name |
-| Draft | An editable copy of the published definitions, inactive until explicitly published |
+| Draft | Editable definitions, initially empty or copied from a published version. You can run a trial before publishing. |
 | Trigger | A webhook endpoint, or a watch on element entries, that starts the workflows subscribed to it |
 | Element | The object being processed, identified by a type and an ID, such as `intent/ord-42` |
 | Workflow | Steps and transitions applied to an element |
@@ -86,7 +86,7 @@ flowchart LR
 | Job | Commands executed in a container with scoped resource access |
 | Context | What a job sees and changes through its element: the global memory and files with the element's changes on top, knowledge, inputs, outputs and scratch files |
 | Role | A list of permissions given to people, service accounts or jobs, everywhere or under a condition |
-| Conversation | What an agent received, thought, did and answered, collected from a job or uploaded |
+| Conversation | A recorded or uploaded transcript of prompts, replies, reported reasoning and tool calls |
 | JobRun (attempt) | One execution of a job; each retry creates another JobRun |
 | Resource | A file published with the definitions that jobs can place with `files` or read on demand |
 

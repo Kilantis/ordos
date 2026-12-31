@@ -112,6 +112,7 @@ func TestReadFiles_RefusesUnsafeMembers(t *testing.T) {
 		{"parent", regular("project/../../escape.yaml", "x"), "relative component"},
 		{"backslash", regular(`project\workflow.yaml`, "x"), "separated by /"},
 		{"drive", regular("C:/workflow.yaml", "x"), "must be relative"},
+		{"drive with dot prefix", regular("./C:/workflow.yaml", "x"), "must be relative"},
 		{"symbolic link", entry{name: "project/link.yaml", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777}, "symbolic link"},
 	} {
 		for format, build := range map[string]func(*testing.T, ...entry) []byte{"zip": zipped, "tar.gz": tarred} {

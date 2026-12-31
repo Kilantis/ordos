@@ -61,7 +61,7 @@ export function variablesYAML({ variables, experiments }: VariableSet): string {
 }
 
 export function readVariablesYAML(source: string): VariableSet {
-  const document = parseDocument(source, { uniqueKeys: true });
+  const document = parseDocument(source, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw document.errors[0];
   return readVariables(document.toJS({ maxAliasCount: 50 }));
 }

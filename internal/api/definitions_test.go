@@ -262,3 +262,23 @@ func TestDefinitionsDrafts_PatchRequiresTheRevisionItRead(t *testing.T) {
 		t.Fatal("invalid patch reached SaveDraft")
 	}
 }
+
+func TestDefinitionsDrafts_RejectAmbiguousWrites(t *testing.T) {
+	drafts := &editingPort{}
+	server, _ := newTestServer(t, &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts})
+	for _, method := range []string{http.MethodPut, http.MethodPatch} {
+		for _, fields := range []string{
+			`"variables":{"region":"west","region":null}`,
+			`"Variables":{"region":null}`,
+			`"elements":{},"prompts":{"note":"first","note":"second"}`,
+		} {
+			body := `{"etag":"1","definitions":{"triggers":{},"workflows":{},` + fields + `}}`
+			if status, _ := requestJSON(t, server, method, "/api/v1/definitions/drafts/draft-1", body, operatorHeaders()); status != http.StatusUnprocessableEntity {
+				t.Errorf("%s %s: got %d", method, fields, status)
+			}
+		}
+	}
+	if len(drafts.authors) != 0 {
+		t.Fatal("ambiguous request reached SaveDraft")
+	}
+}

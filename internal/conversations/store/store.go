@@ -246,20 +246,34 @@ func (s *Store) Archive(ctx context.Context) error {
 func (s *Store) archive(ctx context.Context, id string) error {
 	var lines bytes.Buffer
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		found, err := find(ctx, tx, "id=?", id)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, "SELECT content FROM ordos_conversation_messages WHERE conversation=? ORDER BY number", id)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		for rows.Next() {
+		count := int64(0)
+		for ; rows.Next(); count++ {
 			var content string
 			if err := rows.Scan(&content); err != nil {
 				return err
 			}
 			lines.WriteString(content + "\n")
 		}
-		return rows.Err()
-	}); err != nil {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// The rows are deleted once the file is written.
+		if count != found.Messages {
+			return fmt.Errorf("%d messages, want %d", count, found.Messages)
+		}
+		return nil
+	}); errors.Is(err, conversations.ErrNotFound) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	publish, release, err := s.files.StageFile(ctx, archive(id), &lines, int64(lines.Len()))

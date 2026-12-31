@@ -1,9 +1,10 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -29,6 +30,7 @@ type Definitions struct {
 // earlier one read by number.
 type DefinitionsDraft struct {
 	DefinitionsDraftSummary
+	AssetsETag  string      `json:"assetsETag,omitempty" doc:"Identifies the asset keys, contents, kinds and permissions. Pass it with etag to refuse a change to assets modified since."`
 	Definitions Definitions `json:"definitions"`
 }
 
@@ -94,9 +96,10 @@ type DefinitionsVersionPage struct {
 
 // DraftPublication describes the version a publication records.
 type DraftPublication struct {
-	Name     string            `json:"name,omitempty" doc:"Short name of the version: at most 24 characters without control characters, nor leading or trailing spaces."`
-	Metadata map[string]string `json:"metadata,omitempty" doc:"At most 32 entries. Keys have 1 to 64 characters among a-z, 0-9, '.', '-' and '_', starting with a letter or digit; values have 1 to 512 bytes of text without control characters."`
-	AsIs     bool              `json:"asIs,omitempty" doc:"Publish a draft that started from an earlier version without updating it: its contents replace those of the current version."`
+	AssetsETag string            `json:"assetsETag,omitempty" doc:"assetsETag of the reviewed draft; the publication is refused if its assets changed since."`
+	Name       string            `json:"name,omitempty" doc:"Short name of the version: at most 24 characters without control characters, nor leading or trailing spaces."`
+	Metadata   map[string]string `json:"metadata,omitempty" doc:"At most 32 entries. Keys have 1 to 64 characters among a-z, 0-9, '.', '-' and '_', starting with a letter or digit; values have 1 to 512 bytes of text without control characters."`
+	AsIs       bool              `json:"asIs,omitempty" doc:"Publish a draft that started from an earlier version without updating it: its contents replace those of the current version."`
 }
 
 // DefinitionsDrafts separates editing from validation and atomic publication.
@@ -142,7 +145,6 @@ type deleteDraftInput struct {
 type publishDraftInput struct {
 	ID   string `path:"id"`
 	ETag string `query:"etag"`
-	// An omitted body publishes without metadata.
 	Body *DraftPublication
 }
 
@@ -154,6 +156,16 @@ type DefinitionsCandidate struct {
 	ChangedResources []string    `json:"changedResources,omitempty" doc:"Keys of the files that differ from those of the current version, removed ones included."`
 	Secrets          []string    `json:"secrets,omitempty" doc:"Names of secrets to consider as existing, because they are about to be created."`
 	Parameters       []string    `json:"parameters,omitempty" doc:"Names of parameters to consider as existing, because they are about to be created."`
+}
+
+// A duplicated key can turn an update into a deletion in a draft patch.
+func decodeStrict(body []byte, target any) error {
+	err := jsonv2.Unmarshal(body, target, jsonv2.RejectUnknownMembers(true))
+	var problem *jsonv2.SemanticError
+	if errors.As(err, &problem) && errors.Is(problem.Err, jsonv2.ErrUnknownName) {
+		return fmt.Errorf("json: unknown field %q", problem.JSONPointer.LastToken())
+	}
+	return err
 }
 
 // Validation must reject the same unknown fields as a draft save.
@@ -214,9 +226,7 @@ type DraftContents struct {
 // when the API decodes the JSON into typed declarations.
 func (d *DraftContents) UnmarshalJSON(data []byte) error {
 	type contents DraftContents
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode((*contents)(d))
+	return decodeStrict(data, (*contents)(d))
 }
 
 func (s *Server) mountDefinitions(group huma.API) {

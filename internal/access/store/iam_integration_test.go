@@ -102,13 +102,13 @@ func TestCustomRoles_DeleteRefusesWhenReferenced(t *testing.T) {
 		t.Fatal(err)
 	}
 	saveIdentity(t, s, access.Identity{ID: "reader@example.com", Kind: "user", Roles: access.Everywhere("auditor")}, "correct horse battery")
-	if err := s.DeleteRole(ctx, "auditor"); !errors.Is(err, access.ErrRoleInUse) {
+	if err := s.DeleteRole(ctx, "auditor", access.RoleDescriptor{Name: "auditor", Permissions: []access.Permission{access.RunsGet}}.ETag()); !errors.Is(err, access.ErrRoleInUse) {
 		t.Fatalf("delete referenced role = %v, want ErrRoleInUse", err)
 	}
 	if err := assign(t, s, "reader@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteRole(ctx, "auditor"); err != nil {
+	if err := s.DeleteRole(ctx, "auditor", access.RoleDescriptor{Name: "auditor", Permissions: []access.Permission{access.RunsGet}}.ETag()); err != nil {
 		t.Fatalf("delete unreferenced role: %v", err)
 	}
 }
@@ -754,5 +754,19 @@ func TestFederationCombinesConditionsWithoutWideningThem(t *testing.T) {
 	}
 	if caller.Allow(access.KnowledgeGet, access.Condition{}) == nil {
 		t.Fatal("unrestricted read granted")
+	}
+}
+
+func TestFederationRejectsMalformedTrust(t *testing.T) {
+	s, _ := authStore(t)
+	f := setupFederation(t, s, newTestIssuer(t), "ordos")
+	f.CABundle += "-----BEGIN PRIVATE KEY-----\nYQ==\n-----END PRIVATE KEY-----\n"
+	if err := s.PutFederation(t.Context(), f, operator); !errors.Is(err, access.ErrInvalidFederation) {
+		t.Errorf("accepted private material: %v", err)
+	}
+	for _, u := range []string{"https://:443", "https://example.org/#", "https://example.org/a b"} {
+		if access.CheckIssuer(u) == nil || access.CheckDiscoveryURL(u) == nil {
+			t.Errorf("accepted invalid URL %q", u)
+		}
 	}
 }

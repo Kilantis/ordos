@@ -1,8 +1,8 @@
 package folder
 
 import (
-	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"code.kilantis.com/ordos/internal/definitions"
@@ -62,9 +62,7 @@ func readEntry(raw json.RawMessage, value any) error {
 	if fields.Raw("key") != nil {
 		return fmt.Errorf("unknown field %q", "key")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(value)
+	return jsonv2.Unmarshal(raw, value, jsonv2.RejectUnknownMembers(true))
 }
 
 // Element writes a declaration as ReadElement reads it.

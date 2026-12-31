@@ -6,9 +6,25 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"time"
+
+	"code.kilantis.com/ordos/internal/blobstore"
 )
+
+// CheckNewCatalog rejects a new catalog over existing data. The first cleanup
+// would otherwise delete files still referenced by the previous database.
+func CheckNewCatalog(ctx context.Context, files *blobstore.Files) error {
+	keys, _, err := files.ListPage(ctx, "resources/blob", "", 1)
+	if err != nil {
+		return err
+	}
+	if len(keys) != 0 {
+		return errors.New("cannot initialize a new database with existing blobs: restore the matching database or use an empty object store")
+	}
+	return nil
+}
 
 // putBlob hashes a staged upload and promotes it to a content-addressed key.
 // Its returned lease protects the blob until the caller commits a reference.
@@ -32,24 +48,30 @@ func (s *Store) putBlob(ctx context.Context, content io.Reader, size int64) (blo
 	etag = hex.EncodeToString(hash.Sum(nil))
 	final := blobKey(etag)
 
-	// Protect the final key before checking or publishing it.
+	// Protect the final key before publishing it.
 	finalLease, err := s.protect(ctx, final)
 	if err != nil {
 		return "", 0, "", nil, err
 	}
-	exists, err := s.files.Exists(finalLease.ctx, final)
-	if err != nil {
-		finalLease.close()
-		return "", 0, "", nil, err
-	}
-	if exists {
-		// Cleanup can reclaim the staging upload if this discard fails.
-		_ = s.discard(stagingLease.ctx, []string{staging})
-	} else if err := s.files.Move(finalLease.ctx, staging, final); err != nil {
+	if err := s.files.Move(finalLease.ctx, staging, final); err != nil {
 		finalLease.close()
 		return "", 0, "", nil, err
 	}
 	return final, counter.count, etag, finalLease, nil
+}
+
+// readRange refuses a stored blob shorter than its catalog entry before the
+// download starts.
+func readRange(ctx context.Context, files *blobstore.Files, key string, offset, length int64) (io.ReadCloser, error) {
+	body, received, err := files.ReadRange(ctx, key, offset, length)
+	if err != nil {
+		return nil, err
+	}
+	if received != length {
+		body.Close()
+		return nil, fmt.Errorf("stored blob %s is truncated", key)
+	}
+	return body, nil
 }
 
 // Published blobs and manifests share this content-addressed namespace.

@@ -13,10 +13,10 @@ package kubernetes
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,14 +125,8 @@ func (p *probe) start(t *testing.T, name string, entrypoint []string) contract.H
 	return handle
 }
 
-// randomID returns six letters, valid as a project ID or a resource name suffix.
-func randomID() string {
-	identifier := make([]byte, 6)
-	for i := range identifier {
-		identifier[i] = byte('a' + rand.IntN(26))
-	}
-	return string(identifier)
-}
+// randomID uses a digit to avoid all user project IDs, which contain only letters.
+func randomID() string { return "0" + strings.ToLower(rand.Text()[:5]) }
 
 // exits creates an entrypoint that immediately exits with code.
 func exits(code int) []string {

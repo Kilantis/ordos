@@ -41,7 +41,7 @@ test("asset imports replace an existing asset", async () => {
         definitions,
       });
     if (url.includes("/assets/objects"))
-      return Response.json({ items: [], prefixes: [] });
+      return Response.json({ items: [{ key: "script.sh", kind: "file", mode: 493, etag: "before" }], prefixes: [] });
     throw new Error(`Unexpected request ${url}`);
   });
   vi.stubGlobal("fetch", fetch);
@@ -65,7 +65,7 @@ test("asset imports replace an existing asset", async () => {
   const replacement = fetch.mock.calls
     .filter(([, options]) => options?.method === "PUT")
     .at(-1);
-  expect(new Headers(replacement?.[1]?.headers).get("If-Match")).toBe("*");
+  expect(new Headers(replacement?.[1]?.headers).get("If-Match")).toBe('"before"');
   expect(screen.queryByRole("alert")).toBeNull();
   client.clear();
 });

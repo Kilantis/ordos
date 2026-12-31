@@ -83,7 +83,7 @@ func Open(path string, wait time.Duration) (*Store, error) {
 	if err := store.checkFolder(); err != nil {
 		return nil, fmt.Errorf("opening store at %s: %w", path, err)
 	}
-	if err := os.MkdirAll(store.objects, directoryMode); err != nil {
+	if err := store.prepareDirectory(); err != nil {
 		return nil, fmt.Errorf("opening store at %s: %w", path, storeRefusal(err))
 	}
 	// Apply permissions after creation so a restrictive umask cannot remove
@@ -112,6 +112,37 @@ func Open(path string, wait time.Duration) (*Store, error) {
 		return nil, fmt.Errorf("cleaning interrupted storage uploads: %w", storeRefusal(err))
 	}
 	return store, nil
+}
+
+// prepareDirectory creates the object directory of a new store. It refuses a
+// store restored without its index or without its objects: file names alone
+// cannot give the keys back.
+func (s *Store) prepareDirectory() error {
+	index, err := os.Stat(filepath.Join(s.directory, indexFilename))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	indexed := err == nil && index.Size() > 0
+	objects, err := os.Open(s.objects)
+	if errors.Is(err, fs.ErrNotExist) && !indexed {
+		return os.Mkdir(s.objects, directoryMode)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return errors.New("listing.db has no files directory beside it")
+	}
+	if err != nil {
+		return err
+	}
+	defer objects.Close()
+	if indexed {
+		return nil
+	}
+	if _, err := objects.Readdirnames(1); err == nil {
+		return errors.New("the files directory has objects but no listing.db beside it")
+	} else if !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
 }
 
 // Close closes the key index and releases its process lock.

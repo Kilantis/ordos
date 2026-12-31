@@ -260,6 +260,9 @@ func (e *Engine[J]) StopStep(ctx context.Context, runID, stepName string, grace 
 
 // CancelWorkflowRuns cancels every unfinished run of a workflow.
 func (e *Engine[J]) CancelWorkflowRuns(ctx context.Context, workflowID string) error {
+	if workflowID == "" {
+		return &Refusal{Faults: []Fault{{Field: "workflow", Want: "a workflow identifier", Got: "nothing"}}}
+	}
 	for {
 		// Re-read the first page as cancelled runs leave the result set. This
 		// avoids depending on cursor behavior while deleting matches.

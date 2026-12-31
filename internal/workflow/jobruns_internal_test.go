@@ -738,7 +738,7 @@ func TestRank_TerminalStates(t *testing.T) {
 	if !ok {
 		t.Fatalf("rank does not recognize %s", JobRunSucceeded)
 	}
-	for _, state := range []JobRunState{JobRunSucceeded, JobRunFailed, JobRunCancelled} {
+	for _, state := range []JobRunState{JobRunSucceeded, JobRunFailed, JobRunCancelled, JobRunInterrupted} {
 		rank, ok := state.rank()
 		if !ok || rank != last {
 			t.Errorf("the rank of %s: want %d, got %d (known: %t)", state, last, rank, ok)
@@ -747,7 +747,7 @@ func TestRank_TerminalStates(t *testing.T) {
 			t.Errorf("completed state %s is not terminal", state)
 		}
 	}
-	for _, state := range []JobRunState{JobRunQueued, JobRunCreating, JobRunStarting, JobRunRunning} {
+	for _, state := range []JobRunState{JobRunQueued, JobRunCreating, JobRunStarting, JobRunRunning, JobRunInterrupting} {
 		rank, ok := state.rank()
 		if !ok {
 			t.Errorf("rank does not recognize %s", state)

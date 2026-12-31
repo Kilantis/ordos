@@ -15,6 +15,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
+
+	"code.kilantis.com/ordos/internal/cliargs"
 )
 
 const validationFileLimit = 8 << 20
@@ -26,7 +28,7 @@ func runValidate(args []string, input io.Reader, errs io.Writer) int {
 	flags.Usage = func() {
 		fmt.Fprintln(errs, "usage: ordosw validate DOCUMENT --schema SCHEMA\nUse - as DOCUMENT to read standard input. Success is silent.")
 	}
-	values, err := parseFlags(flags, args)
+	values, err := cliargs.Parse(flags, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}

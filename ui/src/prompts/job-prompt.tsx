@@ -2,7 +2,7 @@ import { ReadOnlyContext } from "../parts/read-only";
 import { Button } from "../../../design-system/src/components/Button";
 import { useContext, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { Choice, Text, TextArea } from "../parts/field";
+import { Checkbox, Choice, TextArea } from "../parts/field";
 import { AgentContext, type ContextLayers } from "./agent-context";
 import type { Origin } from "./origin";
 import {
@@ -122,6 +122,7 @@ export function JobPrompt({
                       type: "cmd",
                       prompt: undefined,
                       input: undefined,
+                      tokens: undefined,
                     });
                   }
                 }}
@@ -172,9 +173,9 @@ export function JobPrompt({
               </>
             ) : (
               <>
-                <Text
+                <TextArea
                   label={text.launchCommand}
-                  width="long"
+                  rows={3}
                   value={current.command}
                   set={(command) => update({ command })}
                   placeholder={text.launchPlaceholder}
@@ -210,7 +211,15 @@ export function JobPrompt({
                 }
               />
               {current.input === "acp" && (
-                <p className="prompt-notice">{text.acpNotice}</p>
+                <>
+                  <p className="prompt-notice">{text.acpNotice}</p>
+                  <Checkbox
+                    label={text.tokens}
+                    hint={text.tokensHint}
+                    value={current.tokens ?? false}
+                    set={(tokens) => update({ tokens })}
+                  />
+                </>
               )}
               {current.input === "env" && (
                 <p className="prompt-notice">
@@ -288,6 +297,9 @@ const messages = defineMessages({
     acp: "Agent Client Protocol (ACP)",
     acpNotice:
       "The command starts an agent that speaks ACP on its standard input and output. ordos sends it the instructions, accepts what it asks to do and keeps the conversation.",
+    tokens: "Count its tokens",
+    tokensHint:
+      "ordos adds the tokens the agent sends over ACP to the run. Not every agent sends them. Do not also report them with ordosw tokens.",
     envNotice: (variable: ReactNode, placeholder: ReactNode) => (
       <>
         ordos supplies {variable} to this command. Use {placeholder} to
@@ -328,6 +340,9 @@ const messages = defineMessages({
     acp: "Agent Client Protocol (ACP)",
     acpNotice:
       "La commande lance un agent qui parle ACP sur son entrée et sa sortie standard. ordos lui envoie les instructions, accepte ce qu'il demande à faire et conserve la conversation.",
+    tokens: "Compter ses tokens",
+    tokensHint:
+      "ordos ajoute au run les tokens que l'agent envoie par ACP. Tous les agents ne les envoient pas. Ne les déclarez pas aussi avec ordosw tokens.",
     envNotice: (variable, placeholder) => (
       <>
         ordos fournit {variable} à cette commande. Utilisez {placeholder}{" "}

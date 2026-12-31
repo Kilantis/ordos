@@ -22,9 +22,7 @@ export type AdminSection =
   | "lifecycle"
   | "audit";
 
-// The sidebar routes to each section directly; the page adds no navigation of
-// its own. "access" is kept because links to it exist: it only says where
-// accounts and credentials moved.
+// Keep old access links working after the move to IAM.
 export function Administration({
   section,
 }: {
@@ -62,8 +60,6 @@ export function Administration({
   );
 }
 
-// Status, admission and the installation check: what an operator looks at to
-// decide whether ordos is healthy and taking work.
 function Installation({ status }: { status: ProjectStatus }): ReactElement {
   const can = useAllowed();
   const shortcutsAllowed = can("list-runs") === true;
@@ -158,15 +154,18 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
 }
 
 function Moved(): ReactElement {
+  const can = useAllowed();
   const text = useMessages(messages);
   return (
     <div className="admin-layout admin-layout--one">
       <section className="card admin-card admin-wide" aria-label={text.access}>
         <h2>{text.movedTitle}</h2>
         <p>{text.moved}</p>
-        <Link className="admin-text-link" to="/iam/users">
-          {text.users} <span aria-hidden="true">→</span>
-        </Link>
+        {can("list-users") === true && (
+          <Link className="admin-text-link" to="/iam/users">
+            {text.users} <span aria-hidden="true">→</span>
+          </Link>
+        )}
       </section>
     </div>
   );

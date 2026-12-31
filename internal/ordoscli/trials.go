@@ -65,6 +65,9 @@ func startTrial(ctx context.Context, c *client, out io.Writer, p *parser) error 
 		if request.Arms == nil {
 			request.Arms = make(map[string]string)
 		}
+		if _, exists := request.Arms[experiment]; exists {
+			return &mistyped{err: fmt.Errorf("more than one --arm for experiment %q", experiment)}
+		}
 		request.Arms[experiment] = arm
 	}
 	var run api.Run

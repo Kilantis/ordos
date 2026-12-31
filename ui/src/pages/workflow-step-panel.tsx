@@ -18,6 +18,7 @@ import { DefaultsEditor } from "./workflow-defaults";
 import { DescriptionField } from "./description-field";
 import type { TriggerDefinitions } from "./hook-triggers";
 import {
+  declaredJobs,
   emptyJob,
   jobsByName,
   nextJobName,
@@ -32,21 +33,6 @@ import type {
 import { entriesByStep } from "./workflow-steps";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./workflow-step-panel.css";
-
-// The workflow with each job taken out of a step kept among its declarations,
-// so that it stays available to other steps and in the job list.
-function keepJobs(previous: WorkflowDraft, next: WorkflowDraft): WorkflowDraft {
-  const jobDefinitions = { ...(next.jobDefinitions ?? {}) };
-  for (const [name, job] of jobsByName(previous))
-    if (!Object.hasOwn(jobDefinitions, name))
-      Object.defineProperty(jobDefinitions, name, {
-        value: job,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  return { ...next, jobDefinitions };
-}
 
 const newJob = "\u0000new";
 const toEnd = "\u0000end";
@@ -90,7 +76,7 @@ export function StepPanel({
   const next = draft.steps[at + 1];
 
   function update(patch: Partial<WorkflowDraft>): void {
-    write(keepJobs(draft, { ...draft, ...patch }));
+    write({ ...draft, jobDefinitions: declaredJobs(draft), ...patch });
   }
   function updateStep(patch: Partial<StepDraft>): void {
     const steps = [...draft.steps];

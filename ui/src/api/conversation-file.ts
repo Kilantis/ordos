@@ -31,10 +31,10 @@ export function readMessages(
   });
 }
 
-// Cuts a text into as few parts as its size allows, between two characters.
+// Split at UTF-8 character boundaries.
 function cutText(text: string): string[] {
   const bytes = new TextEncoder().encode(text);
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const parts: string[] = [];
   for (let start = 0; start < bytes.length;) {
     let end = Math.min(start + maxTextBytes, bytes.length);

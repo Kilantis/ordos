@@ -119,8 +119,8 @@ export interface AuditRecord {
   /** The operation's identifier in the OpenAPI document. */
   operation: string;
   /**
-   * The path below /api/v1, with file and entry keys decoded, and the query of a request other
-   * than GET.
+   * The path below /api/v1, with file and entry keys decoded, and declared query options for
+   * writes and refused mutations.
    */
   path: string;
   /** The caller, written as in a role assignment. */
@@ -181,6 +181,8 @@ export interface Call {
   api: "context" | "standard";
   at: string;
   before?: ActivityVersion;
+  /** The lifecycle deleted what this unretained write sent. */
+  contentRemoved?: boolean;
   element?: string;
   group?: Group;
   id: number;
@@ -242,6 +244,8 @@ export interface Command {
   run?: string;
   scratch?: string;
   secret?: string;
+  /** Reports the token consumption that the agent sends over ACP. Requires the input acp. */
+  tokens?: boolean;
   variable?: string;
 }
 
@@ -610,6 +614,8 @@ export interface CreatedKeyOutputBody {
 
 export interface Decision {
   comment?: string;
+  /** version of the entry the person read; the decision is refused if the entry changed since. */
+  expectedVersion?: string;
 }
 
 export interface DefinitionChange {
@@ -682,6 +688,11 @@ export interface DefinitionsCandidate {
 }
 
 export interface DefinitionsDraft {
+  /**
+   * Identifies the asset keys, contents, kinds and permissions. Pass it with etag to refuse a
+   * change to assets modified since.
+   */
+  assetsETag?: string;
   /** Identity that saved this revision. Omitted for revisions saved before authors were recorded. */
   author?: string;
   /**
@@ -932,6 +943,8 @@ export interface DraftCreation {
 }
 
 export interface DraftImport {
+  /** Asset snapshot of the draft after the import. */
+  assetsETag: string;
   /** Every object the archive declares and every one removed, definitions first. */
   changes: DefinitionChange[];
   /** ETag of the draft after the import, for its next edit or its publication. */
@@ -985,6 +998,8 @@ export interface DraftPublication {
    * those of the current version.
    */
   asIs?: boolean;
+  /** assetsETag of the reviewed draft; the publication is refused if its assets changed since. */
+  assetsETag?: string;
   /**
    * At most 32 entries. Keys have 1 to 64 characters among a-z, 0-9, '.', '-' and '_', starting
    * with a letter or digit; values have 1 to 512 bytes of text without control characters.
@@ -1237,6 +1252,7 @@ export interface EntryView {
   title: string;
   updatedAt: string;
   updatedBy: Author;
+  version: string;
   /** Accepted names the element type does not declare, such as a section. */
   warnings?: string[];
   watchers?: Watcher[];
@@ -1372,6 +1388,7 @@ export interface Federation {
   created: string;
   discoveryURL?: string;
   enabled: boolean;
+  etag: string;
   id: string;
   issuer: string;
   name?: string;
@@ -1473,6 +1490,7 @@ export interface Identity {
 }
 
 export interface IdentityInputBody {
+  /** Defaults to true. */
   enabled?: boolean;
   name?: string;
   password: string;
@@ -1673,7 +1691,7 @@ export interface LifecycleRule {
    * the conversation.
    */
   entryUnchangedFor?: string;
-  kind: "context" | "memory" | "knowledge" | "files" | "scratch" | "runs" | "trials" | "logs" | "conversations" | "audit";
+  kind: "context" | "memory" | "knowledge" | "files" | "scratch" | "runs" | "trials" | "logs" | "conversations" | "unretained" | "audit";
   /** Time since the run ended. */
   runEndedFor?: string;
   /**
@@ -1711,6 +1729,17 @@ export interface LimitsPatch {
   maxJobDuration?: string;
   run?: string;
   starting?: string;
+}
+
+export interface ListedModelPrice {
+  currency: string;
+  etag: string;
+  model: string;
+  /**
+   * Category to decimal price per million tokens, at most six fractional digits. Missing
+   * categories are unpriced, not free.
+   */
+  prices: { [key: string]: string };
 }
 
 export interface Log {
@@ -1926,12 +1955,14 @@ export interface PageOfCall {
 }
 
 export interface Parameter {
+  etag: string;
   name: string;
   updatedAt: string;
   value: string;
 }
 
 export interface ParameterMetadata {
+  etag: string;
   name: string;
   preview: string;
   updatedAt: string;
@@ -1985,7 +2016,7 @@ export interface PermissionDescriptor {
 }
 
 export interface PricesOutputBody {
-  items: ModelPrice[];
+  items: ListedModelPrice[];
   next?: string;
 }
 
@@ -2003,6 +2034,7 @@ export interface Prompt {
   body: string;
   command: number;
   input: "stdin" | "env" | "acp";
+  tokens?: boolean;
 }
 
 export interface ProofDeclaration {
@@ -2084,6 +2116,7 @@ export interface RefreshCLIInputBody {
 }
 
 export interface RegistryMetadata {
+  etag: string;
   host: string;
   updatedAt: string;
   username: string;
@@ -2157,22 +2190,24 @@ export interface RoleChange {
   workflow: string;
 }
 
-export interface RoleDescriptor {
-  builtin: boolean;
-  name: string;
-  permissions: string[];
-}
-
 export interface RoleHolder {
   /** What the role is limited to. Omission sets no limit. */
   condition?: Condition;
   principal: string;
 }
 
+export interface RoleOutputBody {
+  builtin: boolean;
+  etag: string;
+  name: string;
+  permissions: string[];
+}
+
 export interface RoleSummary {
   builtin: boolean;
   /** What an assignment of the role can be limited to. */
   conditions: string[];
+  etag?: string;
   name: string;
 }
 
@@ -2348,6 +2383,7 @@ export interface SecretFileValue {
 }
 
 export interface SecretMetadata {
+  etag: string;
   key: string;
   updatedAt: string;
 }
@@ -2395,6 +2431,7 @@ export interface ServiceCredentials {
 }
 
 export interface ServiceIdentityInputBody {
+  /** Defaults to true. */
   enabled?: boolean;
   name?: string;
 }

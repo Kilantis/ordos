@@ -3,6 +3,7 @@ package definitions
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -53,9 +54,7 @@ func (v *Variable) UnmarshalJSON(data []byte) error {
 		Experiment *string            `json:"experiment"`
 		Arms       map[string]*string `json:"arms"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if len(data) == 0 || data[0] != '{' || decoder.Decode(&armed) != nil || armed.Experiment == nil || armed.Arms == nil {
+	if len(data) == 0 || data[0] != '{' || jsonv2.Unmarshal(data, &armed, jsonv2.RejectUnknownMembers(true)) != nil || armed.Experiment == nil || armed.Arms == nil {
 		return errors.New("a variable must be text, quoted when needed, or {experiment: name, arms: {arm: text}}")
 	}
 	arms := make(map[string]string, len(armed.Arms))
@@ -181,8 +180,8 @@ func Experiments(spec workflow.Spec[Job]) map[string]Experiment {
 	return used
 }
 
-// DrawArms gives a run an arm of each experiment: the one of kept when the
-// experiment still has it, or another drawn by weight.
+// DrawArms keeps previous assignments while their arms exist and draws
+// the remaining arms by weight.
 func DrawArms(experiments map[string]Experiment, kept map[string]string) map[string]string {
 	if len(experiments) == 0 {
 		return nil

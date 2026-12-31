@@ -101,7 +101,7 @@ func TestParameterCommandsSendValuesAndRefuseMalformedArguments(t *testing.T) {
 		{"parameters", "put", "region", "--file", file},
 		{"parameters", "get", "region"},
 		{"parameters", "list", "--name", "reg", "--prefix", "re", "--limit", "10"},
-		{"parameters", "delete", "region"},
+		{"parameters", "delete", "region", "--etag", "dq1x"},
 	} {
 		if err := run(t.Context(), c, args, &out, &bad); err != nil {
 			t.Fatalf("%v: %v", args, err)

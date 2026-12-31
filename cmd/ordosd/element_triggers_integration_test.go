@@ -270,11 +270,11 @@ func TestEntriesTriggers_ChangedFiltersWithWhen(t *testing.T) {
 	execution, token := elementJob(t, s, "development", "acme-23")
 	entry := "/api/v1/jobRuns/" + execution + "/entries/business-acceptance"
 	call(t, s, token, http.MethodPut, entry, map[string]any{"title": "Business acceptance", "section": "acceptance", "state": "open", "who": "person"}, http.StatusOK)
-	call(t, s, token, http.MethodPut, entry, map[string]any{"detail": "Ready for review"}, http.StatusOK)
+	ready := decode[api.EntryView](t, call(t, s, token, http.MethodPut, entry, map[string]any{"detail": "Ready for review"}, http.StatusOK))
 	if runs := runsOf(t, s, "merge", "acme-23"); len(runs) != 0 {
 		t.Fatalf("a job's write passed the when expression: %d runs", len(runs))
 	}
-	call(t, s, "test-approver", http.MethodPost, "/api/v1/elements/intent/acme-23/entries/business-acceptance:refuse", map[string]string{"comment": "Dates use the US format"}, http.StatusOK)
+	call(t, s, "test-approver", http.MethodPost, "/api/v1/elements/intent/acme-23/entries/business-acceptance:refuse", map[string]string{"expectedVersion": ready.Version, "comment": "Dates use the US format"}, http.StatusOK)
 	runs := runsOf(t, s, "merge", "acme-23")
 	if len(runs) != 1 {
 		t.Fatalf("merge runs = %d, want one for the refusal", len(runs))

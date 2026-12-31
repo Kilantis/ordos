@@ -181,6 +181,9 @@ func checkJobSettings(refusal *Refusal, field string, job Job, available Availab
 	// declaration wins.
 	for i, source := range sources {
 		for _, variable := range slices.Sorted(maps.Keys(source.values)) {
+			if variable == "" || strings.ContainsAny(variable, "=\x00") {
+				refusal.refuse(field+"."+source.field, "a nonempty environment name without = or NUL", quote(variable))
+			}
 			for _, other := range sources[i+1:] {
 				if _, both := other.values[variable]; both {
 					refusal.refuse(field+"."+source.field+"."+shorten(variable),

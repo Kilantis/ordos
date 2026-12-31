@@ -87,7 +87,7 @@ export function JobEditor({
             <Text
               label={text.image}
               width="long"
-              placeholder={inherited.image ?? text.imageRequired}
+              placeholder={inherited.image || text.imageRequired}
               hint={text.imageHint}
               value={job.image}
               set={(image) => write({ image })}
@@ -125,7 +125,7 @@ export function JobEditor({
               <Text
                 label={text.workdir}
                 width="long"
-                placeholder={inherited.workdir ?? text.imageWorkdir}
+                placeholder={inherited.workdir || text.imageWorkdir}
                 value={job.workdir}
                 set={(workdir) => write({ workdir })}
                 hint={text.workdirHint}

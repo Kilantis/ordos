@@ -485,8 +485,8 @@ func (a *application) planVersion(ctx context.Context, declared map[string]folde
 }
 
 // publish writes the planned definitions to a new draft, then publishes it
-// unless the options keep the draft. Cleanup after failure is conditional
-// on the last known draft revision.
+// unless the options keep the draft. After a failure the draft is deleted,
+// unless someone saved it meanwhile.
 func (a *application) publish(ctx context.Context, planned *definitionsPlan, options publicationOptions) error {
 	var draft api.DefinitionsDraft
 	if err := a.call(ctx, http.MethodPost, []string{"definitions", "drafts"}, nil, api.DraftCreation{Name: options.name, From: planned.base}, &draft); err != nil {
@@ -505,11 +505,11 @@ func (a *application) publish(ctx context.Context, planned *definitionsPlan, opt
 			err = errPublishedMeanwhile
 		}
 		var failure *api.Failure
-		if draft.ETag == "" || errors.As(err, &failure) && failure.ErrorCode == api.RevisionConflict {
+		if errors.As(err, &failure) && failure.ErrorCode == api.RevisionConflict {
 			return fmt.Errorf("%w; draft %s was left for review", err, draft.ID)
 		}
 		if left := a.call(context.WithoutCancel(ctx), http.MethodDelete, draftPath(draft.ID), url.Values{"etag": {draft.ETag}}, nil, nil); left != nil {
-			err = fmt.Errorf("%w; draft %s was left: %w", err, draft.ID, left)
+			err = fmt.Errorf("%w; draft %s was left: %s", err, draft.ID, showRefusal(left))
 		}
 		return err
 	}

@@ -35,8 +35,10 @@ type Definitions struct {
 // Draft contains working definitions. Several drafts can exist; each save
 // replaces a draft's contents and records a new revision.
 type Draft struct {
-	ID       string
-	Revision int64
+	// AssetsETag identifies the asset snapshot returned on creation and detailed reads.
+	AssetsETag string
+	ID         string
+	Revision   int64
 	// Name is the optional name given at creation.
 	Name string
 	// BaseVersion is the published version the draft started from, or last

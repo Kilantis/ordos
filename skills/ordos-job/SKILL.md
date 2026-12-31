@@ -89,8 +89,9 @@ step. Each item has an `id`, a `name`, an `origin`, inline `data` and `files`,
 which `input get` downloads. A retry reads the same inputs. Listing an element
 does not grant access to its files.
 
-Lists are paginated: continue with `--page-token` when `nextPageToken` is
-present. Several keys download into one directory under their file names. A
+Pass `nextPageToken` to `--page-token` for files, memory and knowledge.
+For `ordosw elements list`, pass `next` to `--cursor`.
+Several keys download into one directory under their file names. A
 missing file fails the command unless `--ignore-missing` is given; a refused read
 always fails.
 
@@ -120,7 +121,7 @@ ordosw scratch put ./site site/ --recursive
 
 `output add` hands one item to the later steps, with its data and files, once
 this job succeeds. `--file` accepts a directory and can be repeated. Only the
-step's sole job, or its `after` job, sets the action, which chooses what runs
+step's `after` job, or its sole ordinary job if there is no `after`, sets the action, which chooses what runs
 next. Verify the required files before reporting success.
 
 A download remembers the version of the file. `put` replaces that version and
@@ -197,8 +198,8 @@ ordosw usage --count review-findings=2 --value coverage=78.4
 
 `entries list` prints `{sections, entries}` as JSON. A first `put` creates the
 entry and requires `--title`; later puts change only the fields they name, so
-another job can update a state alone. An empty value or `--clear FIELD` clears a
-field. States are `open`, `done`, `failed` and `cancelled`; omit the state for
+another job can update a state alone. An empty value or `--clear FIELD` clears an
+optional field. An entry must keep its title. States are `open`, `done`, `failed` and `cancelled`; omit the state for
 plain information. Deleting an entry that does not exist reports it and succeeds.
 
 - Use one stable key per tracked thing, such as one per merge request actually

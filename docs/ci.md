@@ -15,7 +15,7 @@ branch cancels the previous one.
 | Frontend | TypeScript and unit tests. |
 | Live API | Pages against a real server executing Docker jobs and regeneration of the OpenAPI client contract. A changed contract fails the check. |
 | Runtime / docker and kubernetes | Real driver probes and the full smoke scenarios with both disk and MinIO S3 storage. |
-| Production binaries / Linux amd64, Linux arm64, macOS arm64 | Build ordos in development and production modes, run ordos’s native search tests, test the embedded UI in Chromium on Linux amd64, verify a clean source tree, and archive the production binaries. |
+| Production binaries / Linux amd64, Linux arm64, macOS arm64 | Build ordos in development and production modes, run ordos's native search tests, test the embedded UI in Chromium on Linux amd64, verify a clean source tree, and archive the production binaries. |
 
 The workflow uses the commands documented in [development](development.md).
 It does not set a coverage-score target. Opt-in blob store crash campaigns remain
@@ -28,10 +28,10 @@ Docker runs directly on the hosted VM. Kubernetes runs inside Docker using k3d;
 by the Kubernetes probes and smoke scenarios within that job only. Jobs reach
 the test server through the Docker network gateway, not host loopback.
 
-Go comes from each module's `go.mod`; Node uses the 22 release line. npm installs
+CI reads the Go version from `go.mod` and uses Node.js 26. npm installs
 from lockfiles. Chromium is installed through the locked Playwright dependency.
 k3d and kubectl are pinned to compatible versions and downloads are checked.
-BusyBox and MinIO use the image tags already chosen by the runtime tests.
+CI pulls BusyBox and builds the MinIO test image from a pinned source release.
 Public registries must be reachable; these are real integration checks.
 
 ## Outputs and access

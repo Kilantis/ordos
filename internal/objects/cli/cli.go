@@ -167,7 +167,7 @@ func (c Caller) Run(ctx context.Context, target Target, name string, flags *flag
 	}
 	command := &command{caller: c, in: stdin, out: out}
 	if target == Files && !c.Job && name != "rename" {
-		flags.StringVar(&command.element, "element", "", "use the files this element changed, as type/id, instead of the global files")
+		cliargs.NonEmptyString(flags, &command.element, "element", "use the files this element changed, as type/id, instead of the global files")
 	}
 	verb := verbs[name]
 	verb.declare(command, flags)
@@ -278,12 +278,11 @@ func replacing(etag string) http.Header {
 	return http.Header{"If-Match": {strconv.Quote(etag)}}
 }
 
-// change is what became of a change to a file.
+// change describes the result of a file operation.
 type change struct {
 	Operation string `json:"operation"`
 	Key       string `json:"key"`
-	// Outcome is what a job's change came to. An unretained one, which the job's
-	// access does not grant, has no file.
+	// Outcome is set for jobs. An unretained change has no file.
 	Outcome string          `json:"outcome,omitempty"`
 	File    *objects.Object `json:"file,omitempty"`
 }
@@ -355,7 +354,7 @@ func (c *command) declareRecursive(flags *flag.FlagSet, usage string) {
 // declareVersion lets a person name the version a change applies to.
 func (c *command) declareVersion(flags *flag.FlagSet) {
 	if !c.caller.Job {
-		flags.StringVar(&c.etag, "etag", "", "refuse to change any other version than this one")
+		cliargs.NonEmptyString(flags, &c.etag, "etag", "refuse to change any other version than this one")
 	}
 }
 
@@ -508,7 +507,7 @@ func (c *command) getSeveral(ctx context.Context, keys []string, directory strin
 		}
 		names[portablePath(name)] = key
 		local := filepath.Join(directory, name)
-		if err := CheckParents(local); err != nil {
+		if err := checkDestination(local); err != nil {
 			return err
 		}
 		locals = append(locals, local)
@@ -615,6 +614,7 @@ func (c *command) rename(ctx context.Context, args []string) error {
 }
 
 func (c *command) declareLabels(flags *flag.FlagSet) {
+	c.declareVersion(flags)
 	flags.Var(&c.removals, "remove", "name of a label to remove; repeatable")
 	flags.BoolVar(&c.replace, "replace", false, "remove every label the command does not set")
 }
@@ -648,7 +648,11 @@ func (c *command) label(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	response, err := c.send(ctx, Request{Method: method, Path: c.at(key, "labels"), Header: jsonType, Body: body, Size: size})
+	header := jsonType.Clone()
+	if c.etag != "" {
+		header["If-Match"] = replacing(c.etag)["If-Match"]
+	}
+	response, err := c.send(ctx, Request{Method: method, Path: c.at(key, "labels"), Header: header, Body: body, Size: size})
 	done, err := c.changed("label", key, response, err)
 	if err != nil {
 		return c.found(err, key)

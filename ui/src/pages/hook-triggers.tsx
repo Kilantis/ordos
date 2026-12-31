@@ -90,7 +90,7 @@ export function applyTriggerSource(
   active: string,
   text: string,
 ): { hooks: TriggerDefinitions; active: string } {
-  const document = parseDocument(text, { uniqueKeys: true });
+  const document = parseDocument(text, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw new Error(document.errors[0].message);
   const value: unknown = document.toJS({ maxAliasCount: 50 });
   if (!active) {
@@ -500,8 +500,10 @@ export function TriggerEndpointsEditor({
     }
   }, [inDetails]);
 
-  const leaveGuard = useLeaveGuard(dirty || sourceDirty, save, () =>
-    setSourceBuffers({}),
+  const leaveGuard = useLeaveGuard(
+    dirty || sourceDirty,
+    () => sourceDirty ? Promise.resolve(false) : save(),
+    drop,
   );
   useEffect(() => {
     reportUnsaved?.(dirty || sourceDirty);
@@ -917,22 +919,11 @@ export function TriggerEndpointsEditor({
                     </>
                   )}
                   {hook.proof.type === "identity" && (
-                    <Text
-                      label={text.allowedRoles}
-                      value={(hook.proof.roles ?? []).join(", ")}
-                      hint={text.allowedRolesHint}
-                      width="long"
-                      set={(value) =>
-                        update({
-                          ...hook,
-                          proof: {
-                            ...hook.proof,
-                            roles: value
-                              .split(",")
-                              .map((role) => role.trim())
-                              .filter(Boolean),
-                          },
-                        })
+                    <AllowedRoles
+                      key={active}
+                      roles={hook.proof.roles ?? []}
+                      change={(roles) =>
+                        update({ ...hook, proof: { ...hook.proof, roles } })
                       }
                     />
                   )}
@@ -1195,6 +1186,28 @@ function EndpointIdField({
       error={problem}
       required
       width="medium"
+    />
+  );
+}
+
+// Keep separators while typing. The saved list contains only complete names.
+function AllowedRoles({ roles, change }: {
+  roles: string[];
+  change: (roles: string[]) => void;
+}): ReactElement {
+  const text = useMessages(messages);
+  const [typed, setTyped] = useState("");
+  const names = (value: string) => value.split(",").map((role) => role.trim()).filter(Boolean);
+  return (
+    <Text
+      label={text.allowedRoles}
+      value={sameDefinition(names(typed), roles) ? typed : roles.join(", ")}
+      hint={text.allowedRolesHint}
+      width="long"
+      set={(value) => {
+        setTyped(value);
+        change(names(value));
+      }}
     />
   );
 }

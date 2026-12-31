@@ -65,7 +65,7 @@ func (s *Store) activeRuns(ctx context.Context, tx *sql.Tx, set string, args []a
 	}
 	rows, err := queryRows(ctx, tx, "SELECT r.element_type,r.element_id,r.id,r.workflow,r.group_name,r.state,r.step,r.created_at,r.started_at,"+s.originSQL("r")+
 		" FROM "+s.runs+" r WHERE (r.element_type,r.element_id) IN "+set+" AND r.state IN ('queued','running','paused')"+
-		" ORDER BY r.state='queued',r.created_at,r.id", args, func(rows *sql.Rows) (activeRow, error) {
+		" ORDER BY r.started_at IS NULL,r.created_at,r.id", args, func(rows *sql.Rows) (activeRow, error) {
 		var row activeRow
 		targets := append([]any{&row.key.typ, &row.key.id, &row.run.ID, &row.run.Workflow, &row.run.Group, &row.run.State, &row.run.Step, &row.created, &row.started}, row.origin.targets()...)
 		err := rows.Scan(targets...)
@@ -77,7 +77,7 @@ func (s *Store) activeRuns(ctx context.Context, tx *sql.Tx, set string, args []a
 	result := map[elementKey][]ActiveRun{}
 	var started []string
 	for _, row := range rows {
-		if row.run.State != "queued" {
+		if row.started.Valid {
 			started = append(started, row.run.ID)
 		}
 	}
@@ -91,13 +91,13 @@ func (s *Store) activeRuns(ctx context.Context, tx *sql.Tx, set string, args []a
 			run.Group = run.Workflow
 		}
 		since := row.created
-		if row.started.Valid && run.State != "queued" {
+		if row.started.Valid {
 			since = row.started.String
 		}
 		if run.Since, err = time.Parse(timeLayout, since); err != nil {
 			return nil, err
 		}
-		if run.State == "queued" {
+		if !row.started.Valid {
 			run.Step = ""
 		} else {
 			run.Steps = progress[run.ID]
@@ -210,6 +210,14 @@ func (s *Store) ElementRuns(ctx context.Context, typ, id, after string, limit in
 	if limit < 1 || limit > 200 {
 		return ElementRunPage{}, fmt.Errorf("limit must be between 1 and 200")
 	}
+	var createdBefore, idBefore string
+	if after != "" {
+		parts, err := elementPosition(after, 2)
+		if err != nil {
+			return ElementRunPage{}, err
+		}
+		createdBefore, idBefore = parts[0], parts[1]
+	}
 	page := ElementRunPage{Runs: []ElementRun{}}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
 		type runRow struct {
@@ -219,8 +227,8 @@ func (s *Store) ElementRuns(ctx context.Context, typ, id, after string, limit in
 			origin         originFields
 		}
 		rows, err := queryRows(ctx, tx, "SELECT r.id,r.workflow,r.group_name,r.state,r.step,r.created_at,r.started_at,r.ended_at,"+s.originSQL("r")+
-			" FROM "+s.runs+" r WHERE r.element_type=? AND r.element_id=? AND (?='' OR json_array(r.created_at,r.id)<?) ORDER BY r.created_at DESC,r.id DESC LIMIT ?",
-			[]any{typ, id, after, after, limit + 1}, func(rows *sql.Rows) (runRow, error) {
+			" FROM "+s.runs+" r WHERE r.element_type=? AND r.element_id=? AND (?='' OR (r.created_at,r.id)<(?,?)) ORDER BY r.created_at DESC,r.id DESC LIMIT ?",
+			[]any{typ, id, after, createdBefore, idBefore, limit + 1}, func(rows *sql.Rows) (runRow, error) {
 				var row runRow
 				targets := append([]any{&row.run.ID, &row.run.Workflow, &row.run.Group, &row.run.State, &row.run.Step, &row.created, &row.started, &row.ended}, row.origin.targets()...)
 				err := rows.Scan(targets...)
@@ -240,7 +248,7 @@ func (s *Store) ElementRuns(ctx context.Context, typ, id, after string, limit in
 			if run.Group == "" {
 				run.Group = run.Workflow
 			}
-			if run.State == "queued" {
+			if !row.started.Valid {
 				run.Step = ""
 			}
 			if run.CreatedAt, err = time.Parse(timeLayout, row.created); err != nil {

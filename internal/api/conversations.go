@@ -38,7 +38,7 @@ type conversationListInput struct {
 	Run           string               `query:"run" maxLength:"200"`
 	JobRun        string               `query:"jobRun" maxLength:"200"`
 	Source        conversations.Source `query:"source" enum:"acp,upload"`
-	Text          string               `query:"q" maxLength:"512" doc:"Text in the title, the agent, the step or the job, in any case."`
+	Text          string               `query:"q" maxLength:"512" doc:"Text in the title, agent, step or job. ASCII letters match either case."`
 	CreatedAfter  time.Time            `query:"createdAfter" doc:"Inclusive RFC3339 timestamp."`
 	CreatedBefore time.Time            `query:"createdBefore" doc:"Exclusive RFC3339 timestamp."`
 	PageSize      int                  `query:"pageSize" default:"50" minimum:"1" maximum:"200"`

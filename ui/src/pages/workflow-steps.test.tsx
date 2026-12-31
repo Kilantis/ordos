@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { JobsPanel } from "./workflow-jobs";
 import { StepPanel } from "./workflow-step-panel";
 import { StepBoard } from "./workflow-steps";
+import { fromWorkflow } from "./workflow-contract";
 import { blank, emptyJob, emptyStep } from "./workflow-draft";
 import type { WorkflowDraft } from "./workflow-draft";
 
@@ -260,4 +261,36 @@ test("steps and jobs state what they do", () => {
   });
   const described: WorkflowDraft = write.mock.lastCall![0];
   expect(described.steps[0].jobs[0].description).toBe("Runs the linter.");
+});
+
+test("unfinished duplicate file paths in defaults do not crash the job editor", () => {
+  const draft = workflow();
+  draft.defaults = { ...emptyJob(""), files: [{ key: "", value: "a" }, { key: "", value: "b" }] };
+  render(
+    <JobsPanel draft={draft} editable write={vi.fn()} selected="lint" select={vi.fn()} notify={vi.fn()} />,
+  );
+  expect(screen.getByRole("region", { name: "Job lint" })).toBeDefined();
+});
+
+test("renaming a step and back leaves the draft as it was", () => {
+  const start = fromWorkflow({
+    steps: [
+      { name: "plan", jobs: ["write"] },
+      { name: "build", jobs: ["compile"] },
+    ],
+    jobs: {
+      write: { commands: [{ run: "a" }] },
+      compile: { commands: [{ run: "b" }] },
+    },
+  } as never);
+  let draft = start;
+  for (const name of ["planned", "plan"]) {
+    const write = panel(draft, 0);
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: name },
+    });
+    draft = write.mock.lastCall![0];
+    cleanup();
+  }
+  expect(JSON.stringify(draft)).toBe(JSON.stringify(start));
 });

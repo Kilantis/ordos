@@ -58,6 +58,10 @@ type bindingListOutput struct {
 type principalBindingInput struct {
 	Principal string `path:"principal"`
 }
+type deletePrincipalBindingInput struct {
+	Principal string `path:"principal"`
+	IfMatch   string `header:"If-Match"`
+}
 type principalBindingOutput struct {
 	ETag         string `header:"ETag"`
 	CacheControl string `header:"Cache-Control"`
@@ -88,6 +92,10 @@ type roleHolder struct {
 }
 type roleBindingInput struct {
 	Role access.Role `path:"role"`
+}
+type deleteRoleBindingInput struct {
+	Role    access.Role `path:"role"`
+	IfMatch string      `header:"If-Match"`
 }
 type roleBindingListInput struct {
 	Role  access.Role `path:"role"`
@@ -136,7 +144,7 @@ func (s *Server) mountIAMBindings() {
 		}
 		return out, nil
 	})
-	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "replace-all-iam-bindings", Method: http.MethodPut, Path: "/iam/bindings", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 1 << 20, Errors: refusals}, func(ctx context.Context, in *replaceBindingsInput) (*struct{}, error) {
+	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "replace-all-iam-bindings", Method: http.MethodPut, Path: "/iam/bindings", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 1 << 20, Errors: versionedRefusals}, func(ctx context.Context, in *replaceBindingsInput) (*struct{}, error) {
 		condition, err := bindingCondition(bindingConditionInput{IfMatch: in.IfMatch, IfNoneMatch: in.IfNoneMatch, AllowMissing: in.AllowMissing}, false)
 		if err != nil {
 			return nil, err
@@ -159,7 +167,7 @@ func (s *Server) mountIAMBindings() {
 		}
 		return &principalBindingOutput{ETag: strconv.Quote(page.ETag), CacheControl: "no-store", Body: bindingView{Principal: in.Principal, Roles: page.Items[0].Roles, Kind: page.Items[0].Kind, ETag: strconv.Quote(page.ETag)}}, nil
 	})
-	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "replace-principal-bindings", Method: http.MethodPut, Path: "/iam/bindings/principals/{principal}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *putPrincipalBindingInput) (*struct{}, error) {
+	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "replace-principal-bindings", Method: http.MethodPut, Path: "/iam/bindings/principals/{principal}", DefaultStatus: http.StatusNoContent, Errors: versionedRefusals}, func(ctx context.Context, in *putPrincipalBindingInput) (*struct{}, error) {
 		condition, err := bindingCondition(bindingConditionInput{IfMatch: in.IfMatch, IfNoneMatch: in.IfNoneMatch, AllowMissing: in.AllowMissing}, true)
 		if err != nil {
 			return nil, err
@@ -173,9 +181,8 @@ func (s *Server) mountIAMBindings() {
 			Condition: access.BindingCondition{AllowMissing: len(in.Body.Add) > 0},
 		})
 	})
-	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "delete-principal-bindings", Method: http.MethodDelete, Path: "/iam/bindings/principals/{principal}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *principalBindingInput) (*struct{}, error) {
-		items := []access.Binding{}
-		return nil, s.editBindings(ctx, access.BindingScope{Principal: in.Principal}, access.BindingEdit{Replace: &items})
+	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "delete-principal-bindings", Method: http.MethodDelete, Path: "/iam/bindings/principals/{principal}", DefaultStatus: http.StatusNoContent, Errors: conditionalRefusals}, func(ctx context.Context, in *deletePrincipalBindingInput) (*struct{}, error) {
+		return nil, s.clearBindings(ctx, access.BindingScope{Principal: in.Principal}, in.IfMatch)
 	})
 	mount(group, access.IAMBindingsGet, huma.Operation{OperationID: "get-role-bindings", Method: http.MethodGet, Path: "/iam/bindings/roles/{role}", Errors: refusals}, func(ctx context.Context, in *roleBindingListInput) (*roleBindingOutput, error) {
 		page, err := s.opts.IAMBindings.ReadBindingSet(ctx, access.BindingScope{Role: in.Role}, in.After, in.Limit)
@@ -194,7 +201,7 @@ func (s *Server) mountIAMBindings() {
 		}
 		return out, nil
 	})
-	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "replace-role-bindings", Method: http.MethodPut, Path: "/iam/bindings/roles/{role}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *putRoleBindingInput) (*struct{}, error) {
+	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "replace-role-bindings", Method: http.MethodPut, Path: "/iam/bindings/roles/{role}", DefaultStatus: http.StatusNoContent, Errors: versionedRefusals}, func(ctx context.Context, in *putRoleBindingInput) (*struct{}, error) {
 		condition, err := bindingCondition(bindingConditionInput{IfMatch: in.IfMatch, IfNoneMatch: in.IfNoneMatch, AllowMissing: in.AllowMissing}, false)
 		if err != nil {
 			return nil, err
@@ -205,10 +212,18 @@ func (s *Server) mountIAMBindings() {
 	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "patch-role-bindings", Method: http.MethodPatch, Path: "/iam/bindings/roles/{role}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *patchRoleBindingInput) (*struct{}, error) {
 		return nil, s.editBindings(ctx, access.BindingScope{Role: in.Role}, access.BindingEdit{Add: roleAssignments(in.Role, in.Body.Add), Remove: roleAssignments(in.Role, in.Body.Remove)})
 	})
-	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "delete-role-bindings", Method: http.MethodDelete, Path: "/iam/bindings/roles/{role}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *roleBindingInput) (*struct{}, error) {
-		items := []access.Binding{}
-		return nil, s.editBindings(ctx, access.BindingScope{Role: in.Role}, access.BindingEdit{Replace: &items})
+	mount(group, access.IAMBindingsUpdate, huma.Operation{OperationID: "delete-role-bindings", Method: http.MethodDelete, Path: "/iam/bindings/roles/{role}", DefaultStatus: http.StatusNoContent, Errors: conditionalRefusals}, func(ctx context.Context, in *deleteRoleBindingInput) (*struct{}, error) {
+		return nil, s.clearBindings(ctx, access.BindingScope{Role: in.Role}, in.IfMatch)
 	})
+}
+
+func (s *Server) clearBindings(ctx context.Context, scope access.BindingScope, ifMatch string) error {
+	tag, err := strongETag(ifMatch)
+	if err != nil {
+		return err
+	}
+	items := []access.Binding{}
+	return s.editBindings(ctx, scope, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{ETag: tag}})
 }
 
 func roleAssignments(role access.Role, holders []roleHolder) []access.Binding {
@@ -250,7 +265,7 @@ func (s *Server) bindingsError(ctx context.Context, err error) error {
 	}
 	switch {
 	case errors.Is(err, access.ErrBindingConflict):
-		return failureOf(http.StatusPreconditionFailed, err.Error())
+		return refusePrecondition(RevisionConflict, err.Error())
 	case errors.Is(err, access.ErrNoBinding), errors.Is(err, access.ErrNoIdentity), errors.Is(err, access.ErrNoFederation):
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrIdentityExists):

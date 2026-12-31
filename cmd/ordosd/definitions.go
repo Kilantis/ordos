@@ -93,8 +93,7 @@ func changedDefinitions[T any](before, after map[string]T) int {
 	return count
 }
 func (p *definitionsPort) GetDraft(ctx context.Context, id string) (api.DefinitionsDraft, error) {
-	draft, err := p.server.definitionsStore.GetDraft(ctx, id)
-	return draftRepresentation(draft, err)
+	return draftRepresentation(p.server.definitionsStore.GetDraftWithAssets(ctx, id))
 }
 func (p *definitionsPort) SaveDraft(ctx context.Context, id string, defs api.Definitions, etag, author string) (api.DefinitionsDraft, error) {
 	converted, err := draftDefinitions(ctx, defs)
@@ -148,7 +147,7 @@ func (p *definitionsPort) RebaseDraft(ctx context.Context, id, etag, author stri
 		return api.DefinitionsDraft{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
 	}
 	store := p.server.definitionsStore
-	draft, err := store.GetDraft(ctx, id)
+	draft, err := store.GetDraftWithAssets(ctx, id)
 	if err != nil {
 		return api.DefinitionsDraft{}, err
 	}
@@ -231,7 +230,7 @@ func (p *definitionsPort) RebaseDraft(ctx context.Context, id, etag, author stri
 	if err != nil {
 		return api.DefinitionsDraft{}, err
 	}
-	updated, err := store.UpdateDraft(ctx, id, converted, revision, current, takes, draftEdit(ctx, author))
+	updated, err := store.UpdateDraft(ctx, id, converted, revision, current, draft.AssetsETag, takes, draftEdit(ctx, author))
 	if errors.Is(err, objects.ErrConflict) {
 		return api.DefinitionsDraft{}, api.Refuse(api.Conflict, "the draft's assets changed during the update; update it again")
 	}
@@ -349,6 +348,7 @@ func (p *definitionsPort) PublishDraft(ctx context.Context, id, etag string, cal
 		return api.DefinitionsVersionSummary{}, api.Refuse(api.InvalidArgument, "provide the etag read with this draft")
 	}
 	publication := definitions.Publication{Author: caller.ID, Name: published.Name, Metadata: published.Metadata, At: time.Now().UTC(), AsIs: published.AsIs,
+		AssetsETag: published.AssetsETag,
 		PublicationChecks: definitions.PublicationChecks{
 			Allow: allowPaths(caller, access.DefinitionsDraftsPublish),
 			Roles: func(ctx context.Context, tx *sql.Tx, defs definitions.Definitions) error {
@@ -415,7 +415,7 @@ func draftRepresentation(draft definitions.Draft, err error) (api.DefinitionsDra
 	if err != nil {
 		return api.DefinitionsDraft{}, api.Refusef(api.Conflict, "draft %s: %v; replace or discard this draft", draft.ID, err)
 	}
-	return api.DefinitionsDraft{DefinitionsDraftSummary: draftSummary(draft), Definitions: defs}, nil
+	return api.DefinitionsDraft{DefinitionsDraftSummary: draftSummary(draft), AssetsETag: draft.AssetsETag, Definitions: defs}, nil
 }
 
 func draftSummary(draft definitions.Draft) api.DefinitionsDraftSummary {

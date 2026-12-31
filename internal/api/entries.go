@@ -182,9 +182,7 @@ func (s *Server) corpusError(ctx context.Context, err error) error {
 	case errors.As(err, &invalid):
 		return Refuse(InvalidArgument, invalid.Error(), WithFieldViolations(FieldViolation{Field: invalid.Field, Code: InvalidArgument, Description: invalid.Problem}))
 	case errors.Is(err, corpus.ErrConflict):
-		failure := Refuse(RevisionConflict, "the entry has changed since it was read")
-		failure.status = http.StatusPreconditionFailed
-		return failure
+		return refusePrecondition(RevisionConflict, "the entry has changed since it was read")
 	case errors.Is(err, corpus.ErrNotFound):
 		return Refuse(NotFound, "no such entry")
 	case errors.Is(err, corpus.ErrSourceTaken):

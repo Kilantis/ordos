@@ -50,3 +50,53 @@ func TestOpen_RemovesInterruptedUploads(t *testing.T) {
 		t.Fatalf("stored object = %q, %v", content, err)
 	}
 }
+
+func TestOpenRejectsPartialRestore(t *testing.T) {
+	for _, missing := range []string{filesDirectory, indexFilename} {
+		t.Run(missing, func(t *testing.T) {
+			root := t.TempDir()
+			s, err := Open(root, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Put(t.Context(), "run/kept", bytes.NewBufferString("keep"), 4); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, missing)
+			if err := os.Rename(path, path+".backup"); err != nil {
+				t.Fatal(err)
+			}
+			if reopened, err := Open(root, 0); err == nil {
+				reopened.Close()
+				t.Fatal("opened an incomplete store")
+			}
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("recreated %s: %v", missing, err)
+			}
+			if err := os.Rename(path+".backup", path); err != nil {
+				t.Fatal(err)
+			}
+			recovered, err := Open(root, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer recovered.Close()
+			keys, err := recovered.Keys(t.Context(), "run")
+			if err != nil || len(keys) != 1 || keys[0] != "run/kept" {
+				t.Fatalf("restored keys %v: %v", keys, err)
+			}
+			reader, _, err := recovered.Get(t.Context(), keys[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			data, err := io.ReadAll(reader)
+			if err != nil || string(data) != "keep" {
+				t.Fatalf("restored bytes %q: %v", data, err)
+			}
+		})
+	}
+}

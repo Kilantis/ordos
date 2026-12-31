@@ -184,7 +184,8 @@ export async function globalFileVersion(
     : answer;
 }
 
-// Create a file, or replace whatever its key holds.
+// A collision allows one conditional replacement. The exact key sorts before
+// every longer key with the same prefix.
 export async function importFile(
   set: FileSet,
   key: string,
@@ -192,10 +193,11 @@ export async function importFile(
 ) {
   const created = await writeFile(set, key, content);
   if (created.ok || created.error.code !== "REVISION_CONFLICT") return created;
-  return mutate<StoredFile>("PUT", filePath(set, key), {
-    rawBody: content,
-    etag: "*",
-  });
+  const page = await filePage(set, { prefix: key }, undefined, 1);
+  if (!page.ok) return page;
+  const previous = page.value.items[0];
+  if (previous?.key !== key) return created;
+  return writeFile(set, key, content, { previous });
 }
 
 export const renameFile = (set: FileSet, file: StoredFile, key: string) =>

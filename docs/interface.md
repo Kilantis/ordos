@@ -63,7 +63,7 @@ automatically.
 | **Import** / **Export** | Import definitions or download a [project folder](formats.md#project-folders) with assets. Import never publishes. |
 | **Try** | Run the draft without publishing it; see [Trying a draft](#trying-a-draft). |
 | **Publish** | Read the draft again, review its changes and publish a new version. Save or cancel local edits first. |
-| **… → Delete the draft** | Delete the draft and its assets after confirmation. Published versions and other drafts remain. |
+| **… → Delete the draft** | Delete the draft and its assets after confirmation, unless its definitions changed meanwhile. Published versions and other drafts remain. |
 
 Publication accepts an optional name of at most 24 characters and up to 32
 metadata entries. Keys use 1–64 letters `a`–`z`, digits, `.`, `-` or `_`,
@@ -100,6 +100,9 @@ trial if you have `trials.get` and shows its ID otherwise.
 | **Start with the element's memory and files** | Copy what the element has now, instead of starting empty. |
 | **Arm of** an experiment | The arm to run, for each experiment the trial uses. By default, the element's own, or one drawn for the trial. |
 | **Replaced commands** | Scripts to run instead of some commands, such as those that publish or notify. |
+
+**Trials can change external systems and the project through the standard API.**
+Replace commands that would publish, deploy or send notifications.
 
 A trial has the page of a run. It also says which draft and revision it runs, and
 where its jobs keep what they write. Dashboard → **Trials** lists them, by draft
@@ -250,8 +253,8 @@ The complete YAML editor instead requires the draft revision it started from
 to remain current.
 
 Presence indicators show other people viewing the draft and their open views.
-Signals stop after two minutes hidden. Presence requires
-`definitions.drafts.update` and `definitions.drafts.get`.
+Signals stop after two minutes hidden. Sending a signal requires `definitions.drafts.update`. Reading the list requires
+`definitions.drafts.get`.
 The last publication of each workflow or endpoint appears with its author and
 time when the corresponding listing permission is available.
 

@@ -55,3 +55,24 @@ func TestSecretFileModesAndRefusal(t *testing.T) {
 		t.Fatal("wrote refused secret")
 	}
 }
+
+func TestSecretFileKeepsExistingValueWithoutANewOne(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "token")
+	for _, reply := range []string{"{}", `{"value":null}`} {
+		if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		to, _ := serving(t, func(call) *http.Response { return jsonResponse(http.StatusOK, reply) })
+		var errs bytes.Buffer
+		if runSecret(t.Context(), to, []string{"file", "private", path}, &errs) == 0 {
+			t.Error("accepted a response without a value")
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+			t.Errorf("original file lost: %v", err)
+		}
+	}
+}

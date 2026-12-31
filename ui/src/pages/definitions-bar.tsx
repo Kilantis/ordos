@@ -344,13 +344,14 @@ export function DefinitionsBar({
     open("create");
   }
 
-  // Read what publication would publish, and show it on the page too.
+  // Review the saved draft against the latest publication.
   async function readPublication(since: string): Promise<void> {
     // Closing and reopening the dialog can leave an older validation in flight.
     const request = ++publicationRead.current;
     setCheck({ reading: true });
     setStale(false);
     setFailure("");
+    setAsIs(false);
     const [current, publishedNow, versions] = await Promise.all([
       draft
         ? getDraft(draft.id)
@@ -432,8 +433,7 @@ export function DefinitionsBar({
     setFailure("");
     try {
       const done = await publishDraft(
-        target.id,
-        target.etag,
+        target,
         metadata.metadata,
         late && asIs,
         versionName.trim(),
@@ -444,9 +444,8 @@ export function DefinitionsBar({
           setFailure(change ? changedSince(change) : text.draftGone);
           setStale(true);
         } else if (done.error.code === "CONFLICT") {
-          // A version was published meanwhile: show the choice again.
           setFailure(text.behindNow);
-          void readPublication(revisionKey(target));
+          setStale(true);
         } else setFailure(draftErrorMessage(done.error, me));
         return;
       }
@@ -466,9 +465,9 @@ export function DefinitionsBar({
     setFailure("");
     try {
       if (draft) {
-        const removed = await discardDraft(draft.id);
+        const removed = await discardDraft(draft);
         if (!removed.ok && removed.error.code !== "NOT_FOUND")
-          throw new Error(errorMessage(removed.error));
+          throw new Error(draftErrorMessage(removed.error, me));
         queryClient.removeQueries({ queryKey: ["draft", draft.id] });
       }
       await queryClient.invalidateQueries({ queryKey: ["drafts"] });
@@ -566,7 +565,7 @@ export function DefinitionsBar({
               </Button>
               <Button
                 variant="primary"
-                disabled={editor.saving || !!editor.blocked}
+                disabled={view.missingDraft || editor.saving || !!editor.blocked}
                 title={editor.blocked}
                 onClick={() => editor.save()}
               >
@@ -598,6 +597,7 @@ export function DefinitionsBar({
     !!notice;
   return (
     <>
+      {view.missingDraft && <p role="alert">{text.copyEdits}</p>}
       {trailSlot &&
         createPortal(
           <DefinitionsPicker
@@ -1317,7 +1317,7 @@ const messages = defineMessages({
     publishAsIs: "Publish as it is: the changes published since are undone",
     lostTitle: "Changes published since the draft started, which this undoes",
     behindNow:
-      "A version was published meanwhile: update the draft or publish it as it is.",
+      "The draft assets or published version changed. Reload and review the changes.",
     reload: "Reload",
     publishTitle: "Publish the draft?",
     publishDescription:
@@ -1366,6 +1366,7 @@ const messages = defineMessages({
       `${
         author === undefined ? "You published" : `${author} published`
       } v${version} ${when}. This draft no longer exists.`,
+    copyEdits: "This draft was published or deleted. Copy your edits before leaving.",
     draftGone:
       "The draft no longer exists: it was published or deleted meanwhile.",
     published: "Draft published.",
@@ -1482,7 +1483,7 @@ const messages = defineMessages({
     lostTitle:
       "Changements publiés depuis le départ du brouillon, que la publication annule",
     behindNow:
-      "Une version a été publiée entre-temps : mettez le brouillon à jour ou publiez-le tel quel.",
+      "Les fichiers du brouillon ou la version publiée ont changé. Rechargez et vérifiez les changements.",
     reload: "Recharger",
     publishTitle: "Publier le brouillon ?",
     publishDescription:
@@ -1527,6 +1528,7 @@ const messages = defineMessages({
       `${
         author === undefined ? "Vous avez publié" : `${author} a publié`
       } la v${version} ${when}. Ce brouillon n'existe plus.`,
+    copyEdits: "Ce brouillon a été publié ou supprimé. Copiez vos modifications avant de quitter la page.",
     draftGone:
       "Le brouillon n'existe plus : il a été publié ou supprimé entre-temps.",
     published: "Brouillon publié.",

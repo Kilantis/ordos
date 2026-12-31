@@ -586,7 +586,6 @@
   }
 }
 
-/* Summaries navigate by identity; disclosure only previews jobs. */
 .wl-content:has(> .wl-general) {
   max-width: none;
 }

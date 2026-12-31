@@ -100,3 +100,12 @@ func TestTruncateDiagnostic_JSONRoundTripStaysWithinRecordLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestPromptTokensRequireACP(t *testing.T) {
+	for _, input := range []string{PromptOnStdin, PromptInEnv, PromptOverACP} {
+		err := CheckPrompts([]Prompt{{Body: "do work", Input: input, Tokens: true}}, []string{"agent"})
+		if (err == nil) != (input == PromptOverACP) {
+			t.Errorf("tokens with %s: %v", input, err)
+		}
+	}
+}

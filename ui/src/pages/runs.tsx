@@ -124,7 +124,8 @@ export function RunList({
   const navigate = useNavigate();
   const runSearch = useRunNavigationSearch();
   const cache = useQueryClient();
-  const can = useAllowed();
+  const can = useAllowed(trials);
+  const canRead = can("read-run");
   const [starting, setStarting] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
     trials
@@ -166,7 +167,7 @@ export function RunList({
     returnFocus.current?.focus();
   }
   useEffect(() => {
-    if (!preview) return;
+    if (!preview || !canRead) return;
     if (!canPreview) {
       void navigate({
         to: "/runs/$run",
@@ -183,7 +184,7 @@ export function RunList({
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [preview, canPreview, navigate, runSearch]);
+  }, [preview, canRead, canPreview, navigate, runSearch]);
   const scope = JSON.stringify([filters, position.cursor, position.limit]);
   useEffect(() => setPreview(undefined), [scope]);
   // Load workflow names for the filters.
@@ -284,7 +285,7 @@ export function RunList({
       header: words.id,
       width: "180px",
       secondary: true,
-      cell: (run) => (
+      cell: (run) => canRead ? (
         <Link
           className="run-id"
           to="/runs/$run"
@@ -294,7 +295,7 @@ export function RunList({
         >
           {run.id}
         </Link>
-      ),
+      ) : <span className="run-id">{run.id}</span>,
     },
     {
       key: "element",
@@ -315,22 +316,24 @@ export function RunList({
       header: "Workflow",
       sortable: true,
       width: "200px",
-      cell: (run) => (
-        <Link
-          className="run-cell run-workflow"
-          to="/runs/$run"
-          params={{ run: run.id }}
-          search={runSearch}
-          title={run.workflow.id}
-        >
-          {workflowTitle(run.workflow.id, names)}
-          {run.trial && (run.trial.job ?? run.trial.step) && (
-            <small className="run-part">
-              {trialPart(run.trial)}
-            </small>
-          )}
-        </Link>
-      ),
+      cell: (run) => {
+        const label = (
+          <>
+            {workflowTitle(run.workflow.id, names)}
+            {run.trial && (run.trial.job ?? run.trial.step) && (
+              <small className="run-part">{trialPart(run.trial)}</small>
+            )}
+          </>
+        );
+        return canRead ? (
+          <Link className="run-cell run-workflow" to="/runs/$run"
+            params={{ run: run.id }} search={runSearch} title={run.workflow.id}>
+            {label}
+          </Link>
+        ) : (
+          <span className="run-cell run-workflow" title={run.workflow.id}>{label}</span>
+        );
+      },
     },
     ...(trials
       ? [
@@ -475,7 +478,7 @@ export function RunList({
                 onSortChange={changeSort}
                 density={density}
                 isRowSelected={(run) => preview === run.id}
-                onRowActivate={(run, row) => {
+                onRowActivate={!canRead ? undefined : (run, row) => {
                   returnFocus.current =
                     row.querySelector<HTMLAnchorElement>(".run-card__view");
                   if (!canPreview)
@@ -486,7 +489,7 @@ export function RunList({
                     });
                   else setPreview(preview === run.id ? undefined : run.id);
                 }}
-                rowActions={(run) => (
+                rowActions={!canRead ? undefined : (run) => (
                   <Link
                     className="run-card__view ds-button ds-button--quiet"
                     aria-label={text.view}
@@ -513,7 +516,7 @@ export function RunList({
             next={answer?.ok ? answer.value.next : undefined}
           />
         </div>
-        {preview && (
+        {preview && canRead && (
           <Preview
             title={words.preview}
             defaultWidth={480}

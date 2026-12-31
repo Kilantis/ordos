@@ -114,10 +114,7 @@ func TestWorkflowAPI_RefusesAnAssetsRoot(t *testing.T) {
 }
 
 func TestWorkflowAPI_ProtectsHookDependenciesOnUpdateAndDelete(t *testing.T) {
-	// A workflow owns its trigger dependency by declaring the subscription, so
-	// the protected direction is the workflow's own reference to its step and
-	// to the endpoint and trigger it names, not the endpoint referencing a
-	// workflow.
+	// Each subscription must resolve both its starting step and its trigger.
 	s := definitionServer(t)
 	_, err := publishTestEndpoint(t, s, "source", definitions.EndpointDeclaration{Path: "/api/v1/hooks/source", Proof: definitions.ProofDeclaration{Type: hooks.ProofNone}, Triggers: map[string]hooks.Trigger{"push": {When: "true", Identifier: `"repo/one"`}}})
 	if err != nil {
@@ -170,10 +167,7 @@ func saveDraft(t *testing.T, s *server, draft api.DefinitionsDraft) api.Definiti
 		draft.Definitions.Workflows[id] = withDescriptions(spec)
 	}
 	data := definitionRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID, api.DraftContents{Definitions: draft.Definitions, ETag: draft.ETag}, http.StatusOK)
-	if err := json.Unmarshal(data, &draft); err != nil {
-		t.Fatal(err)
-	}
-	return draft
+	return decode[api.DefinitionsDraft](t, data)
 }
 
 func withDescriptions(spec api.WorkflowSpec) api.WorkflowSpec {
