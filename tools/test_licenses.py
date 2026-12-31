@@ -170,6 +170,22 @@ class NoticeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     licenses.binary_modules('binary')
 
+    def test_go_reads_listed_local_modules_from_their_directory(self):
+        self.write('toolchain/LICENSE', 'Go license')
+        self.write('local/LICENSE', 'Local module license')
+        self.write('local/NOTICE', 'Local module notice')
+        metadata = 'binary: go1.26.7\n\tdep\texample/local\t(devel)\n'
+        toolchain = json.dumps({'GOVERSION': 'go1.26.7', 'GOROOT': str(self.root / 'toolchain')})
+        listed = {'ORDOS_LOCAL_GO_MODULES': f'example/local={self.root / "local"}'}
+        with patch.dict('os.environ', listed), \
+                patch('licenses.subprocess.check_output', side_effect=[metadata, toolchain]):
+            sections = licenses.go_notices(['binary'])
+        self.assertEqual(sections[1][1], [('LICENSE', b'Local module license'), ('NOTICE', b'Local module notice')])
+        with patch.dict('os.environ', {'ORDOS_LOCAL_GO_MODULES': 'example/other=/elsewhere'}), \
+                patch('licenses.subprocess.check_output', return_value=metadata):
+            with self.assertRaises(ValueError):
+                licenses.binary_modules('binary')
+
     def test_go_rejects_toolchain_or_module_mismatch(self):
         self.write('toolchain/LICENSE', 'Go license')
         self.write('module/LICENSE', 'Module license')

@@ -19,6 +19,10 @@ import (
 // when another server still owns it; it is a policy choice, not a lock guarantee.
 const defaultLockTimeout = 5 * time.Second
 
+// defaultSquoPrefix holds the squo database's objects in the S3 bucket, apart
+// from the stored files under resources/.
+const defaultSquoPrefix = "database"
+
 // readConfig collects configuration faults for server-level fields and backend
 // selection. Components validate their own required connection settings when
 // opened, avoiding duplicate rules that could drift apart.
@@ -73,13 +77,28 @@ func readConfig(text []byte) (Settings, []Fault) {
 		fields["store"].Encode(map[string]any{"disk": map[string]string{"path": filepath.Join(settings.DataDirectory, "store")}})
 	}
 
-	if _, section := r.readOneName(fields["database"], "database", SQLite); section != nil {
-		where := at("database", SQLite)
-		database := r.readFields(section, where, "a mapping of SQLite settings", "path", "readers", "wait")
-		settings.Database = db.Settings{
-			Path:    r.readText(database["path"], at(where, "path"), "the SQLite file path"),
-			Readers: r.readNumber(database["readers"], at(where, "readers"), "an integer reader connection count"),
-			Wait:    r.readText(database["wait"], at(where, "wait"), "the SQLite busy timeout"),
+	if name, section := r.readOneName(fields["database"], "database", SQLite, Squo); section != nil {
+		where := at("database", name)
+		switch name {
+		case SQLite:
+			database := r.readFields(section, where, "a mapping of SQLite settings", "path", "readers", "wait")
+			settings.Database = db.Settings{
+				Path:    r.readText(database["path"], at(where, "path"), "the SQLite file path"),
+				Readers: r.readNumber(database["readers"], at(where, "readers"), "an integer reader connection count"),
+				Wait:    r.readText(database["wait"], at(where, "wait"), "the SQLite busy timeout"),
+			}
+		case Squo:
+			database := r.readFields(section, where, "a mapping of squo settings", "path", "prefix", "readers", "wait")
+			prefix := r.readText(database["prefix"], at(where, "prefix"), "the database's key prefix in the S3 bucket")
+			if prefix == "" {
+				prefix = defaultSquoPrefix
+			}
+			settings.Database = db.Settings{
+				Path:    r.readText(database["path"], at(where, "path"), "the squo database directory"),
+				Readers: r.readNumber(database["readers"], at(where, "readers"), "an integer reader connection count"),
+				Wait:    r.readText(database["wait"], at(where, "wait"), "the squo busy timeout"),
+				Squo:    &db.Bucket{Prefix: prefix},
+			}
 		}
 	}
 
@@ -99,6 +118,19 @@ func readConfig(text []byte) (Settings, []Fault) {
 				Bucket:   r.readText(bucket["bucket"], at(where, "bucket"), "the S3 bucket name"),
 				Region:   r.readText(bucket["region"], at(where, "region"), "the S3 region"),
 			}
+		}
+	}
+
+	// squo publishes the database to the store's S3 bucket, under its prefix.
+	if settings.Database.Squo != nil {
+		if settings.Store.S3 == nil {
+			if settings.Store.Disk != nil {
+				r.refuse("store", "s3, where database.squo publishes the database", "disk")
+			}
+		} else {
+			settings.Database.Squo.Endpoint = settings.Store.S3.Endpoint
+			settings.Database.Squo.Bucket = settings.Store.S3.Bucket
+			settings.Database.Squo.Region = settings.Store.S3.Region
 		}
 	}
 

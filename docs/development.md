@@ -384,6 +384,31 @@ engine instances rely on atomic contention errors. Keep filters before limits
 in scheduler queries and preserve cursor ordering. See
 [architecture](architecture.md).
 
+### squo
+
+The build tag `squo` adds the `squo` database backend
+([configuration](configuration.md#database-and-storage)), which links squo's
+static C library through cgo. Until squo publishes its Go module, build it
+against a squo checkout with a Go workspace kept in `tmp/`:
+
+```sh
+cargo build --release -p squo-c        # in the squo checkout
+cat > tmp/squo.work <<'WORK'
+go 1.27.5
+
+use (
+	..
+	/path/to/squo/go
+)
+WORK
+export GOWORK=$PWD/tmp/squo.work CGO_LDFLAGS=/path/to/squo/target/release/libsquo_c.a
+go build -tags squo,squo_external ./cmd/ordosd
+go test -race -tags squo,squo_external,integration ./internal/db/...
+```
+
+`go mod tidy` ignores the workspace, so it fails to find `code.kilantis.com/squo`
+until squo publishes its module; ordinary builds and checks are unaffected.
+
 `ordosd` initializes an ordos project on first startup and applies pending migrations on
 subsequent starts. Worker updates come with the server binary. Binary distribution, backups and deployment
 rollback remain the operator's responsibility. See [implementation status](status.md).

@@ -31,6 +31,10 @@ project-id: ordos                         # Stable runtime label, 1–6 ASCII le
 #     path: data/ordos.db                 # Database file
 #     readers: 8                       # Concurrent read connections
 #     wait: 5s                         # SQLite busy timeout; 0s disables waiting
+# Or squo, in builds with the squo tag; it publishes to store.s3's bucket:
+#   squo:
+#     path: data/ordos-db                 # Database directory
+#     prefix: database                 # Key prefix in the bucket
 
 store:
   disk:

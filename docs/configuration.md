@@ -132,15 +132,27 @@ No host path or CA volume is required. The CLI operator's `--ca` and
 
 ### Database and storage
 
-`database` selects `sqlite`. `store` selects exactly one of `disk` and `s3`.
+`database` selects `sqlite` or `squo`. `store` selects exactly one of `disk` and `s3`.
 Omitting these sections selects SQLite and disk under `data-directory`.
 Explicit backend paths remain relative to the process working directory.
+
+`squo` is a SQLite-compatible engine that keeps the database in a local
+directory and publishes its commits to the `s3` store's bucket, with the same
+credentials, under its own prefix. It requires `store.s3` and a build with the
+`squo` build tag ([development](development.md#squo)); other builds refuse it at
+startup. A commit returns once synced to the local directory; commits are
+batched for up to half a second, then published to the bucket. Writes are
+refused while the oldest unpublished commit is an hour old or 256 MiB of
+commits await publication, as when the bucket is unreachable.
 
 | Field | Value |
 |---|---|
 | `database.sqlite.path` | Defaults to `data-directory/ordos.db` when `database` is omitted; created if absent. `:memory:` is unsupported. |
 | `database.sqlite.readers` | Reader connections. Zero or omission uses the CPU count, with a minimum of two. A separate writer is used. |
 | `database.sqlite.wait` | Defaults to `5s`; `0s` disables waiting. Positive values range from `1ms` to 2,147,483,647 ms. |
+| `database.squo.path` | Required local database directory; created if absent. |
+| `database.squo.prefix` | Key prefix of the database's objects in the bucket; defaults to `database`. No other writer may use it. |
+| `database.squo.readers`, `database.squo.wait` | As for SQLite. |
 | `store.disk.path` | Required when selecting disk explicitly; created at startup. |
 | `store.disk.wait` | Index-lock wait. Zero or omission uses `5s` to avoid Bolt's unlimited wait. |
 | `store.s3.endpoint` | Required URL including `http://` or `https://`. |

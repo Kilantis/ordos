@@ -37,6 +37,19 @@ def notice_files(directory):
     return [(str(p.relative_to(directory)), p.read_bytes()) for p in sorted(files)]
 
 
+def local_modules():
+    """Unpublished modules a build links from a local directory, as
+    ORDOS_LOCAL_GO_MODULES names them: path=directory, separated by commas. Their
+    notices are read from that directory, such as squo's for the squo build tag."""
+    modules = {}
+    for entry in filter(None, os.environ.get('ORDOS_LOCAL_GO_MODULES', '').split(',')):
+        path, separator, directory = entry.partition('=')
+        if not separator or not path or not directory:
+            raise ValueError(f'ORDOS_LOCAL_GO_MODULES entry is not path=directory: {entry}')
+        modules[path] = directory
+    return modules
+
+
 def binary_modules(binary):
     info = subprocess.check_output(['go', 'version', '-m', str(binary)], text=True)
     lines = info.splitlines()
@@ -61,7 +74,10 @@ def binary_modules(binary):
             pending = None
         else:
             pending = None
+    local = local_modules()
     for original, effective in modules:
+        if original == effective and effective[0] in local and effective[1] == '(devel)':
+            continue
         if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?', effective[1]):
             raise ValueError(f'unpinned or local Go replacement/module: {original} => {effective}')
     return version, modules
@@ -89,8 +105,12 @@ def go_notices(binaries):
             if not content.strip():
                 raise ValueError(f'empty Go toolchain license: {license_path}')
             sections.append((f'Go toolchain {version}', [('LICENSE', content)]))
+        local = local_modules()
         for original, effective in sorted(modules):
             path, version, *checksum = effective
+            if path in local and version == '(devel)':
+                sections.append((f'Go module {path} (local {local[path]})', notice_files(local[path])))
+                continue
             result = json.loads(subprocess.check_output(
                 ['go', 'mod', 'download', '-json', f'{path}@{version}'],
                 cwd=directory, env=env, text=True))

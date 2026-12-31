@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"modernc.org/sqlite"
-
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -210,23 +208,30 @@ const (
 	constraintTrigger    = 1811
 )
 
+// codedError is an error of either database driver, SQLite's or squo's, both
+// of which give SQLite's extended result code.
+type codedError interface {
+	error
+	Code() int
+}
+
 // isUniqueConflict identifies unique-index and primary-key conflicts.
 func isUniqueConflict(err error) bool {
-	var sqliteErr *sqlite.Error
-	if !errors.As(err, &sqliteErr) {
+	var coded codedError
+	if !errors.As(err, &coded) {
 		return false
 	}
-	return sqliteErr.Code() == constraintUnique || sqliteErr.Code() == constraintPrimaryKey
+	return coded.Code() == constraintUnique || coded.Code() == constraintPrimaryKey
 }
 
 func isForeignKeyConflict(err error) bool {
-	var sqliteErr *sqlite.Error
-	if !errors.As(err, &sqliteErr) {
+	var coded codedError
+	if !errors.As(err, &coded) {
 		return false
 	}
 	// SQLite reports ON DELETE RESTRICT through its internal FK trigger.
-	return sqliteErr.Code() == constraintForeignKey ||
-		sqliteErr.Code() == constraintTrigger && strings.Contains(sqliteErr.Error(), "FOREIGN KEY constraint failed")
+	return coded.Code() == constraintForeignKey ||
+		coded.Code() == constraintTrigger && strings.Contains(coded.Error(), "FOREIGN KEY constraint failed")
 }
 
 // checkLimit requires an explicit positive page size. The engine applies its

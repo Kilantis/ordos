@@ -28,6 +28,7 @@ const (
 // Backend names identify separate configuration sections with explicit selection.
 const (
 	SQLite = "sqlite"
+	Squo   = "squo"
 	Disk   = "disk"
 	S3     = "s3"
 )
@@ -58,7 +59,8 @@ type Settings struct {
 	ProjectID string
 	// MasterKey encrypts managed credentials stored in the database.
 	MasterKey []byte
-	// Database contains SQLite settings; db supplies backend-specific defaults.
+	// Database contains SQLite or squo settings; db supplies backend-specific
+	// defaults. squo's bucket is the store's.
 	Database db.Settings
 	// Store combines backend configuration with S3 credentials from the secrets
 	// file. The backend validates required connection fields when opened.
@@ -155,6 +157,10 @@ func read(config, secrets []byte) (Settings, error) {
 	if settings.Store.S3 != nil {
 		settings.Store.S3.AccessKey = credentials.accessKey
 		settings.Store.S3.SecretKey = credentials.secretKey
+	}
+	if settings.Database.Squo != nil {
+		settings.Database.Squo.AccessKey = credentials.accessKey
+		settings.Database.Squo.SecretKey = credentials.secretKey
 	}
 	settings.MasterKey = credentials.masterKey
 	settings.InitialPassword = credentials.initialPassword

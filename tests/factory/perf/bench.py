@@ -18,6 +18,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FACTORY = ROOT / "examples/factory"
+# The S3 service of --store s3: RustFS 1.0.4, as in squo's tests.
+RUSTFS_IMAGE = "rustfs/rustfs@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2"
+S3_BUCKET = "ordos"
+S3_KEY, S3_SECRET = "factory-benchmark", "factory-benchmark-secret"
 PG_STATS = """SELECT row_to_json(s) FROM (
     SELECT numbackends, xact_commit, xact_rollback, blks_read, blks_hit,
            tup_inserted, tup_updated, tup_deleted, deadlocks, stats_reset
@@ -41,8 +45,9 @@ class Stack:
         if (state / "settings.json").exists():
             self.env.update(json.loads((state / "settings.json").read_text()))
 
-    def prepare(self, base_port):
+    def prepare(self, base_port, database, store):
         env = {
+            "ORDOS_DATABASE": database, "ORDOS_STORE": store,
             "ORDOS_PORT": str(base_port + 1), "BOARD_PORT": str(base_port),
             "GIT_PORT": str(base_port + 2), "APP_PORT": str(base_port + 3),
             "ORDOS_URL": f"https://ordos.localhost:{base_port + 1}",
@@ -81,7 +86,39 @@ class Stack:
                 ],
             },
         }}
+        if store == "s3":
+            self.add_s3(override, database)
         (self.state / "compose.json").write_text(json.dumps(override) + "\n")
+
+    def add_s3(self, override, database):
+        """RustFS, its bucket, and ordos configured to store its files there, and
+        its database too with squo."""
+        services = override["services"]
+        services["rustfs"] = {
+            "image": RUSTFS_IMAGE,
+            "environment": {"RUSTFS_ACCESS_KEY": S3_KEY, "RUSTFS_SECRET_KEY": S3_SECRET},
+            "volumes": ["rustfs-data:/data"],
+            "networks": ["factory"],
+        }
+        # The bucket exists before ordos starts; a restart finds it already created.
+        services["bucket"] = {
+            "image": RUSTFS_IMAGE,
+            # Compose reads $$ as a literal $.
+            "entrypoint": ["sh", "-c", (
+                "until code=$$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 "
+                f"--user {S3_KEY}:{S3_SECRET} -X PUT http://rustfs:9000/{S3_BUCKET}) && "
+                "{ [ \"$$code\" = 200 ] || [ \"$$code\" = 409 ]; }; do sleep 1; done")],
+            "restart": "no",
+            "depends_on": {"rustfs": {"condition": "service_started"}},
+            "networks": ["factory"],
+        }
+        services["init"] = {"environment": {
+            "ORDOS_DATABASE": database, "ORDOS_S3_ENDPOINT": "http://rustfs:9000",
+            "ORDOS_S3_BUCKET": S3_BUCKET, "ORDOS_S3_ACCESS_KEY": S3_KEY, "ORDOS_S3_SECRET_KEY": S3_SECRET}}
+        services["ordos"] = {"depends_on": {"bucket": {"condition": "service_completed_successfully"}}}
+        if database == "squo":
+            services["ordos"]["image"] = "ordos-factory-ordos-squo"
+        override["volumes"] = {"rustfs-data": {}}
 
     def compose(self, *args, **kwargs):
         return subprocess.run([*self.command, *args], env=self.env, check=True, **kwargs)
@@ -99,6 +136,8 @@ class Stack:
         data = {"at": now()}
         errors = {}
         services = ("ordos", "board", "gitea", "postgres", "rooms")
+        if self.env.get("ORDOS_STORE") == "s3":
+            services += ("rustfs",)
         try:
             stats = self.container_stats(self.capture("ps", "-q", *services).split())
             data["containers"] = [json.loads(line) for line in stats.splitlines()]
@@ -131,6 +170,21 @@ class Stack:
             except (subprocess.SubprocessError, OSError, ValueError) as error:
                 errors[service] = str(error)
 
+        # squo's database is a directory: its WAL, table files and spill; the
+        # bucket holds the published copy and, with --store s3, ordos's files.
+        sizes = []
+        if self.env.get("ORDOS_DATABASE") == "squo":
+            sizes.append(("ordosSquo", "ordos", "/var/lib/ordos/data/ordos-db/*"))
+        if self.env.get("ORDOS_STORE") == "s3":
+            sizes.append(("rustfs", "rustfs", "/data/" + S3_BUCKET))
+        for key, service, paths in sizes:
+            try:
+                usage = self.capture("exec", "-T", service, "sh", "-c", f"du -sb {paths} 2>/dev/null; true")
+                data[key] = dict((path, int(size)) for size, path in
+                                 (line.split("\t", 1) for line in usage.splitlines()))
+            except (subprocess.SubprocessError, OSError, ValueError) as error:
+                errors[key] = str(error)
+
         try:
             data["postgres"] = json.loads(self.capture("exec", "-T", "postgres", "psql", "-XAt",
                                                        "-U", "rooms", "-d", "rooms", "-c", PG_STATS))
@@ -156,9 +210,11 @@ class Stack:
         info = json.loads(engine.stdout)
         (self.state / "environment.json").write_text(json.dumps({
             "profile": args.action, "at": now(), "ordosProject": self.env["FACTORY_PROJECT_ID"],
+            "ordosDatabase": self.env["ORDOS_DATABASE"], "ordosStore": self.env["ORDOS_STORE"],
             "engine": {name: info.get(name) for name in ("ServerVersion", "NCPU", "MemTotal", "Driver", "OSType")},
             "revision": subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip(),
-            "images": [{"id": image["Id"], "tags": image["RepoTags"], "digests": image["RepoDigests"]}
+            "images": [{"id": image["Id"], "tags": image["RepoTags"], "digests": image["RepoDigests"],
+                        "labels": image["Config"].get("Labels") or {}}
                        for image in json.loads(versions.stdout)],
         }, indent=2) + "\n")
 
@@ -185,8 +241,11 @@ class Stack:
 
     def report(self, begin):
         records = [json.loads(line) for line in (self.state / "measurements.jsonl").read_text().splitlines()]
-        summary = [row for row in records if row["kind"] in ("summary", "population", "workflow-summary", "repair")]
-        lock_errors = re.compile(r"SQLITE_(BUSY|LOCKED)|database (?:table |schema )?is locked", re.IGNORECASE)
+        summary = [row for row in records
+                   if row["kind"] in ("summary", "population", "workflow-summary", "repair", "delivery-repair")]
+        # squo reports contention as SQUO_BUSY and a lost write conflict as SQUO_CONFLICT.
+        lock_errors = re.compile(r"SQLITE_(BUSY|LOCKED)|SQUO_(BUSY|CONFLICT)|database (?:table |schema )?is locked",
+                                 re.IGNORECASE)
         databases = {}
         for service in ("ordos", "board", "gitea"):
             try:
@@ -195,7 +254,8 @@ class Stack:
             except (subprocess.SubprocessError, OSError):
                 databases[service] = None
         runs = [row for row in records if row["kind"] == "workflow"]
-        report = {"measurements": summary, "observedSqliteLockLogLines": databases,
+        report = {"ordosDatabase": self.env["ORDOS_DATABASE"], "ordosStore": self.env["ORDOS_STORE"],
+                  "measurements": summary, "observedSqliteLockLogLines": databases,
                   "workflowsObserved": len(runs), "attemptsObserved": sum(len(row["attempts"]) for row in runs)}
         (self.state / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(f"Report: {self.state / 'report.json'}", flush=True)
@@ -219,7 +279,15 @@ def main():
     parser.add_argument("--repetitions", type=positive, default=3, help="trials per client count and operation mix")
     parser.add_argument("--sample-interval", type=positive, default=20, help="resource sampling interval in seconds")
     parser.add_argument("--volumes", action="store_true", help="with down, also remove the benchmark data volumes")
+    parser.add_argument("--database", choices=("sqlite", "squo"), default="sqlite",
+                        help="ordos's database; squo needs the image of build-squo.sh and an S3 store")
+    parser.add_argument("--store", choices=("disk", "s3"),
+                        help="where ordos stores files: disk, or a RustFS bucket (default: s3 with squo, else disk)")
     args = parser.parse_args()
+    if args.store is None:
+        args.store = "s3" if args.database == "squo" else "disk"
+    if args.database == "squo" and args.store != "s3":
+        parser.error("--database squo publishes to the S3 store; use --store s3")
     if args.base_port > 65532:
         parser.error("--base-port must leave room for four ports")
     if args.volumes and args.action != "down":
@@ -235,7 +303,7 @@ def main():
 
     state = Path(tempfile.mkdtemp(prefix="ordos-perf-"))
     stack = Stack(state)
-    stack.prepare(args.base_port)
+    stack.prepare(args.base_port, args.database, args.store)
     try:
         if args.action == "config":
             stack.compose("config")

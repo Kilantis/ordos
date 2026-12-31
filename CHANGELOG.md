@@ -59,6 +59,10 @@ No version has been released yet.
 
 ### Added
 
+- `database.squo` selects squo, a SQLite-compatible engine that publishes the
+  database to the `store.s3` bucket. It requires a build with the `squo` build
+  tag.
+
 - `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
   variables, prompts or element declarations of a draft and leaves the others.
 

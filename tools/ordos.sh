@@ -39,6 +39,8 @@ Build outputs in build/<platform>/ordos/:
   workers/               Linux amd64, Linux arm64 and macOS arm64 workers
 
 ordosd reads workers from ../workers relative to its executable.
+ORDOS_BUILD_TAGS adds build tags to the production ordosd, such as
+squo,squo_external (docs/development.md).
 The server serves the operator interface. Use npm --prefix ui run dev for UI development.
 TEXT
 }
@@ -158,7 +160,7 @@ build() {
 		if [ "$command" = ordosd ] && [ "$mode" = prod ]; then
 			local nativeFlags
 			nativeFlags="$(nativeCflags)" || return
-			CGO_CFLAGS="$nativeFlags" CGO_ENABLED=1 go build -ldflags "-X main.version=$version" -tags "$tags,native" -o "$buildDir/bin/$command" "./cmd/$command"
+			CGO_CFLAGS="$nativeFlags" CGO_ENABLED=1 go build -ldflags "-X main.version=$version" -tags "$tags,native${ORDOS_BUILD_TAGS:+,$ORDOS_BUILD_TAGS}" -o "$buildDir/bin/$command" "./cmd/$command"
 		else
 			CGO_ENABLED=0 go build -ldflags "-X main.version=$version" -tags "$tags" -o "$buildDir/bin/$command" "./cmd/$command"
 		fi

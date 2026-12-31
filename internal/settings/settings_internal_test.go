@@ -300,6 +300,40 @@ func TestReadConfig_BackendSelection(t *testing.T) {
 	}
 }
 
+const sqliteConfig = "database:\n  sqlite:\n    path: data/ordos.db\n    readers: 8\n    wait: 5s\n"
+
+func inDatabase(config, section string) []byte {
+	return []byte(strings.Replace(config, sqliteConfig, section, 1))
+}
+
+// squo takes the S3 store's bucket and credentials, under its own prefix.
+func TestRead_SquoDatabase(t *testing.T) {
+	bucket := db.Bucket{Endpoint: "https://s3.example", Bucket: "ordos", Region: "eu-west-3", AccessKey: "an-access-key", SecretKey: "a-secret-key"}
+	for _, test := range []struct{ prefix, want string }{{"", "database"}, {"    prefix: ordos/db\n", "ordos/db"}} {
+		got, err := read(inDatabase(wholeConfig, "database:\n  squo:\n    path: data/ordos-db\n    readers: 4\n    wait: 2s\n"+test.prefix), []byte(wholeSecrets))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := bucket
+		want.Prefix = test.want
+		if got.Database.Squo == nil || *got.Database.Squo != want {
+			t.Fatalf("squo bucket = %+v, want %+v", got.Database.Squo, want)
+		}
+		got.Database.Squo = nil
+		if got.Database != (db.Settings{Path: "data/ordos-db", Readers: 4, Wait: "2s"}) {
+			t.Fatal(got.Database)
+		}
+	}
+}
+
+func TestReadConfig_SquoRequiresAnS3Store(t *testing.T) {
+	config := string(inDatabase(wholeConfig, "database:\n  squo:\n    path: data/ordos-db\n"))
+	_, faults := readConfig([]byte(strings.Replace(config, s3Config, "store:\n  disk:\n    path: data/store\n", 1)))
+	assertFaults(t, faults, "config.yaml: field store: want s3, where database.squo publishes the database, got disk")
+	_, faults = readConfig([]byte(strings.Replace(config, s3Config, "", 1)))
+	assertFaults(t, faults, "config.yaml: field store: want s3, where database.squo publishes the database, got disk")
+}
+
 func TestReadConfig_PreservesDriverSection(t *testing.T) {
 	got, faults := readConfig([]byte(strings.Replace(wholeConfig, "    socket: /var/run/docker.sock", "    socket: /run/docker.sock\n    labels:\n      owner: ordos", 1)))
 	assertFaults(t, faults)

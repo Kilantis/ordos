@@ -10,7 +10,11 @@ the addresses people open; ORDOS_PORT and BOARD_PORT the ports ordos and the
 board listen on; TLS is native (ordos and the board serve HTTPS with their own
 certificate authorities) or proxy (they serve HTTP behind a reverse proxy that
 terminates TLS). CLAUDE_CODE_OAUTH_TOKEN, when set, is the Claude account token
-Claude Code uses instead of OpenRouter.
+Claude Code uses instead of OpenRouter. ORDOS_DATABASE is sqlite (the default) or
+squo, which requires an S3 store and an ordos image built with squo
+(tests/factory/perf/build-squo.sh). ORDOS_S3_ENDPOINT, when set, stores ordos's
+files in the S3 bucket ORDOS_S3_BUCKET with ORDOS_S3_ACCESS_KEY and
+ORDOS_S3_SECRET_KEY instead of on disk.
 
 Files, in the secrets volume mounted at /run/factory:
   setup/password            the password of every account the setup creates
@@ -53,6 +57,9 @@ BOARD_PORT = os.environ.get("BOARD_PORT") or "8443"
 FACTORY_PROJECT_ID = os.environ.get("FACTORY_PROJECT_ID") or "rooms"
 FACTORY_NETWORK = os.environ.get("FACTORY_NETWORK") or "ordos-factory"
 NATIVE_TLS = (os.environ.get("TLS") or "native") != "proxy"
+ORDOS_DATABASE = os.environ.get("ORDOS_DATABASE") or "sqlite"
+S3 = {name: os.environ.get("ORDOS_S3_" + name.upper(), "")
+      for name in ("endpoint", "bucket", "access_key", "secret_key")}
 SCHEME = "https" if NATIVE_TLS else "http"
 # Addresses inside the Compose network.
 ORDOS_INTERNAL = f"{SCHEME}://ordos:{ORDOS_PORT}"
@@ -165,9 +172,33 @@ def init():
     log("Secrets ready")
 
 
+def ordos_storage():
+    """ordos's database and store sections, and the S3 credentials of its secrets."""
+    if ORDOS_DATABASE not in ("sqlite", "squo"):
+        sys.exit("ORDOS_DATABASE must be sqlite or squo")
+    if not S3["endpoint"]:
+        if ORDOS_DATABASE == "squo":
+            sys.exit("ORDOS_DATABASE=squo requires ORDOS_S3_ENDPOINT")
+        return "store:\n  disk:\n    path: data/store\n", ""
+    if not all(S3.values()):
+        sys.exit("ORDOS_S3_ENDPOINT requires ORDOS_S3_BUCKET, ORDOS_S3_ACCESS_KEY and ORDOS_S3_SECRET_KEY")
+    database = "database:\n  squo:\n    path: data/ordos-db\n" if ORDOS_DATABASE == "squo" else ""
+    store = (f"store:\n  s3:\n    endpoint: {json.dumps(S3['endpoint'])}\n"
+             f"    bucket: {json.dumps(S3['bucket'])}\n")
+    credentials = (f"store:\n  s3:\n    access-key: {json.dumps(S3['access_key'])}\n"
+                   f"    secret-key: {json.dumps(S3['secret_key'])}\n")
+    return database + store, credentials
+
+
 def write_configurations():
     """ordos's and the board's config.yaml, from the environment, at every start."""
     tls = "" if NATIVE_TLS else "https: false  # A reverse proxy terminates TLS\n"
+    storage, credentials = ordos_storage()
+    secrets_file = SECRETS / "ordos/ordos.yaml"
+    held = read(secrets_file)
+    # The master key and password stay; the S3 credentials follow the environment.
+    held = held.split("\nstore:", 1)[0]
+    write_private(secrets_file, held + "\n" + credentials)
     (SECRETS / "ordos/config.yaml").write_text(f"""# Written by the init service from .env; see docs/configuration.md.
 listen: 0.0.0.0:{ORDOS_PORT}
 api-url: {ORDOS}
@@ -175,10 +206,7 @@ api-url: {ORDOS}
 worker-api-url: {ORDOS_INTERNAL}
 {tls}project-id: {json.dumps(FACTORY_PROJECT_ID)}
 secrets-file: /run/factory/ordos.yaml
-store:
-  disk:
-    path: data/store
-driver:
+{storage}driver:
   docker:
     network: {json.dumps(FACTORY_NETWORK)}
 """)

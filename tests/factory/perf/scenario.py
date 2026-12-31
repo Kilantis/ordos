@@ -6,6 +6,7 @@ import datetime
 import json
 import math
 import os
+import re
 import sys
 import time
 from collections import Counter, defaultdict
@@ -22,6 +23,8 @@ from agent import REPAIR, REPLY
 ROOMS = "/repos/factory/rooms"
 TERMINAL = {"succeeded", "failed", "cancelled"}
 PAGE_SIZE = 25
+# Deliveries a stopped merge may take before the benchmark fails.
+DELIVERY_ATTEMPTS = 3
 OUTPUT = Lock()
 
 
@@ -60,6 +63,18 @@ def wait(description, next_value, timeout):
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Timed out waiting for {description}")
         time.sleep(2)
+
+
+def strings(value):
+    """Every string within a decoded JSON value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
 
 
 def stats(samples):
@@ -161,6 +176,18 @@ class Scenario:
             except (factory.Failure, OSError) as error:
                 log(f"Could not read logs for {job['id']}: {error}")
 
+    def forge_lines(self, run_id):
+        """The lines of a run's job logs that report what Gitea answered."""
+        lines = []
+        for job in page(self.ordos, f"/runs/{run_id}/jobs", "jobs"):
+            try:
+                logs = self.ordos.call("GET", f"/runs/{run_id}/jobs/{job['id']}/logs?limit=200")
+            except (factory.Failure, OSError) as error:
+                return [f"Could not read logs for {job['id']}: {error}"]
+            lines += [line[:300] for text in strings(logs) for line in text.splitlines()
+                      if re.search(r"Gitea|conflict|pull request|refused", line)]
+        return lines[-20:]
+
     def item(self, ident):
         return self.board.call("GET", f"/intents/{ident}")
 
@@ -233,7 +260,25 @@ class Scenario:
                     for reply in replies), f"{ident} lacks the Factory reply in Gitea.")
 
     def deliver(self, ident, pr):
-        self.transition(ident, "review", "deliver", "deliver", "done")
+        for attempt in range(1, DELIVERY_ATTEMPTS + 1):
+            developed = {run["id"] for run in self.runs("develop", "intent", ident)}
+            delivered = {run["id"] for run in self.runs("deliver", "intent", ident)}
+            since = now()
+            self.board.call("POST", f"/intents/{ident}:transition", {"state": "deliver", "from": "review"})
+            run = self.await_run("deliver", "intent", ident, since, delivered)
+            state = self.item(ident)["state"]
+            if state == "done":
+                break
+            # The delivery stopped and moved the intent back to Develop: its develop
+            # run, perhaps already over, brings the branch up to date with main and
+            # returns it to Review.
+            require(state in ("develop", "review") and attempt < DELIVERY_ATTEMPTS,
+                    f"{ident} did not reach done after deliver (state {state}, attempt {attempt}).")
+            emit("delivery-repair", id=ident, run=run["id"], attempt=attempt, state=state,
+                 forge=self.forge_lines(run["id"]))
+            log(f"{ident}: delivery {attempt} stopped ({state}); developing again")
+            self.await_run("develop", "intent", ident, since, developed)
+            require(self.item(ident)["state"] == "review", f"{ident} did not return to review after develop.")
         merged = self.git.call("GET", f"{ROOMS}/pulls/{pr['number']}")
         version = self.rooms.call("GET", "/api/health")["version"]
         require(merged["merged"] and merged["merge_commit_sha"] == version,

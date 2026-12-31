@@ -19,12 +19,14 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db/internal/sqlite"
+	"code.kilantis.com/ordos/internal/db/internal/squo"
 )
 
-// Settings describes the `sqlite` section of the configuration.
+// Settings describes the `sqlite` or `squo` section of the configuration.
 type Settings struct {
-	// Path is absolute or relative to the server's working directory.
-	// The file is created if missing; its parent directory must exist.
+	// Path is absolute or relative to the server's working directory. For
+	// SQLite it names the database file, for squo the database directory.
+	// Either is created if missing; its parent directory must exist.
 	Path string `yaml:"path"`
 	// Readers limits concurrent read connections. Zero defaults to the CPU
 	// count, with a minimum of two. SQLite executes queries in this process,
@@ -35,6 +37,17 @@ type Settings struct {
 	// long transactions. "0s" fails immediately on contention. Nonzero values
 	// must fit SQLite's millisecond range to avoid silently disabling the wait.
 	Wait string `yaml:"wait,omitempty"`
+	// Squo, when set, selects squo instead of SQLite: the database lives in the
+	// directory Path and publishes its commits to this bucket.
+	Squo *Bucket `yaml:"-"`
+}
+
+// Bucket is the S3 bucket of a squo database. The database's objects are under
+// Prefix, which no other writer of the bucket may use.
+type Bucket struct {
+	Endpoint, Bucket, Region string
+	AccessKey, SecretKey     string
+	Prefix                   string
 }
 
 // defaultWait tolerates brief lock contention without waiting indefinitely.
@@ -107,7 +120,12 @@ func Open(ctx context.Context, settings Settings) (*Database, error) {
 	if err != nil {
 		return nil, err
 	}
-	writing, reading, err := sqlite.Open(ctx, settings.Path, readers, wait)
+	var writing, reading *sql.DB
+	if settings.Squo != nil {
+		writing, reading, err = squo.Open(ctx, settings.Path, squo.Bucket(*settings.Squo), readers, wait)
+	} else {
+		writing, reading, err = sqlite.Open(ctx, settings.Path, readers, wait)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("opening the database %s: %w", settings.Path, err)
 	}
