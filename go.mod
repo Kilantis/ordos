@@ -22,9 +22,9 @@ require (
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
-	github.com/restic/chunker v0.5.0
+	github.com/restic/chunker v0.6.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/yalue/onnxruntime_go v1.38.0
+	github.com/yalue/onnxruntime_go v1.38.1
 	go.etcd.io/bbolt v1.5.1
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
