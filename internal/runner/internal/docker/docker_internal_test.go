@@ -16,7 +16,7 @@ import (
 )
 
 // jobImage is the image the jobs in these tests run in.
-const jobImage = "alpine:3.22"
+const jobImage = "alpine:3.25"
 
 // An execution identifier beginning with a digit. Naming also supports arbitrary
 // job names; the other cases exercise sanitization and truncation.
