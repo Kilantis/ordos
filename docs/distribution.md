@@ -19,10 +19,10 @@ to `/opt/ordos/`.
 ## Run directly
 
 Copy `examples/config.yaml` and `examples/secrets.yaml` to your working directory.
-Set `api-url` and fill in the secrets. Generate the master key with
+Set `api-url`, point `store.s3` to an existing bucket and fill in the secrets. Generate the master key with
 `openssl rand -base64 32`; choose an initial administrator password of 12–72 bytes.
 Run `/absolute/path/to/ordosd/bin/ordosd --config config.yaml` from that directory.
-Relative storage paths use the working directory, not the configuration directory.
+Relative paths use the working directory, not the configuration directory.
 The server generates its TLS certificate on first startup.
 
 Workers and model files are found relative to the server executable. Set
@@ -36,7 +36,12 @@ Use a **Linux** distribution matching the Docker host architecture, including
 when Docker runs on a Mac. Images are built locally from the supplied files;
 no ordos image is downloaded and no application source is compiled.
 
-From `examples/docker/`, fill in `secrets.yaml` as described above, then run:
+The Compose project includes an S3 server,
+[Versity S3 Gateway](https://github.com/versity/versitygw), that keeps each object
+as a file under `./objects`. From `examples/docker/`, fill in `secrets.yaml` as
+described above. Choose an S3 access key and a secret key, for example with
+`openssl rand -hex 24`, and write the same pair in `secrets.yaml` and
+`objects.env`. Then run:
 
 ```bash
 docker network inspect ordos >/dev/null 2>&1 || docker network create ordos
@@ -54,7 +59,8 @@ trust it.
 ../../bin/ordos login --server https://localhost:8444
 ```
 
-Compose mounts the configuration, secrets and `./data` from this directory.
+Compose mounts the configuration, secrets, `./data` and `./objects` from this
+directory. Only the server reaches the S3 server, on a separate network.
 The port is bound to localhost. For remote access, update the host address in
 `compose.yaml` and `api-url` in `config.yaml`. Jobs connect to
 `https://ordos:8444` on the `ordos` network.
@@ -73,10 +79,13 @@ ordos/
     ├── compose.yaml
     ├── config.yaml
     ├── secrets.yaml
-    └── data/
+    ├── objects.env
+    ├── data/
+    └── objects/
 ```
 
-Copy the three YAML files from `ordosd/examples/docker/` into `project/` once.
+Copy the three YAML files and `objects.env` from `ordosd/examples/docker/` into
+`project/` once.
 In the copied Compose file, change **only the build context** to:
 
 ```yaml
@@ -85,7 +94,9 @@ build:
   dockerfile: examples/docker/Dockerfile
 ```
 
-The other paths still point to files next to `compose.yaml`. Edit that file and
+The other paths still point to files next to `compose.yaml`. To use another S3
+service, set `store.s3` in `config.yaml` and remove the `objects` service and its
+`depends_on` entry from the Compose file. Edit that file and
 `config.yaml` directly. Keep the shared network name in sync with
 `driver.docker.network`. ordos-board can join the same network independently.
 
@@ -126,7 +137,7 @@ Docker copies the new binaries and resources into the image and recreates the
 service when that image changes. `restart` alone does not install new binaries.
 Apply any Compose changes required by the release notes to your retained copy.
 Use `docker compose -f project/compose.yaml logs -f` to inspect startup.
-Stopping or removing the service does not delete the local data directory.
+Stopping or removing the services does not delete `data/` or `objects/`.
 
 For Kubernetes installation and Ingress configuration, see the
 Helm chart in `examples/helm/README.md`.

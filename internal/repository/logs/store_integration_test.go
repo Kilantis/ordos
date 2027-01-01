@@ -9,18 +9,15 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	logfiles "code.kilantis.com/ordos/internal/repository/logs"
 )
 
 func TestArchivedLogsPreserveAddressesAndIsolation(t *testing.T) {
-	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer disk.Close()
+	disk := storetest.Open(t)
 	files := disk.Files()
 	old := `{"type":"job","attempt":1}` + "\n"
-	if err = files.Write(t.Context(), "log/old", strings.NewReader(old), int64(len(old))); err != nil {
+	if err := files.Write(t.Context(), "log/old", strings.NewReader(old), int64(len(old))); err != nil {
 		t.Fatal(err)
 	}
 	reader, err := logfiles.NewStore(files, "old").ReadArchive(t.Context())

@@ -451,14 +451,11 @@ See the [Files API](api.md#files) for request formats and preconditions.
 
 ## How files are stored
 
-An ordos project uses a local directory or an S3-compatible bucket. Dedicate the
-store to its project's database. SQLite holds the keys, versions and labels. The
-store holds the contents under opaque addresses, so a key never becomes a path
-on disk, and every backend accepts the same keys. The store also holds the
-[logs](logs.md) of completed runs.
+An ordos project uses an S3-compatible bucket. Dedicate the bucket to its
+project's database. SQLite holds the keys, versions and labels. The bucket holds
+the contents under opaque addresses, and the [logs](logs.md) of completed runs.
 
-The bucket must already exist; the local directory is created at startup. The
-credentials stay on the server. Operator diagnostics can identify configuration
+The bucket must already exist. The credentials stay on the server. Operator diagnostics can identify configuration
 errors; what a job receives does not disclose the store's location.
 
 The server stores file contents before committing the catalog change. At commit

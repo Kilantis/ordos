@@ -1,7 +1,7 @@
 # Getting started
 
 This guide builds ordos from source, runs one local project with Docker, SQLite
-and disk storage, and runs a first workflow. No release has been published yet,
+and a local S3 server, and runs a first workflow. No release has been published yet,
 so building from source is the way to get ordos.
 [Install a release](#install-a-release) applies once releases are published.
 
@@ -11,9 +11,9 @@ so building from source is the way to get ordos.
 |---|---|
 | Build from source on Linux | A Git checkout, Bash, Git, Go (the version in [go.mod](../go.mod); with the default `GOTOOLCHAIN=auto`, Go downloads it) and Docker. The production build runs in a Debian Bookworm builder container that supplies Node, Rust, Python and CMake. |
 | Build from source on macOS (Apple silicon) | A Git checkout, Bash, Git, Go, Node 26 with npm, Rust 1.101.0, a C/C++ compiler (Xcode Command Line Tools) and Python 3. Building a Linux target also needs Docker. See [Development](development.md#build). |
-| Run directly | A built distribution or release archive, `openssl` to generate the master key, and a Docker daemon the server can use for jobs. |
+| Run directly | A built distribution or release archive, `openssl` to generate the master key, and a Docker daemon the server can use for jobs. An S3 bucket; the steps below start a local S3 server in Docker. |
 | Docker Compose | Docker with the Compose plugin, and a Linux distribution matching the Docker host architecture, including on a Mac. |
-| Helm | Helm 3 or 4, a Kubernetes cluster with a volume provisioner, a registry the cluster can pull from, and Docker to build the server image. See the [Helm chart](../examples/helm/README.md). |
+| Helm | Helm 3 or 4, a Kubernetes cluster with a volume provisioner, an S3 bucket, a registry the cluster can pull from, and Docker to build the server image. See the [Helm chart](../examples/helm/README.md). |
 
 `./run.sh package`, which repackages existing binaries on the host, also needs
 Python 3. Job images need `/bin/sh` and `curl` or `wget` to download the worker.
@@ -46,8 +46,8 @@ regenerate them with `./run.sh package --examples-only`.
 
 ## Run directly
 
-Run one local project with Docker, SQLite and disk storage, using the binaries
-you built. `ordosd` terminates TLS itself by default, generating
+Run one local project with Docker, SQLite and a local S3 server, using the
+binaries you built. `ordosd` terminates TLS itself by default, generating
 its own certificate for the address you configure; no reverse proxy is
 required. Use an address reachable from both your shell and job containers.
 The examples use `https://ordos.example.net:8444`; replace it with your address, for
@@ -67,12 +67,28 @@ cp examples/config.yaml examples/secrets.yaml "$ORDOS_DEMO_DIR/"
 chmod 600 "$ORDOS_DEMO_DIR/secrets.yaml"
 ```
 
+ordos keeps files and archived logs in an S3 bucket. For this example, start
+[Versity S3 Gateway](https://github.com/versity/versitygw): it stores each object as
+a file, and each directory under `objects/` is a bucket.
+
+```sh
+ORDOS_DEMO_S3_SECRET="$(openssl rand -hex 24)"
+mkdir -p "$ORDOS_DEMO_DIR/objects/ordos"
+docker run -d --name ordos-demo-s3 --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:7070:7070 -v "$ORDOS_DEMO_DIR/objects:/data" \
+  -e ROOT_ACCESS_KEY=ordos -e ROOT_SECRET_KEY="$ORDOS_DEMO_S3_SECRET" \
+  versity/versitygw:v1.12.0 --port :7070 posix /data
+echo "$ORDOS_DEMO_S3_SECRET"
+```
+
 Edit these files before starting. Set `listen` to `0.0.0.0:8444` and `api-url`
 to the reachable HTTPS origin including port 8444 (for example, `https://<host-ip>:8444`).
 Keep `project-id`, which is required: 1–6 ASCII letters, stable across restarts
 (see [Configuration](configuration.md#network-and-identity)). Keep
-the Docker driver and disk store for this example, and fill `master-key`
-with the output of `openssl rand -base64 32`. Set `initial-password` to a
+the Docker driver for this example, and set `store.s3.endpoint` to
+`http://127.0.0.1:7070`. In `secrets.yaml`, fill `master-key` with the output of
+`openssl rand -base64 32`, `store.s3.access-key` with `ordos` and
+`store.s3.secret-key` with the value printed above. Set `initial-password` to a
 private password of 12–72 bytes. The default administrator identifier is `admin`.
 
 ```sh
@@ -87,7 +103,7 @@ directories, applies migrations and initializes the administrator and signing
 key; wait until the log shows `starting HTTP server` before running the next
 commands. Workers are loaded from `../workers/` relative to `ordosd`; keep the distribution
 layout intact. Model files are supplied in `../models/`.
-It does not create an S3 bucket or download binaries.
+It does not create the S3 bucket or download binaries.
 
 Without `--config FILE`, the server requires `./config.yaml`. Every relative
 path, including `secrets-file`, is resolved from the terminal's current directory,
@@ -250,11 +266,13 @@ directly, so add the binaries to your path in this terminal first.
 export PATH="$ORDOS_DEMO_BIN:$PATH"
 ```
 
-Stop the background server and wait for it to exit:
+Stop the background server, wait for it to exit, then remove the S3 server. Its
+objects stay in the working directory.
 
 ```sh
 kill "$ORDOS_DEMO_PID"
 wait "$ORDOS_DEMO_PID"
+docker rm -f ordos-demo-s3
 ```
 
 Keep the working directory to preserve credentials and state. [Security](security.md) describes deployment access boundaries.
@@ -274,7 +292,7 @@ correct its cause and restart; HTTP serving starts only after preparation succee
 
 Startup and recovery hold a local lock beside SQLite while preparing data.
 A competing startup fails with a lock error; retry once the other has finished.
-This is not support for running several servers against one disk store.
+This is not support for running several servers against one database.
 
 Normal password changes use the API or account menu in the interface.
 For emergency recovery, stop the server, set `initial-password` in its secrets

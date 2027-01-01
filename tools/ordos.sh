@@ -23,7 +23,6 @@ Test levels:
   test              unit and integration tests
   test unit         tests without the integration tag; no external services
   test integration  tests explicitly tagged integration
-  test stress       storage crash campaigns (integration and stress tags)
   test native       run the native document search and embedding tests
 
 The same levels apply to cover.
@@ -94,10 +93,6 @@ runTests() {
 		if [ ! -d "$ORDOS_MODELS_DIR" ]; then export ORDOS_MODELS_DIR="$here/internal/corpus/embedding/assets"; fi
 		go vet -tags integration,native ./internal/corpus/...
 		go test -race -tags integration,native "$@" ./internal/corpus/...
-		;;
-	stress)
-		cd "$here"
-		go test -race -tags 'integration,stress' "$@" ./internal/blobstore
 		;;
 	integration)
 		local pattern
@@ -245,7 +240,7 @@ serve)
 	;;
 test)
 	level="${2:-}"
-	if [ -n "$level" ] && [ "$level" != unit ] && [ "$level" != integration ] && [ "$level" != stress ] && [ "$level" != native ]; then
+	if [ -n "$level" ] && [ "$level" != unit ] && [ "$level" != integration ] && [ "$level" != native ]; then
 		usage >&2
 		exit 1
 	fi
@@ -253,7 +248,7 @@ test)
 	;;
 cover)
 	level="${2:-}"
-	if [ -n "$level" ] && [ "$level" != unit ] && [ "$level" != integration ] && [ "$level" != stress ] && [ "$level" != native ]; then
+	if [ -n "$level" ] && [ "$level" != unit ] && [ "$level" != integration ] && [ "$level" != native ]; then
 		usage >&2
 		exit 1
 	fi

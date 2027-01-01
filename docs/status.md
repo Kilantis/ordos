@@ -15,7 +15,7 @@ events and execution results are persisted for continued processing.
 | Reporting | Model tariffs with prices captured per report, exact historical costs, run/attempt usage, paginated period/group statistics and filtered element queries. |
 | Debugging | Historical workflow definition per run, its inputs and outputs, and job activity with outcomes and the file and text revisions used. |
 | Runtime | Docker and Kubernetes, container tracking and recovery after server restart. |
-| Files | Global files with per-element changes, run scratch files, knowledge attachments and definition assets. Disk and S3-compatible storage support conditional writes, filtering by label and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
+| Files | Global files with per-element changes, run scratch files, knowledge attachments and definition assets. S3-compatible storage, with conditional writes, filtering by label and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
 | Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, roles limited to a prefix or an element type, roles for jobs, rotating job access JWTs with renewal, and webhook proofs. |
 | Retention | Lifecycle rules that delete contexts, runs, logs, conversations, trials, audit records and global entries by age, size or state, with a preview. |
 | Interface | Embedded operator interface: dashboard, runs and attempts, elements, statistics and costs, workflow and trigger editing, assets, settings and access management. |

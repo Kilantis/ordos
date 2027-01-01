@@ -14,6 +14,14 @@ service:
   port: 8444
   annotations: {}
 
+# Existing S3-compatible bucket, dedicated to this installation. Its credentials
+# belong in existingSecret, under store.s3.
+store:
+  endpoint: ""  # Required, such as https://s3.example.com.
+  bucket: ""  # Required.
+  region: ""
+
+# Database, generated certificates and model cache.
 persistence:
   size: 10Gi
   storageClass: null  # null uses the cluster default; "" requests no provisioner.

@@ -27,14 +27,10 @@ project-id: ordos                         # Stable runtime label, 1–6 ASCII le
 #     wait: 5s                         # SQLite busy timeout; 0s disables waiting
 
 store:
-  disk:
-    path: data/store                   # Created at startup
-    # wait: 5s                        # Storage lock timeout
-# Replace disk with s3 to use an existing bucket:
-#  s3:
-#    endpoint: https://s3.example.net  # S3 API origin
-#    bucket: ordos                       # Existing bucket
-#    region: eu-west-3                # Optional signing region
+  s3:
+    endpoint: https://s3.example.net   # S3 API origin
+    bucket: ordos                      # Existing bucket, dedicated to this installation
+    # region: eu-west-3                # Optional signing region
 
 driver:
   docker:

@@ -19,18 +19,16 @@ With the example paths:
   secrets.yaml        Master key, initial password and S3 credentials
   data/
     ordos.db          Definitions, executions, settings and identities
-    store/            Local object storage (disk mode only)
-      listing.db      Bolt index (disk mode only)
-      files/          Archives and logs (disk mode only)
 ```
 
-Database and storage paths remain configurable. SQLite can create journal files
-beside `ordos.db`. S3 replaces local object storage, not SQLite. Startup creates local data directories. An S3 bucket must already exist.
+The database path is configurable. SQLite can create journal files beside
+`ordos.db`. Files and archived logs live in an S3 bucket. Startup creates the
+data directory; the bucket must already exist.
 A local lock beside SQLite protects concurrent startup and recovery; it is released
 before HTTP serving. A competing preparation fails and may be retried.
 
 Workflows and hooks are published together from a database draft. Assets are
-uploaded individually through the API, with content in disk or S3 storage.
+uploaded individually through the API, with content in the bucket.
 No definitions directory is scanned at startup. See [Operations](operations.md).
 
 The server loads workers from `../workers/` relative to its executable
@@ -52,7 +50,7 @@ zero can be written as `0`. Changing these files requires a restart.
 | `config.yaml` field | Default and purpose |
 |---|---|
 | `secrets-file` | `secrets.yaml`; credentials file, required even after initialization. |
-| `data-directory` | `data`; base for default database and disk store. |
+| `data-directory` | `data`; base for the default database, certificates and model cache. |
 | `initial-admin` | `admin`; identifier created only on first initialization. |
 
 Keep the secrets file private, for example with mode 0600. Startup does not
@@ -132,10 +130,12 @@ No host path or CA volume is required. The CLI operator's `--ca` and
 
 ### Database and storage
 
-`database` selects one of `sqlite` and `squo`. `store` selects exactly one of
-`disk` and `s3`.
-Omitting these sections selects SQLite and disk under `data-directory`.
-Explicit backend paths remain relative to the process working directory.
+`database` selects one of `sqlite` and `squo`; omitting it selects SQLite under
+`data-directory`. An explicit path is relative to the process working directory.
+`store.s3` is required and names an existing bucket, dedicated to the project.
+Any S3-compatible service works. The
+[Docker example](distribution.md#test-with-docker) includes one that keeps the
+objects in a local directory.
 
 | Field | Value |
 |---|---|
@@ -143,15 +143,9 @@ Explicit backend paths remain relative to the process working directory.
 | `database.sqlite.readers` | Reader connections. Zero or omission uses the CPU count, with a minimum of two. A separate writer is used. |
 | `database.sqlite.wait` | Defaults to `5s`; `0s` disables waiting. Positive values range from `1ms` to 2,147,483,647 ms. |
 | `database.squo` | The same fields as `database.sqlite` plus an `options` mapping for squo. Distributed builds include SQLite only. |
-| `store.disk.path` | Required when selecting disk explicitly; created at startup. |
-| `store.disk.wait` | Index-lock wait. Zero or omission uses `5s` to avoid Bolt's unlimited wait. |
 | `store.s3.endpoint` | Required URL including `http://` or `https://`. |
 | `store.s3.bucket` | Required existing bucket. |
 | `store.s3.region` | As required by the S3 service. |
-
-Keep `listing.db` and `files/` together under the disk store path: ordos does
-not start when only one of them is there.
-[Restore the matching backup](production.md#backup-and-restore).
 
 A build with the squo driver reads nonsecret options from
 `database.squo.options` in `config.yaml` and credentials directly from
@@ -275,8 +269,8 @@ set [`workdir`](formats.md#working-directory) to a writable path.
 |---|---|
 | `initial-password` | Required on an empty database and for `recover-admin`; 12–72 bytes. |
 | `master-key` | Required 32 random bytes encoded as base64. YAML `!!binary` is also accepted. |
-| `store.s3.access-key` | Required for S3. |
-| `store.s3.secret-key` | Required for S3. |
+| `store.s3.access-key` | Required. |
+| `store.s3.secret-key` | Required. |
 | `database.squo` | Database credentials for builds with the squo driver. |
 
 Generate the master key before first startup:

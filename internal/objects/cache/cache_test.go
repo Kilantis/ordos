@@ -7,25 +7,31 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/objects/cache"
 )
 
 func newCache(t *testing.T) *cache.Cache {
 	t.Helper()
-	store, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return cache.New(store.Files())
+	return cache.New(storetest.Open(t).Files())
+}
+
+// blobKey is where the store keeps a cache entry.
+func blobKey(key string) string {
+	return fmt.Sprintf("cache/%x", sha256.Sum256([]byte(key)))
+}
+
+// firstByBlobKey returns the n entries that cleanup removes first among entries
+// of the same age.
+func firstByBlobKey(n int, keys ...string) []string {
+	slices.SortFunc(keys, func(a, b string) int { return strings.Compare(blobKey(a), blobKey(b)) })
+	return keys[:n]
 }
 
 func TestCacheRoundTrip(t *testing.T) {
@@ -57,6 +63,38 @@ func TestCacheAllowMissing(t *testing.T) {
 	}
 	if err := c.Put(t.Context(), "lockfile-hash", strings.NewReader("y"), 1, false); err != nil {
 		t.Fatalf("push to an existing key without allowMissing: %v", err)
+	}
+}
+
+// Some S3 services refuse an object whose key is also the parent of another, so
+// a key and its extension must not be nested in the bucket.
+func TestCache_KeepsNestedKeysFlat(t *testing.T) {
+	files := storetest.Open(t).Files()
+	c := cache.New(files)
+	for _, key := range []string{"go", "go/mod"} {
+		if err := c.Put(t.Context(), key, strings.NewReader(key), int64(len(key)), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"go", "go/mod"} {
+		content, _, found, err := c.Get(t.Context(), key)
+		if err != nil || !found {
+			t.Fatalf("%s: found=%v err=%v", key, found, err)
+		}
+		data, err := io.ReadAll(content)
+		content.Close()
+		if err != nil || string(data) != key {
+			t.Errorf("%s: content %q, %v", key, data, err)
+		}
+	}
+	stored, err := files.List(t.Context(), "cache")
+	if err != nil || len(stored) != 2 {
+		t.Fatalf("stored keys = %v, %v", stored, err)
+	}
+	for _, key := range stored {
+		if strings.Count(key, "/") != 1 {
+			t.Errorf("cache entry is nested: %s", key)
+		}
 	}
 }
 
@@ -117,10 +155,12 @@ func TestCacheCleanupBySize(t *testing.T) {
 		age time.Duration
 	}
 	var mixed []entry
+	var older []string
 	for i := 0; i < 24; i++ {
 		age := time.Hour
 		if i%3 == 0 {
 			age = 2 * time.Hour
+			older = append(older, fmt.Sprintf("entry-%02d", i))
 		}
 		mixed = append(mixed, entry{fmt.Sprintf("entry-%02d", i), age})
 	}
@@ -144,35 +184,24 @@ func TestCacheCleanupBySize(t *testing.T) {
 				{"old", time.Hour}, {"small", time.Hour},
 				{"mid", time.Hour}, {"large", time.Hour},
 			},
-			removed: []string{"large", "mid"}, cap: 20,
+			removed: firstByBlobKey(2, "old", "small", "mid", "large"), cap: 20,
 		},
 		{
 			name:    "equal dates among newer entries",
 			entries: mixed,
-			removed: []string{"entry-00", "entry-03", "entry-06", "entry-09", "entry-12"},
+			removed: firstByBlobKey(5, older...),
 			cap:     190,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			store, err := blobstore.OnDisk(blobstore.Disk{Path: dir})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = store.Close() })
-			c := cache.New(store.Files())
+			bucket := storetest.Start(t)
+			c := cache.New(bucket.Open(t).Files())
 			now := time.Now().Truncate(time.Hour)
 			for _, entry := range tc.entries {
 				if err := c.Put(t.Context(), entry.key, strings.NewReader("0123456789"), 10, true); err != nil {
 					t.Fatal(err)
 				}
-				// The disk store names files by the SHA-256 of their full key.
-				digest := sha256.Sum256([]byte("cache/" + entry.key))
-				path := filepath.Join(dir, "files", fmt.Sprintf("%x", digest))
-				modified := now.Add(-entry.age)
-				if err := os.Chtimes(path, modified, modified); err != nil {
-					t.Fatal(err)
-				}
+				bucket.SetModified(t, blobKey(entry.key), now.Add(-entry.age))
 			}
 			removed, err := c.CollectUnused(t.Context(), tc.cap, 24*time.Hour, 3)
 			if err != nil || removed != len(tc.removed) {

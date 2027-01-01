@@ -26,13 +26,7 @@ func (f *Files) IncompleteUploadsPage(ctx context.Context, prefix, after string,
 			return nil, "", fmt.Errorf("cursor is outside prefix %s", prefix)
 		}
 	}
-	backend, ok := f.backend.(interface {
-		IncompleteUploadsPage(context.Context, string, string, int) ([]string, string, error)
-	})
-	if !ok {
-		return nil, "", nil
-	}
-	keys, next, err := backend.IncompleteUploadsPage(ctx, prefix, after, limit)
+	keys, next, err := f.bucket.IncompleteUploadsPage(ctx, prefix, after, limit)
 	if err != nil {
 		return nil, "", err
 	}
@@ -46,8 +40,7 @@ func (f *Files) IncompleteUploadsPage(ctx context.Context, prefix, after string,
 	return keys, next, nil
 }
 
-// IncompleteUploads lists unfinished multipart uploads under a prefix. Disk
-// temporary files are handled when its exclusive storage lock is acquired.
+// IncompleteUploads lists unfinished multipart uploads under a prefix.
 func (f *Files) IncompleteUploads(ctx context.Context, prefix string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -55,13 +48,7 @@ func (f *Files) IncompleteUploads(ctx context.Context, prefix string) ([]string,
 	if _, err := Key(prefix); err != nil {
 		return nil, err
 	}
-	backend, ok := f.backend.(interface {
-		IncompleteUploads(context.Context, string) ([]string, error)
-	})
-	if !ok {
-		return nil, nil
-	}
-	keys, err := backend.IncompleteUploads(ctx, prefix)
+	keys, err := f.bucket.IncompleteUploads(ctx, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -83,11 +70,5 @@ func (f *Files) RemoveIncompleteUploads(ctx context.Context, key string) error {
 	if _, err := Key(key); err != nil {
 		return err
 	}
-	backend, ok := f.backend.(interface {
-		RemoveIncompleteUploads(context.Context, string) error
-	})
-	if !ok {
-		return nil
-	}
-	return backend.RemoveIncompleteUploads(ctx, key)
+	return f.bucket.RemoveIncompleteUploads(ctx, key)
 }

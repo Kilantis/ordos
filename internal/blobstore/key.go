@@ -6,8 +6,7 @@ import (
 )
 
 const (
-	// maxKeyBytes matches S3's object-key limit. Applying it to both backends
-	// keeps accepted keys and validation errors independent of the store.
+	// maxKeyBytes matches S3's object-key limit.
 	maxKeyBytes = 1024
 
 	// maxKeyPreviewBytes bounds untrusted text in errors and logs. A 64-byte
@@ -18,8 +17,8 @@ const (
 
 // Key validates and returns a slash-separated key. Components contain lowercase
 // ASCII letters, digits, and hyphens. Invalid keys are rejected, never normalized:
-// empty components, dots, NULs, and mixed case must not acquire backend-dependent
-// meanings. The disk backend separately isolates filesystem paths with hashes.
+// empty components, dots, NULs, and mixed case must not acquire meanings that
+// depend on the storage service.
 //
 // Callers must validate untrusted names before joining them. Job "a" with
 // artifact "b/c" and job "a/b" with artifact "c" both produce "runs/r/a/b/c";

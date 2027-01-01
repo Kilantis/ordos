@@ -8,7 +8,7 @@ or AI agents, and their results determine what happens next.
 
 Declare workflows in YAML or JSON, prepare changes in drafts, then check and
 publish them through the CLI, API or built-in web interface. SQLite stores state by
-default. Files, archived logs and archived conversations live on disk or S3.
+default. Files, archived logs and archived conversations live in an S3 bucket.
 
 ## Try it
 

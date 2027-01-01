@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
@@ -60,7 +59,7 @@ func TestRead_InstallationSettings(t *testing.T) {
 		t.Fatal(got.Database)
 	}
 	wantStore := blobstore.S3{Endpoint: "https://s3.example", Bucket: "ordos", Region: "eu-west-3", AccessKey: "an-access-key", SecretKey: "a-secret-key"}
-	if got.Store.S3 == nil || *got.Store.S3 != wantStore || got.Store.Disk != nil {
+	if got.Store != wantStore {
 		t.Fatal("incorrect storage settings")
 	}
 	if got.Driver.Name != Docker || string(got.Driver.Section) != "socket: /var/run/docker.sock\n" {
@@ -73,6 +72,7 @@ func TestRead_CollectsFaultsFromBothFiles(t *testing.T) {
 	refused(t, err,
 		"config.yaml: field listen: want the server listen address, got nothing",
 		"config.yaml: field api-url: want an HTTP or HTTPS URL, got nothing",
+		"config.yaml: field store: want s3, got nothing",
 		"config.yaml: field driver: want docker or kubernetes, got nothing",
 		"secrets.yaml: field master-key: want a nonempty secret value, got nothing")
 }
@@ -258,31 +258,6 @@ func TestReadConfig_RejectsUnknownAndDuplicateFields(t *testing.T) {
 
 const s3Config = "store:\n  s3:\n    endpoint: https://s3.example\n    bucket: ordos\n    region: eu-west-3\n"
 
-func storedIn(section string) []byte {
-	return []byte(strings.Replace(wholeConfig, s3Config, section, 1))
-}
-
-func TestReadConfig_DiskStore(t *testing.T) {
-	for _, test := range []struct {
-		wait string
-		want time.Duration
-	}{{"", defaultLockTimeout}, {"    wait: 0s\n", defaultLockTimeout}, {"    wait: 10s\n", 10 * time.Second}} {
-		got, err := read(storedIn("store:\n  disk:\n    path: data/store\n"+test.wait), []byte(wholeSecrets))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Store.S3 != nil || got.Store.Disk == nil || *got.Store.Disk != (blobstore.Disk{Path: "data/store", Wait: test.want}) {
-			t.Fatal(got.Store)
-		}
-	}
-	for _, value := range []string{"30", "-1m"} {
-		_, faults := readConfig(storedIn("store:\n  disk:\n    path: data/store\n    wait: " + value + "\n"))
-		if len(faults) != 1 || faults[0].Field != "store.disk.wait" {
-			t.Fatal(faults)
-		}
-	}
-}
-
 func TestRead_DatabaseEngineTakesCredentialsFromSecrets(t *testing.T) {
 	config := strings.Replace(wholeConfig, "  sqlite:\n    path: data/ordos.db\n", "  squo:\n    path: data/ordos\n    options: {bucket: ordos}\n", 1)
 	got, err := read([]byte(config), []byte(wholeSecrets+"database:\n  squo:\n    secret_key: hidden\n"))
@@ -300,8 +275,8 @@ func TestRead_DatabaseEngineTakesCredentialsFromSecrets(t *testing.T) {
 
 func TestReadConfig_BackendSelection(t *testing.T) {
 	for _, test := range []struct{ text, field string }{
-		{string(storedIn(s3Config + "  disk: {}\n")), "store"},
-		{string(storedIn("store: {gcs: {}}\n")), "store"},
+		{strings.Replace(wholeConfig, s3Config, "", 1), "store"},
+		{strings.Replace(wholeConfig, s3Config, "store: {disk: {path: data/store}}\n", 1), "store"},
 		{strings.Replace(wholeConfig, "  docker:\n", "  docker:\n  kubernetes:\n", 1), "driver"},
 		{strings.Replace(wholeConfig, "  docker:", "  podman:", 1), "driver"},
 	} {

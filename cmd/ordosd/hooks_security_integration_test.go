@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/hooks"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
@@ -43,14 +43,7 @@ func TestHookRefusal_LongPublicPathsStayOutOfResponsesAndLogs(t *testing.T) {
 		Steps:    []api.WorkflowStep{{Name: "compile"}},
 		Triggers: []api.TriggerSubscription{{Endpoint: "public", Trigger: "push"}},
 	})
-	closed, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.objects = objectstore.New(s.database, closed.Files(), s.activity)
-	if err = closed.Close(); err != nil {
-		t.Fatal(err)
-	}
+	s.objects = objectstore.New(s.database, storetest.OpenFailing(t).Files(), s.activity)
 	request(http.MethodPost, "/api/v1/hooks/public/"+suffix, http.StatusInternalServerError)
 	if !strings.Contains(logs.String(), "persisting hook request failed") {
 		t.Fatal("did not reach the failing persistence operation")

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/activity"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/conversations/store"
 	"code.kilantis.com/ordos/internal/db"
@@ -47,11 +47,7 @@ func setup(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
-	bytes, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { bytes.Close() })
+	bytes := storetest.Open(t)
 	return &fixture{T: t, db: database, Store: store.New(database, objectstore.New(database, bytes.Files(), activity.New(database)))}
 }
 

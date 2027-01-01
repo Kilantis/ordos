@@ -16,7 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/db"
@@ -45,11 +45,7 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = disk.Close() })
+	disk := storetest.Open(t)
 	store, err := workflowstore.New[definitions.Job](database, workflowTablePrefix, workflow.QueuePolicy{})
 	if err != nil {
 		t.Fatal(err)

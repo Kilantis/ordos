@@ -284,7 +284,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		s.close()
 		return nil, err
 	}
-	store, err := openStore(ctx, dir, config.Store)
+	store, err := blobstore.Open(ctx, config.Store)
 	if err != nil {
 		s.close()
 		return nil, err
@@ -504,17 +504,12 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	return s, nil
 }
 
-// close cancels background work, then closes the blob store and database connections.
+// close cancels background work, then closes the search engine and database.
 func (s *server) close() {
 	s.stopLifetime()
 	if s.searchEngine != nil {
 		if err := s.searchEngine.Close(); err != nil {
 			s.log.Error("closing the search engine failed", "reason", err)
-		}
-	}
-	if s.store != nil {
-		if err := s.store.Close(); err != nil {
-			s.log.Error("closing object store failed", "reason", err)
 		}
 	}
 	if s.database != nil {
@@ -542,20 +537,6 @@ func (s *server) serveHTTP(ctx context.Context) error {
 	stopLoops()
 	<-loopsDone
 	return err
-}
-
-// openStore selects the configured backend. Settings validates that exactly one
-// backend is configured.
-func openStore(ctx context.Context, dir string, config settings.Store) (*blobstore.Store, error) {
-	switch {
-	case config.Disk != nil:
-		disk := *config.Disk
-		disk.Path = under(dir, disk.Path)
-		return blobstore.OnDisk(disk)
-	case config.S3 != nil:
-		return blobstore.InBucket(ctx, *config.S3)
-	}
-	return nil, errors.New("store: configure a disk directory or S3 bucket")
 }
 
 // under resolves relative paths against dir, preserving empty and absolute paths.

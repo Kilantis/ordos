@@ -14,7 +14,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/objects"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
@@ -33,11 +33,7 @@ type fileBackend struct {
 
 func newFileBackend(t *testing.T, database *db.Database, calls *activity.Store, corpus *corpusBackend) *fileBackend {
 	t.Helper()
-	blobs, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { blobs.Close() })
+	blobs := storetest.Open(t)
 	return &fileBackend{store: objectstore.New(database, blobs.Files(), calls), corpus: corpus}
 }
 

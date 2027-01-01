@@ -134,7 +134,7 @@ jobs:
         run: |
           docker info
           docker pull busybox:latest
-          docker build -f tests/minio.Dockerfile -t ordos-smoke-minio:local .
+          docker pull versity/versitygw:v1.12.0
       - name: Install k3d and matching kubectl
         if: matrix.driver == 'kubernetes'
         run: |
@@ -156,10 +156,9 @@ jobs:
       - name: BusyBox worker download over HTTPS
         if: matrix.driver == 'docker'
         run: go test -race -tags integration,ordosprobe -count=1 ./cmd/ordosd -run '^TestEntrypoint_BusyBoxHTTPS$'
-      - name: Full scenarios with disk and S3 storage
+      - name: Full scenarios
         env:
           ORDOS_SMOKE_DRIVER: ${{ matrix.driver }}
-          ORDOS_SMOKE_STORE: disk s3
         run: ./tests/smoke.sh
       - name: Remove disposable cluster
         if: always() && matrix.driver == 'kubernetes'

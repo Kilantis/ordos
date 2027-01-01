@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/hooks"
 	"code.kilantis.com/ordos/internal/objects"
@@ -28,14 +28,7 @@ func TestHookAdmission_RetryAfterInputFailureAndImmutableAggregatedInputs(t *tes
 		Triggers: []api.TriggerSubscription{{Endpoint: "source", Trigger: "push"}},
 	})
 	workingObjects := s.objects
-	closed, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.objects = objectstore.New(s.database, closed.Files(), s.activity)
-	if err := closed.Close(); err != nil {
-		t.Fatal(err)
-	}
+	s.objects = objectstore.New(s.database, storetest.OpenFailing(t).Files(), s.activity)
 	definitionRequest(t, s, http.MethodPost, "/api/v1/hooks/source", map[string]int{"version": 1}, http.StatusInternalServerError)
 	page, err := s.engine.ListRuns(t.Context(), workflow.RunQuery{Limit: 10})
 	if err != nil || len(page.Items) != 0 {

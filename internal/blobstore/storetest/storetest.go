@@ -1,6 +1,6 @@
-//go:build integration
-
-package blobstore_test
+// Package storetest serves an in-memory S3 bucket, so tests exercise the real
+// object store without external storage or credentials.
+package storetest
 
 import (
 	"bytes"
@@ -16,40 +16,132 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
+
+	"code.kilantis.com/ordos/internal/blobstore"
 )
 
-// bucket is an in-memory S3 test server supporting object access, prefix
-// listings, and deletion without external storage credentials.
-type bucket struct {
-	mu sync.Mutex
-	// Check the bucket and access-key identity so misconfigured clients fail.
-	name, accessKey                                 string
-	objects                                         map[string]object
+// Distinctive values avoid false positives when tests check that errors hide
+// them: ordinary words could also occur in harmless messages.
+const (
+	bucketName = "ordos-tests"
+	region     = "us-east-1"
+	accessKey  = "AKIAWHOEVERASKED"
+	secretKey  = "wJalrXUtnFEMIproofOfIt"
+)
+
+// Open returns an empty store backed by its own bucket until the test ends.
+func Open(t testing.TB) *blobstore.Store {
+	t.Helper()
+	return Start(t).Open(t)
+}
+
+// OpenFailing returns a store whose every object request is refused.
+func OpenFailing(t testing.TB) *blobstore.Store {
+	t.Helper()
+	b := Start(t)
+	b.ErrorCode = "AccessDenied"
+	return b.Open(t)
+}
+
+// Start serves an empty bucket until the test ends.
+func Start(t testing.TB) *Bucket {
+	t.Helper()
+	b := &Bucket{Name: bucketName, objects: map[string]object{}}
+	b.server = httptest.NewServer(b)
+	t.Cleanup(b.Close)
+	return b
+}
+
+// Open connects a store to the bucket. Several stores may share one bucket.
+func (b *Bucket) Open(t testing.TB) *blobstore.Store {
+	t.Helper()
+	store, err := blobstore.Open(t.Context(), b.Settings())
+	if err != nil {
+		t.Fatalf("opening the test bucket: %v", err)
+	}
+	return store
+}
+
+// Settings returns the connection settings of a correctly configured client.
+func (b *Bucket) Settings() blobstore.S3 {
+	return blobstore.S3{
+		Endpoint: b.server.URL, Bucket: bucketName, Region: region,
+		AccessKey: accessKey, SecretKey: secretKey,
+	}
+}
+
+// Close stops the server, making the bucket unreachable. It may be called twice.
+func (b *Bucket) Close() { b.server.Close() }
+
+// SetModified changes an object's last-write time. The key must exist.
+func (b *Bucket) SetModified(t testing.TB, key string, modified time.Time) {
+	t.Helper()
+	b.Lock()
+	defer b.Unlock()
+	stored, found := b.objects[key]
+	if !found {
+		t.Fatalf("no object %s in the test bucket", key)
+	}
+	stored.modified = modified
+	b.objects[key] = stored
+}
+
+// Inject stores an object without the client's key validation.
+func (b *Bucket) Inject(key, content string) {
+	b.Lock()
+	defer b.Unlock()
+	b.objects[key] = object{bytes: []byte(content), modified: time.Now().UTC()}
+}
+
+// Uploads counts the multipart requests received so far.
+type Uploads struct{ Parts, Completed, Aborted, Pending int }
+
+// Uploads returns the multipart activity of the bucket.
+func (b *Bucket) Uploads() Uploads {
+	b.Lock()
+	defer b.Unlock()
+	return Uploads{Parts: b.uploadedParts, Completed: b.completedUploads, Aborted: b.abortedUploads, Pending: len(b.uploads)}
+}
+
+// Bucket is an in-memory S3 server supporting object access, multipart uploads,
+// prefix listings and deletion. Hold its lock to change the exported fields,
+// which make it misbehave on purpose.
+type Bucket struct {
+	sync.Mutex
+	server  *httptest.Server
+	objects map[string]object
+
 	uploads                                         map[string]*multipartUpload
 	nextUpload                                      int
 	uploadedParts, completedUploads, abortedUploads int
-	// allowAnonymous tests that clients reject missing
-	// credentials themselves, even when the backend would accept them.
-	allowAnonymous bool
-	// onList runs once when listing starts, allowing cancellation during a request.
-	onList func()
-	// errorCode applies to every object operation, not only writes.
-	errorCode string
-	// errorMessage and errorDescription exercise
-	// all error-text sources consumed by the client.
-	errorMessage, errorDescription string
-	// statusOnly emits a valid empty Error element, leaving only the HTTP status.
+
+	// Name is the only bucket that exists.
+	Name string
+	// AllowAnonymous tests that clients reject missing credentials themselves,
+	// even when the backend would accept them.
+	AllowAnonymous bool
+	// OnList runs once when listing starts, allowing cancellation during a request.
+	OnList func()
+	// ErrorCode applies to every object operation, not only writes.
+	ErrorCode string
+	// Undeletable is a key whose deletion is refused.
+	Undeletable string
+	// ErrorMessage and ErrorDescription exercise all error-text sources consumed
+	// by the client.
+	ErrorMessage, ErrorDescription string
+	// StatusOnly emits a valid empty Error element, leaving only the HTTP status.
 	// An empty body would instead make the client synthesize a code and message.
-	statusOnly bool
-	// resetRead closes the connection after half the advertised object bytes.
-	resetRead bool
-	// contentLength overrides the header to test inconsistent backend size metadata.
-	contentLength int64
-	// ignorePrefix exercises Files' defensive filtering.
-	ignorePrefix bool
-	// failContinuation returns one listing page, then fails the continuation request.
-	failContinuation bool
+	StatusOnly bool
+	// ResetRead closes the connection after half the advertised object bytes.
+	ResetRead bool
+	// ContentLength overrides the header to test inconsistent size metadata.
+	ContentLength int64
+	// IgnorePrefix returns every key from a listing.
+	IgnorePrefix bool
+	// FailContinuation returns one listing page, then fails the continuation request.
+	FailContinuation bool
 }
 
 // object stores the bytes for one key.
@@ -91,26 +183,28 @@ func unchunked(body []byte) ([]byte, error) {
 	}
 }
 
-func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if code := b.checkAuthorization(r); code != "" {
 		// HEAD responses convey failure through status because they have no body.
 		b.writeError(w, http.StatusForbidden, code)
 		return
 	}
 	name, key, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if name != b.name {
+	if name != b.Name {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if key == "" {
 		switch {
 		case r.Method == http.MethodHead:
+		case r.Method == http.MethodGet && r.URL.Query().Has("uploads"):
+			b.listUploads(w, r.URL.Query())
 		case r.Method == http.MethodGet && r.URL.Query().Get("list-type") == "2":
-			b.mu.Lock()
-			onList := b.onList
-			b.onList = nil
-			failContinuation := b.failContinuation
-			b.mu.Unlock()
+			b.Lock()
+			onList := b.OnList
+			b.OnList = nil
+			failContinuation := b.FailContinuation
+			b.Unlock()
 			if onList != nil {
 				onList()
 			}
@@ -119,9 +213,9 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			prefix := r.URL.Query().Get("prefix")
-			b.mu.Lock()
-			ignorePrefix := b.ignorePrefix
-			b.mu.Unlock()
+			b.Lock()
+			ignorePrefix := b.IgnorePrefix
+			b.Unlock()
 			if ignorePrefix {
 				prefix = ""
 			}
@@ -138,10 +232,10 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.errorCode != "" {
-		b.writeBadRequest(w, b.errorCode)
+	b.Lock()
+	defer b.Unlock()
+	if b.ErrorCode != "" {
+		b.writeBadRequest(w, b.ErrorCode)
 		return
 	}
 	if r.URL.Query().Has("uploads") || r.URL.Query().Has("uploadId") {
@@ -175,8 +269,8 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `"0f1e2d"`)
 		w.Header().Set("Last-Modified", stored.modified.Format(http.TimeFormat))
 		size := int64(len(stored.bytes))
-		if b.contentLength != 0 {
-			size = b.contentLength
+		if b.ContentLength != 0 {
+			size = b.ContentLength
 		}
 		w.Header().Set("Content-Length", fmt.Sprint(size))
 		if r.Method != http.MethodGet {
@@ -202,7 +296,7 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Write(stored.bytes[start : end+1])
 			return
 		}
-		if !b.resetRead {
+		if !b.ResetRead {
 			w.Write(stored.bytes)
 			return
 		}
@@ -214,6 +308,10 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			connection.Close()
 		}
 	case http.MethodDelete:
+		if key == b.Undeletable {
+			b.writeError(w, http.StatusForbidden, "AccessDenied")
+			return
+		}
 		delete(b.objects, key)
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -223,8 +321,8 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // copyObject models a whole-object server-side copy (the x-amz-copy-source
 // PUT that CopyObject, and ComposeObject's single-source fallback, send).
-// ServeHTTP holds b.mu throughout this operation.
-func (b *bucket) copyObject(w http.ResponseWriter, destinationKey, source string) {
+// ServeHTTP holds the lock throughout this operation.
+func (b *Bucket) copyObject(w http.ResponseWriter, destinationKey, source string) {
 	decoded, err := url.QueryUnescape(strings.TrimPrefix(source, "/"))
 	if err != nil {
 		b.writeBadRequest(w, "InvalidArgument")
@@ -248,8 +346,8 @@ func (b *bucket) copyObject(w http.ResponseWriter, destinationKey, source string
 
 // multipart models publication only after completion. Parts stay private until
 // then; failed or aborted uploads cannot replace an existing object.
-// ServeHTTP holds b.mu throughout this operation.
-func (b *bucket) multipart(w http.ResponseWriter, r *http.Request, key string) {
+// ServeHTTP holds the lock throughout this operation.
+func (b *Bucket) multipart(w http.ResponseWriter, r *http.Request, key string) {
 	if r.Method == http.MethodPost && r.URL.Query().Has("uploads") {
 		b.nextUpload++
 		id := strconv.Itoa(b.nextUpload)
@@ -261,7 +359,7 @@ func (b *bucket) multipart(w http.ResponseWriter, r *http.Request, key string) {
 			XMLName     xml.Name `xml:"InitiateMultipartUploadResult"`
 			Bucket, Key string
 			UploadID    string `xml:"UploadId"`
-		}{Bucket: b.name, Key: key, UploadID: id})
+		}{Bucket: b.Name, Key: key, UploadID: id})
 		return
 	}
 	id := r.URL.Query().Get("uploadId")
@@ -318,7 +416,7 @@ func (b *bucket) multipart(w http.ResponseWriter, r *http.Request, key string) {
 		xml.NewEncoder(w).Encode(struct {
 			XMLName           xml.Name `xml:"CompleteMultipartUploadResult"`
 			Bucket, Key, ETag string
-		}{Bucket: b.name, Key: key, ETag: `"complete"`})
+		}{Bucket: b.Name, Key: key, ETag: `"complete"`})
 	case http.MethodDelete:
 		delete(b.uploads, id)
 		b.abortedUploads++
@@ -330,10 +428,10 @@ func (b *bucket) multipart(w http.ResponseWriter, r *http.Request, key string) {
 
 // checkAuthorization checks the access-key identity and presence of a signature, catching
 // swapped credentials. It does not recompute or verify the signature itself.
-func (b *bucket) checkAuthorization(r *http.Request) string {
-	b.mu.Lock()
-	allowAnonymous := b.allowAnonymous
-	b.mu.Unlock()
+func (b *Bucket) checkAuthorization(r *http.Request) string {
+	b.Lock()
+	allowAnonymous := b.AllowAnonymous
+	b.Unlock()
 	if allowAnonymous {
 		return ""
 	}
@@ -342,11 +440,8 @@ func (b *bucket) checkAuthorization(r *http.Request) string {
 		return "AccessDenied"
 	}
 	_, credential, _ := strings.Cut(authorization, "Credential=")
-	accessKey, _, _ := strings.Cut(credential, "/")
-	b.mu.Lock()
-	want := b.accessKey
-	b.mu.Unlock()
-	if accessKey != want {
+	identity, _, _ := strings.Cut(credential, "/")
+	if identity != accessKey {
 		return "InvalidAccessKeyId"
 	}
 	if !strings.Contains(r.Header.Get("Authorization"), "Signature=") {
@@ -356,23 +451,23 @@ func (b *bucket) checkAuthorization(r *http.Request) string {
 }
 
 // writeBadRequest returns an S3 error with HTTP 400.
-func (b *bucket) writeBadRequest(w http.ResponseWriter, code string) {
+func (b *Bucket) writeBadRequest(w http.ResponseWriter, code string) {
 	b.writeError(w, http.StatusBadRequest, code)
 }
 
 // writeError writes a configured S3 error response.
-func (b *bucket) writeError(w http.ResponseWriter, status int, code string) {
+func (b *Bucket) writeError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/xml")
-	if b.errorDescription != "" {
-		w.Header().Set("x-minio-error-desc", b.errorDescription)
+	if b.ErrorDescription != "" {
+		w.Header().Set("x-minio-error-desc", b.ErrorDescription)
 	}
 	w.WriteHeader(status)
-	if b.statusOnly {
+	if b.StatusOnly {
 		io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><Error></Error>`)
 		return
 	}
-	if b.errorMessage != "" {
-		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Message>%s</Message></Error>`, b.errorMessage)
+	if b.ErrorMessage != "" {
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Message>%s</Message></Error>`, b.ErrorMessage)
 		return
 	}
 	fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code></Error>`, code)
@@ -380,9 +475,9 @@ func (b *bucket) writeError(w http.ResponseWriter, status int, code string) {
 
 // listObjects returns lexically sorted matching keys. With a delimiter, deeper keys
 // are grouped into unique CommonPrefixes, as in S3 single-level listings.
-func (b *bucket) listObjects(w http.ResponseWriter, prefix, delimiter, after string, limit int, truncates bool) {
-	b.mu.Lock()
-	answer := listing{Name: b.name, Prefix: prefix, Delimiter: delimiter}
+func (b *Bucket) listObjects(w http.ResponseWriter, prefix, delimiter, after string, limit int, truncates bool) {
+	b.Lock()
+	answer := listing{Name: b.Name, Prefix: prefix, Delimiter: delimiter}
 	commonPrefixes := map[string]bool{}
 	for key, stored := range b.objects {
 		if !strings.HasPrefix(key, prefix) || key <= after {
@@ -398,7 +493,7 @@ func (b *bucket) listObjects(w http.ResponseWriter, prefix, delimiter, after str
 			Key: key, Size: len(stored.bytes), LastModified: stored.modified,
 		})
 	}
-	b.mu.Unlock()
+	b.Unlock()
 
 	for prefix := range commonPrefixes {
 		answer.CommonPrefixes = append(answer.CommonPrefixes, listedPrefix{Prefix: prefix})
@@ -416,6 +511,39 @@ func (b *bucket) listObjects(w http.ResponseWriter, prefix, delimiter, after str
 		answer.NextContinuationToken = "the-rest"
 	}
 	answer.KeyCount = len(answer.Contents) + len(answer.CommonPrefixes)
+	w.Header().Set("Content-Type", "application/xml")
+	xml.NewEncoder(w).Encode(answer)
+}
+
+// listUploads returns the unfinished multipart uploads after a key marker,
+// sorted by key. Listing never splits the uploads of one key across pages.
+func (b *Bucket) listUploads(w http.ResponseWriter, query url.Values) {
+	type upload struct{ Key, UploadId string }
+	var answer struct {
+		XMLName       xml.Name `xml:"ListMultipartUploadsResult"`
+		IsTruncated   bool
+		NextKeyMarker string `xml:",omitempty"`
+		Upload        []upload
+	}
+	b.Lock()
+	for id, pending := range b.uploads {
+		if strings.HasPrefix(pending.key, query.Get("prefix")) && pending.key > query.Get("key-marker") {
+			answer.Upload = append(answer.Upload, upload{pending.key, id})
+		}
+	}
+	b.Unlock()
+	slices.SortFunc(answer.Upload, func(a, b upload) int {
+		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.UploadId, b.UploadId))
+	})
+	if limit, _ := strconv.Atoi(query.Get("max-uploads")); limit > 0 && len(answer.Upload) > limit {
+		end := limit
+		for end < len(answer.Upload) && answer.Upload[end].Key == answer.Upload[limit-1].Key {
+			end++
+		}
+		answer.IsTruncated = end < len(answer.Upload)
+		answer.Upload = answer.Upload[:end]
+		answer.NextKeyMarker = answer.Upload[end-1].Key
+	}
 	w.Header().Set("Content-Type", "application/xml")
 	xml.NewEncoder(w).Encode(answer)
 }
@@ -447,10 +575,4 @@ type listedObject struct {
 	LastModified time.Time
 	ETag         string
 	Size         int
-}
-
-// newTestBucket starts an empty bucket using this package's test credentials.
-func newTestBucket(name string) (*bucket, *httptest.Server) {
-	backend := &bucket{name: name, accessKey: theKey, objects: map[string]object{}}
-	return backend, httptest.NewServer(backend)
 }

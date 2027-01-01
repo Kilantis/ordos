@@ -3,6 +3,7 @@ package cache
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -25,13 +26,16 @@ func New(files *blobstore.Files) *Cache {
 	return &Cache{files: files}
 }
 
-// keyOf validates a cache key and adds its blob prefix.
+// keyOf validates a cache key and returns its blob key. Jobs choose cache keys,
+// so one may extend another, as go and go/mod do. Hashing keeps every archive at
+// the same level: S3 services backed by a file system refuse an object whose key
+// is also the parent of another.
 func keyOf(key string) (string, error) {
 	validated, err := blobstore.Key(key)
 	if err != nil {
 		return "", err
 	}
-	return prefix + "/" + validated, nil
+	return fmt.Sprintf("%s/%x", prefix, sha256.Sum256([]byte(validated))), nil
 }
 
 // Get returns found=false when the archive is absent or evicted.
@@ -71,7 +75,7 @@ func (c *Cache) Put(ctx context.Context, key string, content io.Reader, size int
 }
 
 // CollectUnused removes expired entries, then the oldest entries until the total
-// size fits maxTotalSize. Equal modification times are ordered by key.
+// size fits maxTotalSize. Equal modification times are ordered by blob key.
 // limit is the listing page size, not a total entry limit.
 // Concurrent uploads may change the total during collection; a later sweep catches them.
 func (c *Cache) CollectUnused(ctx context.Context, maxTotalSize int64, maxAge time.Duration, limit int) (removed int, err error) {

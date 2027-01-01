@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/activity"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/corpus"
 	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
@@ -45,11 +45,7 @@ func setup(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
-	blobs, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { blobs.Close() })
+	blobs := storetest.Open(t)
 	elementState := func(element string) string {
 		return "CASE WHEN EXISTS(SELECT 1 FROM closed c WHERE c.element=" + element + ") THEN 'closed' ELSE 'open' END=?"
 	}
