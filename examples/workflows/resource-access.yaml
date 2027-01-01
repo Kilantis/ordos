@@ -11,7 +11,7 @@ steps:
 jobs:
   report:
     description: Adds the events as an output and sets the action ready.
-    image: alpine:3.23
+    image: alpine:3.25
     access:
       read:
         files: false

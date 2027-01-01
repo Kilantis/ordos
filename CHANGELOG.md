@@ -91,7 +91,7 @@ directory and an empty database.
   permission `audit.list`, which of the built-in roles only `operator` has,
   replaces `audits.secrets.get`. Update custom roles.
 - `database` can select squo, in a server built with its driver.
-- Building requires Go 1.27.5, Rust 1.100.1 and Node.js 26. The native search
+- Building requires Go 1.27.5, Rust 1.101.0 and Node.js 26. The native search
   library uses ONNX Runtime 1.31.0.
 - Definitions migrations 0002 to 0004 changed so that they keep working with
   SQLite 3.54.

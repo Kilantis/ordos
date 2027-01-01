@@ -2,7 +2,7 @@
 type: workflow
 id: review
 workflow:
-  image: alpine:3.23
+  image: alpine:3.25
   description: Lists the review skills published with ordos and the events that started the run.
   triggers:
     - endpoint: demo-source

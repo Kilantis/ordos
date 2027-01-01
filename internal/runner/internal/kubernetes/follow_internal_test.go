@@ -15,7 +15,7 @@ import (
 
 // Shared pod fixtures. Watches resume from the resource version read from the pod.
 const (
-	jobImage            = "alpine:3.22"
+	jobImage            = "alpine:3.25"
 	testNodeName        = "a-node"
 	testResourceVersion = "1024"
 )
@@ -461,26 +461,26 @@ func TestWaitingReason_DiagnosticFields(t *testing.T) {
 			container: jobContainer,
 			reason:    "ErrImagePull",
 			message:   "what the kubelet said about it",
-			want:      "container job (image alpine:3.22): ErrImagePull: what the kubelet said about it",
+			want:      "container job (image alpine:3.25): ErrImagePull: what the kubelet said about it",
 		},
 		{
 			name:      "image pull reason only",
 			container: jobContainer,
 			reason:    "ImagePullBackOff",
-			want:      "container job (image alpine:3.22): ImagePullBackOff",
+			want:      "container job (image alpine:3.25): ImagePullBackOff",
 		},
 		{
 			name:      "container configuration error",
 			container: jobContainer,
 			reason:    "CreateContainerConfigError",
 			message:   "what the kubelet said about it",
-			want:      "container job (image alpine:3.22): CreateContainerConfigError: what the kubelet said about it",
+			want:      "container job (image alpine:3.25): CreateContainerConfigError: what the kubelet said about it",
 		},
 		{
 			name:      "container creating",
 			container: jobContainer,
 			reason:    "PodInitializing",
-			want:      "container job (image alpine:3.22): PodInitializing",
+			want:      "container job (image alpine:3.25): PodInitializing",
 		},
 		{
 			name:      "running container",
