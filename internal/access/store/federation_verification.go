@@ -277,7 +277,8 @@ func (s *Store) Identify(ctx context.Context, presented, origin string) (access.
 	// named "subject", so this never overwrites one.
 	attributes[access.SubjectAttribute] = subject
 
-	var matched [][]access.Role
+	var roles []access.Assignment
+	var grants []access.Grant
 	err = s.database.Read(ctx, func(tx *sql.Tx) error {
 		// Discovery and signature verification happen outside the transaction.
 		// Apply grants only if the federation is still the one we verified.
@@ -291,34 +292,36 @@ func (s *Store) Identify(ctx context.Context, presented, origin string) (access.
 		if !reflect.DeepEqual(current, federation) {
 			return access.ErrCredentials
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT id,federation_id,attribute,value,roles,created,created_by FROM "+s.federationGrants+" WHERE federation_id=?", federation.ID)
+		// Look up only the principals rendered by this token. The subject
+		// is always present, even when there are no mapped attributes.
+		principals := make([]any, 0, len(attributes))
+		for attribute, value := range attributes {
+			principals = append(principals, access.EncodeFederationPrincipal(federation.ID, attribute, value))
+		}
+		where := "principal IN (?" + strings.Repeat(",?", len(principals)-1) + ")"
+		bindings, err := s.bindingsTx(ctx, tx, where, principals...)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			grant, err := scanGrant(rows)
-			if err != nil {
-				return err
-			}
-			if attributes[grant.Attribute] == grant.Value {
-				matched = append(matched, grant.Roles)
-			}
+		for _, binding := range bindings {
+			roles = append(roles, binding.Roles...)
 		}
-		return rows.Err()
+		if len(roles) == 0 {
+			return access.ErrCredentials
+		}
+		roles = access.SortAssignments(roles)
+		grants, err = s.resolveGrantsTx(ctx, tx, roles)
+		return err
 	})
 	if err != nil {
 		return access.Caller{}, err
 	}
-	roles := access.UnionRoles(matched)
-	if len(roles) == 0 {
-		return access.Caller{}, access.ErrCredentials
-	}
 
 	return access.Caller{
-		ID:    access.CallerPrincipal(federation.ID, subject),
-		Roles: roles,
-		Proof: access.ByWorkloadFederation,
+		ID:     access.CallerPrincipal(federation.ID, subject),
+		Roles:  roles,
+		Grants: grants,
+		Proof:  access.ByWorkloadFederation,
 	}, nil
 }
 

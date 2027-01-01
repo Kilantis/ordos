@@ -4,6 +4,8 @@
 package elements
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -52,6 +54,8 @@ type Record struct {
 	StatusBy        Author
 	StatusNote      string
 	CreatedAt       time.Time
+	// Arms are the arms it drew, by experiment.
+	Arms map[string]string
 }
 
 // StatusChange is one entry of an element's status history.
@@ -96,6 +100,15 @@ type Entry struct {
 	Detail    string     `json:"detail,omitempty" doc:"Short text shown beside the title."`
 	UpdatedAt time.Time  `json:"updatedAt"`
 	UpdatedBy Author     `json:"updatedBy"`
+}
+
+// Version identifies the entry a person reviewed, including its author and update time.
+func (e Entry) Version() string {
+	data, err := json.Marshal(e)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 // AwaitsPerson reports an open entry a person must act on.
@@ -146,6 +159,7 @@ var (
 	// ErrNotAwaitingPerson refuses a decision on an entry that is not open
 	// or does not await a person.
 	ErrNotAwaitingPerson = errors.New("only an open entry awaiting a person can be approved or refused")
+	ErrEntryChanged      = errors.New("the entry changed, review it again before deciding")
 	// ErrTooManyEntries refuses a new entry beyond MaxEntries.
 	ErrTooManyEntries = fmt.Errorf("an element holds at most %d entries", MaxEntries)
 )

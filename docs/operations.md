@@ -12,9 +12,11 @@ ordosd check --config config.yaml
 ordosd --config config.yaml
 ```
 
-Both default to `./config.yaml` when the option is omitted. Startup initializes
-an empty database and applies migrations. Updating consists of replacing
-binaries and restarting with the same configuration. Relative paths always use the current directory.
+Both commands default to `./config.yaml`. Relative paths use the working
+directory. `check` validates configuration without starting the server.
+Startup initializes a new database or applies pending migrations. Before
+updating, check the [changelog](../CHANGELOG.md) for incompatible formats and
+[back up the project](production.md#backup-and-restore).
 
 For lost administrative access, stop the server, set `initial-password` in
 its configured secrets file, then run:
@@ -23,8 +25,14 @@ its configured secrets file, then run:
 ordosd recover-admin admin --config config.yaml
 ```
 
+Recovery requires the existing database. If it is missing, check the working
+directory, configured paths and mounted volumes before starting the server.
+Restore the [matching backup](production.md#backup-and-restore)
+if needed.
+
 Recovery creates or restores that user with the operator role and revokes their
-sessions. Ordinary password changes use the API or interface.
+sessions. Remove `initial-password` from the secrets file after recovery.
+Use the API or interface for ordinary password changes.
 See [Configuration](configuration.md) and [Security](security.md).
 
 ## CLI help
@@ -33,8 +41,8 @@ See [Configuration](configuration.md) and [Security](security.md).
 
 ```sh
 ordos workflow --help
-ordos assets --help
-ordos assets put --help
+ordos files --help
+ordos files put --help
 ```
 
 Command help explains the action, shows its usage, then lists flags with their
@@ -179,11 +187,14 @@ ordos service-account key list automation
 ordos service-account key delete automation <key-id>
 ```
 
-Key generation returns a private credential once; the CLI writes it with mode 0600.
+The server returns the private credential once. The CLI writes it with mode
+0600. If the response was lost, check the account's keys and revoke the unused
+key before retrying.
 To keep private-key generation local, generate an Ed25519 key yourself and register its public key. Existing private files are not overwritten. Initial administrator
 setup is covered in [Getting started](getting-started.md). The interface can
 also generate a one-time credential download. See [Security](security.md) for sessions
-and revocation.
+and revocation. To give access to part of the memory, knowledge or files, see
+[Limit a role](security.md#limit-a-role).
 
 ## Runtime settings
 
@@ -207,9 +218,9 @@ ordos project selftest status
 ```
 
 Run this check after installation or an upgrade, or to investigate execution
-failures. The server publishes a small check file into the project
-collection, then the reserved `ordos-selftest` workflow starts two containers: the
-first reads that file and publishes a resource; the second reads it back.
+failures. The server writes the global file `ordos-selftest/probe.txt`, then
+the reserved `ordos-selftest` workflow starts two containers. The first
+reads the global file and writes to scratch. The second reads from scratch.
 The report also checks worker access and logs.
 
 The command waits for the result and exits nonzero on failure or timeout.
@@ -223,14 +234,14 @@ report without starting another check.
 | `runtime` | The server reached Docker or Kubernetes. |
 | `container` | The runtime pulled the image and started the container. |
 | `worker` | The container downloaded `ordosw` and reached the API at `worker-api-url`, or `api-url` when no worker override is set. |
-| `probe-job` | The job read the published check file and published its own resource. |
-| `verify-job` | A second container read that resource back from the object catalogue. |
+| `probe-job` | The job read the global check file and wrote a file to scratch. |
+| `verify-job` | A second container read that file from the same run's scratch space. |
 | `logs` | Job output reached the server and is readable. |
 | `log-archive` | The run's logs were archived to the object store. |
 
 A check ignores standby and runs in reserved capacity, so a paused or saturated
 project can still be verified. It does not bypass a workflow pause: if an
-operator pauses `ordos-selftest`, the check refuses and says so. Only one check
+operator pauses `ordos-selftest`, the check reports the pause and stops. Only one check
 runs at a time.
 
 After the check, the server deletes its run, attempts, logs and resources.
@@ -252,6 +263,9 @@ ordos registry list
 ordos registry delete registry.example
 ```
 
+`--etag` with the version from `ordos registry list` refuses to replace or
+delete a credential that changed since.
+
 Images from a registry with a stored credential are pulled with it; the rest
 are pulled anonymously. Use the host as written in the image reference, and
 `docker.io` for unqualified images. Credentials apply from the next launch,
@@ -259,196 +273,186 @@ including a retry of an existing attempt. See
 [registry credentials](security.md#registry-credentials) for what each runtime
 does with them, including the Kubernetes permissions it requires.
 
-## Configuration as code
+## Apply a project folder
 
-`ordos config` keeps the project's configuration in files that can be committed
-beside the definitions folder: project variables, the names of secrets, registry
-credentials, model prices, and the runtime settings of execution and indexing.
-Users, roles and service accounts are not part of it.
+A [project folder](formats.md#project-folders) holds the definitions of a
+project and its configuration as files that can be committed. `ordos apply`
+updates the project to match the files you supply.
 
 ```sh
-ordos config export --output config
-ordos config sync config --env-file .env --dry-run
-ordos config sync config --env-file .env
+ordos apply ./project --dry-run
+ordos apply ./project --env-file .env --version-name "Cypress 15" --meta intent=FAC-12
+ordos apply ./project --prune --dry-run
+ordos apply ./project --draft
+ordos patch priority.yaml
+ordos delete old-workflows.yaml --dry-run
+ordos export --output ./exported-project
 ```
 
-`export` writes one file per subject into an empty or new directory:
+| Command | Effect |
+|---|---|
+| `apply` | Gives each declared object exactly the declared state: a field the document leaves out returns to its default, even when it was set through the interface or the API. Objects no document declares stay unchanged, unless `--prune` deletes them. |
+| `patch` | Changes only the declared fields, as a JSON merge patch: an object merges field by field, a list is replaced whole, and `null` removes a field. |
+| `delete` | Deletes the declared objects, whatever their contents, and returns the settings of a declared settings type to their defaults. Objects that do not exist are not an error. Deleted workflows keep their runs. |
+| `export` | Writes the current definitions and the configuration to an empty or new directory. |
 
-| File | Type | Content |
+`apply`, `patch` and `delete` take a folder, a file, or `-` for standard input.
+They work in this order:
+
+1. Read the documents. A problem in one stops the command before any request.
+2. Compare them with the configuration and the current definitions version,
+   check the new definitions as a publication does, and list each
+   [object](#object-paths) that changes, with the
+   [roles](security.md#job-roles) that workflows and jobs gain or lose.
+   With `--dry-run`, the command stops here.
+3. Apply the configuration, which the definitions can use.
+4. Copy the current version to a new draft, change it, send the assets whose
+   content or executable permission differs, and publish it as one version.
+   Nothing is published when no definition or asset changes.
+5. Delete the configuration entries that `--prune` or `delete` chose, once the
+   published definitions no longer use them. If the selected configuration
+   changed in the meantime, deletion stops. Review the changes and run the
+   command again.
+
+An invalid definition, a missing value or a refused permission found in step 2
+changes nothing. The later steps are not one transaction: when a publication
+fails, the configuration stays applied, and the command says so. The CLI then
+deletes the draft it created, unless its definitions changed meanwhile. If
+another version was published in the meantime, run the command again.
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Lists the changes without making them. |
+| `--prune` | Deletes undeclared objects only for document types present. A `variables` document covers variables and experiments. A `project` document covers prompts, context and element declarations. Resources are pruned only if the folder contains assets. Settings are never pruned. |
+| `--prune=PREFIX` | Deletes undeclared objects under a prefix such as `workflows/team/` or `secrets/`, even if the corresponding type is absent. |
+| `--ignore PATH` | Leaves an object unchanged, such as `secrets/legacy-token` or `execution/limits.job`, or every object of a kind, such as `prices`. Repeat it for several. An empty path is an error. |
+| `--env-file FILE` | Reads [values](#values-of-the-configuration) from `NAME=value` lines before the environment. |
+| `--draft` | Saves the definitions in a new [draft](#publish-definitions) instead of publishing them, to review or [try](#try-a-draft) it. The configuration has no draft: it is applied, except for its deletions. |
+| `--name NAME` | With `--draft`, names the draft; the folder's name by default. |
+| `--version-name NAME` | Gives the published [version](#definitions-versions) a short name of at most 24 characters. |
+| `--meta KEY=VALUE` | Records this metadata with the published version. Repeat it for several keys. |
+
+A parameter or a secret that a published definition or an unfinished run still
+uses is kept. The list identifies its users when you can read them.
+
+### Object paths
+
+`--prune`, `--ignore` and the lists of changes name objects by path:
+
+| Path | Object |
+|---|---|
+| `workflows/<id>`, `triggers/<id>` | A workflow, a trigger |
+| `variables/<name>`, `experiments/<name>` | A definitions variable, an experiment |
+| `prompts/<name>`, `context`, `elements/<type>` | A project prompt, the project context, an element declaration |
+| `resources/<key>` | A file of `assets/` |
+| `parameters/<name>`, `secrets/<name>`, `registries/<host>`, `prices/<model>` | An entry of the configuration |
+| `execution/<field>`, `indexing/<field>`, `lifecycle/<field>`, `audit/<field>` | A setting, such as `execution/limits.job` |
+
+### Configuration documents
+
+| Type | File written by an export | Content |
 |---|---|---|
-| `variables.yaml` | `variables` | Project variables and their values. |
-| `secrets.yaml` | `secrets` | Secret names, each with where `sync` reads its value. |
-| `registries.yaml` | `registries` | Registry hosts and usernames, with where `sync` reads each password. |
-| `prices.yaml` | `prices` | Each model's currency and prices per million tokens. |
-| `execution.yaml` | `execution` | Every runtime setting except the indexing ones. |
-| `indexing.yaml` | `indexing` | Languages, and the limits and concurrency of the knowledge and memory indexes. |
+| `parameters` | `parameters.yaml` | Parameters and their values. |
+| `secrets` | `secrets.yaml` | Secret names, each with where its value is read. |
+| `registries` | `registries.yaml` | Registry hosts and usernames, with where each password is read. |
+| `prices` | `prices.yaml` | Each model's currency and prices per million tokens. |
+| `execution` | `execution.yaml` | Every runtime setting except those of the next three types. |
+| `indexing` | `indexing.yaml` | Languages, and concurrency of the search index. |
+| `lifecycle` | `lifecycle.yaml` | What ordos [deletes](configuration.md#lifecycle), and how much it keeps at once. |
+| `audit` | `audit.yaml` | Requests the [audit](security.md#audit) records, and whether it writes them to the server's output. |
+
+Users, roles and service accounts are not part of the folder.
 
 ```yaml
-# secrets.yaml
+type: parameters
+parameters:
+  board-url: https://board.example.com
+  region: {env: PROJECT_REGION}
+---
 type: secrets
 secrets:
   gitlab-token:                     # read from GITLAB_TOKEN
   board-token: {env: BOARD_API_TOKEN}
   signing-key: {file: keys/signing.pem}
-```
-
-```yaml
-# registries.yaml
+---
 type: registries
 registries:
   registry.gitlab.com:
     username: deploy-bot            # password read from REGISTRY_GITLAB_COM_PASSWORD
-```
-
-```yaml
-# prices.yaml
+---
 type: prices
 models:
   anthropic/claude-sonnet-5.5:
     currency: USD
     prices: {input: 2, output: 10, cached-input: 0.1}
-```
-
-```yaml
-# execution.yaml
+---
 type: execution
 maxConcurrentJobs: 8
 limits:
   job: 2h
+---
+type: lifecycle
+rules:
+  - {kind: context, elementClosedFor: 30d}
+  - {kind: runs, runEndedFor: 180d}
+---
+type: audit
+classes: [writes, refusals]
+stdout: true
 ```
 
-`sync` reads the given directories and files, one file per subject, and gives
-each declared entry or setting its declared value. Entries and settings the
-files do not declare, and subjects without a selected file, stay unchanged. A
-settings file uses the field names of `ordos settings read`, and `secrets` can
-also be a list of names. Each file contains one YAML or JSON document, with
-unique mapping keys; YAML aliases are not supported. Configuration files are
-limited to 8 MiB in total, before archive compression. Export uses the same
-limit and refuses larger configurations instead of producing files that sync
-cannot read. The API allows a 64 MiB JSON request to accommodate escaping,
-archive encoding and supplied credentials.
+Settings use the field names of `ordos settings read`; `lifecycle` and `audit`
+documents hold the fields of the settings of that name. The declared lifecycle
+rules replace all the current ones. `secrets` can also be a list of names.
+Files containing configuration documents total at most 8 MiB, including mixed files.
 
-A variable's value is text in the file, quoted when it looks like a number or
-a boolean, or `{env: NAME}` or `{file: path}`. A secret or registry password is
-never written in a configuration file: `{env: NAME}` reads an environment
-variable, `{file: path}` reads a file relative to the configuration file, and without
-either, `sync` reads the variable named after the entry in capitals, other
-characters becoming underscores: `gitlab-token` from `GITLAB_TOKEN`, and the
-password of `registry.gitlab.com` from `REGISTRY_GITLAB_COM_PASSWORD`.
-`--env-file` reads `NAME=value` lines, which take precedence over the
-environment; keep that file out of version control. Single-quoted values are
-literal. Double-quoted values support multiline text and `\n`, `\t`, `\"`
-and `\\` escapes; other backslash sequences stay literal. After a closing
-quote, only whitespace or a `#` comment is allowed. Use distinct file
-references when selecting several directories: the request cannot carry two
-different files under the same reference. The CLI sends only referenced values.
+### Values of the configuration
 
-Secret values cannot be read back, so `sync` sends each secret and registry
-password whose value it finds and reports it `sent`, or `created`. A declared
-entry without a local value is `kept` when ordos already has it; when the
-project lacks it as well, or when a registry's username changes without its
-password, `sync` lists those values and changes nothing. Variables and model
-prices are compared with the project's values and reported `created`,
-`updated` or `unchanged`;
-settings changes are listed field by field with their old and new values.
+Write parameter values as text. Quote values that look like numbers or booleans.
+For secrets and registry passwords, keep the value out of the document. Use
+either of these references for credentials or parameters:
 
-| Option | Effect |
+- `{env: NAME}` reads an environment variable.
+- `{file: path}` reads a file of up to 64 KiB, relative to the document.
+
+By default, the CLI converts the entry name to uppercase and replaces
+non-alphanumeric characters with underscores. Registry passwords also use
+the suffix `_PASSWORD`. For example, the CLI reads the secret `gitlab-token`
+from `GITLAB_TOKEN` and the password for `registry.gitlab.com` from
+`REGISTRY_GITLAB_COM_PASSWORD`. Only referenced values are sent.
+
+The lines of `--env-file` take precedence over the environment; keep that file
+out of version control. Single-quoted values are literal. Double-quoted values
+support multiline text and `\n`, `\t`, `\"` and `\\` escapes; other backslash
+sequences stay literal. After a closing quote, only whitespace or a `#` comment
+is allowed.
+
+Secret values cannot be read back, so each secret and registry password whose
+value is found is sent and listed as `sent`, or `created`. A declared entry
+without a value stays unchanged when ordos has it. When ordos lacks it, or when a
+registry's username changes without its password, the command lists the missing
+values and changes nothing.
+
+The interface imports and exports the same documents: definitions in
+[the Definitions bar](interface.md#importing-definitions), the configuration in
+Configuration → Status.
+
+### Permissions to apply
+
+| Operation | Permissions |
 |---|---|
-| `--dry-run` | Lists changes and the configuration revision, without applying them. |
-| `--expected-revision REVISION` | Refuses the sync if a selected subject changed since that preview. |
-| `--replace` | Makes each selected subject exactly what its file declares: removes the variables, secrets, registries and model prices it does not declare, and resets the settings it does not declare to their defaults. |
-| `--ignore SUBJECT[/NAME]` | Leaves a subject (`variables`, `secrets`, `registries`, `prices`, `execution`, `indexing`) or one of its entries unchanged, also with `--replace`: `secrets/legacy-token`, `prices/openai/gpt-6-sol`, `execution/limits.job`. Repeat it or separate values with commas. |
-| `--env-file FILE` | Reads values from `NAME=value` lines; see above. |
+| Compare the definitions | `definitions.versions.list`, `definitions.versions.get`, `definitions.drafts.update` |
+| Publish them | `definitions.drafts.create`, `definitions.drafts.update`, `definitions.drafts.publish`, `definitions.drafts.delete`, and `iam.bindings.update` when roles change |
+| Compare the configuration | The read permissions of each type the documents hold: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
+| Change it | `parameters`, `secrets`, `registries` and `models` have an `.update` and a `.delete` permission; settings need `settings.update` |
+| Export | `definitions.versions.list`, `definitions.versions.get` and every read permission of the configuration |
 
-The interface confirms a preview using its revision. If a selected subject
-changed, confirmation returns a conflict without applying anything; review
-again before confirming. For the same protection in the CLI, pass the revision
-printed by `--dry-run` as `--expected-revision`. Without it, a CLI sync applies
-the files to the configuration current at execution time.
-
-The server serializes configuration API writes through revision checking and
-application. It validates all declared entries first, but changes across
-subjects are not one database transaction: a storage failure or a dependency
-that prevents deletion can still leave earlier changes applied.
-
-Configuration → Status in the interface exports and imports the same files;
-see [the interface](interface.md).
-
-`export` requires `variables.list`, `variables.get`, `secrets.list`,
-`registries.list`, `models.list` and `settings.get`. `sync` requires the read
-permissions of the selected subjects and, for what it changes,
-`variables.update`, `variables.delete`,
-`secrets.update`, `secrets.delete`, `registries.update`, `registries.delete`,
-`models.update`, `models.delete` and `settings.update`.
-
-## Deploy a definitions folder
-
-`ordos deploy` writes a [definitions folder](formats.md#definitions-folders) into a new
-draft: its workflow and trigger fragments and its variables files, wherever they
-are in the tree, and the files of its top-level `assets/` directory. It never changes another
-draft.
-
-```sh
-ordos deploy ./project --dry-run
-ordos deploy ./project
-ordos deploy ./project --replace --publish --meta intent=FAC-12 --meta git.commit=4f2a9c1
-ordos deploy ./project --from 12 --name rollback --publish --as-is
-ordos deploy ./project --dry-run --output ./assembled
-```
-
-The command assembles the folder locally first; an invalid fragment or a merge
-conflict stops it before any request, with an error naming the files. Then:
-
-1. A new draft copies the current version, definitions and assets, or the
-   version named by `--from`. It takes the `--name` given, or the folder's
-   name; the command prints its ID.
-2. The folder's definitions are added to the draft or replace those with the
-   same type and ID, its variables, project prompts and element declarations those with the same
-   name, and the project context it declares replaces the draft's. Prompts
-   written as `{file: path}` carry the text of that file.
-3. The command computes the ETag of each asset file and sends, one file per
-   request, only those the draft lacks or holds with other content or other
-   executable permissions.
-4. It checks the draft and, with `--publish`, publishes it.
-
-It prints each definition, variable, project prompt and element declaration with its change
-(`created`, `updated`, `unchanged` or `removed`), the project context when it
-is `updated` or `removed`, each asset as `sent`, `unchanged` or `removed`, and
-with `--publish` the number of the version it published.
-
-| Option | Effect |
-|---|---|
-| none | Adds or replaces the folder's definitions, variables, project prompts, element declarations and assets in the draft, keeps the others, and checks the draft without publishing it. |
-| `--name NAME` | Names the new draft; the folder's name by default. |
-| `--from VERSION` | Starts from that published version instead of the current one. |
-| `--replace` | Also removes the definitions, variables, project prompts, element declarations and assets the folder does not hold, and the project context when it declares none. |
-| `--publish` | Publishes the draft once checked. A draft that started from an earlier version than the current one, because of `--from` or a publication meanwhile, also needs `--rebase` or `--as-is`. |
-| `--rebase` | With `--publish`, first [brings the draft up to the current version](#parallel-drafts); a conflict stops the command and leaves the draft. |
-| `--as-is` | With `--publish`, publishes the draft as it is: its contents replace the current version's. |
-| `--version-name NAME` | With `--publish`, gives the published [definitions version](#definitions-versions) a short name of at most 24 characters. |
-| `--meta KEY=VALUE` | With `--publish`, records this metadata with the published [definitions version](#definitions-versions); repeat it for several keys. Invalid metadata stops the command before any request. |
-| `--dry-run` | Reads the server without changing anything and prints what the deployment would change, compared with the version it would start from. |
-| `--dry-run --output DIR` | Assembles locally and contacts no server. Writes one complete definition file per definition, `workflow.<id>.json` or `trigger.<id>.json`, its variables in `variables.json` and project prompts and context in `project.json`, in `DIR`, which must be empty or absent, and lists the assets with their sizes. `ordos definitions sync` accepts these files. |
-
-Each exported definition must fit the 1 MiB definition file limit, including
-JSON formatting. If one exceeds it, the dry run fails before writing any files.
-Deploy the source folder directly or reduce the definition size.
-
-Only publication or `ordos definitions delete` removes a draft.
-
-Publication makes the draft's assets those of the new version; a job reads
-those of its run's version at `workflow/assets/`. The shared assets are not
-changed. If a step fails, the draft keeps what was done before it: correct the
-folder and deploy again to create a new draft from the selected published
-version. That new deployment resends assets that differ from that version,
-including assets uploaded only to the failed draft. Delete the failed draft
-with `ordos definitions delete DRAFT` when it is no longer needed.
-
-A definition file holds at most 1 MiB, the draft at most 16 MiB, and an asset
-at most the `artifactMaxMiB` setting. Deploying requires
-`definitions.drafts.create`, `definitions.drafts.get` and
-`definitions.drafts.update`; `--dry-run` requires `definitions.versions.list`
-and `definitions.versions.get`, and `--publish` `definitions.drafts.publish`.
+Permissions on definitions can be [limited to some
+paths](security.md#limit-a-role). Applying parameters requires `parameters.list`
+and `parameters.get` without a condition, since the comparison covers every name;
+each configuration request checks all required write permissions before its first write.
+If you can edit drafts but cannot publish, use `--draft` to leave the changes
+for someone with publication rights.
 
 ## Publish definitions
 
@@ -467,7 +471,7 @@ A draft copies the published workflows, triggers and assets of a version. Its
 edits are durable but inactive. Each save creates a draft revision, which records
 who saved it and when. CLI edits send the ETag read with that revision; a
 concurrent edit returns a conflict naming the current revision, its author and
-its time, instead of overwriting someone else’s changes. Keep the `etag` field
+its time, instead of overwriting someone else's changes. Keep the `etag` field
 when editing an exported draft file. Saved revisions remain readable through the
 API until the draft is published or discarded. Missing dependencies are allowed while editing;
 `check` validates the complete candidate without publishing anything. `publish`
@@ -476,20 +480,20 @@ repeats the checks, makes both collections visible and records them as a new
 `--version-name` gives that version a short name, and each `--meta` adds a key
 and value to it. The command prints the number of the version it recorded.
 
-Sync reads direct regular `.json`, `.yaml` and `.yml` files from one directory,
-containing complete workflow or trigger declarations, variables, or project
-prompts, context and element declarations. Each file declares its `type`;
-workflows and triggers also declare their `id`. Missing or unknown types are
-rejected before saving. Use `deploy` for folders with definition fragments or
-assets.
+`sync` applies the definitions and the assets of a
+[project folder](formats.md#project-folders), a file or standard input to the
+draft, as `ordos apply` does to the published version. The definitions are saved
+as one revision. Objects the folder does not declare stay in the draft; `--prune`,
+`--prune=PREFIX` and `--ignore` work as [for `apply`](#apply-a-project-folder).
+Configuration documents are ignored. Asset uploads follow the draft save.
+If an upload fails, the draft retains that revision and earlier uploads.
 
-The default adds or replaces the supplied IDs and keeps everything else.
-`--replace` makes all draft definitions match the directory, removing absent
-workflows, triggers, variables, project prompts and element declarations, and
-clearing the project context when none is supplied. An empty directory with
-`--replace` clears these definitions; it does not remove draft assets.
-One request saves the result; a local parsing error sends no modification.
-See [Formats](formats.md) for field names and examples.
+`ordos definitions assemble ./project --output ./assembled` writes the
+definitions of a folder without contacting a server: one complete document per
+workflow and trigger, `workflow.<id>.json` and `trigger.<id>.json` (slashes
+become dots), the variables and experiments in `variables.json`, and the project
+prompts, context and element declarations in `project.json`, with the text of
+prompt files in place. Each must fit in 1 MiB.
 
 For individual edits or a complete draft document:
 
@@ -505,16 +509,22 @@ ordos definitions save DRAFT --file draft.json
 ordos definitions delete DRAFT
 ```
 
-`--file -` reads stdin. Saving a complete draft accepts the output of
+To delete a draft only if its definitions are unchanged, pass the `etag` from
+`ordos definitions read DRAFT` to `ordos definitions delete DRAFT --etag ETAG`.
+File edits do not change this tag.
+
+`--file -` reads stdin. The file of a workflow or a trigger declares that object
+alone, with its `type` and `id`. Saving a complete draft accepts the output of
 `definitions read DRAFT`, including its `etag`. A save replaces the draft
 contents only if that revision is still current; a concurrent edit returns
 409. Read the draft again and reconcile the changes before retrying.
-Definition requests are limited to 16 MiB; individual import files to 1 MiB.
+Definition requests are limited to 16 MiB, and each document to 1 MiB.
 
 Mutually dependent workflows can be introduced together. Removing a workflow
 requires removing or updating its remaining links in the same draft. Unfinished
-run snapshots also protect their workflows and transition targets. Assets
-are managed independently; publication does not require their keys to exist.
+run snapshots also protect their workflows and transition targets. Publication checks that each `resource` path or prefix declared in `files`
+matches a file in the draft. It cannot check paths in shell commands such as
+`ordosw resources get`.
 
 Publication or discard consumes a draft. Drafts survive server restarts. Existing runs retain their workflow snapshot; later runs and
 deliveries use the new definitions. Pause states
@@ -528,6 +538,38 @@ through the API.
 draft, and lists them when there are several. `workflow list/read` and `trigger list/read`
 inspect individual published definitions. Published definitions cannot be
 modified directly; save and publish the draft.
+
+### Try a draft
+
+A [trial](workflows.md#trials) runs a draft without publishing it:
+
+```sh
+ordos trial start review --draft DRAFT --element issue --id 42 \
+  --event opened --body event.json --copy-context
+ordos trial start review --draft DRAFT --step check --replay RUN
+ordos trial start review --draft DRAFT --step check --job style --replay RUN \
+  --mock style:2=./without-publication.sh
+ordos trial list --draft DRAFT
+```
+
+| Option | Effect |
+|---|---|
+| `--step`, `--job` | Run this step or this job alone. A job that several steps run needs both. |
+| `--element` with `--id` | Select the element for the jobs. With `--replay`, the default is the original run's element. |
+| `--copy-context` | Start with the memory and files this element has now. |
+| `--event`, `--body` | Event the trial receives. |
+| `--arm EXPERIMENT=ARM` | Run in this arm of an [experiment](formats.md#experiments) instead of the element's or a drawn one. Repeat it for several experiments. |
+| `--replay RUN` | Take the inputs of a run of a published workflow. `--visit N` selects one of its visits to a step. |
+| `--mock JOB:N=FILE` | Run this script instead of command N of the job, counted from 1. Repeat it for several commands. |
+
+The commands `run show`, `run jobs`, `run events`, `run stop` and `log` accept the
+ID of a trial. Starting one requires `trials.create`, which a role can limit to
+[some workflows](security.md#limit-a-role), `definitions.drafts.get` to read the
+draft, and `iam.bindings.update` to assign
+[temporary roles](security.md#roles-of-a-trial).
+
+Trial jobs can affect external systems. Use `--mock` to replace commands that
+publish, send notifications or modify another system.
 
 ### Parallel drafts
 
@@ -562,7 +604,7 @@ is behind. `publish` refuses it and asks for a choice:
 
 ### Definitions versions
 
-Each publication, including one by `ordos deploy`, records a numbered version of
+Each publication, including one by `ordos apply`, records a numbered version of
 all the published workflows and triggers, with its date, its author and its
 metadata. Versions are never changed or removed.
 
@@ -579,7 +621,7 @@ ordos definitions export --version 3 --output ./project-v3
 `read --version N` prints version N: its workflows and triggers in the form
 `read --published` prints, with its number, date, author and metadata.
 
-`restore N` copies the workflows, triggers, variables, project prompts, context,
+`restore N` copies the workflows, triggers, variables, experiments, project prompts, context,
 element declarations and assets of version N into a new
 draft named "Version N restored", which starts from the current version, or
 into the draft given with `--draft`, and publishes nothing. It replaces the
@@ -589,12 +631,12 @@ started from: check and publish it as usual to bring version N back as a new
 version.
 
 `export` writes the current version, version N with `--version N`, or a draft
-with `--draft ID`, as a [definitions folder](formats.md#definitions-folders) in an empty
+with `--draft ID`, as a [project folder](formats.md#project-folders) in an empty
 or new directory: `workflows/<id>/` with `workflow.yaml`, `steps.yaml`,
 `jobs/<name>.yaml` and the prompt texts in `prompts/`, then
 `triggers/<id>.yaml`, `variables.yaml`, `project.yaml` with the project
 prompt texts in `prompts/`, and `assets/`.
-The folder can be committed, and `ordos deploy --publish` publishes it again.
+It leaves out the configuration, which `ordos export` adds.
 
 When an installation upgraded with published definitions, version 1 holds the
 definitions published at upgrade time, with the author `migration`. Each run
@@ -609,50 +651,48 @@ and `definitions.drafts.update`. With `--draft`, it requires
 `definitions.drafts.get` instead of create. `export --draft` requires
 `definitions.drafts.get`.
 
-## Publish assets
+## Manage files
 
-The shared assets are project files jobs may read with default object access or
-an explicit `assets` read scope, independent of the
-definitions: ordinary objects, under ordinary path keys, in one collection. The
-assets published with the definitions are deployed with them instead; see
-[Deploy a definitions folder](#deploy-a-definitions-folder). The default key is the
-file's name; `--key` chooses another, including a path such as
-`tools/bin/compile`. Keys cannot start with `workflows/`.
+Global files are what every element's jobs see, unless their element changed
+them. They do not belong to the definitions: publishing a version leaves them as
+they are. Files that must stay the same for a whole run belong to the
+[definitions assets](api.md#definitions-assets) instead.
 
 ```sh
-ordos assets put ./tools/bin/compile --key tools/bin/compile
-ordos assets sync ./tools --prefix tools/
-ordos assets sync ./tools --prefix tools/ --replace
-ordos assets list --prefix tools/ --sort size --order desc
-ordos assets read tools/bin/compile
-ordos assets rename tools/bin/compile tools/bin/cc
-ordos assets download tools/bin/cc --output ./cc
-ordos assets delete tools/bin/cc
+ordos files list reports/ --recursive
+ordos files get conventions.md ./conventions.md
+ordos files put ./conventions.md conventions.md --etag ETAG
+ordos files sync ./docs docs/ --delete --dry-run
+ordos files labels conventions.md description="House style"
+ordos files rename conventions.md house/conventions.md
+ordos files delete house/conventions.md
 ```
 
-`put` creates the key if absent and replaces its content if present. `sync`
-walks a directory tree and publishes one object per file, keeping the relative
-path under `--prefix`.
+`put` creates the file. To replace one, name the version you read with `--etag`,
+from the output of `list`, or use `--force`. `sync` sends the files whose content
+or mode changed, at the versions it just listed; `--delete` removes those the
+directory does not have. [Commands on files](files.md#commands-on-files)
+describes the options, archives and conflicts.
 
-Without `--replace`, published keys absent from the directory remain. With it,
-the CLI uploads every local file, then sends individual delete requests for the
-keys under the prefix it did not upload. An empty directory with `--replace`
-requests deletion of every key under the prefix. If an upload fails, earlier
-uploads remain but no deletions are sent. A refused deletion stops the sync;
-earlier operations remain applied.
+`labels`, `rename` and `delete` also take `--etag`, to refuse a file whose content
+changed since. Label edits do not change the content ETag.
 
-Use `- --key NAME` to stream a file from stdin. Downloads default to stdout.
-The dynamic `artifactMaxMiB` setting bounds an object's bytes. A file below
-8 MiB has the SHA-256 of its content as its ETag. A larger file is cut into
-content-defined chunks and its ETag is the SHA-256 of the chunk list; `ordos
-deploy` compares that value and the executable bits to send only changed
-assets. Uploaded files keep their executable bits; other permissions are
-normalized to `0644`.
+Use `--element ticket/a-1` to work on that element's changes. Only `rename`
+requires global files. For files and memory, omitting `--element` selects
+global data. An explicitly empty `--element` or `--etag` is an error.
 
-Jobs read the shared assets as they are when they read them: a key replaced,
-renamed or deleted changes what running jobs read. Files a run must keep for
-its whole duration belong to the [definitions assets](api.md#definitions-assets).
-See [Objects](objects.md).
+The following command lists elements with local changes.
+
+```sh
+ordos contexts list --element-type ticket --updated-after 2026-05-01T00:00:00Z
+```
+
+`ordos knowledge files` manages the files of a knowledge entry, whose key comes
+first: `ordos knowledge files put guide/architecture ./queue.svg queue.svg`.
+
+The `artifactMaxMiB` setting bounds a file's size. Files of 8 MiB or more
+are split into chunks. The ETag is the SHA-256 of the file contents for a
+single blob or chunk, and of the chunk list for a file with multiple chunks.
 
 ## Run and inspect work
 
@@ -669,9 +709,7 @@ ordos trigger-calls read <call-id>
 
 Starting requires a workflow and an element type and ID. Event and body are
 optional; a body requires an event name. The CLI sends UTF-8 content without
-interpreting JSON or YAML. Jobs call `ordosw input manifest` to read inline values,
-event identities and attached-file references, then download selected attachments
-with `ordosw input get`.
+interpreting JSON or YAML. Jobs read it with [`ordosw input`](files.md#inputs).
 
 Trigger call lists omit bodies and headers; `trigger-calls read` returns the
 complete retained call.
@@ -703,184 +741,176 @@ HTTP pages expose `closed` for the end of collection, `archived` for completed
 archival, and `first` for the earliest retained record offset. Continue with
 `next`; offsets remain stable when the beginning is removed.
 
-### Inspect stored resources
+### Inspect files, inputs and outputs
 
-The [objects browser](objects.md#operator-inspection) lists project, asset,
-element and run objects by prefix, with each object's `description` label in a
-column it can filter and edit; use
-[run activity](objects.md#run-activity-runsactivity) to inspect input, output and
-asset versions accessed by jobs. Operators nest the objects API under the real parent per
-scope, and address a key as a single base64url (RFC 4648 §5, unpadded)
-path segment:
+A run's page shows what started the run, what its jobs added for the later steps,
+and in **Resources** their calls to the context and the standard API, with
+the versions they used. See [Run activity](files.md#run-activity).
+
+The API gives the same: `GET /runs/{run}/input`, `/runs/{run}/outputs` and
+`/runs/{run}/activity`. In a file's address, the key is one base64url
+(RFC 4648 §5, unpadded) segment:
 
 ```sh
 curl --fail --silent --show-error \
   -H "Authorization: Bearer $ORDOS_TOKEN" \
-  "$ORDOS_SERVER/api/v1/runs/RUN/objects?prefix=reports/"
-curl --fail --silent --show-error \
-  -H "Authorization: Bearer $ORDOS_TOKEN" \
-  "$ORDOS_SERVER/api/v1/runs/RUN/objects/cmVwb3J0cy9yZXZpZXcuanNvbg" \
-  --output review.json  # key "reports/review.json", base64url-encoded
+  "$ORDOS_SERVER/api/v1/files/cmVwb3J0cy9yZXZpZXcuanNvbg" \
+  --output review.json  # key "reports/review.json"
 ```
-
-`runs.objects.list`/`.get` allow listing and reading, including an object's
-[labels](objects.md#labels) at `.../objects/{key}/metadata`;
-`runs.objects.update`/`.delete` authorize mutations, labels included (`update`
-needs `?allowMissing=true` to create, not just replace). A
-listing reports labels with `includeMetadata=true` and filters on them with
-`meta=name=value` or `metaPrefix=name=value`, so a caller holding
-`runs.objects.list` alone already sees the labels of the keys it enumerates.
-Use `/api/v1/elements/{type}/{id}/objects` for an element
-scope, or `/api/v1/project/objects` for the project scope, with the
-matching `elements.objects.*`/`project.objects.*` permissions. Worker
-commands use their captured identity instead. Stored objects are current
-versions; an execution's definition does not prove that a file was published.
-See [object commands and version checks](objects.md#publication-and-concurrency).
 
 ## Knowledge and memory
 
-[Knowledge and memory](knowledge-and-memory.md) explains how to use both in
-workflows. This section is the command reference.
+[Knowledge and memory](knowledge-and-memory.md) explains how to use both. This
+section is the command reference.
 
-Knowledge and memories are two separate resources with two parallel command
-families — `ordos knowledge ...` and `ordos memories ...` — each addressed by a
-`project`, `element`, `run` or `workflow` `--scope`, plus a `--key` for anything keyed.
-
-A knowledge entry is a copy of external material and carries the source it was
-copied from: `--source` and `--source-id` are required when publishing one,
-and they stay fixed for that entry's life. Knowledge entries are published by
-jobs; source retrieval and updates belong to your workflows, and ordos never
-fetches an entry's source URL. A memory is written by an agent for itself, has no
-source at all, and operators can edit one directly.
+Use `ordos memory` for global memory or add `--element type/id` to manage one
+element’s changes. Use `ordos knowledge` for shared knowledge entries. Inside a job,
+`ordosw memory` and `ordosw knowledge` work on the job's context. A job
+with [roles](security.md#job-roles) can also use `ordos` within those roles.
 
 ```sh
-ordos memories list --scope project
-ordos memories put --scope project --key conventions --file conventions.md --create
-ordos memories get --scope project --key conventions
-ordos knowledge search "network constraints" --mode text
-ordos memories put --scope project --key conventions --file conventions.md --etag '"ETAG_FROM_STAT"'
-ordos memories exclude --scope project --key conventions --etag '"ETAG_FROM_STAT"'
+ordos memory list conventions/
+ordos memory read conventions/dates --content
+ordos memory search "date format"
+ordos memory write conventions/dates --summary "Dates are ISO 8601" --file dates.md
+ordos memory write conventions/dates --summary "Dates are ISO 8601" --file dates.md --etag ETAG
+ordos knowledge list --source repository --state active --state excluded
 ```
 
-For an element scope, add `--element-type`/`--element-id`; for a run scope,
-add `--run-id`; for a workflow scope, add `--workflow-id`. Keep the ETag exactly as returned, including its quotes. A
-stale ETag produces `REVISION_CONFLICT`; refresh the entry and decide
-whether to retry. The CLI never substitutes a newer ETag automatically.
-Knowledge and memory `get` commands include the HTTP `etag` in their JSON output.
-Use it with `put --etag` to update the revision read by that command. The assembled
-text is in `content.content`.
+| Command | Does |
+|---|---|
+| `list [PREFIX]` | Lists entries by key, without their text; `--order-by updated` lists the latest change first. |
+| `read KEY` | Prints an entry as JSON, its text in `content`; `--content` prints the text alone. |
+| `search QUERY` | Searches by meaning and by words; `--mode vector` or `--mode text` uses one of them. |
+| `write KEY` | Creates an entry, or replaces the version read. |
+| `delete KEY` | Deletes an entry. |
+| `exclude KEY`, `include KEY` | Hides an entry from searches and job contexts, or restores it. Only with `ordos`. |
+| `revisions KEY` | Lists an entry's changes; `read KEY --revision N` prints one. Only with `ordos`. |
+| `reindex KEY` | Computes an entry's embeddings again. Only with `ordos`. |
 
-`--create` and `--etag` are mutually exclusive — `put` always resolves to the
-same scope/key address on the wire (`PUT .../{key}`, `?allowMissing=true`
-only with `--create`); there is no separate create-by-POST and no `--id`
-addressing for `put`. Use `--entry-file file.yaml` for knowledge or
-`--memory-file file.yaml` for memories to supply metadata and content together,
-instead of `--file` and the individual metadata options. Each file option
-accepts `-` for stdin.
+Lists and searches accept `--updated-after`, `--updated-before` and
+`--language`, and for knowledge `--source`. Searches also accept `--prefix` and
+`--limit`. `--help` after a command gives all its options.
 
-`get` assembles content pages from one revision and emits the merged
-metadata+content envelope as JSON. Use `--revision` to confirm the content it
-assembles is still the cited revision (a replaced revision returns a
-conflict rather than newer text). `--max-bytes` bounds file input or
-assembled content (default 8 MiB); `--page-bytes` controls the per-request
-content size (default 64 KiB, which must fit the server's configured page
-limit).
+### Write an entry
 
-Search supports `vector` (the default), `text`, and `hybrid`. Hybrid search combines
-text and vector ranks; scores are not confidence estimates. Results include up to
-three bounded excerpts per entry, with exact UTF-8 offsets and passage IDs.
-Vector excerpts also include their Markdown section heading when available.
-Use `ordos knowledge get --scope SCOPE --key KEY --passage PASSAGE --revision REVISION`
-to read a cited excerpt.
+`--summary` says in one line what the entry holds. The text comes from `--file`,
+where `-` reads standard input, or from `--text`. Knowledge also needs
+`--source-name` and `--source-id`; `--source-url` and `--source-version` are
+optional. `--media-type`, `--language` and `--ref` complete the entry.
 
-Publication updates text search immediately and queues vector indexing. The
-`indexingPending` count covers only the caller's selected, authorized entries.
-`partial` means candidate or response limits prevented completing the result.
-Refine the query or filters rather than treating this as a full listing.
-Vector and hybrid searches return `INDEX_UNAVAILABLE` while rebuilding or when
-the native engine is unavailable. Portable development builds support `--mode text`.
+A write replaces the whole entry: give the summary, the source and the
+references every time. `--document` takes them all, with the text, from one JSON
+or YAML file:
+
+```yaml
+summary: Dates are ISO 8601
+language: en
+refs:
+  - url: https://git.example.com/project/pulls/12
+content: |
+  Write dates as `2026-01-31`, in the interface and in the API.
+```
+
+### Replace the version you read
+
+A write that names no version creates the entry, and is refused when the key
+already has one. To replace an entry, name the version you read, so that nobody's
+change is lost:
+
+- `ordos` takes the `etag` that `read` printed, with `--etag`.
+- `ordosw` remembers the version each command of the job read or wrote, and
+  replaces that one.
+
+When the entry changed in between, the command fails with `REVISION_CONFLICT`:
+read it again and merge. `--force` replaces whatever is there. `delete`,
+`exclude` and `include` follow the same rule.
+
+### Memory of an element
 
 ```sh
-ordos knowledge status
-ordos memories status
-ordos knowledge index --scope project --key conventions
-ordos knowledge reindex --id ENTRY_ID --etag '"ETAG_FROM_STAT"'
-ordos knowledge reindex --all
-ordos knowledge status --request REQUEST_ID
+ordos contexts list --element-type intent --element-state open --order-by updated
+ordos contexts search "rejected alternatives"
+ordos memory list --element intent/rooms-12
+ordos memory read decisions --element intent/rooms-12 --content
 ```
 
-The interface exposes the same controls in **Content → Knowledge** and **Content → Memories** (content) and **Configuration → Search index** (index settings).
-Knowledge and memories are indexed separately, so `status` reports on one
-index at a time: engine state, disk usage and per-state counts of entries and
-passages. Authenticated status includes allocated file-byte estimates for Edge
-and the model cache, refreshed at most every 30 seconds. Concurrent file
-changes and hard links can affect these estimates. Public health reports only
-whether the `knowledge` and `memories` components are available, without model
-names, paths or error details.
+`contexts list` counts the memories and files each element changed (`memories`
+and `files`), hid (`hidden`) or left behind the global version (`stale`).
+`contexts search` searches the memories those elements changed. Both commands
+omit trials unless you specify `--element-type trial`, and accept `--prefix` to
+consider only the keys that start with it.
 
-An embedding failure clears from an index's health after a successful search or
-indexing attempt. On an idle project it remains visible until one of these runs.
+With `--element`, `write` accepts `--base N`: the element's entry then accounts
+for revision N of the global one. It stays stale if a newer revision exists.
+`delete` removes the element's version, and the element sees the global entry
+again.
 
-The overall health `up` flag is also false while knowledge or memory search is not ready,
-including model loading and index rebuilds. Job scheduling remains available.
-
-Reindexing returns a request ID and runs asynchronously. Repeating an already
-pending reindex request returns its existing ID. Failed entries remain visible;
-retry them explicitly after correcting their content or language. Model loading
-failures leave entries pending and retry automatically without consuming their
-per-entry attempts. Loading retries back off from two seconds to one minute;
-the healthy index stays open.
-A job can use `ordosw knowledge index --scope run --key KEY` with read or write access;
-it receives only indexing state and indexed revision, without global statistics.
-
-For operator element scopes, supply `--element-type` and `--element-id`; for run
-scopes, supply `--run-id`. Jobs use `ordosw knowledge` and `ordosw memory` with the
-same read, search and publication commands, but only pick the scope *kind*
-with `--scope project|element|run|workflow`; the job's own bound element/run/workflow
-identity is substituted server-side regardless, so the `--element-type`/
-`--element-id`/`--run-id`/`--workflow-id` options are unavailable to a job. The job's
-`access.read` and `access.write` scope lists control knowledge and memory access. A write-only job can use `stat` (resolve an opaque ID to its address)
-and publish with an ETag but cannot read content or metadata.
-
-`ordosw knowledge get` and `ordosw memory get` fail on an absent entry with a message
-naming its scope and key, such as `knowledge: run/notes: knowledge entry not found`.
-With `--ignore-missing`, they print that message followed by `, skipped` on
-standard error, write nothing to standard output and succeed. A scope or key
-outside the job's read access is refused rather than reported absent, so the
-option does not skip it; other refusals and errors also fail.
+### In a job
 
 ```sh
-ordosw knowledge get --scope project --key handbook --ignore-missing
-ordosw memory get --scope element --key summary --ignore-missing
+ordosw context
+ordosw memory list
+ordosw memory read decisions --content --ignore-missing
+ordosw memory write decisions --summary "Design decisions" --file decisions.md
+ordosw search "date format" --limit 5
 ```
 
-Operators can `exclude`, `include` and `delete` knowledge entries and memories, and
-use `audit` to read each resource's own mutation journal. Exclusion survives
-later publications. Deletion — by an operator or a worker's own withdrawal —
-never blocks the next publication at the same identity: there is no "blocked"
-state and no reopen step; republishing at the same scope/key with the required ETag restores its content. A worker deleting
-a knowledge entry withdraws it: the text goes and the source identity stays
-reserved. An operator exclusion remains effective; a worker's own withdrawal
-cannot undo it. Excluded content is hidden from jobs; operators can still inspect it. A completed job loses
-knowledge and memory access. Run memories and references to the revisions the
-job read remain available afterward.
+`ordosw context` prints what the job may read and write. `ordosw search` covers
+the memory and knowledge the job may read.
 
-SQLite stores current content, administrative state and read references for both
-resources, in one table set each. The native indexes are reconstructible;
-knowledge and memories each have their own. To restore SQLite, stop ordosd, restore
-the database, remove the configured knowledge and memory index directories, then restart. Keep
-the object store and model cache. Do not restore a live database under a running ordosd.
-The server detects mismatched index checkpoints, but an identical coherent backup
-pair cannot reveal that a restore occurred. Process-crash recovery is tested with
-SIGKILL; this does not establish power-loss guarantees for the native engine or
-underlying storage.
+A write or a delete prints its `outcome`: `retained`, or `unretained` when the
+job's access does not grant it. An unretained change is recorded in the run's
+activity and changes nothing; the command still succeeds.
+
+`read` fails when there is no such entry. With `--ignore-missing`, it prints a
+line on standard error, nothing on standard output, and succeeds. A read outside
+the job's access fails either way.
+
+A completed job can no longer reach memory or knowledge. What its run read and
+wrote stays in the [run activity](files.md#run-activity).
+
+### The search index
+
+One index covers memory and knowledge. The interface shows and controls it in
+**Configuration → Search index**.
+
+```sh
+ordos index status
+ordos memory list --index-state failed
+ordos knowledge reindex guide
+ordos index rebuild
+ordos index status --request REQUEST
+```
+
+Text search covers an entry as soon as it is written. Its embeddings are
+computed in the background: a search result reports in `indexingPending` how many
+entries it could not yet compare by meaning. `vector` and `hybrid` searches answer
+`INDEX_UNAVAILABLE` while the index is rebuilt, and in a server without an
+embedding model, such as a portable development build. A search without `--mode`
+then uses the words alone.
+
+`index status` gives the state of the engine, the number of entries and passages
+in each state, and the size of the embeddings and of the model's files. An entry
+whose embedding failed keeps its error and stays available to text search;
+reindex it after correcting its text or language. `reindex` and `rebuild` return
+a request to follow with `--request`.
+
+A model that fails to load leaves entries pending. ordosd tries again after two
+seconds, then waits longer each time, up to one minute. `ordos health` reports
+the `search` component down until the index is ready, without the model's name or
+error; jobs still run.
+
+Entries and their embeddings share a database, so restoring a consistent
+snapshot preserves the index. Attachments live in the object store. Follow
+[backup and restore](production.md#backup-and-restore) to recover both.
 
 ## Control execution
 
 | Command | Effect |
 |---|---|
 | `ordos run stop <run>` | Cancel the run and stop active work |
-| `ordos run pause <run>` | Pause progression while engaged jobs finish |
+| `ordos run pause <run>` | Let active jobs finish before pausing the run |
 | `ordos run resume <run>` | Resume a paused run |
 | `ordos step stop <run> <step> [--grace <duration>]` | Stop unfinished work in the current step and fail its run without retries |
 | `ordos workflow pause <workflow>` | Pause progression while active jobs finish |
@@ -890,8 +920,8 @@ underlying storage.
 | `ordos standby --force` | Interrupt active jobs, to restart them on resume |
 | `ordos resume` | Resume project scheduling |
 
-A cancelled run cannot resume. Pausing lets engaged jobs finish, then freezes
-run and step budgets. Time and global limits still apply during drainage.
+A cancelled run cannot resume. Pausing lets active jobs finish, then freezes
+the run and step timers. Time limits still apply while those jobs finish.
 Resume restores the remaining budgets and preserves historical dates.
 On resume, jobs interrupted by forced
 standby restart from the beginning with new execution IDs, without consuming
@@ -903,9 +933,11 @@ second even for explicit `0s`. See [Workflow behavior](workflows.md).
 
 The prefix is `/api/v1`. CLI requests use `Authorization: Bearer <token>`;
 browser sessions use their cookie and CSRF protection. Worker routes under
-`/jobRuns/{jobRun}` use separate job tokens that cannot operate ordos. Webhooks
-use their configured proof; admission or storage failure returns HTTP 500 so
-the sender can retry, and successful admissions stay deduplicated on retry.
+`/jobRuns/{jobRun}` use job tokens and the job's `access` for context requests.
+The same token grants access to the standard API through the job's
+[roles](security.md#job-roles). Webhooks use their configured proof; admission
+or storage failure returns HTTP 500 so the sender can retry, and successful
+admissions stay deduplicated on retry.
 
 The [API reference](api.md) lists every route with its permission, and
 describes write semantics, errors and pagination. See [security](security.md)
@@ -913,36 +945,40 @@ for authentication and permissions.
 
 ## Commands inside a job
 
-The server starts `ordosw` to run commands and report their result. Resource
+The server starts `ordosw` to run commands and report their result. File
 transfers are explicit CLI calls inside those commands. Workflow commands can call:
 
 ```sh
+ordosw brief
 ordosw context
 ordosw secret file gitlab-token token --mode 0400
-ordosw knowledge search "design" --mode hybrid
-ordosw memory list --scope element
+ordosw search "design"
+ordosw memory list
+ordosw memory read decisions --content --ignore-missing
 ordosw elements list
 ordosw output action approved --element intent --id 42 --body result.txt
 ordosw output action approved --body-json '{"accepted":true}'
-ordosw input manifest
-ordosw objects get project/conventions.md ./conventions.md
-ordosw objects get assets/config.yaml run/review.json ./inputs/ --ignore-missing
-ordosw objects put ./report.json run/report.json
-ordosw output put ./proofs proofs/ --recursive
+ordosw output add proofs --file ./proofs
+ordosw input --last
+ordosw files get conventions.md ./conventions.md
+ordosw files put ./report.json reports/report.json
+ordosw scratch put ./build.tar build.tar
+ordosw resources get skills/ .agents/skills --recursive
 ordosw usage --count files=12 --count seconds=1.25
 ordosw tokens --model model-a --input 123 --output 42 --cached-input 20
 ```
 
-`context` prints the run identity, captured languages and resource permissions as JSON.
+`context` prints the run identity, captured languages and access as JSON.
+`memory`, `knowledge` and `search` are described in [In a job](#in-a-job).
 `elements list` lists element records with their figures; it does not grant access to their resources.
-Object, input and output transfers, including downloads of several keys and
-`--ignore-missing`, are described in [Objects, inputs and logs](objects.md).
+`files`, `scratch`, `resources`, `input` and `output` are described in
+[Files, inputs and outputs](files.md).
 
 `output action` submits a name, optional next element type (`--element`) and ID (`--id`) and optional UTF-8 body.
 `--body` and `--body-json` are alternatives; the latter accepts inline text
 without checking JSON syntax. Only `after`, or the sole ordinary job without
-`after`, can submit an action, and only while its object output write permission
-is enabled. While it runs, each accepted call replaces the previous action
+`after`, can submit an action, and only with
+`access.write.output`. While it runs, each accepted call replaces the previous action
 and data. Its final accepted value is used when it finishes successfully.
 
 `usage` records general measurements for this execution, with repeated
@@ -976,7 +1012,7 @@ the complete reporting contract.
 | Worker cannot download or contact its API | Reachability of `worker-api-url` (or `api-url` without an override) from the container network, and a `listen` address that accepts those connections |
 | Jobs fail on Docker Desktop (macOS, Windows) while the server runs on the host | Containers run in a VM and cannot reach the host's `127.0.0.1`. Set `worker-api-url` to `https://host.docker.internal:8444` and make `listen` accept connections forwarded by Docker Desktop, or run ordos with [Docker Compose](distribution.md#test-with-docker) |
 | Container log shows `worker download requires curl or wget in the job image` | The job image lacks both tools. Use an image with `/bin/sh` and `curl` or `wget` |
-| Container log warns that `wget cannot verify the generated certificate` | BusyBox wget downloaded the worker without verification. Add `curl` to the image or supply a certificate from a trusted authority. See [security](security.md#trusting-the-generated-ca) |
+| Container log warns that `wget cannot verify the generated certificate` | The launcher checks the worker digest with `sha256sum` because wget cannot load the CA. Add `curl` to the image or supply a certificate from a trusted authority. See [security](security.md#trusting-the-generated-ca) |
 | Jobs or runs remain queued | Pauses, workflow/group run limits, group/element exclusion, job capacity, retry delays and runtime health |
 | Runtime unavailable | Docker socket or Kubernetes credentials, namespace and permissions |
 | Image cannot start | Image name, registry access and runtime diagnostics. For a private registry, check `ordos registry list` and that the host matches the image reference |

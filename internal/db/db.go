@@ -15,14 +15,20 @@ import (
 	"io"
 	"math"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"code.kilantis.com/ordos/internal/db/internal/sqlite"
 )
 
-// Settings describes the `sqlite` section of the configuration.
+// Settings describes the `database` section of the configuration.
 type Settings struct {
+	// Engine is the database/sql driver to open Path with, SQLite when empty.
+	// Any other one must speak SQLite's dialect and be linked into the build.
+	Engine string `yaml:"-"`
+	// Options are engine settings SQLite does not have.
+	Options map[string]string `yaml:"options,omitempty"`
 	// Path is absolute or relative to the server's working directory.
 	// The file is created if missing; its parent directory must exist.
 	Path string `yaml:"path"`
@@ -107,7 +113,11 @@ func Open(ctx context.Context, settings Settings) (*Database, error) {
 	if err != nil {
 		return nil, err
 	}
-	writing, reading, err := sqlite.Open(ctx, settings.Path, readers, wait)
+	engine := sqlite.SQLite
+	if settings.Engine != "" {
+		engine = sqlite.Engine{Driver: settings.Engine, Options: settings.Options}
+	}
+	writing, reading, err := engine.Open(ctx, settings.Path, readers, wait)
 	if err != nil {
 		return nil, fmt.Errorf("opening the database %s: %w", settings.Path, err)
 	}
@@ -181,6 +191,47 @@ func (d *Database) Read(ctx context.Context, do func(*sql.Tx) error) error {
 		return fmt.Errorf("reading the database %s: %w", d.path, err)
 	}
 	return nil
+}
+
+// Conflict classifies a constraint failure by the extended result code every
+// SQLite engine reports, without naming the driver's error type.
+type Conflict int
+
+const (
+	NoConflict Conflict = iota
+	UniqueConflict
+	ForeignKeyConflict
+)
+
+// SQLite's extended result codes, https://sqlite.org/rescode.html.
+const (
+	constraintForeignKey = 787
+	constraintPrimaryKey = 1555
+	constraintTrigger    = 1811
+	constraintUnique     = 2067
+)
+
+// ConflictOf reports which constraint err violates.
+func ConflictOf(err error) Conflict {
+	var failure interface {
+		error
+		Code() int
+	}
+	if !errors.As(err, &failure) {
+		return NoConflict
+	}
+	switch failure.Code() {
+	case constraintUnique, constraintPrimaryKey:
+		return UniqueConflict
+	case constraintForeignKey:
+		return ForeignKeyConflict
+	case constraintTrigger:
+		// SQLite reports ON DELETE RESTRICT through its internal trigger.
+		if strings.Contains(failure.Error(), "FOREIGN KEY constraint failed") {
+			return ForeignKeyConflict
+		}
+	}
+	return NoConflict
 }
 
 // CheckHealth pings both pools. It checks connection availability, not whether

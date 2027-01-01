@@ -2,13 +2,13 @@
 
 > **In development.** Commands, APIs, configuration and data formats can change without notice.
 
-ordos runs workflows in Docker or Kubernetes. A webhook, an operator or a change
-on a tracked element starts a run. Steps launch scripts, builds or AI agents,
-and their results determine what happens next.
+ordos runs workflows in Docker or Kubernetes. An operator request, a webhook
+or a change to a watched entry can start a run. Steps launch scripts, builds
+or AI agents, and their results determine what happens next.
 
 Declare workflows in YAML or JSON, prepare changes in drafts, then check and
-publish them through the CLI, API or built-in web interface. State lives in
-SQLite; files and logs live on disk or S3.
+publish them through the CLI, API or built-in web interface. SQLite stores state by
+default. Files, archived logs and archived conversations live on disk or S3.
 
 ## Try it
 
@@ -16,9 +16,10 @@ Follow [Getting started](docs/getting-started.md) to build from source, start a
 local server and run your first workflow. It includes the build prerequisites;
 Linux production builds use Docker.
 
-For a complete example, [the factory](examples/factory/README.md) combines
-ordos, [ordos-board](https://github.com/Kilantis/ordos-board), Gitea and AI agents
-to develop a small application. It needs Docker and an OpenRouter API key.
+Then [deploy your first workflows](docs/first-workflows.md). An AI agent can
+review pull requests on GitHub or Gitea, review merge requests on GitLab, or
+ask follow-up questions about new intents in
+[ordos-board](https://github.com/Kilantis/ordos-board).
 
 ## Documentation
 

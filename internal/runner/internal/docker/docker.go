@@ -142,7 +142,7 @@ func (d *Docker) Start(ctx context.Context, job contract.Job) (contract.Handle, 
 				Image:      job.Image,
 				Entrypoint: job.Entrypoint,
 				Env:        environmentOf(job.Environment),
-				Labels:     labelsFor(d.labels, jobLabel, job.ExecutionID, projectLabel, d.project),
+				Labels:     labelsFor(d.labels, job.ExecutionID, d.project),
 			},
 			HostConfig: &container.HostConfig{
 				NetworkMode: container.NetworkMode(d.network),
@@ -370,11 +370,11 @@ func unsupportedResources(job contract.Job) []string {
 
 // labelsFor copies configured labels, then applies ownership labels last so
 // user configuration cannot redirect ownership to another project.
-func labelsFor(declared map[string]string, executionLabel, execution, ownerLabel, project string) map[string]string {
+func labelsFor(declared map[string]string, execution, project string) map[string]string {
 	labels := make(map[string]string, len(declared)+2)
 	maps.Copy(labels, declared)
-	labels[executionLabel] = execution
-	labels[ownerLabel] = project
+	labels[jobLabel] = execution
+	labels[projectLabel] = project
 	return labels
 }
 

@@ -1,0 +1,14 @@
+.job-roles {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.job-roles > :is(h4, h5, p) {
+  margin: 0;
+}
+.job-roles > p {
+  color: var(--tx-2);
+}
+.job-roles > .ds-role-select {
+  max-width: 40rem;
+}

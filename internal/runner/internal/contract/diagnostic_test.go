@@ -40,7 +40,7 @@ func TestDiagnostic_PreservesSecretAcrossErrorTruncation(t *testing.T) {
 
 func TestDiagnostic_NeverUnwrapsPastMaskedMessage(t *testing.T) {
 	raw := errors.New("private-credential")
-	masked := MaskError(raw, map[string]string{"TOKEN": raw.Error()})
+	masked := MaskError(raw, []string{raw.Error()})
 	if got := Diagnostic(Refused(CreateError, masked)); got != "redacted" {
 		t.Fatalf("diagnostic=%q", got)
 	}

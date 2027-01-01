@@ -27,7 +27,7 @@ const maxBatchRecords = 100
 const defaultLogFlushInterval = 3 * time.Second
 
 // firstRetryWait starts backoff at 100 ms to retry brief outages promptly.
-// Later waits double up to ordos-supplied cap.
+// Each subsequent delay doubles up to the configured limit.
 const firstRetryWait = 100 * time.Millisecond
 
 // recorder serializes output collection from stdout and stderr and sends
@@ -38,8 +38,10 @@ type recorder struct {
 	ctx     context.Context
 	host    Host
 	attempt int
-	mask    func(string) string
-	errs    io.Writer
+	mask    *mask
+	// longestMasked is the byte length of the longest masked value.
+	longestMasked int
+	errs          io.Writer
 	// maxRetryDelay is the project's retry backoff cap.
 	maxRetryDelay    time.Duration
 	logFlushInterval time.Duration
@@ -66,6 +68,9 @@ type recorder struct {
 	pending *protocol.Batch
 	// logsRejected disables collection after the host permanently refuses a batch.
 	logsRejected bool
+
+	// Each agent command adds its transcript before periodic delivery starts.
+	transcripts []*transcript
 }
 
 // newRecorder initializes log collection for one attempt.
@@ -78,12 +83,17 @@ func newRecorder(ctx context.Context, job job, host Host) *recorder {
 	if interval == 0 {
 		interval = defaultLogFlushInterval
 	}
+	longest := 0
+	for _, value := range job.MaskValues {
+		longest = max(longest, len(value))
+	}
 	return &recorder{
+		longestMasked:    longest,
 		logFlushInterval: interval,
 		ctx:              ctx,
 		host:             host,
 		attempt:          job.Attempt,
-		mask:             newMask(job.MaskValues).replace,
+		mask:             newMask(job.MaskValues),
 		errs:             errs,
 		streamErrors:     map[protocol.Stream]error{},
 		shutdownCtx:      context.WithoutCancel(ctx),
@@ -107,6 +117,7 @@ func (w *recorder) startPeriodicFlush() func() {
 			case <-ticker.C:
 				if ctx.Err() == nil {
 					w.send(ctx)
+					w.sendTranscripts(ctx)
 				}
 			}
 		}
@@ -227,6 +238,7 @@ func (w *recorder) flush() {
 	for w.hasRecords() && w.ctx.Err() == nil {
 		w.send(w.ctx)
 	}
+	w.flushTranscripts(w.ctx)
 }
 
 // close sends remaining records in bounded batches using the shutdown context.
@@ -236,6 +248,7 @@ func (w *recorder) close() {
 	for w.hasRecords() {
 		w.send(w.shutdownCtx)
 	}
+	w.flushTranscripts(w.shutdownCtx)
 }
 
 // endOnStatus reports command status before flushing final logs.
@@ -261,6 +274,37 @@ func (w *recorder) endWork(outcome protocol.Outcome) {
 func (w *recorder) reportOutcome(outcome protocol.Outcome) {
 	_ = CallWithRetries(w.shutdownCtx, "reporting job outcome", w.maxRetryDelay,
 		func() error { return w.host.ReportOutcome(w.shutdownCtx, outcome) })
+}
+
+// reportTokens returns an error for each outstanding report. All reports
+// share one deadline. After cancellation the worker retries with a shorter
+// deadline so it can still report the job outcome.
+func (w *recorder) reportTokens(consumed []protocol.TokenUsage) []error {
+	reports := make([]protocol.UsageReport, len(consumed))
+	for at := range consumed {
+		reports[at] = protocol.NewUsageReport(protocol.Usage{Tokens: &consumed[at]})
+	}
+	send := func(ctx context.Context) (failures []error) {
+		var refused []protocol.UsageReport
+		for _, report := range reports {
+			err := CallWithRetries(ctx, "reporting usage", w.maxRetryDelay, func() error { return w.host.ReportUsage(ctx, report) })
+			if err != nil {
+				failures = append(failures, fmt.Errorf("token usage for %s may be missing: %w", report.Tokens.Model, err))
+				refused = append(refused, report)
+			}
+		}
+		reports = refused
+		return failures
+	}
+	running, cancel := context.WithTimeout(w.ctx, deliveryPatience)
+	defer cancel()
+	failures := send(running)
+	if len(failures) > 0 && w.ctx.Err() != nil {
+		stopping, cancel := context.WithTimeout(w.shutdownCtx, deliveryTimeout)
+		defer cancel()
+		failures = send(stopping)
+	}
+	return failures
 }
 
 // addRecord appends a record and sends a batch when either threshold is reached.
@@ -312,10 +356,11 @@ func (w *recorder) writeDiagnostic(destination io.Writer, index int, text string
 
 // maskText masks before truncating: an earlier cut could split a secret and
 // prevent a match. The second size check handles expansion from replacing short
-// values with Redacted, and the notice makes that truncation visible. Raw output
-// is already split into bounded lines, with the boundary limitation noted on mask.
+// values with Redacted, and the notice makes that truncation visible.
 // Masking runs under the recorder lock, so large pattern sets affect throughput.
-func (w *recorder) maskText(text string) string { return protocol.TruncateDiagnostic(w.mask(text)) }
+func (w *recorder) maskText(text string) string {
+	return protocol.TruncateDiagnostic(w.mask.replace(text))
+}
 
 // maskCommands protects secrets embedded in command text and bounds each
 // command after masking, just as output lines are bounded.
@@ -330,7 +375,7 @@ func (w *recorder) maskCommands(commands []string) []string {
 // streamFor connects a command's output stream to its destination and log.
 func (w *recorder) streamFor(destination io.Writer, index int, stream protocol.Stream) *commandStream {
 	output := &commandStream{to: destination, recorder: w, command: index, stream: stream}
-	output.splitter = lines.Splitter{MaxBytes: protocol.MaxLineBytes, Line: output.addLine}
+	output.splitter = lines.Splitter{MaxBytes: protocol.MaxLineBytes, ContextBytes: w.longestMasked, Line: output.addLine}
 	return output
 }
 
@@ -371,11 +416,11 @@ func (w *commandStream) flushPartialLine() {
 }
 
 // addLine records a masked output line. The caller must hold the recorder lock.
-func (w *commandStream) addLine(text []byte) {
+func (w *commandStream) addLine(text []byte, start, end int) {
 	w.recorder.appendRecord(protocol.Record{
 		Type:    protocol.OutputRecord,
 		Command: w.command,
 		Stream:  w.stream,
-		Text:    w.recorder.maskText(string(text)),
+		Text:    protocol.TruncateDiagnostic(w.recorder.mask.window(string(text), start, end)),
 	})
 }

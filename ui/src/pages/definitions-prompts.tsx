@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { parseDocument, stringify } from "yaml";
 import { IconButton } from "../../../design-system/src/components/IconButton";
 import { Close } from "../../../design-system/src/components/icons";
 import type { Definitions } from "../api/api";
@@ -18,6 +17,7 @@ import {
 import { DefinitionsTabs } from "./definitions-tabs";
 import { useDefinitionsView, versionSearch } from "./definitions-versions";
 import type { VersionParam } from "./definitions-versions";
+import { promptsYAML, readPromptsYAML } from "./definitions-yaml";
 import { ReadOnlyContext } from "../parts/read-only";
 import { CONTEXT, PromptLibrary } from "../prompts/library";
 import { projectUses } from "../prompts/usages";
@@ -28,6 +28,7 @@ import {
   promptValue,
   type PromptPiece,
 } from "../prompts/pieces";
+import { ProjectPromptsContext } from "../prompts/project";
 import {
   renameProjectPrompt,
   projectRenameConflicts,
@@ -58,6 +59,14 @@ function withProject(
   };
 }
 
+// The usage list and the saved draft must agree on pending prompt renames.
+function applyRenames(base: Definitions, renames: Project["renames"]): Definitions {
+  return renames.reduce(
+    (definitions, [name, next]) => renameProjectPrompt(definitions, name, next),
+    base,
+  );
+}
+
 function renameContext(
   context: PromptPiece[],
   name: string,
@@ -76,68 +85,6 @@ function projectOf(definitions: Definitions | undefined): Project {
   };
 }
 
-// The YAML form of the project prompts, as in a definitions folder's
-// project.yaml, with each text written in place.
-export function promptsYAML(
-  project: Pick<Project, "prompts" | "context">,
-): string {
-  return stringify({
-    type: "project",
-    ...(project.context.length
-      ? { context: promptValue(project.context) }
-      : {}),
-    ...(Object.keys(project.prompts).length
-      ? { prompts: project.prompts }
-      : {}),
-  });
-}
-
-export function readPromptsYAML(source: string): Omit<Project, "renames"> {
-  const document = parseDocument(source, { uniqueKeys: true });
-  if (document.errors.length) throw document.errors[0];
-  const value = document.toJS({ maxAliasCount: 50 }) as unknown;
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Error("type: project");
-  const fragment = value as {
-    type?: unknown;
-    prompts?: unknown;
-    context?: unknown;
-  };
-  // The type prompts reads as project.
-  if (fragment.type !== "project" && fragment.type !== "prompts")
-    throw new Error("type: project");
-  for (const key of Object.keys(fragment))
-    if (!["type", "prompts", "context"].includes(key)) throw new Error(key);
-  const prompts = fragment.prompts ?? {};
-  if (typeof prompts !== "object" || Array.isArray(prompts))
-    throw new Error("prompts");
-  const result = Object.fromEntries(
-    Object.entries(prompts as object).map(([name, value]) => {
-      if (typeof value !== "string") throw new Error(name);
-      return [name, value];
-    }),
-  );
-  const pieces = (
-    fragment.context === undefined
-      ? []
-      : Array.isArray(fragment.context)
-        ? fragment.context
-        : [fragment.context]
-  ) as unknown[];
-  const context = pieces.map((piece): PromptPiece => {
-    if (typeof piece === "string") return { text: piece };
-    if (
-      piece &&
-      typeof piece === "object" &&
-      Object.keys(piece).length === 1 &&
-      typeof (piece as { prompt?: unknown }).prompt === "string"
-    )
-      return { prompt: (piece as { prompt: string }).prompt };
-    throw new Error("context");
-  });
-  return { prompts: result, context };
-}
-
 // Why the server would refuse a prompt name or two names of one file.
 function nameProblems(prompts: Record<string, string>): boolean {
   const files = Object.keys(prompts).map(promptFile);
@@ -147,9 +94,8 @@ function nameProblems(prompts: Record<string, string>): boolean {
   );
 }
 
-// The prompts of the project, which every workflow of the draft or
-// version shown reads unless it declares one of the same name, and the
-// context every agent command receives first.
+// Workflows inherit project prompts unless they declare a prompt with the
+// same name. Agent commands inherit the project context by default.
 export function DefinitionsPrompts({
   version,
 }: {
@@ -159,7 +105,7 @@ export function DefinitionsPrompts({
   const can = useAllowed();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
-  // The project being edited; undefined while the one shown is kept.
+  // Use the saved project until the first local edit.
   const [edits, setEdits] = useState<Project>();
   const [yamlShown, setYamlShown] = useState(false);
   const [source, setSource] = useState<{ text: string; error: string }>();
@@ -202,6 +148,11 @@ export function DefinitionsPrompts({
     : view.shown;
   const shown = projectOf(current);
   const project = edits ?? shown;
+  const renames = edits?.renames;
+  const renamed = useMemo(
+    () => (current && renames ? applyRenames(current, renames) : current),
+    [current, renames],
+  );
   const dirty =
     edits !== undefined &&
     JSON.stringify([edits.prompts, edits.context]) !==
@@ -224,10 +175,11 @@ export function DefinitionsPrompts({
     if (project === undefined)
       return withProject(base, base.prompts ?? {}, piecesOf(base.context));
     if (blockedRef.current) throw new Error(blockedRef.current);
-    let renamed = base;
-    for (const [name, next] of project.renames)
-      renamed = renameProjectPrompt(renamed, name, next);
-    return withProject(renamed, project.prompts, project.context);
+    return withProject(
+      applyRenames(base, project.renames),
+      project.prompts,
+      project.context,
+    );
   }
   useLayoutEffect(() => {
     if (!editable) return;
@@ -361,7 +313,7 @@ export function DefinitionsPrompts({
     setMessage(undefined);
   }
 
-  const definitions = current ?? view.shown;
+  const definitions = renamed ?? view.shown;
   return (
     <>
       {leaveGuard}
@@ -433,73 +385,87 @@ export function DefinitionsPrompts({
             )}
           </div>
         ) : (
-          <ReadOnlyContext.Provider value={!editable || saving}>
-            <PromptLibrary
-              label={text.prompts}
-              origin="project"
-              own={project.prompts}
-              available={project.prompts}
-              origins={Object.fromEntries(
-                Object.keys(project.prompts).map((name) => [
-                  name,
-                  "project" as const,
-                ]),
-              )}
-              directory="prompts/"
-              selected={selected}
-              select={setSelected}
-              context={{
-                title: text.context,
-                hint: text.contextHint,
-                pieces: project.context,
-                set: (context) => edit({ context }),
-                notes: <ContextExceptions workflows={definitions.workflows} />,
-              }}
-              uses={(name) =>
-                projectUses(definitions.workflows, project.context, name)
-              }
-              openUse={(use) =>
-                use.workflow === undefined
-                  ? setSelected(CONTEXT)
-                  : void navigate({
-                      to: "/workflows",
-                      search: {
-                        workflow: use.workflow,
-                        ...versionSearch(version),
-                      },
-                    })
-              }
-              change={(prompts) => edit({ prompts })}
-              nameProblem={(name, next) =>
-                name === undefined
-                  ? undefined
-                  : renameRefusal({
-                      ...project,
-                      renames: [...project.renames, [name, next]],
-                    })
-              }
-              rename={(name, next) =>
-                edit({
-                  prompts: Object.fromEntries(
-                    Object.entries(project.prompts).map(([key, body]) => [
-                      key === name ? next : key,
-                      body,
-                    ]),
+          <ProjectPromptsContext.Provider
+            value={{
+              prompts: project.prompts,
+              context: project.context,
+              variables: definitions.variables ?? {},
+            }}
+          >
+            <ReadOnlyContext.Provider value={!editable || saving}>
+              <PromptLibrary
+                label={text.prompts}
+                origin="project"
+                own={project.prompts}
+                available={project.prompts}
+                origins={Object.fromEntries(
+                  Object.keys(project.prompts).map((name) => [
+                    name,
+                    "project" as const,
+                  ]),
+                )}
+                directory="prompts/"
+                selected={selected}
+                select={setSelected}
+                context={{
+                  title: text.context,
+                  hint: text.contextHint,
+                  pieces: project.context,
+                  set: (context) => edit({ context }),
+                  notes: (
+                    <ContextExceptions workflows={definitions.workflows} />
                   ),
-                  context: renameContext(project.context, name, next),
-                  renames: [...project.renames, [name, next]],
-                })
-              }
-            />
-          </ReadOnlyContext.Provider>
+                }}
+                uses={(name) =>
+                  projectUses(
+                    definitions.workflows,
+                    project.context,
+                    name,
+                    definitions.variables,
+                  )
+                }
+                openUse={(use) =>
+                  use.workflow === undefined
+                    ? setSelected(CONTEXT)
+                    : void navigate({
+                        to: "/workflows",
+                        search: {
+                          workflow: use.workflow,
+                          ...versionSearch(version),
+                        },
+                      })
+                }
+                change={(prompts) => edit({ prompts })}
+                nameProblem={(name, next) =>
+                  name === undefined
+                    ? undefined
+                    : renameRefusal({
+                        ...project,
+                        renames: [...project.renames, [name, next]],
+                      })
+                }
+                rename={(name, next) =>
+                  edit({
+                    prompts: Object.fromEntries(
+                      Object.entries(project.prompts).map(([key, body]) => [
+                        key === name ? next : key,
+                        body,
+                      ]),
+                    ),
+                    context: renameContext(project.context, name, next),
+                    renames: [...project.renames, [name, next]],
+                  })
+                }
+              />
+            </ReadOnlyContext.Provider>
+          </ProjectPromptsContext.Provider>
         )}
       </section>
     </>
   );
 }
 
-// The workflows, steps and jobs that do not keep the inherited context, so
-// that their agents do not receive the project's.
+// List the workflows, steps and jobs that disable context inheritance.
 function ContextExceptions({
   workflows,
 }: {
@@ -532,10 +498,10 @@ const messages = defineMessages({
     prompts: "Project prompts",
     context: "Project context",
     contextHint:
-      "Every agent command of every workflow receives this context before its own prompt, unless a workflow, step or job does not keep the inherited context.",
+      "Agent commands receive this context before their own prompts unless the workflow, step or job disables context inheritance.",
     yaml: "YAML of the project prompts",
     notReceivedBy: (places: string) =>
-      `Not received by: ${places}, which do not keep the inherited context.`,
+      `Context inheritance is disabled for ${places}.`,
     wholeWorkflow: (name: string) => `the workflow ${name}`,
     stepOf: (step: string, workflow: string) => `step ${step} (${workflow})`,
     jobOf: (job: string, workflow: string) => `job ${job} (${workflow})`,

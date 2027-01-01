@@ -74,11 +74,8 @@ func (s *Store) getRoleTx(ctx context.Context, tx *sql.Tx, name string) (access.
 	return access.RoleDescriptor{Name: name, Builtin: false, Permissions: perms}, nil
 }
 
-// PutRole creates or replaces a custom role. The caller (API layer) must
-// perform the privilege-ceiling check against the acting caller's freshly
-// resolved permissions before calling PutRole; this method only enforces
-// structural validity. Fails with ErrNoRole unless the role already exists,
-// or allowMissing is set to create it.
+// PutRole checks the write condition and protects the last administrator in
+// one transaction. The API checks the caller's permissions.
 func (s *Store) PutRole(ctx context.Context, role access.CustomRole, allowMissing bool) error {
 	if err := access.CheckRoleName(role.Name); err != nil {
 		return err
@@ -94,112 +91,104 @@ func (s *Store) PutRole(ctx context.Context, role access.CustomRole, allowMissin
 	}
 	now := time.Now().UTC().UnixNano()
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		hadAdministrator, err := s.hasAdministratorTx(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if allowMissing {
-			_, err = tx.ExecContext(ctx, "INSERT INTO "+s.customRoles+"(name,permissions,created,updated) VALUES(?,?,?,?) "+
-				"ON CONFLICT(name) DO UPDATE SET permissions=excluded.permissions,updated=excluded.updated",
-				role.Name, string(encoded), now, now)
-			if err != nil {
+		return s.keepAdministrator(ctx, tx, func() error {
+			if role.CreateOnly || role.IfMatch != "" {
+				current, err := s.getRoleTx(ctx, tx, role.Name)
+				if err != nil && !(role.CreateOnly && errors.Is(err, access.ErrNoRole)) {
+					return err
+				}
+				if role.CreateOnly && err == nil {
+					return access.ErrRoleExists
+				}
+				if role.IfMatch != "" && current.ETag() != role.IfMatch {
+					return access.ErrRoleConflict
+				}
+			}
+			if allowMissing {
+				_, err := tx.ExecContext(ctx, "INSERT INTO "+s.customRoles+"(name,permissions,created,updated) VALUES(?,?,?,?) "+
+					"ON CONFLICT(name) DO UPDATE SET permissions=excluded.permissions,updated=excluded.updated",
+					role.Name, string(encoded), now, now)
 				return err
 			}
-		} else {
 			result, err := tx.ExecContext(ctx, "UPDATE "+s.customRoles+" SET permissions=?,updated=? WHERE name=?", string(encoded), now, role.Name)
 			if err != nil {
 				return err
 			}
 			count, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if count == 0 {
+			if err == nil && count == 0 {
 				return access.ErrNoRole
 			}
-		}
-		if hadAdministrator {
-			remains, err := s.hasAdministratorTx(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if !remains {
-				return access.ErrLastAdministrator
-			}
-		}
-		return nil
+			return err
+		})
 	})
 }
 
-// DeleteRole refuses to remove a role still referenced by an identity's
-// roles or an IAM binding (federation grant), preventing an orphaned
-// reference from silently losing its meaning.
-func (s *Store) DeleteRole(ctx context.Context, name string) error {
+// DeleteRole rejects roles still in use and checks the ETag if supplied.
+func (s *Store) DeleteRole(ctx context.Context, name, expected string) error {
 	if err := access.CheckRoleName(name); err != nil {
 		return err
 	}
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		var exists int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+s.customRoles+" WHERE name=?", name).Scan(&exists); err != nil {
+		current, err := s.getRoleTx(ctx, tx, name)
+		if err != nil {
 			return err
 		}
-		if exists == 0 {
-			return access.ErrNoRole
+		if expected != "" && current.ETag() != expected {
+			return access.ErrRoleConflict
 		}
 		var inUse int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+s.identities+" WHERE EXISTS (SELECT 1 FROM json_each(roles) WHERE value=?)", name).Scan(&inUse); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+s.bindings+" WHERE role=?", name).Scan(&inUse); err != nil {
 			return err
-		}
-		if inUse == 0 {
-			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+s.federationGrants+" WHERE EXISTS (SELECT 1 FROM json_each(roles) WHERE value=?)", name).Scan(&inUse); err != nil {
-				return err
-			}
 		}
 		if inUse > 0 {
 			return access.ErrRoleInUse
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM "+s.customRoles+" WHERE name=?", name)
+		_, err = tx.ExecContext(ctx, "DELETE FROM "+s.customRoles+" WHERE name=?", name)
 		return err
 	})
 }
 
-// ResolvePermissions unions current builtin and custom permissions; unknown roles grant nothing.
-func (s *Store) ResolvePermissions(ctx context.Context, roles []access.Role) ([]access.Permission, error) {
-	var out []access.Permission
+// Read assignments and permissions together. A role can change after an
+// assignment is withdrawn, so separate reads could grant rights never held.
+func (s *Store) accountGrantsTx(ctx context.Context, tx *sql.Tx, caller *access.Caller, principal string) error {
+	roles, err := s.assignmentsTx(ctx, tx, principal)
+	if err != nil {
+		return err
+	}
+	caller.Roles = roles
+	caller.Grants, err = s.resolveGrantsTx(ctx, tx, roles)
+	return err
+}
+
+// ResolveGrants reads the current permissions of the assigned roles.
+func (s *Store) ResolveGrants(ctx context.Context, assignments []access.Assignment) ([]access.Grant, error) {
+	var grants []access.Grant
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		out, err = s.resolvePermissionsTx(ctx, tx, roles)
+		grants, err = s.resolveGrantsTx(ctx, tx, assignments)
 		return err
 	})
-	return out, err
+	return grants, err
 }
 
-func (s *Store) resolvePermissionsTx(ctx context.Context, tx *sql.Tx, roles []access.Role) ([]access.Permission, error) {
-	granted := make(map[access.Permission]bool)
-	for _, permission := range access.Grants(roles) {
-		granted[permission] = true
-	}
-	seen := make(map[access.Role]bool)
-	for _, role := range roles {
-		if role.Valid() || seen[role] {
+func (s *Store) resolveGrantsTx(ctx context.Context, tx *sql.Tx, assignments []access.Assignment) ([]access.Grant, error) {
+	grants := access.BuiltinGrants(assignments)
+	// The same role may appear under several conditions.
+	custom := make(map[access.Role][]access.Permission)
+	for i, grant := range grants {
+		if grant.Role.Valid() {
 			continue
 		}
-		seen[role] = true
-		descriptor, err := s.getRoleTx(ctx, tx, string(role))
-		if err != nil && !errors.Is(err, access.ErrNoRole) {
-			return nil, err
+		if _, found := custom[grant.Role]; !found {
+			role, err := s.getRoleTx(ctx, tx, string(grant.Role))
+			if err != nil {
+				return nil, fmt.Errorf("resolve role %q: %w", grant.Role, err)
+			}
+			custom[grant.Role] = role.Permissions
 		}
-		for _, permission := range descriptor.Permissions {
-			granted[permission] = true
-		}
+		grants[i].Permissions = custom[grant.Role]
 	}
-	out := []access.Permission{}
-	for _, permission := range access.Permissions() {
-		if granted[permission] {
-			out = append(out, permission)
-		}
-	}
-	return out, nil
+	return grants, nil
 }
 
 func dedupePermissions(permissions []access.Permission) []access.Permission {

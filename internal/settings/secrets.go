@@ -11,6 +11,8 @@ type secrets struct {
 	masterKey       []byte
 	accessKey       string
 	secretKey       string
+	// databaseOptions complete the options of the configured database engine.
+	databaseOptions map[string]string
 }
 
 // Errors identify credential fields without including their values.
@@ -21,9 +23,14 @@ func readSecrets(text []byte) (secrets, []Fault) {
 	if !ok {
 		return secrets{}, r.faults
 	}
-	fields := r.readFields(node, "", "a mapping of installation credentials", "master-key", "store", "initial-password")
+	fields := r.readFields(node, "", "a mapping of installation credentials", "master-key", "database", "store", "initial-password")
 	credentials.initialPassword = r.readValue(fields["initial-password"], "initial-password", false)
 	credentials.masterKey = r.readMasterKey(fields["master-key"])
+	if database := fields["database"]; !blank(database) {
+		if _, section := r.readOneName(database, "database", Squo); section != nil {
+			credentials.databaseOptions = r.readOptions(section, "database.squo")
+		}
+	}
 	if store := fields["store"]; !blank(store) {
 		if _, section := r.readOneName(store, "store", S3); section != nil {
 			bucket := r.readFields(section, "store.s3", "a mapping of S3 credentials", "access-key", "secret-key")

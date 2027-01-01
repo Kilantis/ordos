@@ -3,7 +3,7 @@ name: evidence-author
 description: Produce a readable proof document.
 ---
 
-Use evidence guidance. Record actual observations and relevant changes. Keep scenario
-steps chronological and follow the receiving document format. Preserve uncertainty; reuse maintained tests
-where useful. Use the available presentation format; building evidence tooling is a
-separate task when needed.
+Follow the project's evidence format. Describe what changed and what you
+observed, in the order the scenario ran. Reuse existing tests where useful.
+Distinguish verified results from anything you could not check. Building evidence
+tooling is a separate task.

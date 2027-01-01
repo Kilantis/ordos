@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4"
@@ -30,7 +31,15 @@ func TestFederationMutationsReturnStoredRepresentation(t *testing.T) {
 		{http.MethodPut, "/federations/external", `{"name":"Updated issuer","issuer":"https://trusted.example","audiences":["ordos"],"attributes":[],"subject":{"value":"{{sub}}"},"enabled":true}`, http.StatusOK},
 	} {
 		t.Run(mutation.method, func(t *testing.T) {
-			response := authRequest(t, server, mutation.method, mutation.path, mutation.body, operatorHeaders())
+			headers := operatorHeaders()
+			if mutation.method == http.MethodPut {
+				before, err := identities.GetFederation(t.Context(), "external")
+				if err != nil {
+					t.Fatal(err)
+				}
+				headers["If-Match"] = before.ETag
+			}
+			response := authRequest(t, server, mutation.method, mutation.path, mutation.body, headers)
 			if response.Code != mutation.status {
 				t.Fatalf("mutation: %d %s", response.Code, response.Body)
 			}
@@ -42,7 +51,7 @@ func TestFederationMutationsReturnStoredRepresentation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if returned.Created.IsZero() || returned.Updated.IsZero() || !reflect.DeepEqual(returned, stored) {
+			if returned.Created.IsZero() || returned.Updated.IsZero() || returned.ETag == "" || returned.ETag != response.Header().Get("ETag") || !reflect.DeepEqual(returned, stored) {
 				t.Fatalf("returned federation differs from storage: returned=%+v stored=%+v", returned, stored)
 			}
 		})
@@ -58,7 +67,9 @@ func TestCustomRoleRejectsUnknownPermissionAsInvalidInput(t *testing.T) {
 	if _, err := identities.GetRole(t.Context(), "typo"); !errors.Is(err, access.ErrNoRole) {
 		t.Fatalf("invalid role persisted: %v", err)
 	}
-	response = authRequest(t, server, http.MethodPut, "/iam/roles/reader?allowMissing=true", `{"permissions":["runs.get"]}`, operatorHeaders())
+	headers := operatorHeaders()
+	headers["If-None-Match"] = "*"
+	response = authRequest(t, server, http.MethodPut, "/iam/roles/reader?allowMissing=true", `{"permissions":["runs.get"]}`, headers)
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("valid permission: %d %s", response.Code, response.Body)
 	}
@@ -92,9 +103,7 @@ func TestServiceAccountContractAndNameFilter(t *testing.T) {
 
 func TestServiceAccountJWKSPublishesAllKeys(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "builder", Kind: "service", Roles: []access.Role{}}, "", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, identities, access.Identity{ID: "builder", Kind: "service", Roles: access.Everywhere()}, "")
 	_, public, err := access.GenerateServiceCredentials("builder", "initial")
 	if err != nil {
 		t.Fatal(err)
@@ -139,13 +148,17 @@ func TestFederationTrustChangeChecksExistingGrants(t *testing.T) {
 	if err := identities.CreateFederation(t.Context(), f); err != nil {
 		t.Fatal(err)
 	}
-	items := []access.Binding{{Principal: "fed:external:team:core", Roles: []access.Role{access.RoleOperator}}}
-	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: "fed:external:team:core"}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+	items := []access.Binding{{Principal: "fed:external:team:core", Roles: access.Everywhere(access.RoleOperator)}}
+	if err := identities.EditBindingSet(t.Context(), access.BindingScope{Principal: "fed:external:team:core"}, access.BindingEdit{Replace: &items, Condition: access.BindingCondition{CreateOnly: true, AllowMissing: true}}, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatal(err)
 	}
 	server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, roles: []access.Role{"federation-manager"}}, func(o *api.Options) { o.Federations = identities; o.IAMBindings = identities })
 	body := `{"id":"external","issuer":"https://attacker.example","audiences":["ordos"],"attributes":[{"name":"team","value":"{{team}}"}],"subject":{"value":"{{sub}}"},"enabled":true}`
-	response := authRequest(t, server, http.MethodPut, "/federations/external", body, operatorHeaders())
+	before, err := identities.GetFederation(t.Context(), "external")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := authRequest(t, server, http.MethodPut, "/federations/external", body, withVersion(before.ETag))
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("trust change: %d %s", response.Code, response.Body)
 	}
@@ -208,4 +221,36 @@ func TestAccountDetailsAndDisable(t *testing.T) {
 	if _, err := identities.Login(t.Context(), "alice", "alice initial password", testTime); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestFederationUpdateGuards(t *testing.T) {
+	_, identities := authenticationAPI(t)
+	if err := identities.PutRole(t.Context(), access.CustomRole{Name: "editor-only", Permissions: []access.Permission{access.FederationsUpdate}}, true); err != nil {
+		t.Fatal(err)
+	}
+	server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, roles: []access.Role{"editor-only"}}, func(o *api.Options) { o.Federations = identities })
+	const body = `"issuer":"https://trusted.example","audiences":["ordos"],"attributes":[],"subject":{"value":"{{sub}}"},"enabled":true}`
+	put := func(path, etag, data string, want int) {
+		t.Helper()
+		headers := operatorHeaders()
+		if etag != "" {
+			headers["If-Match"] = etag
+		}
+		r := authRequest(t, server, http.MethodPut, "/federations/"+path, data, headers)
+		if r.Code != want {
+			t.Errorf("%s: got %d %s, want %d", path, r.Code, r.Body, want)
+		}
+	}
+	put("missing", "", strings.Replace("{"+body, "trusted.example", "missing.example", 1), http.StatusForbidden)
+	if err := identities.CreateFederation(t.Context(), access.Federation{ID: "external", Issuer: "https://other.example", Audiences: []string{"ordos"}, Subject: access.Subject{Value: "{{sub}}"}}); err != nil {
+		t.Fatal(err)
+	}
+	put("external", "", `{"id":"other",`+body, http.StatusBadRequest)
+	put("external", `"another"`, "{"+body, http.StatusPreconditionFailed)
+	f, err := identities.GetFederation(t.Context(), "external")
+	if err != nil || f.Enabled {
+		t.Fatalf("stale edit re-enabled federation: %+v %v", f, err)
+	}
+	put("external", f.ETag, "{"+body, http.StatusOK)
+	put("external", "", "{"+body, http.StatusOK)
 }

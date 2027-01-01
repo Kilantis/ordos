@@ -124,8 +124,8 @@ test("allFederations follows the cursor past a full page instead of truncating a
 });
 
 test("binary downloads preserve bytes and structured API refusals", async () => {
-  const { objectPreview } = await import("./objects");
-  const object = { key: "tools/compile", etag: "v1" } as never;
+  const { filePreview } = await import("./files");
+  const file = { key: "tools/compile", etag: "v1" } as never;
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(new Response(new Uint8Array([0, 255, 10])))
@@ -139,11 +139,11 @@ test("binary downloads preserve bytes and structured API refusals", async () => 
       ),
     );
   vi.stubGlobal("fetch", fetch);
-  expect(await objectPreview({ scope: "assets" }, object)).toEqual({
+  expect(await filePreview("/files/key", file)).toEqual({
     ok: true,
     value: new Uint8Array([0, 255, 10]),
   });
-  expect(await objectPreview({ scope: "assets" }, object)).toMatchObject({
+  expect(await filePreview("/files/key", file)).toMatchObject({
     ok: false,
     error: { code: "INSUFFICIENT_PERMISSION" },
   });

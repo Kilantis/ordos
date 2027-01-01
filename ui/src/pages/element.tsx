@@ -4,10 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../design-system/src/components/Button";
 import { Dialog } from "../../../design-system/src/components/Dialog";
 import { Tabs } from "../../../design-system/src/components/Tabs";
-import {
-  defineMessages,
-  useMessages,
-} from "../../../design-system/src/i18n";
+import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import type { Element } from "../api/api";
 import { errorMessage } from "../api/errors";
 import {
@@ -20,6 +17,7 @@ import {
 } from "../api/element-page";
 import {
   elapsedSeconds,
+  formatArms,
   formatDateTime,
   formatDuration,
   formatMoney,
@@ -33,10 +31,11 @@ import { useTitle } from "../shell/heading";
 import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { useWorkflowNames, workflowTitle } from "../shell/workflow-names";
-import { Files } from "./files";
-import { Knowledge } from "./knowledge";
-import { Memories } from "./memories";
+import { ElementConversations } from "./conversations";
+import { ElementFiles } from "./files";
+import { ElementMemory } from "./entries";
 import {
+  ElementRunLink,
   ElementRunsTab,
   ElementStatisticsTab,
   OriginText,
@@ -51,7 +50,7 @@ const tabs = [
   "statistics",
   "files",
   "memory",
-  "knowledge",
+  "conversations",
 ] as const;
 export type ElementTab = (typeof tabs)[number];
 
@@ -80,9 +79,7 @@ export function ElementPage({
   );
   const identity = `${element.type}/${element.id}`;
   useTrail(() => <>{identity}</>, [identity]);
-  useTitle(
-    answer?.ok && answer.value.title ? answer.value.title : identity,
-  );
+  useTitle(answer?.ok && answer.value.title ? answer.value.title : identity);
   const back = listSearch(search);
   if (answer === undefined) return <Note>{text.loading}</Note>;
   if (!answer.ok) {
@@ -106,6 +103,7 @@ export function ElementPage({
 
 function BackLink({ search }: { search: ElementListSearch }): ReactElement {
   const text = useMessages(messages);
+  if (!useAllowed()("query-elements")) return <></>;
   return (
     <Link className="elp__back" to="/elements" search={search}>
       ← {text.elements}
@@ -128,8 +126,25 @@ function ElementView({
   const can = useAllowed();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const [statusDialog, setStatusDialog] = useState(false);
-  const tab = search.tab ?? "overview";
+  const [statusDialog, setStatusDialog] = useState<"close" | "open">();
+  const available = [
+    { key: "overview", label: text.overview },
+    ...(can("list-element-runs") ? [{ key: "runs", label: text.runs }] : []),
+    ...(can("read-element-statistics")
+      ? [{ key: "statistics", label: text.statistics }]
+      : []),
+    ...(can("list-context-files") ? [{ key: "files", label: text.files }] : []),
+    ...(can("list-context-memories") ||
+    can("write-context-memories") ||
+    can("search-contexts")
+      ? [{ key: "memory", label: text.memory }]
+      : []),
+    ...(can("list-conversations")
+      ? [{ key: "conversations", label: text.conversations }]
+      : []),
+  ];
+  const tab =
+    available.find((item) => item.key === search.tab)?.key ?? "overview";
   const closed = detail.status === "closed";
   const mayChangeStatus = can(closed ? "open-element" : "close-element");
 
@@ -173,6 +188,7 @@ function ElementView({
             <span>
               {text.lastActivity(formatRelative(detail.lastActivityAt))}
             </span>
+            {detail.arms && <span>{text.arms(formatArms(detail.arms))}</span>}
           </p>
         </div>
         <div className="elp__actions">
@@ -189,7 +205,10 @@ function ElementView({
             </span>
           )}
           {mayChangeStatus && (
-            <Button variant="outline" onClick={() => setStatusDialog(true)}>
+            <Button
+              variant="outline"
+              onClick={() => setStatusDialog(closed ? "open" : "close")}
+            >
               {closed ? text.reopen : text.close}
             </Button>
           )}
@@ -200,24 +219,21 @@ function ElementView({
         label={text.sections}
         active={tab}
         onChange={(next) => show(next as ElementTab)}
-        tabs={[
-          { key: "overview", label: text.overview },
-          { key: "runs", label: text.runs },
-          { key: "statistics", label: text.statistics },
-          { key: "files", label: text.files },
-          { key: "memory", label: text.memory },
-          { key: "knowledge", label: text.knowledge },
-        ]}
+        tabs={available}
       >
         <div className="elp__panel">
           {tab === "overview" && (
             <>
               <Figures detail={detail} />
               <div className="elp__columns">
-                <ElementTracking element={element} closed={closed} />
+                {can("list-element-entries") && (
+                  <ElementTracking element={element} closed={closed} />
+                )}
                 <aside className="elp__rail">
                   <Live element={element} detail={detail} />
-                  <History element={element} onAll={() => show("runs")} />
+                  {can("list-element-runs") && (
+                    <History element={element} onAll={() => show("runs")} />
+                  )}
                 </aside>
               </div>
             </>
@@ -227,30 +243,15 @@ function ElementView({
             <ElementStatisticsTab element={element} detail={detail} />
           )}
           {tab === "files" && (
-            <Files
-              location={{
-                scope: "element",
-                elementType: element.type,
-                elementId: element.id,
-              }}
-            />
+            <ElementFiles element={`${element.type}/${element.id}`} />
           )}
           {tab === "memory" && (
-            <Memories
-              filters={{
-                scope: "element",
-                elementType: element.type,
-                elementId: element.id,
-              }}
-            />
+            <ElementMemory element={`${element.type}/${element.id}`} />
           )}
-          {tab === "knowledge" && (
-            <Knowledge
-              filters={{
-                scope: "element",
-                elementType: element.type,
-                elementId: element.id,
-              }}
+          {tab === "conversations" && (
+            <ElementConversations
+              elementType={element.type}
+              elementId={element.id}
             />
           )}
         </div>
@@ -259,9 +260,9 @@ function ElementView({
       {statusDialog && (
         <StatusDialog
           element={element}
-          closing={!closed}
+          closing={statusDialog === "close"}
           onDone={async (changed) => {
-            setStatusDialog(false);
+            setStatusDialog(undefined);
             if (changed) await refresh();
           }}
         />
@@ -310,18 +311,14 @@ function Figures({ detail }: { detail: ElementDetail }): ReactElement {
     {
       key: "cost",
       label: text.cost,
-      value: Object.keys(detail.costs).length
-        ? formatMoney(detail.costs)
-        : "—",
+      value: Object.keys(detail.costs).length ? formatMoney(detail.costs) : "—",
       note: text.runCount(detail.runs),
     },
     {
       key: "tokens",
       label: text.tokens,
       value:
-        Number(detail.tokens) > 0
-          ? formatTokens(Number(detail.tokens))
-          : "—",
+        Number(detail.tokens) > 0 ? formatTokens(Number(detail.tokens)) : "—",
     },
     {
       key: "compute",
@@ -329,8 +326,7 @@ function Figures({ detail }: { detail: ElementDetail }): ReactElement {
       value: detail.computeSeconds
         ? formatDuration(detail.computeSeconds)
         : "—",
-      note:
-        span === undefined ? undefined : text.elapsed(formatDuration(span)),
+      note: span === undefined ? undefined : text.elapsed(formatDuration(span)),
     },
     ...detail.counters.map((counter) => {
       const number = Number(counter.value);
@@ -366,9 +362,7 @@ function Figures({ detail }: { detail: ElementDetail }): ReactElement {
               <i style={{ width: `${card.gauge}%` }} />
             </span>
           )}
-          {card.note && (
-            <span className="elp__figure-note">{card.note}</span>
-          )}
+          {card.note && <span className="elp__figure-note">{card.note}</span>}
         </div>
       ))}
     </dl>
@@ -412,9 +406,9 @@ function Live({
       {started.map((run) => (
         <article key={run.id} className={`elp__run elp__run--${run.state}`}>
           <div className="elp__run-top">
-            <Link to="/runs/$run" params={{ run: run.id }} search={{}}>
+            <ElementRunLink id={run.id}>
               {workflowTitle(run.workflow, names)}
-            </Link>
+            </ElementRunLink>
             <span className="elp__timer">
               {run.state === "paused"
                 ? text.paused
@@ -443,9 +437,7 @@ function Live({
           ) : (
             run.step && <p className="elp__quiet">{run.step}</p>
           )}
-          {run.origin && (
-            <OriginText origin={run.origin} element={element} />
-          )}
+          {run.origin && <OriginText origin={run.origin} element={element} />}
         </article>
       ))}
       {queued.length > 0 && (
@@ -454,9 +446,9 @@ function Live({
             <li key={run.id}>
               <span className="elp__queue-dot" aria-hidden="true" />
               {text.queuedRun}{" "}
-              <Link to="/runs/$run" params={{ run: run.id }} search={{}}>
+              <ElementRunLink id={run.id}>
                 {workflowTitle(run.workflow, names)}
-              </Link>
+              </ElementRunLink>
               {run.origin && (
                 <>
                   {" · "}
@@ -501,26 +493,19 @@ function History({
         {finished.slice(0, 6).map((run) => {
           const seconds = elapsedSeconds(run.startedAt, run.endedAt);
           return (
-            <li
-              key={run.id}
-              className={`elp__past elp__past--${run.state}`}
-            >
+            <li key={run.id} className={`elp__past elp__past--${run.state}`}>
               <div className="elp__past-top">
-                <Link to="/runs/$run" params={{ run: run.id }} search={{}}>
+                <ElementRunLink id={run.id}>
                   {workflowTitle(run.workflow, names)}
-                </Link>
+                </ElementRunLink>
                 <time dateTime={run.endedAt}>
                   {run.endedAt ? formatRelative(run.endedAt) : ""}
                 </time>
               </div>
               <p className="elp__past-meta">
                 {[
-                  run.state === "succeeded"
-                    ? undefined
-                    : stateName(run.state),
-                  seconds === undefined
-                    ? undefined
-                    : formatDuration(seconds),
+                  run.state === "succeeded" ? undefined : stateName(run.state),
+                  seconds === undefined ? undefined : formatDuration(seconds),
                   Object.keys(run.costs).length
                     ? formatMoney(run.costs)
                     : undefined,
@@ -530,11 +515,7 @@ function History({
                 {run.origin && (
                   <>
                     {" · "}
-                    <OriginText
-                      origin={run.origin}
-                      element={element}
-                      plain
-                    />
+                    <OriginText origin={run.origin} element={element} plain />
                   </>
                 )}
               </p>
@@ -578,6 +559,7 @@ function StatusDialog({
   return (
     <Dialog
       open
+      beforeClose={() => !busy}
       title={closing ? text.closeTitle : text.reopenTitle}
       description={closing ? text.closeHelp : text.reopenHelp}
       onClose={() => {
@@ -592,11 +574,7 @@ function StatusDialog({
           >
             {closing ? text.close : text.reopen}
           </Button>
-          <Button
-            variant="quiet"
-            disabled={busy}
-            onClick={() => onDone(false)}
-          >
+          <Button variant="quiet" disabled={busy} onClick={() => onDone(false)}>
             {text.cancel}
           </Button>
         </>
@@ -649,7 +627,7 @@ const messages = defineMessages({
     closeTitle: "Close this element",
     reopenTitle: "Reopen this element",
     closeHelp:
-      "Running workflows continue and entries stay as they are; open entries stop counting as awaiting a person.",
+      "Running workflows continue and entries keep their current state. Open entries no longer count as awaiting a person.",
     reopenHelp: "The element appears again among open elements.",
     closePlaceholder: "For example: merged into develop",
     note: "Note (optional)",
@@ -659,6 +637,7 @@ const messages = defineMessages({
     openedAt: (since: string) => `Opened ${since}`,
     closedBy: (since: string, who: string) => `Closed ${since} by ${who}`,
     lastActivity: (since: string) => `Last activity ${since}`,
+    arms: (arms: string) => `Experiments: ${arms}`,
     migration: "ordos",
     awaiting: (count: number) =>
       count === 1
@@ -687,7 +666,7 @@ const messages = defineMessages({
     statistics: "Statistics",
     files: "Files",
     memory: "Memory",
-    knowledge: "Knowledge",
+    conversations: "Conversations",
   },
   fr: {
     elements: "Éléments",
@@ -707,6 +686,7 @@ const messages = defineMessages({
     openedAt: (since) => `Ouvert ${since}`,
     closedBy: (since, who) => `Fermé ${since} par ${who}`,
     lastActivity: (since) => `Dernière activité ${since}`,
+    arms: (arms) => `Expériences : ${arms}`,
     migration: "ordos",
     awaiting: (count) =>
       count <= 1
@@ -735,6 +715,6 @@ const messages = defineMessages({
     statistics: "Statistiques",
     files: "Fichiers",
     memory: "Mémoire",
-    knowledge: "Connaissance",
+    conversations: "Conversations",
   },
 });

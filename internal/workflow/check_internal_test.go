@@ -23,7 +23,7 @@ func refusedFields(t *testing.T, err error) []string {
 
 func TestCheckWorkflow_AllFaults(t *testing.T) {
 	f := newProject(Config{MaxConcurrentJobs: 1})
-	err := f.engine.CheckWorkflow(t.Context(), "9build", Spec[string]{Steps: []Step[string]{{
+	err := f.engine.CheckWorkflow(t.Context(), "9Build", Spec[string]{Steps: []Step[string]{{
 		Name: "compile",
 		Jobs: []Job[string]{{Name: "1st"}},
 	}}})
@@ -83,7 +83,7 @@ func TestCheckWorkflow_MissingDestination(t *testing.T) {
 	spec.Steps[0].Transitions = []Transition{{On: "done"}}
 	err := f.engine.CheckWorkflow(t.Context(), "build", spec)
 	if fields := refusedFields(t, err); len(fields) != 1 || fields[0] != "steps.compile.transitions[0]" {
-		t.Errorf("validation fields = %v, want [steps.compile.transitions[0].to]", fields)
+		t.Errorf("validation fields = %v, want [steps.compile.transitions[0]]", fields)
 	}
 }
 

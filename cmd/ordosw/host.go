@@ -16,7 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"code.kilantis.com/ordos/internal/redact"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
@@ -79,7 +81,7 @@ func newHost(config environment) (*host, error) {
 	}
 	transport.TLSClientConfig = tlsConfig
 	return &host{
-		client:       &http.Client{Transport: transport},
+		client:       &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		server:       config.server,
 		token:        config.token,
 		refreshToken: config.refreshToken,
@@ -139,9 +141,27 @@ func (h *host) Manifest(ctx context.Context) (protocol.Job, error) {
 	return job, nil
 }
 
+// Resources opens the archive of the job's resources.
+func (h *host) Resources(ctx context.Context) (io.ReadCloser, error) {
+	request, err := h.newRequest(ctx, http.MethodGet, "manifest/resources", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := h.send(request)
+	if err != nil {
+		return nil, err
+	}
+	return response.Body, nil
+}
+
 // Log uploads a batch of job output.
 func (h *host) Log(ctx context.Context, batch protocol.Batch) error {
 	return h.finish(h.sendJSON(ctx, "records", batch))
+}
+
+// Converse uploads messages of an agent's conversation.
+func (h *host) Converse(ctx context.Context, batch conversations.Batch) error {
+	return h.finish(h.sendJSON(ctx, "conversations", batch))
 }
 
 // ReportOutcome sends the job outcome.
@@ -235,31 +255,6 @@ func (s *idleTimeoutBody) Close() error {
 	return err
 }
 
-// sendMissable behaves like send, except a 404 response is reported as a
-// clean miss (nil response, nil error) instead of an error. Callers that can
-// themselves distinguish "nothing here" from a real failure, such as a cache
-// pull, use this instead of send.
-func (h *host) sendMissable(request *http.Request) (*http.Response, error) {
-	ctx, cancel := context.WithCancel(request.Context())
-	response, err := h.client.Do(request.WithContext(ctx))
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("calling project API: %w", err)
-	}
-	response.Body = newIdleTimeoutBody(response.Body, h.idleTimeout, cancel)
-	if response.StatusCode == http.StatusNotFound {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxRefusalBytes))
-		response.Body.Close()
-		cancel()
-		return nil, nil
-	}
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		defer response.Body.Close()
-		return nil, refusalOf(response, strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "), h.refreshToken)
-	}
-	return response, nil
-}
-
 // finish closes a response whose body the caller does not need.
 func (h *host) finish(response *http.Response, err error) error {
 	if err != nil {
@@ -281,39 +276,33 @@ func refusalOf(response *http.Response, credentials ...string) error {
 		extra = max(extra, len(credential))
 	}
 	body, _ := io.ReadAll(io.LimitReader(response.Body, int64(maxRefusalBytes+extra)))
-	diagnostic := string(body)
-	for _, credential := range credentials {
-		if credential != "" {
-			diagnostic = strings.ReplaceAll(diagnostic, credential, "[redacted]")
-		}
-	}
-	if len(diagnostic) > maxRefusalBytes {
-		diagnostic = diagnostic[:maxRefusalBytes]
-	}
-	body = []byte(diagnostic)
 	var failure struct {
 		Code    string `json:"errorCode"`
 		Message string `json:"message"`
 	}
-	text := strings.TrimSpace(string(body))
-	if text == "" {
-		// HEAD responses carry no body.
+	text := string(body)
+	if json.Unmarshal(body, &failure) == nil && failure.Message != "" {
+		text = failure.Code + ": " + failure.Message
+	} else if strings.TrimSpace(text) == "" {
 		text = http.StatusText(response.StatusCode)
 	}
-	refused := fmt.Errorf("project HTTP %d: %s", response.StatusCode, text)
-	if json.Unmarshal(body, &failure) == nil && failure.Message != "" {
-		refused = fmt.Errorf("project HTTP %d %s: %s", response.StatusCode, failure.Code, failure.Message)
+	// Decode JSON escapes before masking, then apply the display limit.
+	text = strings.TrimSpace(redact.Text(text, credentials, "[redacted]"))
+	if len(text) > maxRefusalBytes {
+		text = text[:maxRefusalBytes]
 	}
+	refused := fmt.Errorf("project HTTP %d: %s", response.StatusCode, text)
 	if !isRetryableStatus(response.StatusCode) {
 		refused = fmt.Errorf("%w: %w", refused, worker.ErrPermanentRejection)
 	}
-	return &refusal{status: response.StatusCode, err: refused}
+	return &refusal{status: response.StatusCode, code: failure.Code, err: refused}
 }
 
 // refusal is an unsuccessful API response. Its message keeps the server's
 // diagnostic; its status lets commands recognise a missing resource.
 type refusal struct {
 	status int
+	code   string
 	err    error
 }
 
@@ -325,6 +314,15 @@ func (r *refusal) Unwrap() error { return r.err }
 func isNotFound(err error) bool {
 	var refused *refusal
 	return errors.As(err, &refused) && refused.status == http.StatusNotFound
+}
+
+// errorCode returns the API's stable code of a refusal, if it has one.
+func errorCode(err error) string {
+	var refused *refusal
+	if errors.As(err, &refused) {
+		return refused.code
+	}
+	return ""
 }
 
 // isRetryableStatus treats server failures, rate limiting and request timeouts

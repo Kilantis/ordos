@@ -86,50 +86,47 @@ func readJSON[T any](text string) (T, error) {
 	return value, nil
 }
 
-// DeleteRun removes every row this store holds for a run and its attempts:
+// DeleteRunTx removes every row this store holds for a run and its attempts:
 // log batches, progress, usage reports, refresh credentials and captured worker
-// settings, plus the run's context and log budget. It is used to erase an installation
-// check, whose run leaves no trace once its report is settled.
+// settings, plus the run's context and log budget.
 //
 // The archived log object belongs to storage and is removed by its owner.
 // Deleting rows for a run with no records succeeds, so a partial cleanup can
 // be retried.
-func (s *Store) DeleteRun(ctx context.Context, runID string, executionIDs []string) error {
-	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		// Resolve bound attempts before removing progress, including attempts the
-		// caller no longer knows about. These tables have no cascading foreign keys.
-		for _, table := range []string{s.logBatches, s.usage, s.refresh, s.workerSettings} {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE job_run IN (SELECT job_run FROM "+s.progress+" WHERE run_id = ?)", runID); err != nil {
-				return fmt.Errorf("deleting attempt data from %s for run %s: %w", table, runID, err)
+func (s *Store) DeleteRunTx(ctx context.Context, tx *sql.Tx, runID string, executionIDs []string) error {
+	// Resolve bound attempts before removing progress, including attempts the
+	// caller no longer knows about. These tables have no cascading foreign keys.
+	for _, table := range []string{s.logBatches, s.usage, s.refresh, s.workerSettings} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE job_run IN (SELECT job_run FROM "+s.progress+" WHERE run_id = ?)", runID); err != nil {
+			return fmt.Errorf("deleting attempt data from %s for run %s: %w", table, runID, err)
+		}
+	}
+	for _, executionID := range executionIDs {
+		statements := []struct {
+			what string
+			sql  string
+		}{
+			{"log records", "DELETE FROM " + s.logBatches + " WHERE job_run = ?"},
+			{"usage reports", "DELETE FROM " + s.usage + " WHERE job_run = ?"},
+			{"refresh credentials", "DELETE FROM " + s.refresh + " WHERE job_run = ?"},
+			{"captured worker settings", "DELETE FROM " + s.workerSettings + " WHERE job_run = ?"},
+			{"progress", "DELETE FROM " + s.progress + " WHERE job_run = ?"},
+		}
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement.sql, executionID); err != nil {
+				return fmt.Errorf("deleting %s of attempt %s: %w", statement.what, executionID, err)
 			}
 		}
-		for _, executionID := range executionIDs {
-			statements := []struct {
-				what string
-				sql  string
-			}{
-				{"log records", "DELETE FROM " + s.logBatches + " WHERE job_run = ?"},
-				{"usage reports", "DELETE FROM " + s.usage + " WHERE job_run = ?"},
-				{"refresh credentials", "DELETE FROM " + s.refresh + " WHERE job_run = ?"},
-				{"captured worker settings", "DELETE FROM " + s.workerSettings + " WHERE job_run = ?"},
-				{"progress", "DELETE FROM " + s.progress + " WHERE job_run = ?"},
-			}
-			for _, statement := range statements {
-				if _, err := tx.ExecContext(ctx, statement.sql, executionID); err != nil {
-					return fmt.Errorf("deleting %s of attempt %s: %w", statement.what, executionID, err)
-				}
-			}
-		}
-		// Remove the remaining bound progress after its dependent rows.
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.progress+" WHERE run_id = ?", runID); err != nil {
-			return fmt.Errorf("deleting attempt progress of run %s: %w", runID, err)
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.runContext+" WHERE run_id=?", runID); err != nil {
-			return fmt.Errorf("deleting context for run %s: %w", runID, err)
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.runPolicy+" WHERE run_id = ?", runID); err != nil {
-			return fmt.Errorf("deleting the log budget of run %s: %w", runID, err)
-		}
-		return nil
-	})
+	}
+	// Remove the remaining bound progress after its dependent rows.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.progress+" WHERE run_id = ?", runID); err != nil {
+		return fmt.Errorf("deleting attempt progress of run %s: %w", runID, err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.runContext+" WHERE run_id=?", runID); err != nil {
+		return fmt.Errorf("deleting context for run %s: %w", runID, err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.runPolicy+" WHERE run_id = ?", runID); err != nil {
+		return fmt.Errorf("deleting the log budget of run %s: %w", runID, err)
+	}
+	return nil
 }

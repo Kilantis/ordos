@@ -514,7 +514,6 @@
   background: var(--sienna-bg);
 }
 
-/* Object editors keep a readable measure and a single visible parent context. */
 .wl-content {
   max-width: none;
   width: 100%;
@@ -584,14 +583,6 @@
     justify-self: start;
     margin-bottom: var(--sienna-space-3);
   }
-}
-
-/* Summaries navigate by identity; disclosure only previews jobs. */
-.wl-content:has(> .wl-general) {
-  max-width: none;
-}
-.wl-general {
-  max-width: none;
 }
 
 .definition-upload { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
@@ -666,6 +657,9 @@
   align-items: center;
   gap: var(--sienna-space-1) var(--sienna-space-2);
   width: 100%;
+  min-width: 0;
+}
+.wl-head__title {
   min-width: 0;
 }
 .wl-head h2 {

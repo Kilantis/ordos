@@ -9,15 +9,19 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/corpus"
+	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"code.kilantis.com/ordos/internal/layers"
 	"code.kilantis.com/ordos/internal/selftest"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -55,12 +59,16 @@ type testProject struct {
 	resumeFails error
 	pauseFails  error
 
-	variables     []access.Variable
-	variableActor string
+	parameters     []access.Parameter
+	parameterActor string
 
-	manifest protocol.Job
-	logged   []protocol.Batch
-	ended    []protocol.Outcome
+	// jobRoles are the running job's; without them the job has ended.
+	jobRoles  []access.Role
+	jobCalls  []activity.Call
+	resources string
+	manifest  protocol.Job
+	logged    []protocol.Batch
+	ended     []protocol.Outcome
 
 	triggerCalls []api.TriggerCall
 	health       []api.Component
@@ -72,7 +80,9 @@ type testProject struct {
 	roles  []access.Role
 	// permissions, when set, is the caller's resolved permission set and
 	// replaces the roles' grants, the way a custom role does.
-	permissions   []access.Permission
+	permissions []access.Permission
+	// condition limits every role and permission.
+	condition     access.Condition
 	callerID      string
 	proof         access.Proof
 	authenticated bool
@@ -220,8 +230,31 @@ func (f *testProject) ReadWorker(_ context.Context, arch string) ([]byte, error)
 	return binary, nil
 }
 
+func (f *testProject) IdentifyJob(_ context.Context, job access.Job) (access.Caller, error) {
+	if f.jobRoles == nil {
+		return access.Caller{}, api.Refuse(api.Forbidden, "the job has ended")
+	}
+	caller := access.Caller{ID: access.WorkflowPrincipal(job.Workflow, job.Name), Proof: access.ByJobToken, Job: job}
+	for _, role := range f.jobRoles {
+		caller.Roles = append(caller.Roles, access.Assignment{Role: role})
+	}
+	return caller, nil
+}
+
+func (f *testProject) RecordCall(_ context.Context, _ access.Job, call activity.Call) error {
+	f.jobCalls = append(f.jobCalls, call)
+	return nil
+}
+
 func (f *testProject) Manifest(context.Context, string) (protocol.Job, error) {
 	return f.manifest, nil
+}
+
+func (f *testProject) Resources(context.Context, string) (func(io.Writer) error, error) {
+	return func(out io.Writer) error {
+		_, err := io.WriteString(out, f.resources)
+		return err
+	}, nil
 }
 
 func (f *testProject) AcceptRecords(_ context.Context, _ string, batch protocol.Batch) error {
@@ -247,20 +280,23 @@ func (f *testProject) Identify(_ context.Context, presented, origin string) (acc
 	if !f.authenticated || presented != "the-key" {
 		return access.Caller{}, api.Refuse(api.Forbidden, "invalid credentials")
 	}
-	return access.Caller{ID: f.callerID, Roles: f.roles, Permissions: f.permissions, Proof: f.proof, Origin: origin}, nil
+	caller := access.Caller{ID: f.callerID, Proof: f.proof, Origin: origin}
+	for _, role := range f.roles {
+		caller.Roles = append(caller.Roles, access.Assignment{Role: role, Condition: f.condition})
+	}
+	if f.permissions != nil {
+		caller.Grants = []access.Grant{{Assignment: access.Assignment{Condition: f.condition}, Permissions: f.permissions}}
+	}
+	return caller, nil
 }
 
-func (f *testProject) OpenKnowledge(context.Context, access.Caller, *access.Job) (api.KnowledgeSession, error) {
-	return api.KnowledgeSession{}, errors.New("knowledge entry backend is not configured in this fixture")
+func (f *testProject) Entries(access.Caller) *corpusstore.Store { return nil }
+
+func (f *testProject) JobEntries(context.Context, access.Job) (*corpusstore.Store, corpus.JobContext, error) {
+	return nil, corpus.JobContext{}, errors.New("this fixture has no memory and no knowledge")
 }
 
-func (f *testProject) OpenMemories(context.Context, access.Caller, *access.Job) (api.MemorySession, error) {
-	return api.MemorySession{}, errors.New("memory backend is not configured in this fixture")
-}
-
-func (f *testProject) CheckKnowledgeRun(context.Context, string) error { return nil }
-
-func (f *testProject) ForgetRunActivity(context.Context, string) error { return nil }
+func (f *testProject) MaxEntryBytes(corpus.Collection) int { return 1 << 10 }
 
 // newTestServer creates a server and signer using the fixture ports and fixed clock.
 func newTestServer(t *testing.T, f *testProject, configure ...func(*api.Options)) (*api.Server, *access.Signer) {
@@ -293,12 +329,14 @@ func newTestServer(t *testing.T, f *testProject, configure ...func(*api.Options)
 		DefinitionsTriggers: f,
 		Settings:            f,
 		Corpus:              f,
+		Layers:              layers.New(nil, nil),
+		Activity:            activity.New(nil),
 		WorkflowDefinitions: f,
 		DefinitionsDrafts:   f,
 		Health:              f,
 		Selftest:            f,
 		Jobs:                f,
-		Variables:           f,
+		Parameters:          f,
 		Workers:             f,
 		MaxArtifactBytes:    1 << 20,
 		Now:                 func() time.Time { return testTime },
@@ -364,7 +402,7 @@ func TestNew_RequiresPositiveArtifactLimit(t *testing.T) {
 	for _, limit := range []int64{-1, 0} {
 		_, err := api.New(api.Options{
 			Guard: guard, Signer: signer, Authenticator: f, Engine: f, Project: f,
-			Logs: f, Usage: f, TriggerCalls: f, DefinitionsTriggers: f, WorkflowDefinitions: f, DefinitionsDrafts: f, Health: f, Selftest: f, Jobs: f, Workers: f, Settings: f, Corpus: f,
+			Logs: f, Usage: f, TriggerCalls: f, DefinitionsTriggers: f, WorkflowDefinitions: f, DefinitionsDrafts: f, Health: f, Selftest: f, Jobs: f, Workers: f, Settings: f, Corpus: f, Layers: layers.New(nil, nil), Activity: activity.New(nil),
 			MaxArtifactBytes: limit,
 		})
 		if err == nil || !strings.Contains(err.Error(), "MaxArtifactBytes") {
@@ -413,23 +451,41 @@ func TestGuard_MissingPermission(t *testing.T) {
 	}
 }
 
-func TestGuard_RejectsJobTokenOnOperatorRoute(t *testing.T) {
-	// A valid job token fails domain confinement before any permission check.
-	f := &testProject{authenticated: true, roles: []access.Role{access.RoleOperator}}
+func TestGuard_JobActsWithItsRoles(t *testing.T) {
+	// The operator's roles do not reach the job.
+	f := &testProject{authenticated: true, roles: []access.Role{access.RoleOperator}, jobRoles: []access.Role{access.RoleViewer}, runs: map[string]workflow.Run{}}
 	server, signer := newTestServer(t, f)
-	token, err := signer.Issue(access.Job{Execution: "e-1", Run: "r-1", Step: "build", Name: "compile"}, testTime)
+	token, err := signer.Issue(access.Job{Execution: "e-1", Run: "r-1", Workflow: "nightly", Step: "build", Name: "compile"}, testTime)
 	if err != nil {
 		t.Fatalf("issue job token: %v", err)
 	}
-	status, body := requestJSON(t, server, http.MethodGet, "/api/v1/runs", "", map[string]string{"Authorization": "Bearer " + token})
-	if status != http.StatusForbidden {
-		t.Fatalf("job token on operator route: status %d, want 403", status)
+	headers := map[string]string{"Authorization": "Bearer " + token}
+	for _, request := range []struct {
+		method, path, body string
+		status             int
+		code               api.Code
+		recorded           []activity.Call
+	}{
+		{method: "GET", path: "/runs", status: http.StatusOK,
+			recorded: []activity.Call{{Resource: activity.StandardAPI, Operation: activity.Read, Key: "GET /runs", Outcome: activity.Retained}}},
+		{method: "POST", path: "/runs", body: `{"workflow":"w","element":{"type":"repo","id":"one"}}`, status: http.StatusForbidden, code: api.InsufficientPermission,
+			recorded: []activity.Call{{Resource: activity.StandardAPI, Operation: activity.Write, Key: "POST /runs", Outcome: activity.Refused}}},
+		// The failure had no effect.
+		{method: "GET", path: "/runs/none", status: http.StatusNotFound, code: api.NotFound},
+	} {
+		f.jobCalls = nil
+		status, body := requestJSON(t, server, request.method, "/api/v1"+request.path, request.body, headers)
+		if status != request.status || request.code != "" && body["errorCode"] != string(request.code) {
+			t.Errorf("%s %s: %d %v, want %d %s", request.method, request.path, status, body, request.status, request.code)
+		}
+		if !reflect.DeepEqual(f.jobCalls, request.recorded) {
+			t.Errorf("%s %s recorded %+v, want %+v", request.method, request.path, f.jobCalls, request.recorded)
+		}
 	}
-	if body["errorCode"] != string(api.Forbidden) {
-		t.Errorf("error code: got %v, want %s", body["errorCode"], api.Forbidden)
-	}
-	if _, found := body["args"]; found {
-		t.Errorf("unexpected permission arguments: %v", body["args"])
+
+	f.jobRoles, f.jobCalls = nil, nil
+	if status, body := requestJSON(t, server, "GET", "/api/v1/runs", "", headers); status != http.StatusForbidden || body["errorCode"] != string(api.Forbidden) || f.jobCalls != nil {
+		t.Errorf("an ended job: %d %v, recorded %v", status, body, f.jobCalls)
 	}
 }
 
@@ -447,8 +503,7 @@ func TestGuard_UnauthenticatedCaller(t *testing.T) {
 }
 
 func TestGuard_AuthenticationBackendFailure(t *testing.T) {
-	// Backend failure is 500, not denied credentials. Sanitize private addresses
-	// and secrets from the response while retaining the cause in operator logs.
+	// Authentication backend errors can contain credentials and private addresses.
 	f := &testProject{authErr: errors.New(
 		"reading the session at postgres://ordos:hunter2@10.0.0.5:5432/ordos: dial tcp 10.0.0.5:5432: connection refused")}
 	server, _ := newTestServer(t, f)
@@ -638,10 +693,11 @@ func TestRunJobs_JobIdentity(t *testing.T) {
 	if len(attempts) != 2 {
 		t.Fatalf("attempt count: got %d, want 2", len(attempts))
 	}
-	for _, item := range attempts {
+	for i, item := range attempts {
 		attempt, _ := item.(map[string]any)
-		if attempt["step"] == "" || attempt["job"] == "" {
-			t.Errorf("attempt %v lacks its step or job", attempt)
+		want := f.attempts[i]
+		if attempt["step"] != want.StepName || attempt["job"] != want.JobName {
+			t.Errorf("attempt %v, want step %q and job %q", attempt, want.StepName, want.JobName)
 		}
 	}
 }
@@ -1502,57 +1558,65 @@ func (f *testProject) Context(context.Context, string) (corpus.JobContext, error
 	return f.manifest.Context, nil
 }
 
+func (f *testProject) Brief(context.Context, string, bool) (string, error) {
+	return f.manifest.Brief, nil
+}
+
 func (f *testProject) ReadSecret(context.Context, string, string) (string, error) {
 	return "test-secret", nil
+}
+
+func (f *testProject) ReadParameter(context.Context, string, string) (string, error) {
+	return "test-parameter", nil
 }
 
 func (f *testProject) ReadVariable(context.Context, string, string) (string, error) {
 	return "test-variable", nil
 }
 
-func (f *testProject) ListVariables(_ context.Context, query access.CredentialQuery) ([]access.VariableMetadata, error) {
-	items := []access.VariableMetadata{}
-	for _, stored := range f.variables {
+func (f *testProject) ListParameters(_ context.Context, query access.CredentialQuery) ([]access.ParameterMetadata, error) {
+	items := []access.ParameterMetadata{}
+	for _, stored := range f.parameters {
 		if stored.Name > query.After && strings.Contains(stored.Name, query.Filter) && len(items) < query.Limit {
-			items = append(items, access.VariableMetadata{Name: stored.Name, UpdatedAt: stored.UpdatedAt})
+			items = append(items, access.ParameterMetadata{Name: stored.Name, UpdatedAt: stored.UpdatedAt})
 		}
 	}
 	return items, nil
 }
 
-func (f *testProject) GetVariable(_ context.Context, name string) (access.Variable, error) {
-	for _, stored := range f.variables {
+func (f *testProject) GetParameter(_ context.Context, name string) (access.Parameter, error) {
+	for _, stored := range f.parameters {
 		if stored.Name == name {
 			return stored, nil
 		}
 	}
-	return access.Variable{}, access.ErrNoVariable
+	return access.Parameter{}, access.ErrNoParameter
 }
 
-func (f *testProject) PutVariable(_ context.Context, name, value, actor string, allowMissing bool) error {
-	for i, stored := range f.variables {
+func (f *testProject) PutParameter(_ context.Context, name, value, actor string, allowMissing bool) error {
+	for i, stored := range f.parameters {
 		if stored.Name == name {
-			f.variables[i] = access.Variable{Name: name, Value: value, UpdatedAt: testTime}
-			f.variableActor = actor
+			f.parameters[i] = access.Parameter{Name: name, Value: value, UpdatedAt: testTime}
+			f.parameterActor = actor
 			return nil
 		}
 	}
 	if !allowMissing {
-		return access.ErrNoVariable
+		return access.ErrNoParameter
 	}
-	f.variables = append(f.variables, access.Variable{Name: name, Value: value, UpdatedAt: testTime})
-	f.variableActor = actor
+	f.parameters = append(f.parameters, access.Parameter{Name: name, Value: value, UpdatedAt: testTime})
+	f.parameterActor = actor
 	return nil
 }
 
-func (f *testProject) DeleteVariable(_ context.Context, name, _ string) error {
-	for i, stored := range f.variables {
+func (f *testProject) DeleteParameter(_ context.Context, name string) error {
+	for i, stored := range f.parameters {
 		if stored.Name == name {
-			f.variables = append(f.variables[:i], f.variables[i+1:]...)
+			f.parameters = append(f.parameters[:i], f.parameters[i+1:]...)
 			return nil
 		}
 	}
-	return access.ErrNoVariable
+	return access.ErrNoParameter
 }
 
 func TestWorkerSecretTokenScope(t *testing.T) {

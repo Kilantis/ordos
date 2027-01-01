@@ -57,11 +57,7 @@ export function periodRange(
   if (selection.period === "custom" && selection.from && selection.to) {
     const from = parseDay(selection.from)!;
     const last = parseDay(selection.to)!;
-    const to = new Date(
-      last.getFullYear(),
-      last.getMonth(),
-      last.getDate() + 1,
-    );
+    const to = dayAfter(last);
     return {
       from,
       to,
@@ -116,7 +112,8 @@ export function localHour(at: Date): string {
   return `${localDay(at)}T${pad(at.getHours())}`;
 }
 
-function parseDay(value: string): Date | undefined {
+/** The local day written YYYY-MM-DD, when it exists. */
+export function parseDay(value: string): Date | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (match === null) return undefined;
   const day = new Date(
@@ -125,6 +122,10 @@ function parseDay(value: string): Date | undefined {
     Number(match[3]),
   );
   return localDay(day) === value ? day : undefined;
+}
+
+export function dayAfter(day: Date): Date {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
 }
 
 function pad(value: number): string {

@@ -24,12 +24,12 @@ func (v *Vault) EnsureSigningKey(ctx context.Context) error {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		_, err = v.rotateSigningKey(ctx, tx, "installation")
+		_, err = v.rotateSigningKey(ctx, tx)
 		return err
 	})
 }
 
-func (v *Vault) rotateSigningKey(ctx context.Context, tx *sql.Tx, actor string) (access.SigningKeyMetadata, error) {
+func (v *Vault) rotateSigningKey(ctx context.Context, tx *sql.Tx) (access.SigningKeyMetadata, error) {
 	key := make([]byte, 32)
 	rand.Read(key)
 	idBytes := make([]byte, 16)
@@ -42,13 +42,13 @@ func (v *Vault) rotateSigningKey(ctx context.Context, tx *sql.Tx, actor string) 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO "+v.prefix+"auth_signing_keys(id,ciphertext,created_at) VALUES(?,?,?)", item.ID, v.seal("signing", item.ID, key), now.UnixNano()); err != nil {
 		return item, err
 	}
-	return item, v.audit(ctx, tx, actor, "signing-key.rotate", item.ID)
+	return item, nil
 }
 
 // RotateSigningKey changes the registry without managing a live signer.
 // Servers use RotateSigningKeyring inside Signer.UpdateKeys instead.
-func (v *Vault) RotateSigningKey(ctx context.Context, actor string) (access.SigningKeyMetadata, error) {
-	out, _, _, err := v.RotateSigningKeyring(ctx, actor)
+func (v *Vault) RotateSigningKey(ctx context.Context) (access.SigningKeyMetadata, error) {
+	out, _, _, err := v.RotateSigningKeyring(ctx)
 	return out, err
 }
 
@@ -130,12 +130,12 @@ func (v *Vault) ListSigningKeys(ctx context.Context, after string, limit int) ([
 	return out, err
 }
 
-func (v *Vault) DeleteSigningKey(ctx context.Context, id, actor string, force bool) error {
-	_, _, err := v.DeleteSigningKeyring(ctx, id, actor, force)
+func (v *Vault) DeleteSigningKey(ctx context.Context, id string, force bool) error {
+	_, _, err := v.DeleteSigningKeyring(ctx, id, force)
 	return err
 }
 
-func (v *Vault) deleteSigningKey(ctx context.Context, tx *sql.Tx, id, actor string, force bool) error {
+func (v *Vault) deleteSigningKey(ctx context.Context, tx *sql.Tx, id string, force bool) error {
 	var retired sql.NullInt64
 	err := tx.QueryRowContext(ctx, "SELECT retired_at FROM "+v.prefix+"auth_signing_keys WHERE id=?", id).Scan(&retired)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -150,22 +150,18 @@ func (v *Vault) deleteSigningKey(ctx context.Context, tx *sql.Tx, id, actor stri
 	if _, err := tx.ExecContext(ctx, "DELETE FROM "+v.prefix+"auth_signing_keys WHERE id=?", id); err != nil {
 		return err
 	}
-	operation := "signing-key.delete"
-	if force {
-		operation = "signing-key.force-delete"
-	}
-	return v.audit(ctx, tx, actor, operation, id)
+	return nil
 }
 
 // RotateSigningKeyring returns validated key material from the transaction that
 // performs rotation. Call inside Signer.UpdateKeys to publish it after commit.
-func (v *Vault) RotateSigningKeyring(ctx context.Context, actor string) (access.SigningKeyMetadata, string, map[string][]byte, error) {
+func (v *Vault) RotateSigningKeyring(ctx context.Context) (access.SigningKeyMetadata, string, map[string][]byte, error) {
 	var item access.SigningKeyMetadata
 	var active string
 	var keys map[string][]byte
 	err := v.database.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		item, err = v.rotateSigningKey(ctx, tx, actor)
+		item, err = v.rotateSigningKey(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -176,11 +172,11 @@ func (v *Vault) RotateSigningKeyring(ctx context.Context, actor string) (access.
 }
 
 // DeleteSigningKeyring validates the remaining keyring before committing removal.
-func (v *Vault) DeleteSigningKeyring(ctx context.Context, id, actor string, force bool) (string, map[string][]byte, error) {
+func (v *Vault) DeleteSigningKeyring(ctx context.Context, id string, force bool) (string, map[string][]byte, error) {
 	var active string
 	var keys map[string][]byte
 	err := v.database.Write(ctx, func(tx *sql.Tx) error {
-		if err := v.deleteSigningKey(ctx, tx, id, actor, force); err != nil {
+		if err := v.deleteSigningKey(ctx, tx, id, force); err != nil {
 			return err
 		}
 		var err error

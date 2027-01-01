@@ -3,8 +3,8 @@ import { declaredCompute, inheritCompute } from "./compute";
 
 export type WorkflowValue = NonNullable<WorkflowJob["env"]>[string];
 
-// A file's source: a WorkflowValue, {prompt: name} or a list of text and
-// {prompt: name}.
+// A file's source: a WorkflowValue, {resource: path}, {prompt: name},
+// {prompt: {variable: name}} or a list of text and prompt references.
 export type FileValue = NonNullable<WorkflowJob["files"]>[string];
 
 export type JobDefaults = Pick<
@@ -45,6 +45,10 @@ export function inheritDefaults(
       write: {
         ...base.access?.write,
         ...next.access?.write,
+        files: base.access?.write?.files || next.access?.write?.files,
+        memory: base.access?.write?.memory || next.access?.write?.memory,
+        scratch: base.access?.write?.scratch || next.access?.write?.scratch,
+        output: base.access?.write?.output || next.access?.write?.output,
         cache: base.access?.write?.cache || next.access?.write?.cache,
         entries: base.access?.write?.entries || next.access?.write?.entries,
         element: base.access?.write?.element || next.access?.write?.element,

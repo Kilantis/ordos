@@ -82,7 +82,7 @@ export function AppShell({
   const drawer = useRef<HTMLDivElement | null>(null);
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const [previewMount, setPreviewMount] = useState<HTMLDivElement | null>(null);
-  const isCollapsed = (collapsed ?? internalCollapsed) && !mobile;
+  const compact = (collapsed ?? internalCollapsed) && !mobile;
 
   useEffect(() => {
     if (!mobile) setDrawerOpen(false);
@@ -101,12 +101,11 @@ export function AppShell({
   useFocusTrap(drawer, drawerOpen);
 
   function toggleCollapsed(): void {
-    const next = !isCollapsed;
+    const next = !compact;
     setInternalCollapsed(next);
     onCollapsedChange?.(next);
   }
 
-  const compact = isCollapsed && !mobile;
   const navigationContent = renderNavigation?.(compact) ?? navigation;
 
   const sidebarBody = (
@@ -121,12 +120,12 @@ export function AppShell({
           {!compact && <span className="ds-app__logo">{brand}</span>}
           <IconButton
             label={
-              isCollapsed ? text.expandNavigation : text.collapseNavigation
+              compact ? text.expandNavigation : text.collapseNavigation
             }
-            aria-expanded={!isCollapsed}
+            aria-expanded={!compact}
             onClick={toggleCollapsed}
           >
-            {isCollapsed ? <ChevronRight /> : <ChevronLeft />}
+            {compact ? <ChevronRight /> : <ChevronLeft />}
           </IconButton>
         </div>
       )}

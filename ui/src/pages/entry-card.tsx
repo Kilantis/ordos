@@ -68,7 +68,7 @@ export function EntryCard({
   );
 }
 
-// Keep one readable line of prose: no markup, no line breaks, no partial word.
+// Flatten common Markdown formatting and truncate near a word boundary when possible.
 const previewChars = 800;
 export function previewText(content: string, limit = previewChars): string {
   const flat = content
@@ -86,21 +86,6 @@ export function previewText(content: string, limit = previewChars): string {
   return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-export function scopeLabel(scope: {
-  kind: string;
-  id?: string;
-  type?: string;
-}) {
-  const text = messages[currentLanguage()];
-  return scope.kind === "project"
-    ? text.project
-    : scope.kind === "run"
-      ? text.run(scope.id)
-      : scope.kind === "workflow"
-        ? text.workflow(scope.id)
-        : text.element(scope.type, scope.id);
-}
-
 export function stateLabel(state: string): string {
   const names = stateNames[currentLanguage()];
   return Object.hasOwn(names, state)
@@ -109,36 +94,31 @@ export function stateLabel(state: string): string {
 }
 
 export function indexStateLabel(state: string): string {
+  // An entry out of the index reports its own state.
   const names = indexStateNames[currentLanguage()];
   return Object.hasOwn(names, state)
     ? names[state as keyof (typeof indexStateNames)["en"]]
-    : state;
+    : stateLabel(state);
 }
 
-// Limit each visible row to a paragraph-sized preview.
-export const previewBytes = 2000;
-
 const messages = defineMessages({
-  en: {
-    actions: "Actions",
-    project: "Project",
-    run: (id?: string) => `Run ${id}`,
-    workflow: (id?: string) => `Workflow ${id}`,
-    element: (type: string | undefined, id?: string) =>
-      `${type || "Element"} ${id}`,
-  },
-  fr: {
-    actions: "Actions",
-    project: "Projet",
-    run: (id) => `Run ${id}`,
-    workflow: (id) => `Workflow ${id}`,
-    element: (type, id) => `${type || "Élément"} ${id}`,
-  },
+  en: { actions: "Actions" },
+  fr: { actions: "Actions" },
 });
 
 const stateNames = defineMessages({
-  en: { active: "active", excluded: "excluded", deleted: "deleted" },
-  fr: { active: "active", excluded: "exclue", deleted: "supprimée" },
+  en: {
+    active: "active",
+    excluded: "excluded",
+    hidden: "hidden",
+    deleted: "deleted",
+  },
+  fr: {
+    active: "active",
+    excluded: "exclue",
+    hidden: "masquée",
+    deleted: "supprimée",
+  },
 });
 
 const indexStateNames = defineMessages({
@@ -146,14 +126,10 @@ const indexStateNames = defineMessages({
     pending: "pending",
     ready: "ready",
     failed: "failed",
-    excluded: "excluded",
-    deleted: "deleted",
   },
   fr: {
     pending: "en attente",
     ready: "prêt",
     failed: "en échec",
-    excluded: "exclu",
-    deleted: "supprimé",
   },
 });

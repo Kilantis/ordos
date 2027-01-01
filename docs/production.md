@@ -66,34 +66,62 @@ reference page that describes the behavior.
 
 ## Backup and restore
 
-Back up these items together:
+Keep the database and object store at the **same recovery point**. The
+database lists the files to keep. Restoring an older database against a newer
+store can cause cleanup to delete files that the restored database does not
+reference. An online SQLite backup alone cannot protect those files.
 
-| Item | Location with the example paths | Notes |
-|---|---|---|
-| SQLite database | `data/ordos.db` | Definitions, runs, identities, settings and encrypted secrets. Back it up with ordosd stopped, or with SQLite's online backup. |
-| Object store | `data/store/` for disk, or the S3 bucket | Assets, run and element objects, archived logs. |
-| Master key | `secrets.yaml` | Required to read encrypted values. |
-| Configuration | `config.yaml` | Restore with the same `project-id`. |
-| Generated CA | `data/tls/` | Keeps clients' trust after a restore. |
+### Take a backup
 
-Knowledge and memory indexes and the model cache are reconstructible. To
-restore, stop ordosd, restore the database and the object store, remove the
-knowledge and memory index directories, then start ordosd. Do not restore a
-database under a running ordosd. See [knowledge and memory](operations.md#knowledge-and-memory)
-and [local embedding files](configuration.md#local-embedding-files).
+1. Stop incoming work. Run `ordos standby` and let active jobs finish. Stop
+   ordosd and prevent automatic restarts. Standby alone still allows writes.
+2. While the server is stopped, copy the items below. Check the configured
+   paths, including any outside the data directory. Record the ordos version,
+   project ID, backup time and the object store snapshot or bucket version set.
+3. Verify that the copy completed before restarting ordosd. Run `ordos resume`
+   if the project was running before the backup. Keep a separate copy that
+   the server cannot modify.
+
+| Item | What to keep |
+|---|---|
+| SQLite | `data/ordos.db` and any accompanying journal or WAL files. The database includes definitions, runs, identities, settings, encrypted secrets, memory, knowledge and the search index. |
+| Disk store | The entire `data/store/` directory, including `listing.db` and `files/`. Preserve empty directories. |
+| S3 store | If using S3, a recoverable copy of all project objects at the same point in time. Keep the bucket dedicated to one project. |
+| Configuration | `config.yaml`, the configured secrets file and any external TLS material. Protect the master key separately from the database backup. |
+| Generated certificates | The complete `data/tls/` directory, including private keys. Restrict access to the backup. |
+
+### Test a restore
+
+1. Keep the original backup intact. Restore a copy into an isolated environment
+   with the same ordos version and project ID. Use a separate database, object
+   store and runtime. Check that the restored configuration cannot reach
+   production services or receive live webhooks.
+2. Before starting ordosd, verify the paths and compare the restored files
+   with the backup. A new database is refused if the store already contains
+   resource blobs. This check cannot identify two unrelated initialized
+   projects or snapshots taken at different times.
+3. Start ordosd. Check `ordos health`, sign in, inspect a known run and read
+   its archived logs. Download representative files and compare their contents
+   with known good copies. A healthy status alone does not verify each object.
+4. For a production rollback, stop ordosd first. Preserve the current state
+   separately and restore the complete, tested set before restarting.
+
+The [model cache](configuration.md#local-embedding-files) can be rebuilt.
+An [export](operations.md#apply-a-project-folder) of definitions and configuration omits run history
+and secret values and cannot restore a project by itself.
 
 ## Monitoring and logs
 
 - `GET /api/v1/health` is public. It answers HTTP 200 with `up` and one entry
   per component; check `up`, not the status code. `up` is also false while
-  knowledge or memory search is loading or rebuilding.
+  the search index is loading or rebuilding.
 - `ordos project selftest` checks container execution, resource transfers and
   logs. Run it after installation and upgrades. See
   [check the installation](operations.md#check-the-installation).
 - ordosd writes text logs to standard error. With Compose, read them with
   `docker compose logs`; with Kubernetes, with `kubectl logs`.
-- Logs and events have no age-based retention. Watch disk or bucket usage. See
-  [current limits](status.md#current-limits).
+- By default, ordos keeps runs and their logs. Watch disk or bucket usage, and
+  add [lifecycle rules](configuration.md#lifecycle) to delete the old ones.
 
 ## Upgrades and rollback
 
@@ -104,3 +132,19 @@ and [local embedding files](configuration.md#local-embedding-files).
   taken before the upgrade, and start the previous distribution.
 - Run one ordosd per database and disk store. The startup lock prevents
   concurrent preparation, not several servers sharing the data.
+
+## Check an S3 endpoint
+
+Use a dedicated test bucket and credentials with list, read, write and delete
+access. Supply `ORDOS_PROBE_S3_ENDPOINT` (an HTTPS URL for remote services),
+`ORDOS_PROBE_S3_REGION`, `ORDOS_PROBE_S3_BUCKET`, `ORDOS_PROBE_S3_KEY` and
+`ORDOS_PROBE_S3_SECRET` through the test environment. From the repository root run
+
+```sh
+go test -tags 'integration ordosprobe' -count=1 -v -run '^TestS3Provider$' ./internal/blobstore
+```
+
+Look for PASS on `TestS3Provider`. Without an endpoint the test skips.
+It uploads synthetic data in several parts, moves it, lists the prefix,
+checks the bytes and replaces the object. Cleanup deletes the two test keys
+under a random `ordos-probe/` prefix. Versioned buckets can retain old versions.

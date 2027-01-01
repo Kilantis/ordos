@@ -17,14 +17,8 @@ secrets-file: /run/secrets/ordos.yaml  # Credentials file, relative to cwd
 # data-directory: data                 # Default parent for generated data
 # initial-admin: admin                # First administrator's account ID
 
-# knowledge:
-#   index-path: data/knowledge         # Default: knowledge under data-directory
-#   search-threads: 2                  # Native search threads and concurrent queries
-# memory:
-#   index-path: data/memory            # Default: memory under data-directory
-#   search-threads: 2                  # Native search threads and concurrent queries
 # embedding:
-#   threads: 1                         # Native threads per embedding inference, shared by both indexes
+#   threads: 1                         # Native threads per embedding inference
 
 # database:                            # Default: SQLite at data/ordos.db
 #   sqlite:

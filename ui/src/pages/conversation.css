@@ -1,0 +1,85 @@
+.conversation-page,
+.job-conversations {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.conversation-facts .kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px var(--space-4);
+  margin: 0;
+}
+.conversation-facts dt {
+  color: var(--sienna-muted);
+}
+.conversation-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.conversation {
+  min-width: 0;
+}
+.conversation-page > .conversation {
+  padding: 0 24px 24px;
+}
+@media (max-width: 720px) {
+  .conversation-page > .conversation {
+    padding: 0 20px 20px;
+  }
+}
+.conversation > ol + * {
+  margin-top: var(--space-3);
+}
+.conversation > ol {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.conversation__message {
+  min-width: 0;
+}
+.conversation__message pre {
+  margin: 0;
+  max-width: 100%;
+  max-height: 32rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.conversation__agent > article {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-card-radius);
+  background: var(--sienna-raised);
+}
+.conversation__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.conversation__title > strong {
+  font-weight: 500;
+}
+.conversation__title > :not(strong),
+.conversation__thought .conversation__title,
+.conversation__part,
+.conversation__cut {
+  color: var(--sienna-muted);
+  font-size: var(--text-xs);
+}
+.conversation__part {
+  margin: var(--space-3) 0 4px;
+}
+.conversation__part:first-child {
+  margin-top: 0;
+}

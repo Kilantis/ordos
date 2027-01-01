@@ -11,7 +11,7 @@ import (
 // split collects lines from a sequence of writes, optionally flushing the tail.
 func split(maxBytes int, writes []string, flush bool) []string {
 	var output []string
-	splitter := lines.Splitter{MaxBytes: maxBytes, Line: func(text []byte) { output = append(output, string(text)) }}
+	splitter := lines.Splitter{MaxBytes: maxBytes, Line: func(text []byte, start, end int) { text = text[start:end]; output = append(output, string(text)) }}
 	for _, write := range writes {
 		splitter.Append([]byte(write))
 	}
@@ -117,5 +117,14 @@ func TestSplitter_FlushUnterminatedLine(t *testing.T) {
 				t.Errorf("split(%q, flush=true) = %q, want %q", c.writes, got, c.want)
 			}
 		})
+	}
+}
+
+func TestSplitterPreservesUTF8AcrossWrites(t *testing.T) {
+	for _, writes := range [][]string{{"abc界def\n"}, {"abc\xe7", "\x95", "\x8cdef"}} {
+		got := split(4, writes, true)
+		if !slices.Equal(got, []string{"abc", "界d", "ef"}) {
+			t.Errorf("chunks = %q", got)
+		}
 	}
 }

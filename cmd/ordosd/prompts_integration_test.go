@@ -77,7 +77,7 @@ func TestPrompts_ProjectPromptsTravelWithTheVersion(t *testing.T) {
 	draft = createDraft(t, s)
 	draft.Definitions.Context = definitions.Prompt{{Name: "absent"}}
 	draft = saveDraft(t, s, draft)
-	if body := string(definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":publish?etag="+draft.ETag, nil, http.StatusBadRequest)); !strings.Contains(body, "context[0]") {
+	if body := string(definitionRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":publish?etag="+draft.ETag, nil, http.StatusBadRequest)); !strings.Contains(body, `"field":"context"`) {
 		t.Fatalf("unknown context prompt refusal = %s", body)
 	}
 	var drafts api.DefinitionsDraftList
@@ -85,8 +85,13 @@ func TestPrompts_ProjectPromptsTravelWithTheVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, listed := range drafts.Items {
-		if listed.ID == draft.ID && (listed.Changes == nil || *listed.Changes != 1) {
-			t.Fatalf("a context change counts as one change: %v", listed.Changes)
+		if listed.ID != draft.ID {
+			continue
 		}
+		if listed.Changes == nil || *listed.Changes != 1 {
+			t.Fatalf("expected one context change in draft %s: %+v", draft.ID, listed)
+		}
+		return
 	}
+	t.Fatalf("draft %s missing from the list", draft.ID)
 }

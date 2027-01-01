@@ -47,7 +47,7 @@ func TestHookRefusal_LongPublicPathsStayOutOfResponsesAndLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.objects = objectstore.New(s.database, closed.Files())
+	s.objects = objectstore.New(s.database, closed.Files(), s.activity)
 	if err = closed.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +78,7 @@ func TestHookIdentityAuthenticatesBeforeRecording(t *testing.T) {
 	}{
 		{"allowed", "", http.StatusForbidden},
 		{"allowed", "invalid", http.StatusForbidden},
+		{"allowed", "limited-operator", http.StatusForbidden},
 		{"denied", "test-operator", http.StatusForbidden},
 		{"allowed", "test-operator", http.StatusAccepted},
 	} {

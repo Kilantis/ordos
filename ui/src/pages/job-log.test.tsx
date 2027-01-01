@@ -9,7 +9,9 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Execution, LogRecord } from "../api/api";
 import { followLogs, log } from "../api/api";
-import { ExecutionLog } from "./job";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { withRouter } from "../testing/router";
+import { ExecutionPage, ExecutionLog } from "./job";
 import { groupCommandLogs } from "./job-log";
 import { setLanguage } from "../../../design-system/src/i18n";
 
@@ -28,10 +30,11 @@ const attempt: Execution = {
   number: 1,
   state: "running",
   image: "test",
+  access: {},
   element: { type: "change", id: "1" },
   commands: [{ run: "build" }, { run: "test" }],
 };
-let receive: (records: LogRecord[], closed: boolean) => void;
+let receive: (records: LogRecord[], closed: boolean, removed?: boolean) => void;
 const stop = vi.fn();
 afterEach(() => {
   cleanup();
@@ -43,6 +46,7 @@ beforeEach(() => {
     ok: true,
     value: {
       archived: false,
+      removed: false,
       first: 0,
       records: [
         { type: "job", commands: ["build", "test"] },
@@ -54,7 +58,7 @@ beforeEach(() => {
     },
   });
   vi.mocked(followLogs).mockImplementation((_run, _id, _cursor, callback) => {
-    receive = callback;
+    receive = (records, done, removed = false) => callback(records, done, removed);
     return stop;
   });
 });
@@ -120,6 +124,7 @@ test("ended attempt still drains final records and stops following on unmount", 
     ok: true,
     value: {
       archived: false,
+      removed: false,
       first: 0,
       records: [{ type: "command" }],
       next: 1,
@@ -192,6 +197,7 @@ test("agent prompts remain beside their command and output never gains per-line 
   );
   await screen.findByText("masked ***");
   expect(screen.getByText("Agent prompt · ORDOS_PROMPT")).toBeDefined();
+  expect(screen.getByText(/job brief in English before this prompt/)).toBeDefined();
   expect(screen.getByText("Inspect the change")).toBeDefined();
   expect(document.querySelector(".watch__b .log-line-text")?.textContent).toBe("masked ***");
 });
@@ -201,6 +207,7 @@ test("fallback command titles follow the language without reopening the log", as
     ok: true,
     value: {
       archived: false,
+      removed: false,
       first: 0,
       records: [{ type: "output", text: "result" }],
       next: 1,
@@ -227,8 +234,49 @@ test("fallback command titles follow the language without reopening the log", as
 test("variable commands retain their title when no job header is retained", async () => {
   vi.mocked(log).mockResolvedValue({
     ok: true,
-    value: { archived: false, first: 1, records: [{ type: "command" }], next: 2, closed: true },
+    value: {
+      archived: false,
+      removed: false,
+      first: 1,
+      records: [{ type: "command" }],
+      next: 2,
+      closed: true,
+    },
   });
   render(<ExecutionLog attempt={{ ...attempt, commands: [{ variable: "get region" }] }} attempts={[]} open={() => {}} />);
   expect(await screen.findByText("$ ordosw variable get region")).toBeDefined();
+});
+
+test("a removal while following clears the records already displayed", async () => {
+  render(<ExecutionLog attempt={attempt} attempts={[]} open={() => {}} />);
+  await screen.findByText("masked ***");
+  act(() => receive([], true, true));
+  screen.getByText("The project's lifecycle deleted this log.");
+  expect(screen.queryByText("masked ***")).toBeNull();
+});
+
+test("an empty closed log shows its empty state even with declared commands", async () => {
+  vi.mocked(log).mockResolvedValue({
+    ok: true,
+    value: { archived: false, removed: false, first: 0, records: [], next: 0, closed: true },
+  });
+  render(<ExecutionLog attempt={attempt} attempts={[]} open={() => {}} />);
+  expect(await screen.findByText("No retained log output.")).toBeDefined();
+});
+
+test("run readers without log permission open details without requesting logs", async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  cache.setQueryData(["identity"], { ok: true, value: { permissions: ["runs.get"] } });
+  cache.setQueryData(["execution", "one"], { ok: true, value: attempt });
+  cache.setQueryData(["attempts", "run"], { ok: true, value: [attempt] });
+  cache.setQueryData(["run-workflow", "run"], { ok: true, value: { workflow: { steps: [] } } });
+  render(
+    <QueryClientProvider client={cache}>
+      {withRouter(<ExecutionPage run="run" attempt="one" />)}
+    </QueryClientProvider>,
+  );
+  const details = await screen.findByRole("tab", { name: "Details" });
+  expect(log).not.toHaveBeenCalled();
+  expect(details.getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("tab", { name: "Logs" })).toBeNull();
 });

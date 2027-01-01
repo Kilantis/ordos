@@ -1,7 +1,8 @@
 # Usage, model prices and statistics
 
-Jobs report their consumption through `ordosw tokens` and other measurements through
-`ordosw usage`. The server retains each accepted report and provides totals for a
+Jobs report their consumption through `ordosw tokens`, or let ordos
+[read it from the agent](conversations.md#count-the-tokens), and other measurements
+through `ordosw usage`. The server retains each accepted report and provides totals for a
 run, an execution, an element, or a filtered period. Count and token reports are
 incremental: a second command adds consumption. Retrying delivery of the same
 report does not add it again.
@@ -18,8 +19,8 @@ preserves existing reports and applies to subsequent admissions.
 ## Model prices
 
 All routes below use `/api/v1` and operator authentication. The `operator` role
-can manage tariffs; `user` and `viewer` can read them. Worker credentials cannot
-manage prices or query aggregate statistics.
+can manage tariffs; `user` and `viewer` can read them. A job needs a [role](security.md#job-roles) with the corresponding
+permissions to manage prices or query statistics through the standard API.
 
 | Method and route | Purpose |
 |---|---|
@@ -29,10 +30,11 @@ manage prices or query aggregate statistics.
 | `DELETE /models/{name}` | Remove the current tariff |
 
 A model name is opaque and may contain a provider prefix and slashes, so
-`{name}` carries its base64url encoding (RFC 4648 §5, unpadded) — the same
-addressing object, knowledge and memory keys use.
+encode it in `{name}` using unpadded base64url (RFC 4648 §5), just like
+file, knowledge and memory keys.
 
-Use `?allowMissing=true` to create a tariff. Supply this JSON body to PUT;
+Send `?allowMissing=true` with `If-None-Match: *` to create a tariff, or
+`If-Match` with its ETag to replace it. Supply this JSON body to PUT;
 these are illustrative prices, not provider rates:
 
 ```json
@@ -60,9 +62,7 @@ arithmetic. Editing or deleting a tariff affects later reports; it does not
 change past costs. Reports accepted before a tariff exists stay unpriced.
 A missing category is unpriced; an explicit `"0"` price means free.
 
-This keeps historical totals stable without a public tariff-version workflow.
-Acceptance time determines the price: a delayed report uses the tariff in effect
-when the server first accepts it, not when the provider performed the request.
+A delayed report uses the tariff in effect when the server first accepts it.
 
 ## Report consumption
 
@@ -75,7 +75,7 @@ ordosw usage --count files=12 --count seconds=1.25
 ordosw usage --value coverage=78.4
 ```
 
-`input` includes `cached-input`, preserving the worker report contract. Billing
+`input` includes `cached-input`. Billing
 lines subtract the cached subset from ordinary input. In the first example,
 800,000 input tokens cost 1.60 USD, 200,000 cached tokens cost 0.10 USD and
 100,000 output tokens cost 0.40 USD: **2.10 USD** in total.
@@ -121,11 +121,9 @@ A usage summary has these fields:
 Quantities in summaries and monetary values are decimal strings so browser
 clients do not round large integers or currency calculations. Lines keep different
 prices separate, even for the same model and category. General measurement totals
-also use decimal strings: `{"files":"12","seconds":"1.25"}`. Raw reports retain
-their numeric `counts`; this change concerns aggregate responses.
-Missing prices and costs
-are omitted, not returned as zero. Run listings omit usage totals; use the detail
-or aggregate endpoints when needed.
+also use decimal strings, such as `{"files":"12","seconds":"1.25"}`. Raw reports
+keep numeric `counts`. Responses omit missing prices and costs. Run listings
+omit usage totals. Use the detail or aggregate endpoints for those totals.
 
 ## Aggregate queries
 
@@ -137,6 +135,7 @@ GET /statistics/usage?groupBy=run&run=r1&run=r2
 GET /statistics/runs?workflow=review&groupBy=day&timeZone=Europe/Paris
 GET /statistics/runs?time=ended&from=2026-09-30T22:00:00Z&groupBy=hour&timeZone=Europe/Paris
 GET /statistics/jobs?workflow=review&groupBy=step
+GET /statistics/runs?groupBy=arm&experiment=review-depth
 ```
 
 `from` is inclusive and `to` exclusive, both RFC3339 timestamps. Omission leaves
@@ -146,9 +145,9 @@ with the same filters, grouping and time zone. Changing the page size is allowed
 
 | Route | Time selection | Additional filters | Grouping |
 |---|---|---|---|
-| `/statistics/usage` | Report acceptance time | `workflow`, `elementType`, `elementId`, `run`, `execution`, `model`, `runState` | `workflow`, `element`, `model`, `day`, `hour`, `step`, `job`, `run` |
-| `/statistics/runs` | Run creation time, or end time with `time=ended` | `workflow`, `elementType`, `elementId`, `run` | `workflow`, `element`, `day`, `hour` |
-| `/statistics/jobs` | Attempt start time | `workflow`, `elementType`, `elementId`, `run`, `execution` | `workflow`, `element`, `day`, `hour`, `step`, `job` |
+| `/statistics/usage` | Report acceptance time | `workflow`, `elementType`, `elementId`, `run`, `execution`, `model`, `runState` | `workflow`, `element`, `model`, `day`, `hour`, `step`, `job`, `run`, `arm` |
+| `/statistics/runs` | Run creation time, or end time with `time=ended` | `workflow`, `elementType`, `elementId`, `run` | `workflow`, `element`, `day`, `hour`, `arm` |
+| `/statistics/jobs` | Attempt start time | `workflow`, `elementType`, `elementId`, `run`, `execution` | `workflow`, `element`, `day`, `hour`, `step`, `job`, `arm` |
 
 `run` and `runState` are repeatable and select any of the given values; a query
 accepts up to 200 run IDs. `runState` selects usage reports whose run is
@@ -157,6 +156,13 @@ currently queued, running, paused, succeeded, failed or cancelled. `time` accept
 grouping use the run's end time, so only completed runs are selected. A route
 answers `INVALID_ARGUMENT` to a filter or grouping its row does not list, and to
 `time` on usage and job statistics.
+
+Usage statistics include [trials](workflows.md#trials), which can incur costs like any other run. Run and job statistics leave them out, unless `run` or the element type
+`trial` selects them.
+
+`groupBy=arm` compares the arms of an [experiment](formats.md#experiments), named
+by `experiment`; neither is accepted without the other. The key is the arm. It
+selects the runs that used this experiment and excludes trials, usage included.
 
 Without `groupBy`, the whole selection forms one group. A group's `key` is its
 grouping value. For elements, it is a JSON-encoded pair such as `["issue","42"]`,
@@ -236,7 +242,7 @@ any report.
 |---|---|
 | `byWorkflow` | Runs, costs, tokens and compute seconds per workflow. |
 | `byModel` | Costs and tokens per model. |
-| `steps` | Completed step visits per workflow and step, each from the start of its first attempt to the end of its last: `executions`, `medianSeconds` and `p95Seconds` by nearest rank. |
+| `steps` | Completed step visits per workflow and step, each from the start of its first attempt to the end of its last: `executions`, the median duration (`medianSeconds`) and the 95th percentile by nearest rank (`p95Seconds`). |
 | `counters` | Every counter reported for the element, declared or not, in both modes: the sum of its count reports and its latest value report. |
 | `states` | Its runs by current state. |
 

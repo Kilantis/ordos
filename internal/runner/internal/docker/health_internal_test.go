@@ -44,21 +44,16 @@ func TestCheckHealth_FailureNamesSocket(t *testing.T) {
 }
 
 func TestCheckHealth_CancelsInflightRequest(t *testing.T) {
-	ctx, stop := context.WithCancel(context.Background())
+	ctx, stop := context.WithCancel(t.Context())
 	t.Cleanup(stop)
 	// Cancel after the handler receives the request to exercise in-flight I/O.
-	reached := make(chan struct{})
 	daemon := newHandlerRunner(t, func(_ http.ResponseWriter, r *http.Request) {
-		close(reached)
+		stop()
 		<-r.Context().Done()
 	})
 
 	// Bound the test's wait so a cancellation regression reports a local failure.
 	result := make(chan error, 1)
-	go func() {
-		<-reached
-		stop()
-	}()
 	go func() { result <- daemon.CheckHealth(ctx) }()
 
 	select {

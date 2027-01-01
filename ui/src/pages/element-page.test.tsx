@@ -24,38 +24,71 @@ afterEach(() => {
 });
 
 function renderElement(component: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  if (component.type === ElementRunsTab)
+    client.setQueryData(["identity"], {
+      ok: true,
+      value: { id: "reader", permissions: ["runs.get"] },
+    });
   render(
     withRouter(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        {component}
-      </QueryClientProvider>,
+      <QueryClientProvider client={client}>{component}</QueryClientProvider>,
     ),
   );
 }
 
 test("the journey preserves chronological order across fractional seconds", async () => {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (!new URL(url, "http://localhost").pathname.endsWith("/runs"))
-      return Response.json({ items: [] });
-    return Response.json({ runs: [
-      { id: "second", workflow: "publish", group: "delivery", state: "succeeded", createdAt: "2026-10-01T09:00:00.1Z", costs: {}, origin: { kind: "transition", run: "first", workflow: "build", step: "compile", action: "ready" } },
-      { id: "first", workflow: "build", group: "delivery", state: "succeeded", createdAt: "2026-10-01T09:00:00Z", costs: {} },
-    ] });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (!new URL(url, "http://localhost").pathname.endsWith("/runs"))
+        return Response.json({ items: [] });
+      return Response.json({
+        runs: [
+          {
+            id: "second",
+            workflow: "publish",
+            group: "delivery",
+            state: "succeeded",
+            createdAt: "2026-10-01T09:00:00.1Z",
+            costs: {},
+            origin: {
+              kind: "transition",
+              run: "first",
+              workflow: "build",
+              step: "compile",
+              action: "ready",
+            },
+          },
+          {
+            id: "first",
+            workflow: "build",
+            group: "delivery",
+            state: "succeeded",
+            createdAt: "2026-10-01T09:00:00Z",
+            costs: {},
+          },
+        ],
+      });
+    }),
+  );
   renderElement(<ElementRunsTab element={{ type: "intent", id: "21" }} />);
   const journey = await screen.findByRole("region", { name: "Journey" });
-  expect(within(journey).getAllByRole("link").map((link) => link.textContent))
-    .toEqual(["build", "publish"]);
-  expect(journey.querySelector(".elr__link--handover")?.getAttribute("data-label"))
-    .toBe("ready");
+  expect(
+    within(journey)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["build", "publish"]);
+  expect(
+    journey.querySelector(".elr__link--handover")?.getAttribute("data-label"),
+  ).toBe("ready");
 });
 
-test("entries are read-only on the page, even with write permissions", async () => {
+test("the page allows decisions but no direct entry edits", async () => {
   const entry = {
+    version: "original",
     key: "acceptance",
     title: "Acceptance",
     section: "review",
@@ -131,9 +164,7 @@ test("older runs remain reachable through the server cursor", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
   await screen.findAllByRole("link", { name: "earlier" });
   expect(
-    requests.some(
-      (request) => request.searchParams.get("cursor") === "older",
-    ),
+    requests.some((request) => request.searchParams.get("cursor") === "older"),
   ).toBe(true);
 });
 
@@ -162,17 +193,73 @@ test("job duration queries stay scoped to the current element", async () => {
 });
 
 test("an empty later run page still allows returning to the previous page", async () => {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const request = new URL(url, "http://localhost");
-    if (!request.pathname.endsWith("/runs")) return Response.json({ items: [] });
-    if (request.searchParams.has("cursor")) return Response.json({ runs: [] });
-    return Response.json({ runs: [{ id: "new", workflow: "recent", group: "delivery", state: "succeeded", createdAt: "2026-10-01T09:00:00Z", costs: {} }], next: "older" });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const request = new URL(url, "http://localhost");
+      if (!request.pathname.endsWith("/runs"))
+        return Response.json({ items: [] });
+      if (request.searchParams.has("cursor"))
+        return Response.json({ runs: [] });
+      return Response.json({
+        runs: [
+          {
+            id: "new",
+            workflow: "recent",
+            group: "delivery",
+            state: "succeeded",
+            createdAt: "2026-10-01T09:00:00Z",
+            costs: {},
+          },
+        ],
+        next: "older",
+      });
+    }),
+  );
   renderElement(<ElementRunsTab element={{ type: "intent", id: "21" }} />);
   fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
   await screen.findByText("No runs remain on this page.");
   const previous = await screen.findByRole("button", { name: "Previous page" });
   expect((previous as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(previous);
-  expect(await screen.findAllByRole("link", { name: "recent" })).not.toHaveLength(0);
+  expect(
+    await screen.findAllByRole("link", { name: "recent" }),
+  ).not.toHaveLength(0);
+});
+
+test("element readers only see sections and links they can open", async () => {
+  const { ElementPage } = await import("./element");
+  const queries: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/me"))
+        return Response.json({ id: "reader", permissions: ["elements.get"] });
+      if (url.endsWith("/elements/intent/21"))
+        return Response.json({
+          type: "intent",
+          id: "21",
+          status: "open",
+          counters: [],
+          costs: {},
+          statusChangedAt: "2026-10-01T09:00:00Z",
+          lastActivityAt: "2026-10-01T09:00:00Z",
+          active: [{ id: "run", state: "queued", workflow: "deploy" }],
+        });
+      queries.push(url);
+      return Response.json({ runs: [], entries: [], sections: [] });
+    }),
+  );
+  renderElement(
+    <ElementPage
+      element={{ type: "intent", id: "21" }}
+      search={{ tab: "runs" }}
+    />,
+  );
+  await screen.findByText("deploy");
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "Overview",
+  ]);
+  expect(screen.queryAllByRole("link")).toHaveLength(0);
+  expect(queries.filter((url) => /\/(entries|runs)\b/.test(url))).toEqual([]);
 });

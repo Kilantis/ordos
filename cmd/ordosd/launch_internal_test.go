@@ -30,7 +30,7 @@ func TestCompose_IdentityAndShortLivedToken(t *testing.T) {
 		t.Fatalf("creating signer: %v", err)
 	}
 	launcher := &launcher{signer: signer}
-	_, token, err := launcher.compose("attempt-1", workflow.JobRunSpec[definitions.Job]{
+	_, token, err := launcher.compose(t.Context(), "attempt-1", workflow.JobRunSpec[definitions.Job]{
 		RunID: "run-1", StepName: "build", JobName: "compile", Job: declared.Steps[0].Jobs[0].Spec,
 	})
 	if err != nil {
@@ -254,7 +254,7 @@ func TestCompose_CAEnvironment(t *testing.T) {
 	}
 	for _, insecure := range []bool{false, true} {
 		l := &launcher{signer: signer, trustedCA: "public CA\n", ignoreCertificate: insecure}
-		launch, _, err := l.compose("attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run"})
+		launch, _, err := l.compose(t.Context(), "attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +290,7 @@ func TestLaunch_CarriesRunnerTagsToTheRuntime(t *testing.T) {
 	}
 	job := definitions.Job{Image: "alpine", RunnerTags: []string{"claude", "cache"}}
 
-	launch, _, err := l.compose("an-attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run-1", StepName: "build", JobName: "compile", Job: job})
+	launch, _, err := l.compose(t.Context(), "an-attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run-1", StepName: "build", JobName: "compile", Job: job})
 	if err != nil {
 		t.Fatalf("composing attempt: %v", err)
 	}
@@ -327,7 +327,7 @@ func TestLaunch_ResolvesComputeWithProjectSettings(t *testing.T) {
 	}
 	job := definitions.Job{Image: "alpine", Compute: compute.Resources{Limits: compute.Amounts{CPU: "2", Memory: "4Gi"}}}
 
-	launch, _, err := l.compose("an-attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run-1", StepName: "build", JobName: "compile", Job: job})
+	launch, _, err := l.compose(t.Context(), "an-attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run-1", StepName: "build", JobName: "compile", Job: job})
 	if err != nil {
 		t.Fatalf("composing attempt: %v", err)
 	}
@@ -354,7 +354,7 @@ func TestCompose_PassesTheDeclaredWorkdir(t *testing.T) {
 	}
 	l := &launcher{signer: signer, log: slog.New(slog.DiscardHandler)}
 	spec := workflow.JobRunSpec[definitions.Job]{RunID: "run-1", StepName: "build", JobName: "compile", Job: definitions.Job{Image: "alpine", Workdir: "/work", Env: map[string]string{workdirVariable: "/unexpected"}}}
-	launch, _, err := l.compose("an-attempt", spec)
+	launch, _, err := l.compose(t.Context(), "an-attempt", spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestCompose_PassesTheDeclaredWorkdir(t *testing.T) {
 		t.Errorf("%s = %q, want /work", workdirVariable, got)
 	}
 	spec.Job.Workdir = ""
-	if launch, _, err = l.compose("an-attempt", spec); err != nil {
+	if launch, _, err = l.compose(t.Context(), "an-attempt", spec); err != nil {
 		t.Fatal(err)
 	}
 	if value, set := launch.Environment[workdirVariable]; !set || value != "" {
@@ -383,7 +383,7 @@ func TestCompose_SetsJobVariables(t *testing.T) {
 		Element: workflow.Element{Type: "intent", ID: "42"},
 		Job:     definitions.Job{Image: "alpine", Env: map[string]string{"ORDOS_STEP": "declared"}},
 	}
-	launch, _, err := l.compose("an-attempt", spec)
+	launch, _, err := l.compose(t.Context(), "an-attempt", spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,5 +394,20 @@ func TestCompose_SetsJobVariables(t *testing.T) {
 		if got, set := launch.Environment[name]; !set || got != want {
 			t.Errorf("%s = %q (set=%v), want %q", name, got, set, want)
 		}
+	}
+}
+
+func TestCompose_SecureServerOverridesInsecureEnvironment(t *testing.T) {
+	signer, err := access.NewSigner(access.HS256, []byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &launcher{signer: signer}
+	launch, _, err := l.compose(t.Context(), "attempt", workflow.JobRunSpec[definitions.Job]{RunID: "run", Job: definitions.Job{Env: map[string]string{insecureVariable: "1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := launch.Environment[insecureVariable]; !ok || v != "" {
+		t.Fatal("the image or job can disable worker TLS checks")
 	}
 }

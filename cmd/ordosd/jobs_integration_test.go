@@ -22,10 +22,10 @@ import (
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
+	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 	"code.kilantis.com/ordos/internal/objects"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/workflow"
 	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
 )
@@ -36,7 +36,7 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, executionSchema, objectsSchema} {
+	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -61,7 +61,7 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 		Spec: workflow.JobRunSpec[definitions.Job]{
 			RunID: "run-1", WorkflowID: "build", StepName: "test", StepEntry: 1,
 			JobName: "compile", Attempt: 1, Element: element,
-			Job: definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Objects: []objects.Scope{objects.Element}}}, Commands: []definitions.Command{{Run: new("true")}}, Env: map[string]string{"BUILD_MODE": "release"}},
+			Job: definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Files: true}}, Commands: []definitions.Command{{Run: new("true")}}, Env: map[string]string{"BUILD_MODE": "release"}},
 		},
 		Status: workflow.JobRunStatus{State: workflow.JobRunRunning, StateSince: now, StartedAt: now},
 	}
@@ -108,11 +108,16 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 		executions: executions,
 		database:   database,
 		workflows:  store,
-		objects:    objectstore.New(database, disk.Files()),
 		log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		engine:     workflow.New[definitions.Job](nil, store, workflow.Config{}),
 		launcher:   &launcher{files: disk.Files()},
 	}
+	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrateContext(t, database)
+	s.openContext(disk.Files())
 	handler, err := api.New(api.Options{
 		Settings: &configurationstore.Store{},
 		Corpus:   &corpusPort{server: s},
@@ -127,7 +132,10 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 		Health:              &healthPort{server: s},
 		Selftest:            &selftestPort{server: s},
 		Jobs:                &jobsPort{server: s},
-		Objects:             &objectsPort{server: s},
+		Files:               &filesPort{server: s},
+		Layers:              s.layers,
+		Activity:            s.activity,
+		Conversations:       &conversationsPort{Store: s.conversations, server: s},
 		Usage:               &usagePort{server: s},
 		Workers:             &workers{},
 		MaxArtifactBytes:    64 << 20,
@@ -139,6 +147,9 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 	request := func(method, path, media string, body []byte, status int) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, bytes.NewReader(body))
+		if method == http.MethodPut {
+			r.Header.Set("If-None-Match", "*")
+		}
 		r.Header.Set("Authorization", "Bearer "+token)
 		if media != "" {
 			r.Header.Set("Content-Type", media)
@@ -190,8 +201,8 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 		t.Fatalf("invalid reports stored records: %+v, %v", invalidRecords, err)
 	}
 
-	path := "/api/v1/jobRuns/attempt-1/objects/" + key64("built") + "?scope=element"
-	request(http.MethodPut, path+"&allowMissing=true", "application/octet-stream", []byte("original"), http.StatusOK)
+	path := "/api/v1/jobRuns/attempt-1/files/" + key64("built")
+	request(http.MethodPut, path, "application/octet-stream", []byte("original"), http.StatusCreated)
 	if got := request(http.MethodGet, path, "", nil, http.StatusOK); string(got) != "original" {
 		t.Fatal("stored bytes changed")
 	}
@@ -203,11 +214,7 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 	request(http.MethodPut, path, "application/octet-stream", []byte("replacement"), http.StatusForbidden)
 	request(http.MethodGet, path, "", nil, http.StatusForbidden)
 	// Read through the catalogue as a later attempt sharing this element, not through the denied token.
-	namespace, err := objectNamespace(objects.Element, "", element)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, _, err := s.objects.Open(t.Context(), objects.Address{Namespace: namespace, Key: "built"}, "", objects.Range{Length: -1})
+	content, _, err := s.objects.Open(t.Context(), objects.Address{Namespace: objects.Layer("branch/main"), Key: "built"}, "", objects.Range{Length: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,4 +261,9 @@ func TestWorkerArtifacts_CompletedAttemptRejectsUnexpiredToken(t *testing.T) {
 	if len(storedRecords) != 2 || storedRecords[1].Text != "final output" {
 		t.Fatalf("late records = %+v", storedRecords)
 	}
+
+	if err := executions.Log(attempt.ID).Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, "/api/v1/jobRuns/attempt-1/manifest", "", nil, http.StatusForbidden)
 }

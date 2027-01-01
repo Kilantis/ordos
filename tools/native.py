@@ -32,10 +32,11 @@ def download(url, checksum, cache):
     dest = cache / checksum
     if dest.is_file() and digest(dest) == checksum:
         return dest
-    temporary = dest.with_suffix(".partial")
+    output = tempfile.NamedTemporaryFile(dir=cache, suffix=".partial", delete=False)
+    temporary = Path(output.name)
     try:
         print(f"Downloading {url}", flush=True)
-        with urllib.request.urlopen(url, timeout=120) as source, temporary.open("wb") as output:
+        with output, urllib.request.urlopen(url, timeout=120) as source:
             shutil.copyfileobj(source, output)
         if digest(temporary) != checksum:
             raise RuntimeError(f"checksum mismatch for {url}")

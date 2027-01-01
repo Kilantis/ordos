@@ -1,8 +1,8 @@
 // Package selftest describes an installation check that exercises the whole
 // execution chain: the server starts a real run of a reserved workflow, its
 // container downloads the worker, the worker calls back, reads the check
-// file from the project collection, uploads a run object, and a second job
-// reads it back.
+// file from global storage and writes to scratch storage. A second job
+// reads the scratch file back.
 //
 // The package owns the reserved definition and the shape of the report.
 // Running the check and removing its traces belong to the server, which
@@ -36,12 +36,10 @@ const DefaultImage = "busybox:latest"
 // non-root user, including a UID absent from the image's user database.
 const Workdir = "/tmp"
 
-// probeMarker identifies the check file. The probe job refuses content that
-// does not carry it, so an empty or truncated download fails the check
-// instead of passing silently.
+// probeMarker must appear in both the global check file and the scratch file.
 const probeMarker = "ordos-selftest-probe"
 
-// ProbeKey is the project-scope object the probe job reads, and ProbeContent
+// ProbeKey is the global file the probe job reads, and ProbeContent
 // is what it holds. The server writes the object before every check, so an
 // operator who edits or deletes it does not break the next one.
 const (
@@ -59,48 +57,50 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 		image = DefaultImage
 	}
 	spec := workflow.Spec[definitions.Job]{
-		// A check never waits for another run of the same element, and its
-		// timeout bounds an ordos project whose runtime accepts containers but never
-		// starts them.
+		Description: "Checks that jobs start and exchange files",
+		// Bound the wait if the runtime accepts containers but never starts them.
 		Timeout: workflow.Duration(10 * time.Minute),
 		Steps: []workflow.Step[definitions.Job]{{
-			Name: ProbeStep,
+			Name:        ProbeStep,
+			Description: "Reads and writes files from a container",
 			Jobs: []workflow.Job[definitions.Job]{{
-				Name:    ProbeStep,
-				Timeout: workflow.Duration(5 * time.Minute),
+				Name:        ProbeStep,
+				Description: "Writes the check file marker and execution ID to scratch storage",
+				Timeout:     workflow.Duration(5 * time.Minute),
 				Spec: definitions.Job{
 					Image:   image,
 					Workdir: Workdir,
 					Commands: []definitions.Command{{
 						Run: new("set -e\n" +
-							"ordosw objects get project/" + ProbeKey + " probe.txt\n" +
+							"ordosw files get " + ProbeKey + " probe.txt\n" +
 							"grep -q " + probeMarker + " probe.txt\n" +
 							"mkdir -p published\n" +
 							"echo " + probeMarker + " > published/probe.txt\n" +
 							"echo \"$ORDOS_EXECUTION\" >> published/probe.txt\n" +
-							"ordosw objects put published/probe.txt run/selftest/probe.txt\n"),
+							"ordosw scratch put published/probe.txt selftest/probe.txt\n"),
 					}},
-					Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{objects.Project}}, Write: objects.WriteAccess{Objects: []objects.Scope{objects.Run}}},
+					Access: objects.Access{Write: objects.WriteAccess{Scratch: true}},
 				},
 			}},
 		}, {
-			Name: VerifyStep,
+			Name:        VerifyStep,
+			Description: "Reads the files from another container",
 			Jobs: []workflow.Job[definitions.Job]{{
-				Name:    VerifyStep,
-				Timeout: workflow.Duration(5 * time.Minute),
+				Name:        VerifyStep,
+				Description: "Checks the marker and verifies that another execution wrote the file",
+				Timeout:     workflow.Duration(5 * time.Minute),
 				Spec: definitions.Job{
 					Image:   image,
 					Workdir: Workdir,
 					Commands: []definitions.Command{{
 						Run: new("set -e\n" +
 							"mkdir -p published\n" +
-							"ordosw objects get run/selftest/probe.txt published/probe.txt\n" +
+							"ordosw scratch get selftest/probe.txt published/probe.txt\n" +
 							"grep -q " + probeMarker + " published/probe.txt\n" +
 							"published=$(sed -n 2p published/probe.txt)\n" +
 							"test -n \"$published\"\n" +
 							"test \"$published\" != \"$ORDOS_EXECUTION\"\n"),
 					}},
-					Access: objects.Access{Read: objects.ReadAccess{Objects: []objects.Scope{objects.Run}}, Write: objects.WriteAccess{Objects: []objects.Scope{}}},
 				},
 			}},
 		}},
@@ -112,5 +112,4 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 		}
 	}
 	return spec
-
 }

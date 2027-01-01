@@ -61,9 +61,9 @@ func (t Trigger) Watches(previous, next *Entry) bool {
 	return previous != nil && t.Selects(*previous) || next != nil && t.Selects(*next)
 }
 
-// Fires reports whether the change of one entry from previous to next, nil
-// when absent, which turned the entries of its element from before to after,
-// fires t.
+// Fires reports whether changing one entry from previous to next fires t.
+// Either version is nil if the entry was absent. Before and after contain
+// all entries of the element on either side of the change.
 func (t Trigger) Fires(before, after []Entry, previous, next *Entry) bool {
 	if !t.Watches(previous, next) {
 		return false

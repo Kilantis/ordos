@@ -15,7 +15,7 @@ import (
 // resolved when a job launches, not captured with the run. Fails with
 // access.ErrNoRegistry unless the host already has a credential, or
 // allowMissing is set to create it.
-func (v *Vault) PutRegistry(ctx context.Context, host, username, password, actor string, allowMissing bool) error {
+func (v *Vault) PutRegistry(ctx context.Context, host, username, password string, allowMissing bool) error {
 	host = strings.ToLower(strings.TrimSpace(host))
 	if err := access.CheckRegistry(host, username, password); err != nil {
 		return err
@@ -43,13 +43,13 @@ func (v *Vault) PutRegistry(ctx context.Context, host, username, password, actor
 				return access.ErrNoRegistry
 			}
 		}
-		return v.audit(ctx, tx, actor, "registry.put", host)
+		return nil
 	})
 }
 
 // DeleteRegistry removes a credential, returning ErrNoRegistry if the host has
 // none. Images from that host are pulled anonymously afterwards.
-func (v *Vault) DeleteRegistry(ctx context.Context, host, actor string) error {
+func (v *Vault) DeleteRegistry(ctx context.Context, host string) error {
 	host = strings.ToLower(strings.TrimSpace(host))
 	return v.database.Write(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, "DELETE FROM "+v.prefix+"auth_registries WHERE host=?", host)
@@ -63,7 +63,7 @@ func (v *Vault) DeleteRegistry(ctx context.Context, host, actor string) error {
 		if count == 0 {
 			return access.ErrNoRegistry
 		}
-		return v.audit(ctx, tx, actor, "registry.delete", host)
+		return nil
 	})
 }
 
@@ -79,7 +79,7 @@ func (v *Vault) ListRegistries(ctx context.Context, query access.CredentialQuery
 	out := []access.RegistryMetadata{}
 	err := v.database.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
-			"SELECT host,username,updated_at FROM "+v.prefix+"auth_registries WHERE (?='' OR host"+comparison+"?) AND instr(lower(host),lower(?))>0 ORDER BY host "+direction+" LIMIT ?", query.After, query.After, query.Filter, query.Limit)
+			"SELECT host,username,updated_at FROM "+v.prefix+"auth_registries WHERE (?='' OR host"+comparison+"?) AND (?='' OR host=?) AND instr(lower(host),lower(?))>0 ORDER BY host "+direction+" LIMIT ?", query.After, query.After, query.Exact, query.Exact, query.Filter, query.Limit)
 		if err != nil {
 			return err
 		}
@@ -91,6 +91,7 @@ func (v *Vault) ListRegistries(ctx context.Context, query access.CredentialQuery
 				return err
 			}
 			item.UpdatedAt = time.Unix(0, at).UTC()
+			item.ETag = access.ChangeTag(item.UpdatedAt)
 			out = append(out, item)
 		}
 		return rows.Err()

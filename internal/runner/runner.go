@@ -9,8 +9,8 @@
 // uses its configured cleanup timeout after startup failure. Adapter retries
 // have a separate fixed budget and retain the caller's context.
 //
-// Container names derive deterministically from execution identifiers, and labels
-// preserve those identifiers for reconciliation after a server restart. Watches
+// Container names derive deterministically from execution identifiers. Docker
+// labels and Kubernetes annotations preserve the full IDs for recovery. Watches
 // reduce completion latency; reconciliation recovers containers without relying
 // on process-local watch state.
 //

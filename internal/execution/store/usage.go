@@ -19,8 +19,8 @@ var (
 // RecordUsage deduplicates before checking acceptance, so a lost response can
 // be retried after completion. Accepting reflects the current workflow state;
 // log closure additionally prevents new writes during runtime finalization.
-// The byte budget includes captured tariffs. Accepted reports are never pruned;
-// retries do not consume the budget again, including after its limit is reduced.
+// The byte budget includes captured tariffs. It never evicts accepted reports.
+// Retries do not consume the budget again, including after its limit is reduced.
 func (s *Store) RecordUsage(ctx context.Context, executionID string, report protocol.UsageReport, accepting bool, maxBytes int64) error {
 	if maxBytes <= 0 {
 		return errors.New("usage byte limit must be positive")

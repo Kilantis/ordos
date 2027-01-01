@@ -18,15 +18,15 @@ type WorkflowDefinitions interface {
 	GetWorkflow(context.Context, string) (WorkflowDefinition, error)
 	GetRunWorkflow(context.Context, string) (WorkflowDefinition, error)
 	// WorkflowChanges returns the published version that last created or
-	// changed each workflow revision, keyed by workflow ID. Revisions no
-	// version records are absent.
+	// changed each workflow revision, keyed by workflow ID. The map omits
+	// revisions that have no matching published version.
 	WorkflowChanges(ctx context.Context, revisions map[string]int64) (map[string]definitions.Version, error)
 }
 
-// WorkflowDefinition is a published definition, its revision and pause status.
+// WorkflowDefinition describes a published workflow or a run's captured workflow.
 type WorkflowDefinition struct {
 	ID         string                     `json:"id"`
-	Revision   int64                      `json:"revision" minimum:"1"`
+	Revision   int64                      `json:"revision" minimum:"0" doc:"Published revision, or zero for a trial."`
 	Definition WorkflowSpec               `json:"workflow"`
 	Paused     bool                       `json:"paused" readOnly:"true"`
 	LastChange *DefinitionsVersionSummary `json:"lastChange,omitempty" doc:"Published definitions version that last created or changed this workflow. Omitted for the server's own workflows and for a run's captured workflow."`
@@ -37,28 +37,29 @@ type WorkflowDefinition struct {
 type WorkflowDefaults struct {
 	Image   string                   `json:"image,omitempty"`
 	Workdir string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
-	Env     map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
-	Files   map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name} or a list of text and {prompt: name} joined in order by a blank line. Secrets use 0600, other files 0644; write failures warn and continue."`
+	Env     map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name}, {variable: name} naming a variable of the definitions, or {parameter: name} naming a project parameter."`
+	Files   map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {parameter: name}, {prompt: name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
 	// RunnerTags replace the inherited list; an empty list clears it.
 	RunnerTags     []string           `json:"runnerTags,omitzero" doc:"Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64 lowercase letters, digits or hyphens each. The runner rejects tags it does not know."`
 	Access         objects.Access     `json:"access,omitzero"`
 	Compute        compute.Resources  `json:"compute,omitzero" doc:"CPU, memory and disk requests and limits as Kubernetes quantities. Each amount declared here replaces the inherited one; project defaults fill amounts left unset."`
-	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name} or a list of these."`
-	InheritContext *bool              `json:"inheritContext,omitempty" doc:"false starts the context from this level's own, without the inherited one."`
+	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name}, {prompt: {variable: name}} or a list of these."`
+	InheritContext *bool              `json:"inheritContext,omitempty" doc:"Set to false to discard inherited context before adding this level's context."`
 }
 
 type WorkflowSpec struct {
 	Name        string `json:"name,omitempty" maxLength:"100" doc:"Display name shown instead of the workflow ID: at most 100 characters, without control characters or leading or trailing spaces. Omit for none."`
-	Description string `json:"description,omitempty" maxLength:"200" doc:"Short text saying what the workflow does, shown in the list of workflows: at most 200 characters of UTF-8 without NUL. Omit for none."`
+	Description string `json:"description,omitempty" maxLength:"200" doc:"What the workflow does, in at most 200 characters of UTF-8 without NUL. Publication requires it."`
 	WorkflowDefaults
-	Prompts                map[string]string      `json:"prompts,omitempty" doc:"Prompt text by name, replacing a prompt of the project of the same name. A name starts with a letter, followed by letters, digits or hyphens, and may end with an extension such as .md. Commands, contexts and files read one with {prompt: name}. Saved declarations preserve references; runs retain resolved copies."`
+	Roles                  []access.Assignment    `json:"roles,omitempty" doc:"Roles every job of the workflow has on the standard API, in addition to its own. Publication assigns them to wf:<workflow> with the rights of the person who publishes."`
+	Prompts                map[string]string      `json:"prompts,omitempty" doc:"Named prompts override project prompts with the same name. A name starts with a letter, followed by letters, digits or hyphens, and may end with an extension such as .md. Commands, contexts and files read one with {prompt: name} or {prompt: {variable: name}}. Saved declarations preserve references; runs retain resolved copies."`
 	MaxConcurrentRuns      int                    `json:"maxConcurrentRuns,omitempty" minimum:"0" doc:"Maximum started, unfinished runs of this workflow across elements. Zero is unlimited; publishing a lower limit does not stop existing runs."`
 	MaxConcurrentGroupRuns int                    `json:"maxConcurrentGroupRuns,omitempty" minimum:"0" doc:"Maximum started, unfinished runs across this concurrency group and all elements. Zero is unlimited; workflows in the same group must declare the same limit."`
 	ConcurrencyGroup       string                 `json:"concurrencyGroup,omitempty"`
 	Aggregate              bool                   `json:"aggregate,omitempty"`
 	Priority               int                    `json:"priority,omitempty"`
 	Timeout                workflow.Duration      `json:"timeout,omitempty"`
-	Steps                  []WorkflowStep         `json:"steps" minItems:"1"`
+	Steps                  []WorkflowStep         `json:"steps" doc:"May be empty in drafts and summaries. Publication requires at least one step."`
 	Jobs                   map[string]WorkflowJob `json:"jobs"`
 	Triggers               []TriggerSubscription  `json:"triggers,omitempty" doc:"Named triggers that start this workflow."`
 	Reopens                *bool                  `json:"reopens,omitempty" doc:"false keeps a closed element closed when a run of this workflow is created for it. Omission reopens it."`
@@ -76,6 +77,7 @@ type TriggerSubscription struct {
 type WorkflowStep struct {
 	WorkflowDefaults
 	Name        string               `json:"name" minLength:"1"`
+	Description string               `json:"description,omitempty" maxLength:"200" doc:"What the step does, in at most 200 characters. Publication requires it."`
 	Jobs        []string             `json:"jobs,omitempty"`
 	Before      string               `json:"before,omitempty" doc:"Runs before the main jobs; they start only after it succeeds."`
 	After       string               `json:"after,omitempty" doc:"Runs after all main jobs succeed; supplies the step result."`
@@ -84,18 +86,20 @@ type WorkflowStep struct {
 }
 
 type WorkflowJob struct {
-	Access   objects.Access           `json:"access,omitempty"`
-	Timeout  workflow.Duration        `json:"timeout,omitempty"`
-	Image    string                   `json:"image,omitempty"`
-	Workdir  string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
-	Commands []definitions.Command    `json:"commands,omitempty"`
-	Env      map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name} or {variable: name}."`
-	Files    map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {prompt: name} or a list of text and {prompt: name} joined in order by a blank line. Secrets use 0600, other files 0644; write failures warn and continue."`
+	Description string                   `json:"description,omitempty" maxLength:"200" doc:"What the job does, in at most 200 characters. Publication requires it."`
+	Access      objects.Access           `json:"access,omitempty"`
+	Roles       []access.Assignment      `json:"roles,omitempty" doc:"Roles the job has on the standard API, in addition to those of its workflow. Publication assigns them to wf:<workflow>:<job> with the rights of the person who publishes."`
+	Timeout     workflow.Duration        `json:"timeout,omitempty"`
+	Image       string                   `json:"image,omitempty"`
+	Workdir     string                   `json:"workdir,omitempty" doc:"Absolute directory the job runs in. Omission keeps the image's working directory. Either directory is also the job's HOME and must be writable by the job's user; otherwise the job fails."`
+	Commands    []definitions.Command    `json:"commands,omitempty"`
+	Env         map[string]WorkflowValue `json:"env,omitempty" doc:"Environment destinations: literal text, {secret: name}, {variable: name} naming a variable of the definitions, or {parameter: name} naming a project parameter."`
+	Files       map[string]WorkflowFile  `json:"files,omitempty" doc:"File destinations: literal text, {secret: name}, {variable: name}, {parameter: name}, {prompt: name}, {prompt: {variable: name}}, a list of text and prompt references joined in order by a blank line, or {resource: key}. A resource key ending with a slash places every resource under it, below the destination; a slash alone places them all. Secrets use 0600, resources are read-only and other files use 0644. Failure to place a resource stops the job. Other file write failures produce warnings."`
 	// RunnerTags replace the inherited list; an empty list clears it.
 	RunnerTags     []string           `json:"runnerTags,omitzero" doc:"Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64 lowercase letters, digits or hyphens each. The runner rejects tags it does not know."`
 	Compute        compute.Resources  `json:"compute,omitzero" doc:"CPU, memory and disk requests and limits as Kubernetes quantities. Each amount declared here replaces the inherited one; project defaults fill amounts left unset."`
-	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name} or a list of these."`
-	InheritContext *bool              `json:"inheritContext,omitempty" doc:"false starts the context from this level's own, without the inherited one."`
+	Context        definitions.Prompt `json:"context,omitempty" doc:"Prompt every agent command receives before its own, added after the inherited context: text, {prompt: name}, {prompt: {variable: name}} or a list of these."`
+	InheritContext *bool              `json:"inheritContext,omitempty" doc:"Set to false to discard inherited context before adding this level's context."`
 }
 
 type WorkflowTransition struct {

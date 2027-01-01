@@ -19,6 +19,14 @@ test("run origins only allow internal collection pages", () => {
   });
 });
 
+test("a trial returns to the trials", () => {
+  expect(runParent({ from: "/trials?draft=draft-1" })).toEqual({
+    to: "/trials",
+    label: "Trials",
+    search: { draft: "draft-1" },
+  });
+});
+
 test("return preserves collection filters without carrying run-only fields", () => {
   expect(
     runParent({ from: "/runs?state=failed&workflow=review", resources: true }),

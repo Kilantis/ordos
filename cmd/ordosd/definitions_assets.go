@@ -25,55 +25,58 @@ func versionAssetsNamespace(version int64) string {
 type draftAssets struct{ objects *objectstore.Store }
 
 func (a draftAssets) DraftCreatedTx(ctx context.Context, tx *sql.Tx, draft string, version int64) error {
-	return a.objects.ReplaceNamespaceTx(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft))
+	return a.objects.Replace(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft))
 }
 
 func (a draftAssets) DraftPublishedTx(ctx context.Context, tx *sql.Tx, draft string, version int64) error {
-	if err := a.objects.SnapshotTx(ctx, tx, draftAssetsNamespace(draft), versionAssetsNamespace(version)); err != nil {
+	if err := a.objects.Snapshot(ctx, tx, draftAssetsNamespace(draft), versionAssetsNamespace(version)); err != nil {
 		return err
 	}
-	return a.objects.RemoveNamespaceTx(ctx, tx, draftAssetsNamespace(draft))
+	return a.objects.Remove(ctx, tx, draftAssetsNamespace(draft))
 }
 
 func (a draftAssets) DraftDeletedTx(ctx context.Context, tx *sql.Tx, draft string) error {
-	return a.objects.RemoveNamespaceTx(ctx, tx, draftAssetsNamespace(draft))
+	return a.objects.Remove(ctx, tx, draftAssetsNamespace(draft))
 }
 
 func (a draftAssets) DraftRestoredTx(ctx context.Context, tx *sql.Tx, draft string, version int64) error {
-	return a.objects.ReplaceNamespaceTx(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft))
+	return a.objects.Replace(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft))
 }
 
 func (a draftAssets) DraftUpdatedTx(ctx context.Context, tx *sql.Tx, draft string, version int64, takes []definitionsstore.AssetTake) error {
-	keys := make([]objectstore.KeyTake, len(takes))
+	keys := make([]objectstore.Take, len(takes))
 	for at, take := range takes {
-		keys[at] = objectstore.KeyTake{Key: take.Key, Expect: take.Expect, Mode: take.Mode}
+		keys[at] = objectstore.Take{Key: take.Key, Expect: take.Expect, Mode: take.Mode}
 	}
-	return a.objects.TakeKeysTx(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft), keys)
+	return a.objects.TakeKeys(ctx, tx, versionAssetsNamespace(version), draftAssetsNamespace(draft), keys)
+}
+
+func (a draftAssets) StatesTx(ctx context.Context, tx *sql.Tx, draft string, version int64) (before, after map[string]objects.FileState, err error) {
+	if before, err = a.objects.States(ctx, tx, versionAssetsNamespace(version)); err != nil {
+		return nil, nil, err
+	}
+	after, err = a.objects.States(ctx, tx, draftAssetsNamespace(draft))
+	return before, after, err
 }
 
 // assetState identifies an asset file by its content and permissions.
 type assetState struct {
+	Kind string `json:"kind"`
 	ETag string `json:"etag"`
 	Mode uint32 `json:"mode"`
 }
 
 // assetStates lists every key of a namespace with its state.
 func (s *server) assetStates(ctx context.Context, namespace string) (map[string]assetState, error) {
-	states := map[string]assetState{}
-	cursor := ""
-	for {
-		page, err := s.objects.List(ctx, namespace, objects.ListOptions{Cursor: cursor, Limit: 1000})
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range page.Items {
-			states[item.Key] = assetState{ETag: item.ETag, Mode: item.Mode}
-		}
-		if page.Next == "" {
-			return states, nil
-		}
-		cursor = page.Next
+	files, err := s.listFiles(ctx, namespace, "")
+	if err != nil {
+		return nil, err
 	}
+	states := make(map[string]assetState, len(files))
+	for _, file := range files {
+		states[file.Key] = assetState{Kind: file.Kind, ETag: file.ETag, Mode: file.Mode}
+	}
+	return states, nil
 }
 
 // mergeAssets combines independent asset changes and reports conflicting files.

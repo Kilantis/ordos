@@ -204,6 +204,9 @@ export function StepBoard({
                   <span>{step.name || text.unnamed}</span>
                   {canEdit && <Pencil size={14} />}
                 </button>
+                {step.description && (
+                  <p className="ws-step__about">{step.description}</p>
+                )}
                 {display.triggers &&
                   (entries.get(step.name) ?? []).map((entry) => (
                     <p key={entry} className="ws-step__entry">

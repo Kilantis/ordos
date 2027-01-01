@@ -25,7 +25,7 @@ func (p *usagePort) RecordUsage(ctx context.Context, executionID string, report 
 	if err != nil {
 		return nil, err
 	}
-	return p.server.counterWarnings(ctx, attempt.Spec.Element.Type, report)
+	return p.server.counterWarnings(ctx, attempt.Spec, report)
 }
 func (p *usagePort) ListUsage(ctx context.Context, executionID string, after int64, limit int) ([]protocol.UsageReport, int64, error) {
 	if _, err := p.server.engine.GetJobRun(ctx, executionID); err != nil {

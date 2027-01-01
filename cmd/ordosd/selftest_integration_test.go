@@ -9,10 +9,12 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/db"
@@ -60,7 +62,7 @@ func (r *checkRuntime) Start(ctx context.Context, jobRunID string, spec workflow
 		{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"probe"}},
 		{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "checking " + spec.StepName},
 	}}
-	if err := log.Add(ctx, batch); err != nil {
+	if _, err := log.Add(ctx, batch); err != nil {
 		return err
 	}
 	state, result := workflow.JobRunSucceeded, workflow.Result{}
@@ -101,7 +103,7 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, folder := range []schema{workflowSchema, executionSchema, configurationSchema, selftestSchema, objectsSchema} {
+	for _, folder := range []schema{workflowSchema, executionSchema, configurationSchema, selftestSchema} {
 		name, files, err := folder()
 		if err != nil {
 			t.Fatal(err)
@@ -139,8 +141,9 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 	attachVault(t, s)
 	runtime := &checkRuntime{server: s}
 	s.engine = workflow.New[definitions.Job](runtime, runs, defaults.WorkflowConfig())
-	s.objects = objectstore.New(database, disk.Files())
-	s.launcher = &launcher{lifetime: t.Context(), engine: s.engine, executions: executions, files: disk.Files(), log: s.log}
+	migrateContext(t, database)
+	s.openContext(disk.Files())
+	s.launcher = &launcher{lifetime: t.Context(), engine: s.engine, executions: executions, files: disk.Files(), conversations: s.conversations, log: s.log}
 	reports, err := selfteststore.New(database, "ordos_")
 	if err != nil {
 		t.Fatal(err)
@@ -172,8 +175,7 @@ func settleCheck(t *testing.T, s *server) selftest.Report {
 	return selftest.Report{}
 }
 
-// A passing check reaches every stage and leaves nothing behind: its run,
-// attempts, logs and stored objects are removed, and only the report remains.
+// A passing check removes its run, attempts, logs and scratch files.
 func TestSelftest_PassesAndRemovesItsRun(t *testing.T) {
 	s, runtime := checkerServer(t)
 	if err := s.checker.Prepare(t.Context()); err != nil {
@@ -189,6 +191,9 @@ func TestSelftest_PassesAndRemovesItsRun(t *testing.T) {
 
 	report := settleCheck(t, s)
 
+	if stage, _ := started.Stage(selftest.StageProbeJob); stage.State != selftest.Pending {
+		t.Errorf("the watcher changed the initial report: %+v", stage)
+	}
 	if report.State != selftest.Passed {
 		t.Fatalf("check state = %s, want passed; stages: %+v", report.State, report.Stages)
 	}
@@ -200,7 +205,7 @@ func TestSelftest_PassesAndRemovesItsRun(t *testing.T) {
 	if !report.Removed || report.RemovalDetail != "" {
 		t.Errorf("removal: removed=%t detail=%q, want a complete removal", report.Removed, report.RemovalDetail)
 	}
-	if want := []string{selftest.ProbeStep, selftest.VerifyStep}; len(runtime.started) != len(want) {
+	if want := []string{selftest.ProbeStep, selftest.VerifyStep}; !slices.Equal(runtime.started, want) {
 		t.Errorf("started steps = %v, want %v", runtime.started, want)
 	}
 	if _, err := s.engine.GetRun(t.Context(), report.RunID); err == nil {
@@ -529,10 +534,10 @@ func TestSelftest_RefusedCleanupPreservesData(t *testing.T) {
 			if err != nil || progress.FirstContactAt.IsZero() {
 				t.Fatalf("missing execution state before cleanup: %v", err)
 			}
-			if err := s.vault.PutSecret(t.Context(), "key", "private-value", "operator", true); err != nil {
+			if err := s.vault.PutSecret(t.Context(), "key", "private-value", true); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.vault.PutVariable(t.Context(), "region", "eu-west", "operator", true); err != nil {
+			if err := s.vault.PutParameter(t.Context(), "region", "eu-west", "operator", true); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.vault.CaptureAttemptValues(t.Context(), attempt, []string{"key"}, []string{"region"}); err != nil {
@@ -574,8 +579,8 @@ func TestSelftest_RefusedCleanupPreservesData(t *testing.T) {
 				t.Fatal("captured secret was removed")
 			}
 			replayed, err := s.vault.CaptureAttemptValues(t.Context(), attempt, nil, nil)
-			if err != nil || replayed.Variables["region"] != "eu-west" {
-				t.Fatalf("captured variable was removed: %+v %v", replayed, err)
+			if err != nil || replayed.Parameters["region"] != "eu-west" {
+				t.Fatalf("captured parameter was removed: %+v %v", replayed, err)
 			}
 			if _, err := s.engine.GetRun(t.Context(), run.ID); err != nil {
 				t.Fatalf("run was removed: %v", err)
@@ -654,19 +659,19 @@ func TestSelftest_CleanupReleasesObjectActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	scratch := s.objects.Bind(objectstore.Binding{Caller: activity.Caller{RunID: run.ID, JobRunID: "probe", API: activity.Context}, Resource: activity.Scratch})
+	address := objects.Address{Namespace: objects.Scratch(run.ID), Key: "selftest/probe.txt"}
+	if _, err := scratch.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, strings.NewReader("probe"), 5, objectstore.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	for range 3 {
 		if err := s.engine.RunScheduler(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	catalog := s.objects.WithActor(run.ID, "probe")
-	address := objects.Address{Namespace: "run/" + run.ID + "/storage", Key: "selftest/probe.txt"}
-	if _, err := catalog.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, strings.NewReader("probe"), 5, objects.Condition{}); err != nil {
-		t.Fatal(err)
-	}
-	filter := objects.ActivityFilter{RunID: run.ID, Limit: 10}
-	before, err := s.objects.Activity(t.Context(), filter)
-	if err != nil || len(before.Items) == 0 {
+	filter := activity.Filter{RunID: run.ID, Limit: 10}
+	before, err := s.activity.List(t.Context(), filter)
+	if err != nil || len(before.Calls) == 0 {
 		t.Fatalf("missing probe activity: %+v, %v", before, err)
 	}
 	report := selftest.Report{RunID: run.ID}
@@ -674,9 +679,12 @@ func TestSelftest_CleanupReleasesObjectActivity(t *testing.T) {
 	if !report.Removed {
 		t.Fatalf("cleanup failed: %+v", report)
 	}
-	after, err := s.objects.Activity(t.Context(), filter)
-	if err != nil || len(after.Items) != 0 {
+	after, err := s.activity.List(t.Context(), filter)
+	if err != nil || len(after.Calls) != 0 {
 		t.Fatalf("deleted self-test retained activity: %+v, %v", after, err)
+	}
+	if _, err := s.objects.Head(t.Context(), address); !errors.Is(err, objects.ErrNotFound) {
+		t.Fatalf("deleted self-test retained its scratch files: %v", err)
 	}
 }
 

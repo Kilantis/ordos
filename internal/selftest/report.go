@@ -46,8 +46,8 @@ const (
 	// StageWorker means the container downloaded the worker and the worker
 	// reached the server's API. This is what proves a job can call ordos back.
 	StageWorker = "worker"
-	// StageProbeJob means the probe job read the published check file,
-	// accepted its content and published its own artifact.
+	// StageProbeJob means the probe verified the check file's marker and
+	// wrote the marker and execution ID to scratch storage.
 	StageProbeJob = "probe-job"
 	// StageVerifyJob means a second container read that artifact back from
 	// storage and accepted the content the first one published.
@@ -58,12 +58,11 @@ const (
 	StageLogArchive = "log-archive"
 )
 
-// Stage is one link of the chain and what became of it.
+// Stage records the result of one part of the installation check.
 type Stage struct {
 	Name  string
 	State StageState
-	// Detail explains a verdict. It is masked of job values and bounded, and is
-	// meant to be read by an operator rather than parsed.
+	// Detail is a short diagnostic for operators. Sensitive job values are masked.
 	Detail string
 }
 
@@ -134,25 +133,14 @@ func (r Report) Broken() (Stage, bool) {
 
 // Settle marks pending stages skipped and computes the final result.
 func (r *Report) Settle(at time.Time) {
-	failed := false
-	for index := range r.Stages {
-		switch r.Stages[index].State {
-		case StageFailed:
-			failed = true
-		case Pending:
-			r.Stages[index].State = Skipped
-		}
-	}
 	r.EndedAt = at
-	if failed {
-		r.State = Failed
-		return
-	}
-	for _, stage := range r.Stages {
+	r.State = Passed
+	for i, stage := range r.Stages {
+		if stage.State == Pending {
+			r.Stages[i].State = Skipped
+		}
 		if stage.State != Succeeded {
 			r.State = Failed
-			return
 		}
 	}
-	r.State = Passed
 }

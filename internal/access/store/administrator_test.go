@@ -11,16 +11,18 @@ import (
 
 func TestAdministrator_LastUserCannotBeRemovedOrDemoted(t *testing.T) {
 	s, _ := authStore(t)
-	admin := access.Identity{ID: "admin", Kind: "user", Roles: []access.Role{access.RoleOperator}}
-	if err := s.SaveIdentity(t.Context(), admin, "correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	admin := access.Identity{ID: "admin", Kind: "user", Roles: access.Everywhere(access.RoleOperator)}
+	saveIdentity(t, s, admin, "correct horse battery")
 	if err := s.DeleteIdentity(t.Context(), admin.ID, "user"); !errors.Is(err, access.ErrLastAdministrator) {
 		t.Fatalf("delete = %v", err)
 	}
-	admin.Roles = []access.Role{access.RoleViewer}
-	if err := s.SaveIdentity(t.Context(), admin, "", false); !errors.Is(err, access.ErrLastAdministrator) {
+	if err := assign(t, s, "admin", access.Assignment{Role: access.RoleViewer}); !errors.Is(err, access.ErrLastAdministrator) {
 		t.Fatalf("demote = %v", err)
+	}
+	// A role limited to a prefix no longer grants changing the bindings.
+	limited := access.Assignment{Role: access.RoleOperator, Condition: access.Condition{Prefix: "docs/"}}
+	if err := assign(t, s, "admin", limited); !errors.Is(err, access.ErrLastAdministrator) {
+		t.Fatalf("limit = %v", err)
 	}
 	if err := s.RecoverAdministrator(t.Context(), "backup", "another correct password"); err != nil {
 		t.Fatal(err)

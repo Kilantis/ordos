@@ -24,16 +24,20 @@ func TestValidateWorkflow_JobConfiguration(t *testing.T) {
 	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Secrets: []string{}}))
 	for _, field := range []string{
 		"steps.build.jobs[0].image", "steps.build.jobs[0].commands",
-		"steps.build.jobs[0].env.TOKEN", "steps.build.jobs[0].env.TOKEN",
 	} {
 		if !hasFault(refusal, field, "") {
 			t.Errorf("missing fault at %s: %v", field, refusal)
 		}
 	}
+	for _, want := range []string{"one source", "an available secret"} {
+		if !hasFault(refusal, "steps.build.jobs[0].env.TOKEN", want) {
+			t.Errorf("missing %s: %v", want, refusal)
+		}
+	}
 }
 
 func exampleWorkflow() workflow.Spec[definitions.Job] {
-	return workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "build", Jobs: []workflow.Job[definitions.Job]{{
+	return workflow.Spec[definitions.Job]{Description: "Builds the project.", Steps: []workflow.Step[definitions.Job]{{Name: "build", Description: "Compiles.", Jobs: []workflow.Job[definitions.Job]{{
 		Name: "compile", Spec: definitions.Job{Image: "golang", Commands: []definitions.Command{{Run: new("make")}}},
 	}}}}}
 }
@@ -67,34 +71,10 @@ func TestValidateWorkflow_DurationLimits(t *testing.T) {
 
 func TestValidateWorkflow_ResourcePermissions(t *testing.T) {
 	spec := exampleWorkflow()
-	job := &spec.Steps[0].Jobs[0]
-	job.Spec.Access.Write.Objects = []objects.Scope{objects.Output}
+	spec.Steps[0].Jobs[0].Spec.Access = objects.Access{Read: objects.ReadAccess{Knowledge: []string{"Guides"}}, Write: objects.WriteAccess{Output: true}}
 	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}))
-	if !hasFault(refusal, "steps.build.jobs[0].access", "output") {
-		t.Fatalf("missing output producer restriction: %v", refusal)
-	}
-	job.SetsOutput = true
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err != nil {
-		t.Fatal(err)
-	}
-	job.Spec.Access.Write.Objects = []objects.Scope{}
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err != nil {
-		t.Fatal(err)
-	}
-	job.Spec.Access.Write.Objects = []objects.Scope{objects.Input}
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err == nil {
-		t.Fatal("input write accepted")
-	}
-}
-
-func TestValidateWorkflow_ParallelResourceWriters(t *testing.T) {
-	spec := exampleWorkflow()
-	spec.Steps[0].Jobs[0].Spec.Access.Write.Objects = []objects.Scope{objects.Project, objects.Run}
-	second := spec.Steps[0].Jobs[0]
-	second.Name = "other"
-	spec.Steps[0].Jobs = append(spec.Steps[0].Jobs, second)
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err != nil {
-		t.Fatalf("scope permissions incorrectly reject parallel writers: %v", err)
+	if len(refusal.Faults) != 1 || !hasFault(refusal, "steps.build.jobs[0].access", "Guides") {
+		t.Fatalf("the prefix is not refused alone: %v", refusal)
 	}
 }
 
@@ -174,32 +154,37 @@ func TestValidateWorkflow_RunnerTagsAreSlugs(t *testing.T) {
 }
 
 func TestValidateWorkflow_VersionVariables(t *testing.T) {
-	spec := definitions.WithVersionVariables(exampleWorkflow(), map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line"})
-	spec.Steps[0].Jobs[0].Spec.Variables = map[string]string{"CHANNEL": "channel", "REGION": "region"}
+	spec := exampleWorkflow()
+	spec.Steps[0].Jobs[0].Spec.Variables = map[string]string{"CHANNEL": "channel"}
+	spec.Steps[0].Jobs[0].Spec.Parameters = map[string]string{"REGION": "channel"}
 	spec.Steps[0].Jobs[0].Spec.Access.Read.Variables = []string{"Région du dépôt"}
-	available := definitions.Available{Variables: []string{"region"}}
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, available); err != nil {
-		t.Fatalf("version and project variables refused: %v", err)
+	spec = definitions.WithVersionVariables(spec, definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "Région du dépôt": definitions.Plain("eu-west\nsecond line"), "unused": definitions.Plain("other")}})
+	if len(spec.Defaults.VersionVariables) != 2 || len(spec.Steps[0].Jobs[0].Spec.VersionVariables) != 2 {
+		t.Fatal("the snapshot must capture only referenced variables")
 	}
-	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{}}))
-	if len(refusal.Faults) != 1 || !hasFault(refusal, "steps.build.jobs[0].env.REGION", "available") {
-		t.Fatalf("version variables made ordos list partial: faults = %v", refusal.Faults)
+	variables := []string{"channel", "Région du dépôt"}
+	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: variables, Parameters: []string{"channel"}}); err != nil {
+		t.Fatalf("a variable and a parameter of the same name refused: %v", err)
 	}
-	if got := spec.Steps[0].Jobs[0].Spec.VersionVariables["channel"]; got != "#builds" {
+	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: variables, Parameters: []string{}}))
+	if len(refusal.Faults) != 1 || !hasFault(refusal, "steps.build.jobs[0].env.REGION", "available parameter") {
+		t.Fatalf("a variable stood in for a parameter: faults = %v", refusal.Faults)
+	}
+	refusal = refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{"Région du dépôt"}, Parameters: []string{"channel"}}))
+	if len(refusal.Faults) != 1 || !hasFault(refusal, "steps.build.jobs[0].env.CHANNEL", "variable of the definitions") {
+		t.Fatalf("a parameter stood in for a variable: faults = %v", refusal.Faults)
+	}
+	if got := spec.Steps[0].Jobs[0].Spec.VersionVariables["channel"].Value; got != "#builds" {
 		t.Fatalf("resolved job carries channel = %q", got)
 	}
 }
 
 func TestCheckVersionVariables(t *testing.T) {
-	if err := definitions.CheckVersionVariables(map[string]string{"channel": "#builds", "Région du dépôt": "eu-west\nsecond line"}, []string{"region"}); err != nil {
+	if err := definitions.CheckVersionVariables(definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds"), "Région du dépôt": definitions.Plain("eu-west\nsecond line")}}); err != nil {
 		t.Fatalf("valid variables refused: %v", err)
 	}
-	refusal := refusalOf(t, definitions.CheckVersionVariables(map[string]string{"region": "shadow"}, []string{"region"}))
-	if len(refusal.Faults) != 1 || !hasFault(refusal, "variables.region", "no project variable uses") {
-		t.Fatalf("a name shared with a project variable: faults = %v", refusal.Faults)
-	}
 	for name, value := range map[string]string{"": "x", " padded": "x", "nul\x00": "x", "\xff": "x", strings.Repeat("n", 201): "x", "large": strings.Repeat("v", 64<<10+1), "binary": "\x00"} {
-		refusal := refusalOf(t, definitions.CheckVersionVariables(map[string]string{name: value}, nil))
+		refusal := refusalOf(t, definitions.CheckVersionVariables(definitions.Definitions{Variables: map[string]definitions.Variable{name: definitions.Plain(value)}}))
 		if len(refusal.Faults) != 1 || !strings.HasPrefix(refusal.Faults[0].Field, "variables.") {
 			t.Errorf("variable %q: faults = %v, want one variables fault", name, refusal.Faults)
 		}
@@ -207,11 +192,22 @@ func TestCheckVersionVariables(t *testing.T) {
 }
 
 func TestValidateWorkflow_VersionVariablesInDefaults(t *testing.T) {
-	spec := definitions.WithVersionVariables(exampleWorkflow(), map[string]string{"channel": "#builds"})
+	spec := exampleWorkflow()
 	spec.Defaults.Variables = map[string]string{"CHANNEL": "channel"}
 	spec.Defaults.VariableFiles = []definitions.VariableFile{{Path: "/tmp/channel", Variable: "channel"}}
 	spec.Defaults.Access.Read.Variables = []string{"channel"}
-	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{}}); err != nil {
+	spec = definitions.WithVersionVariables(spec, definitions.Definitions{Variables: map[string]definitions.Variable{"channel": definitions.Plain("#builds")}})
+	if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{Variables: []string{"channel"}}); err != nil {
 		t.Fatalf("version variables in workflow defaults refused: %v", err)
+	}
+}
+
+func TestValidateWorkflow_EnvironmentDestinations(t *testing.T) {
+	for _, name := range []string{"", "A=B", "A\x00B"} {
+		spec := exampleWorkflow()
+		spec.Steps[0].Jobs[0].Spec.Env = map[string]string{name: "1"}
+		if err := definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}); err == nil {
+			t.Errorf("accepted environment name %q", name)
+		}
 	}
 }

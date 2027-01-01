@@ -37,7 +37,7 @@ func openRegistryVault(t *testing.T) (*authstore.Vault, *db.Database) {
 // effect immediately: the next pull uses the new credential.
 func TestRegistries_StoreResolveAndReplace(t *testing.T) {
 	vault, _ := openRegistryVault(t)
-	if err := vault.PutRegistry(t.Context(), "Registry.Example", "team", "first-token", "operator", true); err != nil {
+	if err := vault.PutRegistry(t.Context(), "Registry.Example", "team", "first-token", true); err != nil {
 		t.Fatalf("store the credential: %v", err)
 	}
 	listed, err := vault.ListRegistries(t.Context(), access.CredentialQuery{Limit: 50})
@@ -51,7 +51,7 @@ func TestRegistries_StoreResolveAndReplace(t *testing.T) {
 		t.Error("a stored credential has no update time")
 	}
 
-	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "second-token", "operator", false); err != nil {
+	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "second-token", false); err != nil {
 		t.Fatalf("replace the credential: %v", err)
 	}
 	resolved, err := vault.ResolveRegistries(t.Context())
@@ -67,13 +67,13 @@ func TestRegistries_StoreResolveAndReplace(t *testing.T) {
 // creating one.
 func TestRegistries_AllowMissing(t *testing.T) {
 	vault, _ := openRegistryVault(t)
-	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", "operator", false); !errors.Is(err, access.ErrNoRegistry) {
+	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", false); !errors.Is(err, access.ErrNoRegistry) {
 		t.Fatalf("put without allowMissing = %v, want ErrNoRegistry", err)
 	}
-	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", "operator", true); err != nil {
+	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", true); err != nil {
 		t.Fatalf("put with allowMissing: %v", err)
 	}
-	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "rotated", "operator", false); err != nil {
+	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "rotated", false); err != nil {
 		t.Fatalf("put to an existing host without allowMissing: %v", err)
 	}
 }
@@ -82,13 +82,13 @@ func TestRegistries_AllowMissing(t *testing.T) {
 // reported rather than silently accepted.
 func TestRegistries_Delete(t *testing.T) {
 	vault, _ := openRegistryVault(t)
-	if err := vault.DeleteRegistry(t.Context(), "registry.example", "operator"); !errors.Is(err, access.ErrNoRegistry) {
+	if err := vault.DeleteRegistry(t.Context(), "registry.example"); !errors.Is(err, access.ErrNoRegistry) {
 		t.Fatalf("delete an unknown host: got %v, want ErrNoRegistry", err)
 	}
-	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", "operator", true); err != nil {
+	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", true); err != nil {
 		t.Fatalf("store the credential: %v", err)
 	}
-	if err := vault.DeleteRegistry(t.Context(), "registry.example", "operator"); err != nil {
+	if err := vault.DeleteRegistry(t.Context(), "registry.example"); err != nil {
 		t.Fatalf("delete the credential: %v", err)
 	}
 	resolved, err := vault.ResolveRegistries(t.Context())
@@ -97,30 +97,6 @@ func TestRegistries_Delete(t *testing.T) {
 	}
 	if len(resolved) != 0 {
 		t.Errorf("resolved credentials after deletion = %+v, want none", resolved)
-	}
-}
-
-// Registry administration is auditable like every other credential operation.
-func TestRegistries_RecordedInTheAudit(t *testing.T) {
-	vault, _ := openRegistryVault(t)
-	if err := vault.PutRegistry(t.Context(), "registry.example", "team", "token", "operator", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := vault.DeleteRegistry(t.Context(), "registry.example", "operator"); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := vault.ListAudit(t.Context(), access.AuditQuery{Limit: 50})
-	if err != nil {
-		t.Fatalf("read the audit: %v", err)
-	}
-	var operations []string
-	for _, entry := range entries {
-		if entry.Key == "registry.example" {
-			operations = append(operations, entry.Operation)
-		}
-	}
-	if len(operations) != 2 || operations[0] != "registry.put" || operations[1] != "registry.delete" {
-		t.Errorf("audited operations = %v, want registry.put then registry.delete", operations)
 	}
 }
 
@@ -135,7 +111,7 @@ func TestRegistries_RefuseInvalidFields(t *testing.T) {
 		"host with path":  {"registry.example/tools", "team", "token"},
 		"padded password": {"registry.example", "team", " token"},
 	} {
-		err := vault.PutRegistry(t.Context(), attempt[0], attempt[1], attempt[2], "operator", true)
+		err := vault.PutRegistry(t.Context(), attempt[0], attempt[1], attempt[2], true)
 		if !errors.Is(err, access.ErrInvalidRegistry) {
 			t.Errorf("%s: got %v, want ErrInvalidRegistry", name, err)
 		}

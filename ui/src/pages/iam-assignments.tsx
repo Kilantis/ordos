@@ -1,6 +1,7 @@
 import { useAllowed } from "../shell/permissions";
 import { Properties } from "../../../design-system/src/components/Properties";
 import { Table } from "../../../design-system/src/components/Table";
+import { Link } from "@tanstack/react-router";
 import { Menu } from "../../../design-system/src/components/Menu";
 import { PageActions } from "../shell/actions";
 import { Button } from "../../../design-system/src/components/Button";
@@ -20,14 +21,19 @@ import {
   putBinding,
   roles as fetchRoles,
 } from "../api/api";
-import type { Binding, Federation } from "../api/api";
+import type { Assignment, Binding, Federation } from "../api/api";
+import {
+  assignmentKey,
+  assignmentLabel,
+  normalizeAssignments,
+} from "../api/assignments";
 import { errorMessage } from "../api/errors";
 import { Drawer, confirmDiscard } from "../parts/drawer";
 import { FilterTags } from "../parts/filter-tags";
 import type { FilterTag } from "../parts/filter-tags";
 import { Note } from "../parts/note";
 import { Pagination, usePageCursor } from "../parts/pagination";
-import { RoleChoice } from "../parts/role-choice";
+import { AssignmentList, RoleAssignments } from "../parts/role-assignments";
 import { useApiQuery } from "../shell/queries";
 
 type BindingAddKind = "user" | "service" | "federation";
@@ -38,7 +44,11 @@ function kindLabel(kind: string): string {
     ? text.user
     : kind === "service"
       ? text.service
-      : text.federation;
+      : kind === "workflow"
+        ? text.workflow
+        : kind === "trial"
+          ? text.trial
+          : text.federation;
 }
 
 // fed:<federation>:<attribute>:<value>, split on its first three colons; the
@@ -56,13 +66,39 @@ function decodeFederationPrincipal(principal: string): {
   };
 }
 
-// The principal, described for an operator: an account id, or a federation's
-// display name with the one attribute that scopes the grant.
+// wf:<workflow> for every job of a workflow, wf:<workflow>:<job> for one job.
+function decodeWorkflowPrincipal(principal: string): {
+  workflow: string;
+  job?: string;
+} {
+  const [, workflow, job] = principal.split(":");
+  return { workflow: workflow ?? "", job };
+}
+
+// trial:<run>:<job> for a job of a trial.
+function decodeTrialPrincipal(principal: string): { run: string; job: string } {
+  const [, run, job] = principal.split(":");
+  return { run: run ?? "", job: job ?? "" };
+}
+
+// The principal, described for an operator: an account id, a workflow with one
+// of its jobs, a job of a trial, or a federation's display name with the one
+// attribute that scopes the grant.
 function principalLabel(
   binding: Binding,
   federationNames: Record<string, string>,
 ): string {
   if (binding.kind === "service") return binding.principal.slice("sa:".length);
+  if (binding.kind === "workflow") {
+    const { workflow, job } = decodeWorkflowPrincipal(binding.principal);
+    return job === undefined
+      ? messages[currentLanguage()].everyJob(workflow)
+      : `${workflow} · ${job}`;
+  }
+  if (binding.kind === "trial") {
+    const { run, job } = decodeTrialPrincipal(binding.principal);
+    return messages[currentLanguage()].trialJob(run, job);
+  }
   if (binding.kind !== "federation") return binding.principal;
   const { federationId, attribute, value } = decodeFederationPrincipal(
     binding.principal,
@@ -90,11 +126,6 @@ const assignmentFilterFields = (roleNames: string[]) => {
   ];
 };
 
-// The one list of role assignments across every principal kind: users,
-// service accounts and federation grants. Accounts themselves, authentication
-// keys, federation configuration and role definitions are separate resources
-// reached from their own pages; this page only reads and writes roles,
-// uniformly, through /iam/bindings.
 export function Assignments(): ReactElement {
   const cache = useQueryClient();
   const can = useAllowed();
@@ -138,7 +169,7 @@ export function Assignments(): ReactElement {
   const federationNames: Record<string, string> = {};
   for (const one of federationList)
     federationNames[one.id] = one.name || one.id;
-  const bindingList = answer?.ok ? answer.value : [];
+  const bindingList = answer?.ok ? answer.value.items : [];
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Binding>();
   const [message, setMessage] = useState("");
@@ -158,9 +189,10 @@ export function Assignments(): ReactElement {
       return;
     setBusy(binding.principal);
     try {
-      const result = await deleteBinding(binding.principal);
+      const result = await deleteBinding(binding.principal, binding.etag);
       if (!result.ok) {
         setFailure(errorMessage(result.error));
+        await refresh();
         return;
       }
       setFailure("");
@@ -209,7 +241,7 @@ export function Assignments(): ReactElement {
           {
             key: "principal",
             header: text.principal,
-            cell: (one) => canWrite ? (
+            cell: (one) => canWrite && one.kind !== "trial" ? (
               <button
                 className="user-name"
                 aria-label={text.editRolesOf(principalLabel(one, federationNames))}
@@ -233,11 +265,7 @@ export function Assignments(): ReactElement {
             header: text.roles,
             cell: (one) =>
               one.roles.length ? (
-                <ul className="ds-role-list">
-                  {one.roles.map((role) => (
-                    <li key={role}>{role}</li>
-                  ))}
-                </ul>
+                <AssignmentList roles={one.roles} />
               ) : (
                 text.noRole
               ),
@@ -251,7 +279,7 @@ export function Assignments(): ReactElement {
           <Menu
             label={text.actions(principalLabel(one, federationNames))}
             items={[
-              ...(canWrite ? [{
+              ...(canWrite && one.kind !== "trial" ? [{
                 key: "edit",
                 label: text.editRoles,
                 disabled: busy !== undefined,
@@ -276,11 +304,7 @@ export function Assignments(): ReactElement {
       />
       <Pagination
         position={position}
-        next={
-          answer?.ok && answer.value.length === position.limit
-            ? answer.value.at(-1)?.principal
-            : undefined
-        }
+        next={answer?.ok ? answer.value.next : undefined}
         label={text.pages}
       />
       {adding && canWrite && (
@@ -299,7 +323,7 @@ export function Assignments(): ReactElement {
         <AssignmentDrawer
           key={editing.principal}
           binding={editing}
-          canEdit={canWrite === true}
+          canEdit={canWrite === true && editing.kind !== "trial"}
           label={principalLabel(editing, federationNames)}
           onClose={() => setEditing(undefined)}
           onSaved={async (text) => {
@@ -333,7 +357,7 @@ function AddAssignmentDrawer({
   const [federationId, setFederationId] = useState("");
   const [attribute, setAttribute] = useState("");
   const [value, setValue] = useState("");
-  const [roles, setRoles] = useState<string[]>([]);
+  const [roles, setRoles] = useState<Assignment[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const federation = federations.find((one) => one.id === federationId);
@@ -344,25 +368,27 @@ function AddAssignmentDrawer({
       ? federationId === "" || attribute === "" || value === ""
         ? ""
         : `fed:${federationId}:${attribute}:${value}`
-      : id.trim() === ""
+      : id.trim() === "" || /^(sa|fed|wf|trial):/.test(id.trim())
         ? ""
         : kind === "service"
           ? `sa:${id.trim()}`
           : id.trim();
+  const canCreate = principal !== "" && roles.length > 0;
   const dirty =
     id !== "" || federationId !== "" || value !== "" || roles.length > 0;
 
   async function submit(): Promise<void> {
-    if (busy || principal === "") return;
+    if (busy || !canCreate) return;
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await createBinding(principal, roles);
+      const wanted = normalizeAssignments(roles);
+      const answer = await createBinding(principal, wanted);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
         return;
       }
-      await onSaved(text.nowHolds(principal, roles));
+      await onSaved(text.nowHolds(principal, wanted.map(assignmentLabel)));
       frame.current?.close();
     } finally {
       setBusy(false);
@@ -485,14 +511,14 @@ function AddAssignmentDrawer({
               </span>
             </div>
           )}
-          <RoleChoice of={text.thisAssignment} roles={roles} set={setRoles} />
+          <RoleAssignments of={text.thisAssignment} roles={roles} set={setRoles} />
           {error !== undefined && (
             <p className="iam-warn" role="alert">
               {error}
             </p>
           )}
           <div className="admin-actions">
-            <Button variant="primary" type="submit" disabled={principal === ""}>
+            <Button variant="primary" type="submit" disabled={!canCreate}>
               {busy ? text.adding : text.add}
             </Button>
             <Button
@@ -527,25 +553,30 @@ function AssignmentDrawer({
 }): ReactElement {
   const text = useMessages(messages);
   const frame = useRef<HTMLDialogElement>(null);
-  const [roles, setRoles] = useState<string[]>(binding.roles);
+  const canOpenTrial = useAllowed(true)("read-run");
+  const canOpenWorkflow = useAllowed()("list-definitions-workflows");
+  const [roles, setRoles] = useState<Assignment[]>(binding.roles);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const wanted = normalizeAssignments(roles);
   const dirty =
-    roles.length !== binding.roles.length ||
-    roles.some((role) => !binding.roles.includes(role));
+    JSON.stringify(wanted.map(assignmentKey).sort()) !==
+    JSON.stringify(binding.roles.map(assignmentKey).sort());
 
   async function submit(): Promise<void> {
-    if (busy) return;
+    if (busy || !dirty) return;
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await putBinding(binding.principal, roles, binding.etag);
+      const answer = await putBinding(binding.principal, wanted, binding.etag);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
         return;
       }
       const sessionNote =
-        binding.kind === "federation" ? "" : text.sessionsRevoked;
+        binding.kind === "user" || binding.kind === "service"
+          ? text.sessionsRevoked
+          : "";
       await onSaved(`${text.rolesSaved(label)}${sessionNote}`);
       frame.current?.close();
     } finally {
@@ -554,9 +585,37 @@ function AssignmentDrawer({
   }
 
   const identity = [
-    { label: text.principal, value: label },
+    {
+      label: text.principal,
+      value:
+        binding.kind === "workflow" && canOpenWorkflow ? (
+          <Link
+            to="/workflows"
+            search={{
+              workflow: decodeWorkflowPrincipal(binding.principal).workflow,
+            }}
+          >
+            {label}
+          </Link>
+        ) : binding.kind === "trial" && canOpenTrial ? (
+          <Link
+            to="/runs/$run"
+            params={{ run: decodeTrialPrincipal(binding.principal).run }}
+          >
+            {label}
+          </Link>
+        ) : (
+          label
+        ),
+    },
     { label: text.type, value: kindLabel(binding.kind) },
   ];
+  const declared = (binding.kind === "workflow" ||
+    binding.kind === "trial") && (
+    <p className="iam-group__n">
+      {binding.kind === "trial" ? text.ofTrial : text.declared}
+    </p>
+  );
 
   if (!canEdit) {
     return (
@@ -568,10 +627,11 @@ function AssignmentDrawer({
               ...identity,
               {
                 label: text.roles,
-                value: binding.roles.join(", ") || text.noRole,
+                value: binding.roles.length ? <AssignmentList roles={binding.roles} /> : text.noRole,
               },
             ]}
           />
+          {declared}
           <div className="admin-actions">
             <Button
               variant="outline"
@@ -603,7 +663,8 @@ function AssignmentDrawer({
       >
         <fieldset disabled={busy}>
           <Properties columns={1} items={identity} />
-          <RoleChoice of={label} roles={roles} set={setRoles} />
+          {declared}
+          <RoleAssignments of={label} roles={roles} set={setRoles} />
           {error !== undefined && (
             <p className="iam-warn" role="alert">
               {error}
@@ -629,9 +690,6 @@ function AssignmentDrawer({
   );
 }
 
-// Reached directly from the IAM route; access-settings.tsx's IAM combinator
-// wraps the same `Assignments` in the same layout for its own "assignments"
-// section, so router navigation and that combinator produce the same page.
 export function IAMAssignments(): ReactElement {
   return (
     <div className="admin-layout admin-layout--one">
@@ -646,6 +704,14 @@ const messages = defineMessages({
     user: "User",
     service: "Service account",
     federation: "Federation",
+    workflow: "Workflow",
+    everyJob: (workflow: string) => `${workflow} · every job`,
+    declared:
+      "Changes here take effect immediately. The next publication restores the roles declared in the workflow.",
+    trial: "Trial",
+    trialJob: (run: string, job: string) => `Trial ${run} · ${job}`,
+    ofTrial:
+      "The draft defines these roles for the trial. They are removed when the trial ends.",
     principal: "Principal",
     principalPlaceholder: "principal:value",
     role: "Role",
@@ -657,7 +723,7 @@ const messages = defineMessages({
     removed: "Role assignment removed.",
     add: "Add role assignment",
     filters: "Role assignment filters",
-    loading: "Reading the role assignments.",
+    loading: "Loading role assignments…",
     caption: "Role assignments",
     editRolesOf: (label: string) => `Edit roles of ${label}`,
     noRole: "No role",
@@ -673,12 +739,12 @@ const messages = defineMessages({
     chooseAttribute: "Choose an attribute",
     value: "Value",
     valueHint:
-      "What the attribute's template must render to, such as org/name:refs/heads/main. Exactly one attribute scopes a federated assignment.",
+      "Enter the exact value the attribute template must produce, such as org/name:refs/heads/main. Each assignment matches one attribute.",
     noAttribute:
-      "This federation maps no attribute yet: only its identity can be required. Add attributes on the federations page.",
+      "This federation has no attribute mappings yet. You can only match its subject. Add attributes on the federations page.",
     userId: "User identifier",
     serviceId: "Service account identifier",
-    mustExist: "The account must already exist.",
+    mustExist: "Enter an existing account ID without a sa:, fed:, wf: or trial: prefix.",
     thisAssignment: "this role assignment",
     adding: "Adding…",
     cancel: "Cancel",
@@ -695,6 +761,14 @@ const messages = defineMessages({
     user: "Utilisateur",
     service: "Compte de service",
     federation: "Fédération",
+    workflow: "Workflow",
+    everyJob: (workflow) => `${workflow} · chaque job`,
+    declared:
+      "Les modifications prennent effet immédiatement. La prochaine publication rétablit les rôles déclarés dans le workflow.",
+    trial: "Essai",
+    trialJob: (run, job) => `Essai ${run} · ${job}`,
+    ofTrial:
+      "Le brouillon qu'il exécute déclare ces rôles. Ils sont retirés quand l'essai se termine.",
     principal: "Principal",
     principalPlaceholder: "principal:valeur",
     role: "Rôle",
@@ -727,7 +801,8 @@ const messages = defineMessages({
       "Cette fédération ne définit encore aucun attribut : seule son identité peut être exigée. Ajoutez des attributs sur la page des fédérations.",
     userId: "Identifiant de l'utilisateur",
     serviceId: "Identifiant du compte de service",
-    mustExist: "Le compte doit déjà exister.",
+    mustExist:
+      "Saisissez l'identifiant d'un compte existant, sans préfixe sa:, fed:, wf: ou trial:.",
     thisAssignment: "cette attribution de rôle",
     adding: "Ajout…",
     cancel: "Annuler",

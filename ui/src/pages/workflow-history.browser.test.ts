@@ -78,7 +78,7 @@ test("versions, their changes and read-only job navigation work on narrow and wi
         .click();
       expect(
         await page
-          .getByRole("combobox", { name: "Objects read mode" })
+          .getByRole("combobox", { name: "Files read mode", exact: true })
           .isDisabled(),
       ).toBe(true);
       expect(

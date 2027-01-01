@@ -8,19 +8,11 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Files } from "./files";
-import type { FileLocation } from "./files";
+import { Files, readFilesSearch, type FilesSearch } from "./files";
 
-// Choose an action in the menu of an object's row.
-async function chooseAction(key: string, action: string): Promise<void> {
-  fireEvent.click(
-    await screen.findByRole("button", { name: `Actions for ${key}` }),
-  );
-  fireEvent.click(screen.getByRole("menuitem", { name: action }));
-}
-
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@tanstack/react-router", () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   useBlocker: () => undefined,
   Link: ({
     to,
@@ -30,7 +22,15 @@ vi.mock("@tanstack/react-router", () => ({
     to: string;
     search: Record<string, string>;
     children: React.ReactNode;
-  }) => <a href={to + "?" + new URLSearchParams(search)}>{children}</a>,
+  }) => (
+    <a
+      href={`${to}?${new URLSearchParams(
+        Object.entries(search).filter(([, value]) => value !== undefined),
+      )}`}
+    >
+      {children}
+    </a>
+  ),
 }));
 
 HTMLDialogElement.prototype.showModal = function () {
@@ -43,44 +43,57 @@ HTMLDialogElement.prototype.close = function () {
 
 afterEach(() => {
   cleanup();
+  navigate.mockReset();
   vi.unstubAllGlobals();
 });
-const object = {
-  id: "object-toto",
-  namespace: "project",
+
+const notes = {
+  id: "file-1",
   revision: 1,
-  key: "toto",
+  key: "notes",
   etag: "one",
   kind: "file",
   size: 5,
   mode: 420,
   updatedAt: "2026-09-14T00:00:00Z",
 };
+const reader = ["files.list", "files.get"];
+const changed = { message: "changed", errorCode: "REVISION_CONFLICT" };
+
 function page(
   permissions: string[],
-  items = [object],
-  prefixes: string[] = [],
-  location: FileLocation = { scope: "project" },
+  {
+    items = [notes],
+    prefixes = [],
+    search = {},
+  }: { items?: object[]; prefixes?: string[]; search?: FilesSearch } = {},
 ) {
-  const fetch = vi
-    .fn()
-    .mockImplementation((url: string, init?: RequestInit) => {
-      if (url.includes("/auth/me"))
-        return Promise.resolve(
-          Response.json({ id: "viewer", roles: [], permissions }),
-        );
-      if (url.endsWith("/objects:search"))
-        return Promise.resolve(Response.json({ items, next: "" }));
-      if (
-        init?.method === "DELETE" ||
-        init?.method === "PUT" ||
-        init?.method === "POST"
-      )
-        return Promise.resolve(new Response("", { status: 412 }));
-      if (/\/objects\/[^/?]+/.test(url))
-        return Promise.resolve(new Response("<script>never execute</script>"));
-      return Promise.resolve(Response.json({ items, prefixes, next: "" }));
-    });
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const { pathname } = new URL(url, "http://localhost");
+    if (pathname.endsWith("/auth/me"))
+      return Response.json({ id: "viewer", roles: [], permissions });
+    if (init?.method && init.method !== "GET")
+      return Response.json(changed, { status: 412 });
+    if (pathname.endsWith("/contexts"))
+      return Response.json({
+        items: [
+          {
+            elementType: "ticket",
+            elementId: "a-1",
+            memories: 2,
+            files: 3,
+            hidden: 1,
+            stale: 0,
+            updatedAt: notes.updatedAt,
+          },
+        ],
+      });
+    if (/\/files\/[^/]+$/.test(pathname))
+      return new Response("<script>never execute</script>", {
+        headers: { ETag: '"global"' },
+      });
+    return Response.json({ items, prefixes });
+  });
   vi.stubGlobal("fetch", fetch);
   render(
     <QueryClientProvider
@@ -88,231 +101,193 @@ function page(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <Files location={location} />
+      <Files search={search} />
     </QueryClientProvider>,
   );
-  return fetch;
+  return {
+    sent: (method: string) =>
+      fetch.mock.calls
+        .filter(([, init]) => init?.method === method)
+        .map(([url, init]) => ({
+          url: new URL(url, "http://localhost"),
+          headers: new Headers(init?.headers),
+          body: init?.body,
+        })),
+    listed: () =>
+      fetch.mock.calls.some(([url]) => /\/files(\?|$)/.test(url)),
+  };
 }
 
-test("objects and equal-name prefixes remain distinct and preview is plain text", async () => {
-  page(["project.objects.list"], [object], ["toto/"]);
-  fireEvent.click(await screen.findByRole("button", { name: "toto" }));
-  expect(screen.getByRole("link", { name: "toto/" })).toBeDefined();
-  const preview = await screen.findByRole("region", { name: "Preview toto" });
+async function actionsOn(key: string): Promise<(string | null)[]> {
+  fireEvent.click(
+    await screen.findByRole("button", { name: `Actions for ${key}` }),
+  );
+  return screen.getAllByRole("menuitem").map((item) => item.textContent);
+}
+
+async function choose(key: string, action: string): Promise<void> {
+  await actionsOn(key);
+  fireEvent.click(screen.getByRole("menuitem", { name: action }));
+}
+
+function attach(form: HTMLElement, content = "changed"): void {
+  fireEvent.change(
+    within(form).getByLabelText("Choose file", { exact: true }),
+    { target: { files: [new File([content], "notes")] } },
+  );
+}
+
+test("a file and a folder of the same name stay apart, and a preview is plain text", async () => {
+  page(reader, { prefixes: ["notes/"] });
+  fireEvent.click(await screen.findByRole("button", { name: "notes" }));
+  expect(
+    screen.getByRole("link", { name: "notes/" }).getAttribute("href"),
+  ).toBe("/files?prefix=notes%2F");
+  const preview = await screen.findByRole("region", { name: "Preview notes" });
   await within(preview).findByText("<script>never execute</script>");
   expect(preview.querySelector("script")).toBeNull();
+});
+
+test("read-only access allows downloads only", async () => {
+  page(reader);
+  expect(await actionsOn("notes")).toEqual(["Download"]);
   expect(screen.queryByRole("button", { name: "Upload file" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Delete toto" })).toBeNull();
 });
 
-test("delete uses the observed object and keeps the conflict visible", async () => {
-  const fetch = page(["project.objects.list", "project.objects.delete"]);
-  await chooseAction("toto", "Delete");
-  fireEvent.click(screen.getByRole("button", { name: "Delete object" }));
-  await screen.findByText(/The object changed/);
-  const deletes = fetch.mock.calls.filter(
-    ([, init]) => init?.method === "DELETE",
-  );
-  expect(deletes).toHaveLength(1);
-  expect(deletes[0][1].headers["If-Match"]).toBe('"one"');
-  expect(screen.getByRole("button", { name: "toto" })).toBeDefined();
+test("the browser skips the file request without list permission", async () => {
+  const { listed } = page([]);
+  await screen.findByText("You do not have permission to list these files.");
+  expect(listed()).toBe(false);
+});
+
+test("a deletion names the version shown and explains a conflict", async () => {
+  const { sent } = page([...reader, "files.delete"]);
+  await choose("notes", "Delete");
+  const form = screen.getByRole("form", { name: "Delete notes" });
+  fireEvent.click(within(form).getByRole("button", { name: "Delete" }));
+  await within(form).findByText(/The file changed/);
+  expect(sent("DELETE").map(({ headers }) => headers.get("If-Match"))).toEqual([
+    '"one"',
+  ]);
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  expect(screen.queryByRole("region", { name: "Delete toto" })).toBeNull();
+  expect(screen.queryByRole("form", { name: "Delete notes" })).toBeNull();
 });
 
-test("empty and denied states do not offer unauthorized writes", async () => {
-  page(["project.objects.list"], []);
-  await screen.findByText("No files in Project at the root.");
-  cleanup();
-  const fetch = page([]);
-  await screen.findByText("You do not have permission to read objects.");
-  await waitFor(() =>
-    expect(fetch.mock.calls.some(([url]) => url.includes("/objects"))).toBe(
-      false,
-    ),
-  );
-});
-
-test.each([false, true])(
-  "upload conflict explains whether the key already exists (replace=%s)",
-  async (replace) => {
-    const fetch = page(["project.objects.list", "project.objects.update"]);
-    if (replace) await chooseAction("toto", "Replace");
-    else
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Upload file" }),
-      );
-    const picker = within(screen.getByRole("dialog")).getByLabelText(
-      "Choose file",
-      { exact: true },
-    );
-    fireEvent.change(picker, {
-      target: { files: [new File(["changed"], "toto")] },
-    });
-    fireEvent.submit(picker.closest("form")!);
-    await screen.findByText(
-      replace ? /The object changed/ : /An object with this key already exists/,
-    );
-    const puts = fetch.mock.calls.filter(([, init]) => init?.method === "PUT");
-    expect(puts).toHaveLength(1);
-    expect(puts[0][1].headers[replace ? "If-Match" : "If-None-Match"]).toBe(
-      replace ? '"one"' : "*",
-    );
-  },
-);
-
-test("upload without a selected file is disabled and explains an attempted submit", async () => {
-  const fetch = page(["project.objects.list", "project.objects.update"]);
+test("a new file does not replace one that exists", async () => {
+  const { sent } = page([...reader, "files.update"], {
+    search: { prefix: "reports/" },
+  });
   fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
-  const dialog = within(screen.getByRole("dialog"));
-  expect(
-    (dialog.getByRole("button", { name: /^Upload$/ }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
-  fireEvent.submit(
-    dialog.getByLabelText("Choose file", { exact: true }).closest("form")!,
+  const form = screen.getByRole("form", { name: "Upload file" });
+  const upload = within(form).getByRole<HTMLButtonElement>("button", {
+    name: "Upload",
+  });
+  expect(upload.disabled).toBe(true);
+  attach(form);
+  expect(within(form).getByLabelText<HTMLInputElement>("Key").value).toBe(
+    "reports/notes",
   );
-  await dialog.findByText("Choose a file to upload.");
-  expect(fetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(
-    false,
-  );
+  fireEvent.click(upload);
+  await within(form).findByText(/A file with this key already exists/);
+  expect(sent("PUT")[0]?.headers.get("If-None-Match")).toBe("*");
 });
 
-test("rename needs the delete grant, sends the observed version and keeps the conflict visible", async () => {
-  page(["project.objects.list", "project.objects.update"]);
-  await screen.findByRole("button", { name: "toto" });
-  fireEvent.click(screen.getByRole("button", { name: "Actions for toto" }));
-  expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+test("a rename needs both grants and names the version shown", async () => {
+  page([...reader, "files.update"]);
+  expect(await actionsOn("notes")).toEqual(["Download", "Replace", "Describe"]);
   cleanup();
-  const fetch = page([
-    "project.objects.list",
-    "project.objects.update",
-    "project.objects.delete",
-  ]);
-  await chooseAction("toto", "Rename");
-  const form = screen.getByRole("form", { name: "Rename toto" });
-  fireEvent.change(within(form).getByLabelText("New object key"), {
-    target: { value: "titi" },
+  const { sent } = page([...reader, "files.update", "files.delete"]);
+  await choose("notes", "Rename");
+  const form = screen.getByRole("form", { name: "Rename notes" });
+  fireEvent.change(within(form).getByLabelText("New key"), {
+    target: { value: "plan" },
   });
   fireEvent.submit(form);
-  await screen.findByText(/That key is taken/);
-  const renames = fetch.mock.calls.filter(
-    ([, init]) => init?.method === "POST",
-  );
-  expect(renames).toHaveLength(1);
-  expect(renames[0][0]).toMatch(/:rename$/);
-  expect(renames[0][1].headers["If-Match"]).toBe('"one"');
-  expect(JSON.parse(renames[0][1].body)).toEqual({ key: "titi" });
+  await within(form).findByText(/That key is taken/);
+  const [rename] = sent("POST");
+  expect(rename?.url.pathname).toMatch(/:rename$/);
+  expect(rename?.headers.get("If-Match")).toBe('"one"');
+  expect(JSON.parse(String(rename?.body))).toEqual({ key: "plan" });
 });
 
-test("ordering by size lists keys without folders and says so", async () => {
-  const fetch = page(["project.objects.list"], [object], [], {
-    scope: "project",
-    sort: "size",
-    order: "desc",
+test("a description is shown, changed and removed", async () => {
+  const labels = { description: "the daily report", owner: "docs" };
+  const { sent } = page([...reader, "files.update"], {
+    items: [{ ...notes, labels }],
   });
-  await screen.findByRole("button", { name: "toto" });
-  await screen.findByText(/without\s+folders/);
-  const listing = fetch.mock.calls
-    .map(([url]) => String(url))
-    .find((url) => url.includes("/project/objects?"))!;
-  expect(listing).toContain("sort=size");
-  expect(listing).toContain("order=desc");
-  expect(listing).not.toContain("delimiter");
-});
-
-test("a description is shown, filtered by prefix and edited through the label route", async () => {
-  const described = {
-    ...object,
-    metadata: { description: "the daily report" },
-  };
-  const fetch = page(["project.objects.list"], [described], [], {
-    scope: "project",
-    description: "the dai",
-  });
-  await screen.findByRole("button", { name: "toto" });
   await screen.findByText("the daily report");
-  const listing = fetch.mock.calls
-    .map(([url]) => String(url))
-    .find((url) => url.includes("/project/objects?"))!;
-  expect(listing).toContain("includeMetadata=true");
-  expect(listing).toContain("metaPrefix=description%3Dthe+dai");
-  // Labelling is its own grant, so the action is absent without it.
-  fireEvent.click(screen.getByRole("button", { name: "Actions for toto" }));
-  expect(screen.queryByRole("menuitem", { name: "Describe" })).toBeNull();
-  cleanup();
-
-  const labelling = page(
-    ["project.objects.list", "project.objects.update"],
-    [described],
-  );
-  await chooseAction("toto", "Describe");
-  const form = screen.getByRole("form", { name: "Describe toto" });
-  fireEvent.change(within(form).getByLabelText("Description"), {
-    target: { value: "the weekly report" },
-  });
-  fireEvent.submit(form);
-  await waitFor(() =>
-    expect(
-      labelling.mock.calls.some(([, init]) => init?.method === "PATCH"),
-    ).toBe(true),
-  );
-  const patch = labelling.mock.calls.find(
-    ([, init]) => init?.method === "PATCH",
-  )!;
-  expect(String(patch[0])).toMatch(/\/metadata$/);
-  expect(patch[1].headers["If-Match"]).toBe('"one"');
-  expect(JSON.parse(patch[1].body)).toEqual({
-    metadata: { description: "the weekly report" },
-    remove: [],
-  });
-});
-
-test("global object search uses its own grant and keeps equal keys in different scopes", async () => {
-  const fetch = page(
-    ["objects.search", "objects.get"],
-    [object, { ...object, id: "second", namespace: "assets" }],
-    [],
-    { q: "toto" },
-  );
-  const results = await screen.findByRole("region", {
-    name: "Object search results",
-  });
-  expect(within(results).getAllByText("toto")).toHaveLength(2);
-  expect(within(results).getByText("assets")).toBeTruthy();
-  const downloads = within(results).getAllByRole("link", { name: "Download" });
-  expect(downloads.map((link) => link.getAttribute("href"))).toEqual([
-    "/api/v1/objects/object-toto",
-    "/api/v1/objects/second",
+  await choose("notes", "Describe");
+  const form = screen.getByRole("form", { name: "Describe notes" });
+  for (const description of ["the weekly report", ""]) {
+    fireEvent.change(within(form).getByLabelText("Description"), {
+      target: { value: description },
+    });
+    fireEvent.submit(form);
+    await within(form).findByText(/The file changed/);
+  }
+  const changes = sent("PATCH");
+  expect(changes[0]?.url.pathname).toMatch(/\/labels$/);
+  expect(changes.map(({ body }) => JSON.parse(String(body)))).toEqual([
+    { labels: { description: "the weekly report" } },
+    { remove: ["description"] },
   ]);
-  const request = fetch.mock.calls.find(([url]) =>
-    String(url).endsWith("/objects:search"),
-  );
-  expect(JSON.parse(request?.[1].body)).toEqual({ q: "toto", limit: 50 });
-  expect(
-    fetch.mock.calls.some(([url]) =>
-      String(url).includes("/project/objects"),
+});
+
+test("an element's file says it is behind, and an upload can take the global one into account", async () => {
+  const editor = ["contexts.list", "contexts.get", "contexts.update"];
+  const { sent } = page([...editor, "files.get"], {
+    search: { element: "ticket/a-1" },
+    items: [
+      { ...notes, element: "ticket/a-1", stale: true },
+      { ...notes, key: "old", element: "ticket/a-1", kind: "hidden", size: 0 },
+    ],
+  });
+  await screen.findByText("The global file has changed since this version was saved");
+  await choose("notes", "Replace");
+  const form = screen.getByRole("form", { name: "Replace notes" });
+  attach(form);
+  fireEvent.click(
+    within(form).getByLabelText(
+      "This content takes the current global file into account",
     ),
-  ).toBe(false);
-  expect(screen.getByText("All scopes")).toBeTruthy();
+  );
+  fireEvent.submit(form);
+  await within(form).findByText(/The file changed/);
+  const [put] = sent("PUT");
+  expect(put?.url.pathname).toContain("/contexts/ticket/a-1/files/");
+  expect(put?.url.searchParams.get("base")).toBe("global");
+  expect(put?.headers.get("If-Match")).toBe('"one"');
 });
 
-test("search permission alone lists objects without offering downloads", async () => {
-  page(["objects.search"], [object], [], { q: "toto" });
-  const results = await screen.findByRole("region", {
-    name: "Object search results",
+test("a file an element deleted only offers to return to the global one", async () => {
+  page(["contexts.list", "contexts.get", "contexts.update", "contexts.delete"], {
+    search: { element: "ticket/a-1" },
+    items: [{ ...notes, element: "ticket/a-1", kind: "hidden", size: 0 }],
   });
-  expect(within(results).getByText("toto")).toBeTruthy();
-  expect(within(results).queryByRole("link", { name: "Download" })).toBeNull();
+  await screen.findByText("Deleted for the element");
+  expect(screen.queryByRole("button", { name: "notes" })).toBeNull();
+  expect(await actionsOn("notes")).toEqual(["Return to the global file"]);
 });
 
-test("object search preserves the selected workflow", async () => {
-  const fetch = page(["objects.search"], [object], [], {
-    q: "report", scope: "workflow", workflowId: "release",
-  });
-  await screen.findByRole("region", { name: "Object search results" });
-  const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/objects:search"));
-  expect(JSON.parse(request?.[1].body)).toMatchObject({
-    q: "report", scope: "workflow", workflowId: "release",
-  });
+test("each element links to its file changes", async () => {
+  page(["contexts.list"], { search: { view: "elements" } });
+  const link = await screen.findByRole("link", { name: "ticket/a-1" });
+  expect(link.getAttribute("href")).toBe("/files?element=ticket%2Fa-1");
+  fireEvent.click(screen.getByRole("tab", { name: "Global" }));
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({ to: "/files", search: {} }),
+  );
+});
+
+test("the address keeps what the page understands", () => {
+  expect(
+    readFilesSearch({
+      element: "ticket/a-1",
+      prefix: "reports/",
+      orderBy: "name",
+      order: "desc",
+      elementState: "lost",
+      scope: "project",
+    }),
+  ).toEqual({ element: "ticket/a-1", prefix: "reports/", order: "desc" });
 });

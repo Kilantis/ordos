@@ -5,16 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/objects"
-	logfiles "code.kilantis.com/ordos/internal/repository/logs"
+	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -24,8 +22,6 @@ import (
 type checker struct {
 	server  *server
 	reports *selfteststore.Store
-	// archiveMu serializes archive publication with removal of check runs.
-	archiveMu sync.Mutex
 }
 
 // checkPoll is the interval between run observations.
@@ -67,8 +63,10 @@ func (c *checker) Start(ctx context.Context) (selftest.Report, error) {
 	if err := c.reports.Save(ctx, report); err != nil {
 		c.server.log.Error("saving the started check failed", "check", report.ID, "reason", err)
 	}
-	// The watch outlives this request: the caller reads the report to follow it.
-	go c.watch(c.server.launcher.lifetime, report)
+	// The API may still be encoding the initial report when the watcher updates a stage.
+	progress := report
+	progress.Stages = slices.Clone(report.Stages)
+	go c.watch(c.server.launcher.lifetime, progress)
 	c.server.wake()
 	return report, nil
 }
@@ -215,8 +213,7 @@ func (c *checker) startRun(ctx context.Context, report *selftest.Report) error {
 	}
 	run, err := c.server.engine.CreateRun(ctx, workflow.RunRequest{
 		WorkflowID: selftest.WorkflowID,
-		// Each check has its own element, so two checks never serialize on
-		// one concurrency key and no check shares element-scoped objects.
+		// A separate element keeps checks from sharing a concurrency key or file changes.
 		Element: workflow.Element{Type: selftest.ElementType, ID: report.ID},
 	})
 	if err != nil {
@@ -226,17 +223,13 @@ func (c *checker) startRun(ctx context.Context, report *selftest.Report) error {
 	return nil
 }
 
-// publishProbe writes the file the probe job reads into the project
-// collection, where the check run reads it as an ordinary object. It is
-// installation state rather than a trace of one run: writing it again before
-// each check means an operator who edited or removed it does not fail the
-// next one, and removing a finished run leaves it in place for the next.
+// publishProbe writes the global file the probe job reads. Every check writes it
+// again, so someone who edited or removed it does not fail the next one, and
+// removing a finished run leaves it in place.
 func (c *checker) publishProbe(ctx context.Context) error {
 	content := []byte(selftest.ProbeContent)
-	_, err := c.server.objects.Put(ctx,
-		objects.Address{Namespace: "project", Key: selftest.ProbeKey},
-		objects.Object{Kind: objects.File, Mode: 0o644},
-		bytes.NewReader(content), int64(len(content)), objects.Condition{Force: true})
+	_, err := c.server.objects.Put(ctx, objects.Address{Namespace: objects.Files, Key: selftest.ProbeKey},
+		objects.Object{Kind: objects.File, Mode: 0o644}, bytes.NewReader(content), int64(len(content)), objectstore.PutOptions{})
 	return err
 }
 
@@ -326,19 +319,7 @@ func (c *checker) observe(ctx context.Context, report *selftest.Report) (bool, e
 
 // attempts returns the run's attempts in creation order.
 func (c *checker) attempts(ctx context.Context, runID string) ([]workflow.JobRun[definitions.Job], error) {
-	var all []workflow.JobRun[definitions.Job]
-	cursor := ""
-	for {
-		page, err := c.server.engine.ListJobRuns(ctx, workflow.JobRunQuery{RunID: runID, Limit: maxPage, Cursor: cursor})
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, page.Items...)
-		if page.Next == "" {
-			return all, nil
-		}
-		cursor = page.Next
-	}
+	return c.server.attempts(ctx, workflow.JobRunQuery{RunID: runID})
 }
 
 // readAttempts derives the container, worker and job stages from the attempts
@@ -441,8 +422,8 @@ func (c *checker) expire(ctx context.Context, report *selftest.Report) {
 	}
 }
 
-// attemptDiagnostic renders an attempt's failure for an operator. Details are
-// already masked of job values where the launcher and worker produced them.
+// attemptDiagnostic renders an attempt's failure for an operator. The launcher
+// and worker mask secrets before recording the details.
 func attemptDiagnostic(attempt workflow.JobRun[definitions.Job]) string {
 	detail := shorten(attempt.Status.Result.Detail)
 	kind := attempt.Status.Result.Failure.Kind
@@ -458,12 +439,9 @@ func attemptDiagnostic(attempt workflow.JobRun[definitions.Job]) string {
 	}
 }
 
-// remove deletes stored objects, execution state and the reserved run, in that
-// order. Read attempt IDs first: deleting the run removes their index.
-// Ordinary and unfinished runs are refused before any data is deleted.
+// remove deletes the run of a check. Ordinary and unfinished runs are refused
+// before any data is deleted.
 func (c *checker) remove(ctx context.Context, report *selftest.Report) {
-	c.archiveMu.Lock()
-	defer c.archiveMu.Unlock()
 	if report.RunID == "" {
 		report.Removed = true
 		return
@@ -488,59 +466,18 @@ func (c *checker) remove(ctx context.Context, report *selftest.Report) {
 		report.RemovalDetail = "only finished runs of reserved workflows can be removed"
 		return
 	}
-	attempts, err := c.attempts(ctx, report.RunID)
-	if err != nil {
-		c.failedRemoval(report, "reading the attempts of run "+report.RunID, err)
-		return
-	}
-	executions := make([]string, 0, len(attempts))
-	for _, attempt := range attempts {
-		executions = append(executions, attempt.ID)
-	}
-
-	namespaces := []string{"run/" + report.RunID + "/storage", "run/" + report.RunID + "/assets"}
-	for _, attempt := range attempts {
-		namespaces = append(namespaces, "output/"+attempt.ID)
-	}
-	for _, namespace := range namespaces {
-		if err := c.server.objects.RemoveNamespace(ctx, namespace); err != nil {
-			c.failedRemoval(report, "removing stored objects", err)
-			return
-		}
-	}
-	left, err := logfiles.RemoveAttempts(ctx, c.server.launcher.files, executions)
-	if err != nil {
-		c.failedRemoval(report, "removing the stored objects of run "+report.RunID, err)
-		return
-	}
-	if len(left) > 0 {
-		// Keep the attempt IDs until every archive is gone so a later
-		// cleanup can retry the exact keys that failed.
+	var left errArchivesLeft
+	switch err := c.server.removeRun(ctx, report.RunID, nil); {
+	case errors.As(err, &left):
 		report.Removed = false
-		report.RemovalDetail = fmt.Sprintf("%d stored object(s) could not be deleted, starting with %s", len(left), left[0])
-		c.server.log.Warn("an installation check left stored objects behind", "check", report.ID, "objects", left)
-		return
-	}
-	if err := c.server.objects.ForgetActivity(ctx, report.RunID); err != nil {
-		c.failedRemoval(report, "removing object activity of run "+report.RunID, err)
-		return
-	}
-	if err := c.server.executions.DeleteRun(ctx, report.RunID, executions); err != nil {
-		c.failedRemoval(report, "removing the execution state of run "+report.RunID, err)
-		return
-	}
-	if err := c.server.vault.DeleteAttemptValues(ctx, executions); err != nil {
-		c.failedRemoval(report, "removing the captured values of run "+report.RunID, err)
-		return
-	}
-	if err := c.server.workflows.DeleteReservedRun(ctx, report.RunID); err != nil && !errors.Is(err, workflow.ErrNoRun) {
-		// A run already removed, by a leftover sweep or a retry, is not a failure:
-		// removal must be repeatable to be trustworthy.
+		report.RemovalDetail = left.Error()
+	// A concurrent cleanup may already have removed the run.
+	case err != nil && !errors.Is(err, workflow.ErrNoRun):
 		c.failedRemoval(report, "removing the run "+report.RunID, err)
-		return
+	default:
+		report.Removed = true
+		report.RemovalDetail = ""
 	}
-	report.Removed = true
-	report.RemovalDetail = ""
 }
 
 // failedRemoval records an incomplete removal without exposing backend

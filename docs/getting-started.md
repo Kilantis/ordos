@@ -5,14 +5,6 @@ and disk storage, and runs a first workflow. No release has been published yet,
 so building from source is the way to get ordos.
 [Install a release](#install-a-release) applies once releases are published.
 
-## Run a complete example
-
-[The factory](../examples/factory/README.md) runs ordos, ordos-board, Gitea and
-a small application with one `docker compose up`. AI agents refine intents
-written on the board, code them, prove them, open pull requests, and merge and
-deploy them. It needs Docker and an OpenRouter API key, and builds ordos from
-this checkout. The rest of this page installs ordos by itself.
-
 ## Prerequisites
 
 | Path | You need |
@@ -25,6 +17,7 @@ this checkout. The rest of this page installs ordos by itself.
 
 `./run.sh package`, which repackages existing binaries on the host, also needs
 Python 3. Job images need `/bin/sh` and `curl` or `wget` to download the worker.
+With the generated CA, BusyBox wget also needs `sha256sum`.
 
 ## Build from source
 
@@ -193,15 +186,17 @@ cat > "$ORDOS_DEMO_DIR/hello.json" <<'EOF_WORKFLOW'
 {
   "type": "workflow",
   "id": "hello",
-  "workflow": {},
+  "workflow": {"description": "Checks that the project can run a job."},
   "steps": [
     {
       "name": "greet",
+      "description": "Sends a greeting to the job log.",
       "jobs": ["hello"]
     }
   ],
   "jobs": {
     "hello": {
+      "description": "Prints a greeting from BusyBox.",
       "image": "busybox:latest",
       "commands": [
         {
@@ -237,8 +232,7 @@ Use the returned run ID, then copy an execution ID from its jobs:
 "$ORDOS_DEMO_BIN/ordos" log RUN_ID EXECUTION_ID --follow
 ```
 
-The log should contain `Hello from ordos`. Images need `/bin/sh` and `curl` or `wget`
-to download the worker. The source checkout is not mounted into containers.
+The log should contain `Hello from ordos`. The source checkout is not mounted into containers.
 
 To edit a definition, create another draft from the published definitions, edit
 the `hello.json` import file above, then submit it with
@@ -247,6 +241,14 @@ Read the draft with `ordos definitions read DRAFT_ID`, then check and publish th
 draft. Saves based on an outdated revision are refused. Existing runs keep their
 original workflow definition.
 See [Formats](formats.md) and [Operations](operations.md) for the complete contract.
+
+To trigger an AI agent from a webhook, leave the server running and follow
+[Deploy your first workflows](first-workflows.md). That guide uses `ordos`
+directly, so add the binaries to your path in this terminal first.
+
+```sh
+export PATH="$ORDOS_DEMO_BIN:$PATH"
+```
 
 Stop the background server and wait for it to exit:
 
@@ -259,7 +261,12 @@ Keep the working directory to preserve credentials and state. [Security](securit
 
 ## Update or recover access
 
-Stop the server, replace its distribution directory and start it again with the same configuration.
+Read the [changelog](../CHANGELOG.md) first. Databases created before the
+switch to element contexts cannot be upgraded in place.
+
+For a compatible upgrade, [back up the database and object store together](production.md#backup-and-restore).
+With the server stopped, replace the distribution directory and restart with the
+same configuration.
 Startup applies pending migrations. The new distribution includes its matching
 workers and model files. Configuration, existing accounts and published
 definitions are preserved. After a preparation failure,
@@ -277,10 +284,11 @@ file to the desired recovery password, and run:
 (cd "$ORDOS_DEMO_DIR" && "$ORDOS_DEMO_BIN/ordosd" recover-admin admin --config config.yaml)
 ```
 
-This creates or restores the user with the operator role and revokes their sessions.
-Startup never reapplies the initial password to an initialized database, even
-after deletion of the original account. You can remove `initial-password` after
-initialization; supply it again for recovery.
+Recovery requires the existing database. If it is missing, check
+the working directory and mounted volumes before starting the server.
+Recovery creates or restores the user with the operator role and revokes
+their sessions. Remove `initial-password` after initialization or recovery.
+Restarting the server never resets the password or recreates a deleted account.
 
 The same startup works unattended: provision the two files and launch `ordosd`.
 There is no separate interactive install or update command.

@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -79,25 +81,36 @@ type Workers interface {
 	ReadWorker(ctx context.Context, arch string) ([]byte, error)
 }
 
-// CA supplies this project's generated root certificate. Read returns false
-// when there is none to distribute: https is disabled, or the certificate in
-// use came from the operator, whose trust is the operator's to distribute.
+// CA supplies the project's generated root certificate. Read returns false
+// when HTTPS is disabled or the operator supplies the certificate.
 type CA interface {
 	Read(ctx context.Context) (pem []byte, found bool)
 }
 
 // Jobs provides worker operations scoped to the execution named by its token.
 type Jobs interface {
+	// IdentifyJob makes a running job a caller of the standard API, with the
+	// roles of its workflow and its own. It refuses a job that has ended. The
+	// caller's Job is what the server knows of the execution.
+	IdentifyJob(context.Context, access.Job) (access.Caller, error)
+	// RecordCall adds a standard API request to the activity of the job's run.
+	RecordCall(context.Context, access.Job, activity.Call) error
+	// ReadSecret, ReadParameter and ReadVariable return a value the job's
+	// declaration names, either injected or listed under access.read.
 	ReadSecret(ctx context.Context, executionID, name string) (string, error)
-	// ReadVariable returns a variable the job's declaration names, either
-	// injected or listed under access.read.variables.
+	ReadParameter(ctx context.Context, executionID, name string) (string, error)
 	ReadVariable(ctx context.Context, executionID, name string) (string, error)
 	// Context returns run identity, captured languages and grants without reading knowledge entries.
 	Context(ctx context.Context, executionID string) (corpus.JobContext, error)
+	// Brief describes the job or its entire workflow to the job's agents.
+	Brief(ctx context.Context, executionID string, workflow bool) (string, error)
 	// RenewToken authenticates a separate refresh credential, without an access token.
 	RenewToken(ctx context.Context, executionID, refreshToken string) (protocol.JobToken, error)
 	// Manifest returns job instructions and records the worker's first contact.
 	Manifest(ctx context.Context, executionID string) (protocol.Job, error)
+	// Resources returns a function that writes the archive of the resources the
+	// job declares.
+	Resources(ctx context.Context, executionID string) (func(io.Writer) error, error)
 	// AcceptRecords validates against the stored attempt, records worker contact
 	// and stores the batch idempotently. Terminal attempts may send late logs
 	// until confirmed container completion closes their log.
@@ -163,6 +176,8 @@ type LogPage struct {
 	Closed bool
 	// Archived means the log is stored as an object and no more records will arrive.
 	Archived bool
+	// Removed means the lifecycle deleted the log.
+	Removed bool
 }
 
 // TriggerCallQuery selects a page of received trigger calls.

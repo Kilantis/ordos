@@ -87,23 +87,19 @@ func (l *publicLimits) endDownload(source string) {
 func (l *publicLimits) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		source := sourceAddress(r.RemoteAddr)
-		retry := 0
+		retryAfter := ""
 		if r.Method == http.MethodPost && (r.URL.Path == userRoutes+"/auth/login" || (strings.HasPrefix(r.URL.Path, userRoutes+"/auth/cli/") && r.URL.Path != userRoutes+"/auth/cli/refresh")) && !l.allowLogin(source) {
-			retry = 5
+			retryAfter = "5"
 		}
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, userRoutes+"/workers/") {
 			if !l.beginDownload(source) {
-				retry = 1
+				retryAfter = "1"
 			} else {
 				defer l.endDownload(source)
 			}
 		}
-		if retry != 0 {
-			if retry == 5 {
-				w.Header().Set("Retry-After", "5")
-			} else {
-				w.Header().Set("Retry-After", "1")
-			}
+		if retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
 			w.Header().Set("Cache-Control", "no-store")
 			writeFailure(w, failureOf(http.StatusTooManyRequests, "too many requests from this source"))
 			return

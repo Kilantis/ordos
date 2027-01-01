@@ -23,14 +23,14 @@ func TestVaultEncryptsValuesAndPinsAttemptSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v.PutSecret(ctx, "deploy", "original-value", "alice", true); err != nil {
+	if err := v.PutSecret(ctx, "deploy", "original-value", true); err != nil {
 		t.Fatal(err)
 	}
 	first, err := v.CaptureAttemptValues(ctx, "attempt", []string{"deploy"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v.PutSecret(ctx, "deploy", "rotated-value", "bob", false); err != nil {
+	if err := v.PutSecret(ctx, "deploy", "rotated-value", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Read(ctx, func(tx *sql.Tx) error {
@@ -39,7 +39,7 @@ func TestVaultEncryptsValuesAndPinsAttemptSecrets(t *testing.T) {
 			return err
 		}
 		if bytes.Contains(sealed, []byte("rotated-value")) {
-			t.Fatal("plaintext registry value")
+			t.Fatal("plaintext secret value")
 		}
 		if err := tx.QueryRowContext(ctx, "SELECT ciphertext FROM test_auth_attempt_secrets WHERE execution_id='attempt'").Scan(&sealed); err != nil {
 			return err
@@ -63,16 +63,12 @@ func TestVaultEncryptsValuesAndPinsAttemptSecrets(t *testing.T) {
 	if err != nil || current["deploy"] != "rotated-value" {
 		t.Fatalf("current=%v %v", current, err)
 	}
-	if err := reopened.DeleteSecret(ctx, "deploy", "bob"); err != nil {
+	if err := reopened.DeleteSecret(ctx, "deploy"); err != nil {
 		t.Fatal(err)
 	}
 	pinned, err := reopened.AttemptSecrets(ctx, "attempt")
 	if err != nil || pinned["deploy"] != "original-value" {
 		t.Fatalf("snapshot=%v %v", pinned, err)
-	}
-	audit, err := v.ListAudit(ctx, access.AuditQuery{Limit: 10})
-	if err != nil || len(audit) != 3 || audit[0].Actor != "alice" || audit[2].Operation != "secret.delete" {
-		t.Fatalf("audit=%v %v", audit, err)
 	}
 }
 
@@ -83,13 +79,13 @@ func TestSecrets_AllowMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v.PutSecret(ctx, "new-secret", "value", "alice", false); !errors.Is(err, access.ErrNoSecret) {
+	if err := v.PutSecret(ctx, "new-secret", "value", false); !errors.Is(err, access.ErrNoSecret) {
 		t.Fatalf("put without allowMissing = %v, want ErrNoSecret", err)
 	}
-	if err := v.PutSecret(ctx, "new-secret", "value", "alice", true); err != nil {
+	if err := v.PutSecret(ctx, "new-secret", "value", true); err != nil {
 		t.Fatalf("put with allowMissing: %v", err)
 	}
-	if err := v.PutSecret(ctx, "new-secret", "rotated", "alice", false); err != nil {
+	if err := v.PutSecret(ctx, "new-secret", "rotated", false); err != nil {
 		t.Fatalf("put to an existing secret without allowMissing: %v", err)
 	}
 }
@@ -102,7 +98,7 @@ func TestVaultRejectsWrongMasterSwappedCiphertextAndReferencedDelete(t *testing.
 		t.Fatal(err)
 	}
 	for _, key := range []string{"a", "b"} {
-		if err := v.PutSecret(ctx, key, "private-value", "alice", true); err != nil {
+		if err := v.PutSecret(ctx, key, "private-value", true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -114,7 +110,7 @@ func TestVaultRejectsWrongMasterSwappedCiphertextAndReferencedDelete(t *testing.
 		t.Fatal("wrong master decrypted values")
 	}
 	v.SetSecretDeleteCheck(func(context.Context, *sql.Tx, string) error { return access.ErrSecretInUse })
-	if err := v.DeleteSecret(ctx, "a", "alice"); !errors.Is(err, access.ErrSecretInUse) {
+	if err := v.DeleteSecret(ctx, "a"); !errors.Is(err, access.ErrSecretInUse) {
 		t.Fatalf("referenced delete=%v", err)
 	}
 	items, err := v.ListSecrets(ctx, access.CredentialQuery{Limit: 10})
@@ -158,7 +154,7 @@ func TestSigningKeyRotationRetainsThenRevokesJWTs(t *testing.T) {
 	var next access.SigningKeyMetadata
 	if err := signer.UpdateKeys(func() (string, map[string][]byte, error) {
 		var err error
-		next, err = v.RotateSigningKey(ctx, "alice")
+		next, err = v.RotateSigningKey(ctx)
 		if err != nil {
 			return "", nil, err
 		}
@@ -172,14 +168,14 @@ func TestSigningKeyRotationRetainsThenRevokesJWTs(t *testing.T) {
 	if _, err := signer.Parse(old, now); err != nil {
 		t.Fatalf("rotation invalidated unexpired token: %v", err)
 	}
-	if err := v.DeleteSigningKey(ctx, active, "alice", false); !errors.Is(err, access.ErrSigningKeyInUse) {
+	if err := v.DeleteSigningKey(ctx, active, false); !errors.Is(err, access.ErrSigningKeyInUse) {
 		t.Fatalf("early removal=%v", err)
 	}
-	if err := v.DeleteSigningKey(ctx, next.ID, "alice", true); !errors.Is(err, access.ErrSigningKeyInUse) {
+	if err := v.DeleteSigningKey(ctx, next.ID, true); !errors.Is(err, access.ErrSigningKeyInUse) {
 		t.Fatalf("active force removal=%v", err)
 	}
 	if err := signer.UpdateKeys(func() (string, map[string][]byte, error) {
-		if err := v.DeleteSigningKey(ctx, active, "alice", true); err != nil {
+		if err := v.DeleteSigningKey(ctx, active, true); err != nil {
 			return "", nil, err
 		}
 		return v.SigningKeys(ctx)

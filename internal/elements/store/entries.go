@@ -102,13 +102,16 @@ func (s *Store) DeleteEntry(ctx context.Context, typ, id, key string, author ele
 // DecideEntry approves an open entry awaiting a person, which becomes done,
 // or refuses it, which becomes failed. The comment replaces the detail,
 // which is cleared without one.
-func (s *Store) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment string, author elements.Author, at time.Time) (elements.Entry, error) {
+func (s *Store) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment, expectedVersion string, author elements.Author, at time.Time) (elements.Entry, error) {
 	if err := elements.CheckNote("comment", comment); err != nil {
 		return elements.Entry{}, err
 	}
 	return s.change(ctx, typ, id, key, author, at, func(current *elements.Entry) (*elements.Entry, elements.EntryAction, map[string][2]*string, string, error) {
 		if current == nil {
 			return nil, "", nil, "", elements.ErrEntryNotFound
+		}
+		if expectedVersion != "" && current.Version() != expectedVersion {
+			return nil, "", nil, "", elements.ErrEntryChanged
 		}
 		if !current.AwaitsPerson() {
 			return nil, "", nil, "", elements.ErrNotAwaitingPerson
@@ -158,8 +161,7 @@ func (s *Store) changeTx(ctx context.Context, tx *sql.Tx, typ, id, key string, a
 		return elements.Entry{}, err
 	}
 	if next != nil && previous != nil && len(changes) == 0 && action == elements.EntryUpdated {
-		result = *previous
-		return result, nil
+		return *previous, nil
 	}
 	switch {
 	case next == nil:
@@ -208,17 +210,13 @@ type DeclaredEntry struct {
 	Write elements.EntryWrite
 }
 
-// receiveDeclaredTx gives an element, from ordos, the declared entries
-// it never had: an entry deleted since is not created again. A full element
-// receives no more.
-func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, typ, id string, at time.Time) error {
-	if s.declared == nil {
+// receiveDeclaredTx adds declared entries up to the element limit. It checks
+// the history so a later run cannot recreate a deleted entry.
+func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, start RunStart, declared []DeclaredEntry) error {
+	if len(declared) == 0 {
 		return nil
 	}
-	declared, err := s.declared(ctx, tx, typ)
-	if err != nil || len(declared) == 0 {
-		return err
-	}
+	typ, id := start.Type, start.ID
 	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT key FROM "+s.tables.changes+" WHERE type = ? AND id = ?", typ, id)
 	if err != nil {
 		return fmt.Errorf("reading the entries element %s/%s had: %w", typ, id, err)
@@ -240,7 +238,7 @@ func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, typ, id strin
 		if seenKeys[entry.Key] {
 			continue
 		}
-		_, err := s.changeTx(ctx, tx, typ, id, entry.Key, elements.OrdosAuthor(), at, putDecision(entry.Key, entry.Write))
+		_, err := s.changeTx(ctx, tx, typ, id, entry.Key, elements.OrdosAuthor(), start.At, putDecision(entry.Key, entry.Write))
 		if errors.Is(err, elements.ErrTooManyEntries) {
 			return nil
 		}
@@ -305,9 +303,9 @@ type entryChange struct {
 	at             time.Time
 }
 
-// fire records the change for each entries trigger definition with a trigger
-// watching the changed entry, with the input of each of its triggers whose
-// condition the change meets. Triggers fire whatever the element's status.
+// fire queues one call per definition watching the entry, even when none of
+// its triggers fire. The call includes input only for matching triggers.
+// Closed elements can also fire triggers.
 func (s *Store) fire(ctx context.Context, tx *sql.Tx, record elements.Record, change entryChange) error {
 	if s.triggers == nil {
 		return nil

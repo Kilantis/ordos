@@ -41,12 +41,13 @@ func (s *Store[J]) checkDestinations(ctx context.Context, tx *sql.Tx, id string,
 	return nil
 }
 
-// checkDependents protects published definitions and transitions from unfinished runs.
+// checkDependents protects published definitions and transitions from unfinished
+// runs. Trials depend on no published definition.
 // Nil replacement means deletion; otherwise only removed target steps are refused.
 func (s *Store[J]) checkDependents(ctx context.Context, tx *sql.Tx, id string, replacement *workflow.Spec[J]) error {
 	if replacement == nil {
 		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE workflow = ? AND state IN ('queued', 'running', 'paused'))", id).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE workflow = ? AND NOT "+onTrial("")+" AND state IN ('queued', 'running', 'paused'))", id).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {

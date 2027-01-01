@@ -17,12 +17,14 @@ import {
 } from "@testing-library/react";
 import {
   createBinding,
+  createDraft,
   definitions,
   publishDraft,
   saveDraft,
   writeAccount,
 } from "../api/api";
 import type { Definitions, DefinitionsDraft } from "../api/api";
+import { draftAssets, importFile } from "../api/files";
 import { formatMoment, formatWhen } from "../format";
 import { address } from "../testing/live";
 import { sameDefinition } from "./definitions-draft";
@@ -107,16 +109,16 @@ class Editor {
     await this.request(
       "POST",
       `/definitions/drafts/${draft.id}:publish?etag=${encodeURIComponent(draft.etag)}`,
-      {},
+      { assetsETag: draft.assetsETag },
     );
   }
 
   async discard(): Promise<void> {
     const draft = await this.draft();
-    await this.request("DELETE", `/definitions/drafts/${draft.id}`);
+    await this.request("DELETE", `/definitions/drafts/${draft.id}?etag=${draft.etag}`);
   }
 
-  // Say that a tab of paul's shows `open` in the draft.
+  // Report what Paul has open in this tab.
   async signal(tab: string, open: string): Promise<void> {
     const draft = await this.draft();
     await this.request("PUT", `/definitions/drafts/${draft.id}/presence`, {
@@ -132,7 +134,7 @@ beforeAll(async () => {
   // A second operator: created once per server, then reused.
   const account = await writeAccount("users", "paul", { password: paulPassword }, true);
   expect(account.ok).toBe(true);
-  const binding = await createBinding("paul", ["operator"]);
+  const binding = await createBinding("paul", [{ role: "operator" }]);
   expect(binding.ok).toBe(true);
   await paul.signIn("paul", paulPassword);
 });
@@ -173,7 +175,7 @@ async function republish(original: Definitions) {
     contents.workflows = structuredClone(original.workflows);
     contents.triggers = structuredClone(original.triggers);
   });
-  const done = await publishDraft(draft.id, draft.etag);
+  const done = await publishDraft(draft);
   if (!done.ok) throw new Error(done.error.message);
 }
 
@@ -214,7 +216,7 @@ test("a save merges the changes another editor saved meanwhile", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   await statusWith(
-    `Merged with the changes of paul (${formatMoment(theirs.savedAt!)}). Draft saved on the server. Published definitions are unchanged.`,
+    `Merged with changes by paul (${formatMoment(theirs.savedAt!)}). Draft saved on the server. Published definitions are unchanged.`,
   );
   const draft = await serverDraft();
   expect(draft.definitions.workflows.review.timeout).toBe("44m0s");
@@ -226,7 +228,7 @@ test("a save merges the changes another editor saved meanwhile", async () => {
   expect(screen.queryByText("Unsaved changes")).toBeNull();
 });
 
-test("a conflict opens the conflicts; keeping mine saves mine", async () => {
+test("choosing Keep mine saves the local timeout after a conflict", async () => {
   const time = await editReview();
   fireEvent.change(time, { target: { value: "45m" } });
   const theirs = await paul.save((contents) => {
@@ -268,7 +270,7 @@ test("a conflict opens the conflicts; keeping mine saves mine", async () => {
   ).toBeNull();
 });
 
-test("a conflict resolved with their value shows and saves theirs", async () => {
+test("choosing Take theirs saves the remote timeout and keeps other local edits", async () => {
   const time = await editReview();
   fireEvent.change(time, { target: { value: "46m" } });
   fireEvent.change(field("Priority"), { target: { value: "2" } });
@@ -291,7 +293,7 @@ test("a conflict resolved with their value shows and saves theirs", async () => 
   expect(field("Time").value).toBe("51m0s");
 });
 
-test("a draft published by another editor meanwhile cannot take my edits any more", async () => {
+test("local edits stay on the page when another editor publishes the draft", async () => {
   const original = await published();
   try {
     await draftWith((contents) => {
@@ -305,7 +307,7 @@ test("a draft published by another editor meanwhile cannot take my edits any mor
     await paul.publish();
     fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
     await screen.findByText(
-      "This draft no longer exists: choose another draft to save to.",
+      "This draft no longer exists: copy your edits before leaving.",
     );
     const after = await published();
     expect(
@@ -323,7 +325,7 @@ test("a draft published by another editor meanwhile cannot take my edits any mor
   }
 });
 
-test("a draft deleted by another editor meanwhile cannot take my edits any more", async () => {
+test("local edits stay on the page when another editor deletes the draft", async () => {
   await draftWith((contents) => {
     contents.workflows.release.timeout = "3h0m0s";
   });
@@ -332,14 +334,74 @@ test("a draft deleted by another editor meanwhile cannot take my edits any more"
   await paul.discard();
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   await screen.findByText(
-    "This draft no longer exists: choose another draft to save to.",
+    "This draft no longer exists: copy your edits before leaving.",
   );
   const remaining = await getDefinitionsDraft();
   expect(
     remaining.ok && remaining.value,
-    "no draft is made behind my back",
+    "saving does not create a replacement draft",
   ).toBe(undefined);
   expect(field("Time").value, "my edit stays on the page").toBe("48m");
+});
+
+async function deleteDraft() {
+  fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Delete the draft" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: /^Delete the draft/ });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Delete the draft" }),
+  );
+}
+
+test("a draft can be deleted after uploading a file to it", async () => {
+  await renderInDraft("/definition-assets");
+  fireEvent.change(await screen.findByLabelText("Files…"), {
+    target: { files: [new File(["content"], "notes.md")] },
+  });
+  await screen.findByText("1 file uploaded.");
+  await deleteDraft();
+  await screen.findByText("Draft deleted. Published versions are unchanged.");
+});
+
+test("a draft can be updated to the current version after uploading a file to it", async () => {
+  const mine = await createDraft();
+  const theirs = await createDraft();
+  if (!mine.ok || !theirs.ok) throw new Error("no draft");
+  const contents = structuredClone(theirs.value.definitions);
+  contents.workflows.review.priority = 9;
+  const saved = await saveDraft(theirs.value.id, contents, theirs.value.etag);
+  if (!saved.ok) throw new Error(saved.error.message);
+  expect((await publishDraft(saved.value)).ok).toBe(true);
+  // Publishing deleted their draft: the page opens the other one.
+  expect(await renderInDraft("/definition-assets")).toBe(mine.value.id);
+  fireEvent.change(await screen.findByLabelText("Files…"), {
+    target: { files: [new File(["content"], "notes.md")] },
+  });
+  await screen.findByText("1 file uploaded.");
+  fireEvent.click(
+    await screen.findByRole("button", { name: /^Update from v/ }),
+  );
+  await waitFor(async () =>
+    expect((await serverDraft()).definitions.workflows.review.priority).toBe(9),
+  );
+});
+
+test("a file another editor uploads keeps the draft once; deleting again works", async () => {
+  const id = await renderInDraft("/definition-assets");
+  await screen.findByLabelText("Files…");
+  const uploaded = await importFile(
+    draftAssets(id),
+    "theirs.md",
+    new File(["content"], "theirs.md"),
+  );
+  expect(uploaded.ok).toBe(true);
+  await deleteDraft();
+  await screen.findAllByText(/The draft changed/);
+  expect((await serverDraft()).id).toBe(id);
+  await deleteDraft();
+  await screen.findByText("Draft deleted. Published versions are unchanged.");
 });
 
 test("without local edits, the page shows what another editor saved and says so", async () => {
@@ -374,7 +436,7 @@ test("local edits merge in the background; a conflict shows in the bar", async (
   });
   await lookAgain();
   await statusWith(
-    `Merged with the changes of paul (${formatMoment(first.savedAt!)}).`,
+    `Merged with changes by paul (${formatMoment(first.savedAt!)}).`,
   );
   expect(field("Priority").value).toBe("5");
   expect(field("Time").value, "my edit stays").toBe("52m");
@@ -525,7 +587,7 @@ test("a deletion merges with other changes, and is refused with their author whe
   };
   await remove("release");
   await screen.findByText(
-    /^Merged with the changes of paul \(.+\)\. release will be deleted at the next publication of the draft\.$/,
+    /^Merged with changes by paul \(.+\)\. release will be deleted at the next publication of the draft\.$/,
   );
   let draft = await serverDraft();
   expect(draft.definitions.workflows.release).toBeUndefined();
@@ -561,7 +623,7 @@ test("the Triggers page merges its edits with another editor's", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   await statusWith(
-    `Merged with the changes of paul (${formatMoment(theirs.savedAt!)}). Draft saved.`,
+    `Merged with changes by paul (${formatMoment(theirs.savedAt!)}). Draft saved.`,
   );
   const draft = await serverDraft();
   expect(draft.definitions.variables).toEqual({ channel: "stable" });
@@ -603,7 +665,43 @@ test("variable edits preserve another editor's changes after a refresh", async (
   });
 });
 
-test("competing variable edits open the conflicts; keeping mine saves mine", async () => {
+test("experiment edits preserve the other arms another editor changed", async () => {
+  await draftWith((contents) => {
+    contents.experiments = { depth: { long: 20, short: 80 } };
+    contents.variables = {
+      model: {
+        experiment: "depth",
+        arms: { long: "large", short: "small" },
+      },
+    };
+  });
+  await renderInDraft("/definition-variables");
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: "Weight of arm long of depth" }),
+    { target: { value: "50" } },
+  );
+  await paul.save((contents) => {
+    contents.experiments!.depth.short = 50;
+    contents.variables!.model = {
+      experiment: "depth",
+      arms: { long: "larger", short: "small" },
+    };
+  });
+  await lookAgain();
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
+  await waitFor(async () => {
+    const { definitions: saved } = await serverDraft();
+    expect(saved.experiments).toEqual({ depth: { long: 50, short: 50 } });
+    expect(saved.variables).toEqual({
+      model: {
+        experiment: "depth",
+        arms: { long: "larger", short: "small" },
+      },
+    });
+  });
+});
+
+test("choosing Keep mine saves the local value of a conflicting variable", async () => {
   await draftWith((contents) => {
     contents.variables = { branch: "main" };
   });
@@ -669,4 +767,22 @@ test("project prompt edits preserve concurrent context changes", async () => {
     expect(definitions.prompts).toEqual({ rules: "New rules" });
     expect(definitions.context).toBe("Other context");
   });
+});
+
+test("refreshing a deletion dialog never authorizes deleting a newer workflow", async () => {
+  const id = await renderInDraft("/workflows");
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for workflow release" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete workflow release?" });
+  const changed = await paul.save((contents) => {
+    contents.workflows.release.priority = 12;
+  });
+  const { queryClient } = await import("../shell/queries");
+  await act(async () => {
+    queryClient.setQueryData(["draft", id], { ok: true, value: changed });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(dialog.hasAttribute("open")).toBe(false));
+  expect((await serverDraft()).definitions.workflows.release?.priority).toBe(12);
 });

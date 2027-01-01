@@ -31,7 +31,7 @@ func TestRevisionDetectsCredentialRotationWithoutReadingItsValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.variables["unrelated"] = "new"
+	m.parameters["unrelated"] = "new"
 	unchanged, err := Revision(t.Context(), store, []string{SecretsKind})
 	if err != nil || before != unchanged {
 		t.Fatalf("unselected subject changed revision: %v", err)

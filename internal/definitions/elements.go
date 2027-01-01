@@ -6,20 +6,19 @@ import (
 	"slices"
 
 	"code.kilantis.com/ordos/internal/elements"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// ElementDeclaration declares, for one element type, the counters its page
-// shows as tiles, the sections of its tracking, each in display order, and
-// the entries each element of the type receives.
+// ElementDeclaration defines the counters, tracking sections and initial
+// entries for one element type.
 type ElementDeclaration struct {
 	Counters []CounterDeclaration `json:"counters,omitempty" doc:"Counters shown as tiles, in display order."`
-	Sections []SectionDeclaration `json:"sections,omitempty" doc:"Sections of the tracking, in display order."`
-	Entries  []EntryDeclaration   `json:"entries,omitempty" doc:"Entries each element of the type receives at a run, unless it already had them."`
+	Sections []SectionDeclaration `json:"sections,omitempty" doc:"Tracking sections in display order."`
+	Entries  []EntryDeclaration   `json:"entries,omitempty" doc:"Entries added on the next run. Previously deleted entries stay deleted."`
 }
 
-// CounterDeclaration declares a counter jobs report with ordosw usage: in sum
-// mode with --count, whose reports add up, or in last mode with --value,
-// whose latest report is the value.
+// CounterDeclaration defines how to aggregate reports from ordosw usage.
+// Sum adds the counts reported with --count. Last keeps the latest --value.
 type CounterDeclaration struct {
 	Key   string `json:"key" doc:"Report name: lowercase letters, digits and single hyphens."`
 	Title string `json:"title"`
@@ -29,14 +28,13 @@ type CounterDeclaration struct {
 
 // SectionDeclaration declares a section of an element type's tracking.
 type SectionDeclaration struct {
-	Key   string `json:"key" doc:"Section key entries name: lowercase letters, digits and single hyphens."`
+	Key   string `json:"key" doc:"Section key used by entries: lowercase letters, digits and single hyphens."`
 	Title string `json:"title"`
 }
 
-// EntryDeclaration declares an entry each element of a type receives, from
-// ordos, at its first run after the declaration is published. An
-// element that already had an entry with the key, even since deleted, does
-// not receive it again; once created, the entry changes like any other.
+// EntryDeclaration defines an entry ordos adds on the first run after
+// publication. If the element has ever had an entry with that key, ordos
+// leaves it alone, even if it has since been deleted.
 type EntryDeclaration struct {
 	Key     string `json:"key" doc:"Entry key: lowercase letters, digits and single hyphens."`
 	Title   string `json:"title"`
@@ -95,6 +93,9 @@ func CheckElementDeclarations(declared map[string]ElementDeclaration) error {
 		field := "elements." + typ
 		if !elements.ValidKey(typ) {
 			refusal.Faults = append(refusal.Faults, Fault{Field: field, Want: "an element type of lowercase letters, digits and single hyphens", Got: fmt.Sprintf("%q", typ)})
+		}
+		if typ == workflow.TrialElementType {
+			refusal.Faults = append(refusal.Faults, Fault{Field: field, Want: "an element type that trials do not use", Got: fmt.Sprintf("%q", typ)})
 		}
 		declaration := declared[typ]
 		seen := map[string]bool{}

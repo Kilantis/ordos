@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -14,9 +15,9 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// Names travel with the definitions and the run copies; a new identifier must
-// be lowercase at check and publication.
-func TestDefinitionsAPI_NamesAndNewIdentifiers(t *testing.T) {
+// Names travel with the definitions and the run copies; identifiers are checked
+// before publication.
+func TestDefinitionsAPI_NamesAndIdentifiers(t *testing.T) {
 	s := definitionServer(t)
 	draft := createDraft(t, s)
 	job := api.WorkflowJob{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}}
@@ -28,6 +29,7 @@ func TestDefinitionsAPI_NamesAndNewIdentifiers(t *testing.T) {
 	}
 	draft.Definitions.Workflows["review"] = spec("Revue des changements")
 	draft.Definitions.Workflows["plain"] = spec("")
+	draft.Definitions.Workflows["team/review"] = spec("Team review")
 	draft.Definitions.Workflows["Build"] = spec("")
 	draft.Definitions.Triggers["forge"] = trigger("Forge", "/api/v1/hooks/forge")
 	draft.Definitions.Triggers["Old_Style"] = trigger("", "/api/v1/hooks/old")
@@ -47,9 +49,9 @@ func TestDefinitionsAPI_NamesAndNewIdentifiers(t *testing.T) {
 	draft = saveDraft(t, s, draft)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 
-	for id, want := range map[string]string{"review": "Revue des changements", "plain": ""} {
+	for id, want := range map[string]string{"review": "Revue des changements", "plain": "", "team/review": "Team review"} {
 		var published api.WorkflowDefinition
-		if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/"+id, nil, http.StatusOK), &published); err != nil {
+		if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/"+url.PathEscape(id), nil, http.StatusOK), &published); err != nil {
 			t.Fatal(err)
 		}
 		if published.Definition.Name != want {

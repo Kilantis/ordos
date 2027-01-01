@@ -13,6 +13,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/objects"
@@ -24,8 +25,8 @@ import (
 const chunkThreshold = 64 << 10
 
 // Match the production defaults when sizing fixtures in this external package.
-const defaultChunkThreshold = 8 << 20 // chunks.go: defaultChunkThreshold
-const chunkAverageTarget = 2 << 20    // chunks.go: nominal 2^chunkAverageBits
+const defaultChunkThreshold = objects.ChunkThreshold
+const chunkAverageTarget = 1 << objects.ChunkAverageBits
 
 func blobKeyFor(etag string) string { return "resources/blob/sha256/" + etag }
 
@@ -70,9 +71,9 @@ func chunkRows(t *testing.T, database *db.Database, manifest string) []chunkRow 
 	return out
 }
 
-func putBytes(t *testing.T, s *store.Store, address objects.Address, content []byte, condition objects.Condition) objects.Object {
+func putBytes(t *testing.T, s *store.Store, address objects.Address, content []byte) objects.Object {
 	t.Helper()
-	object, err := s.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, bytes.NewReader(content), int64(len(content)), condition)
+	object, err := s.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, bytes.NewReader(content), int64(len(content)), store.PutOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,12 +83,12 @@ func putBytes(t *testing.T, s *store.Store, address objects.Address, content []b
 func TestSmallFileUsesSingleBlob(t *testing.T) {
 	s, database, files := setupFiles(t)
 	chunked := s.WithChunkThreshold(chunkThreshold)
-	address := objects.Address{Namespace: "project", Key: "small"}
+	address := objects.Address{Namespace: "files", Key: "small"}
 	content := make([]byte, chunkThreshold-1)
 	rand.New(rand.NewSource(1)).Read(content)
 
 	before := blobKeySet(t, files)
-	object := putBytes(t, chunked, address, content, objects.Condition{})
+	object := putBytes(t, chunked, address, content)
 	after := blobKeySet(t, files)
 
 	if object.Kind != objects.File {
@@ -116,12 +117,12 @@ func TestSmallFileUsesSingleBlob(t *testing.T) {
 // Check the single-blob boundary at the production threshold.
 func TestFileJustUnderDefaultThresholdUsesSingleBlob(t *testing.T) {
 	s, database, files := setupFiles(t)
-	address := objects.Address{Namespace: "project", Key: "just-under"}
+	address := objects.Address{Namespace: "files", Key: "just-under"}
 	content := make([]byte, defaultChunkThreshold-1)
 	rand.New(rand.NewSource(2)).Read(content)
 
 	before := blobKeySet(t, files)
-	object := putBytes(t, s, address, content, objects.Condition{})
+	object := putBytes(t, s, address, content)
 	after := blobKeySet(t, files)
 
 	if object.Kind != objects.File {
@@ -143,14 +144,14 @@ func TestFileJustUnderDefaultThresholdUsesSingleBlob(t *testing.T) {
 
 func TestChunkDeduplication(t *testing.T) {
 	s, database, files := setupFiles(t)
-	address := objects.Address{Namespace: "project", Key: "large"}
+	address := objects.Address{Namespace: "files", Key: "large"}
 
 	// Well above the default threshold, and large enough that the fixed
 	// chunk-size parameters (independent of any threshold override) split it
 	// into several real chunks.
 	content := make([]byte, 24<<20)
 	rand.New(rand.NewSource(7)).Read(content)
-	first := putBytes(t, s, address, content, objects.Condition{})
+	first := putBytes(t, s, address, content)
 	if first.Kind != objects.Chunked {
 		t.Fatalf("kind = %q, want %q", first.Kind, objects.Chunked)
 	}
@@ -167,7 +168,7 @@ func TestChunkDeduplication(t *testing.T) {
 	rand.New(rand.NewSource(99)).Read(region)
 
 	before := blobKeySet(t, files)
-	second := putBytes(t, s, address, edited, objects.Condition{Force: true})
+	second := putBytes(t, s, address, edited)
 	after := blobKeySet(t, files)
 	if second.Kind != objects.Chunked {
 		t.Fatalf("kind = %q, want %q", second.Kind, objects.Chunked)
@@ -201,10 +202,10 @@ func TestChunkDeduplication(t *testing.T) {
 // A large deterministic input gives enough chunks to check the size distribution.
 func TestChunkSizeDistribution(t *testing.T) {
 	s, database, _ := setupFiles(t)
-	address := objects.Address{Namespace: "project", Key: "distribution"}
+	address := objects.Address{Namespace: "files", Key: "distribution"}
 	content := make([]byte, 64<<20)
 	rand.New(rand.NewSource(42)).Read(content)
-	object := putBytes(t, s, address, content, objects.Condition{})
+	object := putBytes(t, s, address, content)
 	if object.Kind != objects.Chunked {
 		t.Fatalf("kind = %q, want %q", object.Kind, objects.Chunked)
 	}
@@ -237,10 +238,10 @@ func TestChunkSizeDistribution(t *testing.T) {
 
 func TestChunkedRangeReads(t *testing.T) {
 	s, database, _ := setupFiles(t)
-	address := objects.Address{Namespace: "project", Key: "large"}
+	address := objects.Address{Namespace: "files", Key: "large"}
 	content := make([]byte, 16<<20)
 	rand.New(rand.NewSource(3)).Read(content)
-	object := putBytes(t, s, address, content, objects.Condition{})
+	object := putBytes(t, s, address, content)
 	if object.Kind != objects.Chunked {
 		t.Fatalf("kind = %q, want %q", object.Kind, objects.Chunked)
 	}
@@ -286,10 +287,10 @@ func TestChunkedRangeReads(t *testing.T) {
 
 func TestChunkRetention(t *testing.T) {
 	s, database, files := setupFiles(t)
-	address := objects.Address{Namespace: "project", Key: "large"}
+	address := objects.Address{Namespace: "files", Key: "large"}
 	content := make([]byte, 16<<20)
 	rand.New(rand.NewSource(11)).Read(content)
-	object := putBytes(t, s, address, content, objects.Condition{})
+	object := putBytes(t, s, address, content)
 	if object.Kind != objects.Chunked {
 		t.Fatalf("kind = %q, want %q", object.Kind, objects.Chunked)
 	}
@@ -302,11 +303,11 @@ func TestChunkRetention(t *testing.T) {
 	if n := collect(t, s); n != 0 {
 		t.Fatalf("collected a referenced chunked object: %d", n)
 	}
-	if _, _, err := files.Read(t.Context(), manifest); err != nil {
+	if _, _, err := files.Stat(t.Context(), manifest); err != nil {
 		t.Fatalf("manifest missing while referenced: %v", err)
 	}
 	for _, row := range rows {
-		if _, _, err := files.Read(t.Context(), row.blob); err != nil {
+		if _, _, err := files.Stat(t.Context(), row.blob); err != nil {
 			t.Fatalf("chunk %s missing while referenced: %v", row.blob, err)
 		}
 	}
@@ -361,7 +362,7 @@ func (r *pauseAfter) Read(p []byte) (int, error) {
 func TestCleanupDuringChunkedUpload(t *testing.T) {
 	s, _, files := setupFiles(t)
 	chunked := s.WithChunkThreshold(chunkThreshold)
-	address := objects.Address{Namespace: "project", Key: "large"}
+	address := objects.Address{Namespace: "files", Key: "large"}
 
 	// Comfortably more than one chunk's worth of content on either side of
 	// the pause point (chunkAverageTarget), so chunks are published (and more
@@ -372,7 +373,7 @@ func TestCleanupDuringChunkedUpload(t *testing.T) {
 
 	result := make(chan error, 1)
 	go func() {
-		_, err := chunked.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, reader, int64(len(content)), objects.Condition{})
+		_, err := chunked.Put(t.Context(), address, objects.Object{Kind: objects.File, Mode: 0o644}, reader, int64(len(content)), store.PutOptions{Condition: objects.Condition{Create: true}})
 		result <- err
 	}()
 	<-reader.started
@@ -384,11 +385,9 @@ func TestCleanupDuringChunkedUpload(t *testing.T) {
 	if n := collect(t, s); n != 0 {
 		t.Fatalf("collected a published chunk from an in-flight upload: %d", n)
 	}
-	// Every blob published before the pause must still be exactly as
-	// published: an in-flight upload's own chunk leases are what protect
-	// them, with no catalog row or attribution yet to do it instead.
+	// Only the upload leases protect these chunks until the catalog commit.
 	for key := range published {
-		if _, _, err := files.Read(t.Context(), key); err != nil {
+		if _, _, err := files.Stat(t.Context(), key); err != nil {
 			t.Fatalf("published chunk %s did not survive: %v", key, err)
 		}
 	}
@@ -409,15 +408,15 @@ func TestCleanupDuringChunkedUpload(t *testing.T) {
 	}
 }
 
-func TestActivityDistinguishesFileFromManifest(t *testing.T) {
-	s, _ := setup(t)
-	worker := s.WithActor("run", "job").WithChunkThreshold(chunkThreshold)
-	data := make([]byte, 16<<20)
-	object := putBytes(t, worker, objects.Address{Namespace: "project", Key: "large"}, data, objects.Condition{})
-	if object.Kind != objects.Chunked {
-		t.Fatalf("expected chunked object, got %s", object.Kind)
+// A small file with the bytes of a manifest is still a file.
+func TestRecordedFileWithManifestBytes(t *testing.T) {
+	s, _, files := setupFiles(t)
+	worker := s.WithChunkThreshold(chunkThreshold).Bind(binding("job"))
+	large := putBytes(t, worker, objects.Address{Namespace: "files", Key: "large"}, make([]byte, 16<<20))
+	if large.Kind != objects.Chunked {
+		t.Fatalf("expected chunked object, got %s", large.Kind)
 	}
-	body, _, err := s.OpenBlob(t.Context(), object.ETag)
+	body, _, err := files.Read(t.Context(), blobKeyFor(large.ETag))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,12 +425,8 @@ func TestActivityDistinguishesFileFromManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	putBytes(t, worker, objects.Address{Namespace: "project", Key: "manifest-copy"}, manifest, objects.Condition{})
-	page, err := s.Activity(t.Context(), objects.ActivityFilter{RunID: "run", Key: "manifest-copy", Limit: 1})
-	if err != nil || len(page.Items) != 1 {
-		t.Fatalf("activity: %+v %v", page, err)
-	}
-	content, recorded, err := s.OpenActivityVersion(t.Context(), "run", page.Items[0].ObjectID, page.Items[0].Revision, "", objects.Range{Length: -1})
+	small := putBytes(t, worker, objects.Address{Namespace: "files", Key: "manifest-copy"}, manifest)
+	content, recorded, err := s.OpenRecorded(t.Context(), "run", activity.Version{Item: small.ID, Revision: small.Revision}, "", objects.Range{Length: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +443,7 @@ func TestContentETagMatchesStoredETag(t *testing.T) {
 	for _, size := range []int{0, 5, defaultChunkThreshold - 1, defaultChunkThreshold, 3 * defaultChunkThreshold} {
 		content := make([]byte, size)
 		random.Read(content)
-		stored := putBytes(t, s, objects.Address{Namespace: "project", Key: "etag"}, content, objects.Condition{Force: true})
+		stored := putBytes(t, s, objects.Address{Namespace: "files", Key: "etag"}, content)
 		computed, err := objects.ContentETag(bytes.NewReader(content))
 		if err != nil {
 			t.Fatal(err)
@@ -465,10 +460,10 @@ func TestInterruptedUploadDoesNotReplaceObject(t *testing.T) {
 			t.Run(fmt.Sprintf("size=%d/received=%d", size, received), func(t *testing.T) {
 				s, _ := setup(t)
 				s = s.WithChunkThreshold(chunkThreshold)
-				address := objects.Address{Namespace: "project", Key: "upload"}
-				original := putBytes(t, s, address, []byte("original"), objects.Condition{})
+				address := objects.Address{Namespace: "files", Key: "upload"}
+				original := putBytes(t, s, address, []byte("original"))
 				body := io.MultiReader(bytes.NewReader(bytes.Repeat([]byte("x"), received)), iotest.ErrReader(io.ErrUnexpectedEOF))
-				_, err := s.Put(t.Context(), address, objects.Object{}, body, size, objects.Condition{ETag: original.ETag})
+				_, err := s.Put(t.Context(), address, objects.Object{}, body, size, store.PutOptions{Condition: objects.Condition{ETag: original.ETag}})
 				if !errors.Is(err, io.ErrUnexpectedEOF) {
 					t.Fatalf("interrupted upload: got %v, want unexpected EOF", err)
 				}
@@ -495,9 +490,9 @@ func TestUploadErrorWithFullBufferRespectsDeclaredSize(t *testing.T) {
 		t.Run(fmt.Sprint(declared), func(t *testing.T) {
 			s, _ := setup(t)
 			s = s.WithChunkThreshold(chunkThreshold)
-			address := objects.Address{Namespace: "project", Key: "upload"}
+			address := objects.Address{Namespace: "files", Key: "upload"}
 			body := finalErrorReader{bytes.NewReader(make([]byte, chunkThreshold))}
-			_, err := s.Put(t.Context(), address, objects.Object{}, body, declared, objects.Condition{})
+			_, err := s.Put(t.Context(), address, objects.Object{}, body, declared, store.PutOptions{Condition: objects.Condition{Create: true}})
 			if declared == chunkThreshold {
 				if err != nil {
 					t.Fatalf("complete declared content: %v", err)

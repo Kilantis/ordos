@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"code.kilantis.com/ordos/internal/execution/protocol"
@@ -46,33 +47,42 @@ func (s *jobShell) start(ctx context.Context, job job) error {
 	for index, command := range job.Commands {
 		prefix := filepath.Join(s.dir, strconv.Itoa(index))
 		prompt := promptFor(job.Prompts, index)
-		if prompt != nil && prompt.Input == "env" {
+		agent := prompt != nil && prompt.Input == protocol.PromptOverACP
+		if prompt != nil && prompt.Input == protocol.PromptInEnv {
 			command = strings.ReplaceAll(command, protocol.PromptMarker, `"$`+protocol.PromptVariable+`"`)
 		}
 		if err := os.WriteFile(prefix+".sh", []byte(command+"\n"), 0600); err != nil {
 			return err
 		}
 		script.WriteString("IFS= read -r _ordos_next <&4 || exit\nexec > " +
-			shellQuote(prefix+".out") + " 2> " + shellQuote(prefix+".err") +
-			"\nprintf 'start\\n' >&3\n")
-		if prompt != nil && prompt.Input == "env" {
-			script.WriteString("export ORDOS_PROMPT=" + shellQuote(prompt.Body) + "\n")
+			shellQuote(prefix+".out") + " 2> " + shellQuote(prefix+".err") + "\n")
+		if agent {
+			script.WriteString("pwd -P > " + shellQuote(prefix+".cwd") + "\n")
+		}
+		script.WriteString("printf 'start\\n' >&3\n")
+		if prompt != nil && prompt.Input == protocol.PromptInEnv {
+			script.WriteString("export ORDOS_PROMPT=" + shellQuote(job.Brief+prompt.Body) + "\n")
 		}
 		script.WriteString(". " + shellQuote(prefix+".sh"))
-		if prompt != nil && prompt.Input == "stdin" {
-			if err := os.WriteFile(prefix+".in", []byte(prompt.Body), 0600); err != nil {
+		if prompt != nil && prompt.Input == protocol.PromptOnStdin {
+			if err := os.WriteFile(prefix+".in", []byte(job.Brief+prompt.Body), 0600); err != nil {
 				return err
 			}
+		}
+		if agent || prompt != nil && prompt.Input == protocol.PromptOnStdin {
 			script.WriteString(" < " + shellQuote(prefix+".in"))
 		}
 		script.WriteString("\n_ordos_status=$?\n")
-		if prompt != nil && prompt.Input == "env" {
+		if prompt != nil && prompt.Input == protocol.PromptInEnv {
 			script.WriteString("unset ORDOS_PROMPT\n")
 		}
-		if index == len(job.Commands)-1 {
-			script.WriteString("exit \"$_ordos_status\"\n")
-		} else {
-			script.WriteString("[ \"$_ordos_status\" -eq 0 ] || exit \"$_ordos_status\"\n")
+		// The ACP response determines whether an agent command succeeded.
+		if !agent {
+			if index == len(job.Commands)-1 {
+				script.WriteString("exit \"$_ordos_status\"\n")
+			} else {
+				script.WriteString("[ \"$_ordos_status\" -eq 0 ] || exit \"$_ordos_status\"\n")
+			}
 		}
 		script.WriteString("exec >/dev/null 2>/dev/null\nprintf '%s\\n' \"$_ordos_status\" >&3\n")
 	}
@@ -94,12 +104,7 @@ func (s *jobShell) start(ctx context.Context, job job) error {
 		return err
 	}
 	s.cmd = exec.CommandContext(ctx, "sh", scriptPath)
-	workdir, err := os.Getwd()
-	if err != nil {
-		statusRead.Close()
-		return err
-	}
-	s.cmd.Env = append(commandEnvironment(job.Environment), "ORDOS_OBJECTS_STATE="+filepath.Join(workdir, ".ordos", "objects"))
+	s.cmd.Env = commandEnvironment(job.Environment)
 	// Keep a nil interface so os/exec supplies /dev/null when no input is given.
 	if job.In != nil {
 		s.cmd.Stdin = job.In
@@ -174,7 +179,19 @@ func (s *jobShell) run(ctx context.Context, job job, log *recorder, index int, c
 		}
 	}
 	prefix := filepath.Join(s.dir, strconv.Itoa(index))
-	out, err := openCommandFIFO(prefix+".out", log.streamFor(job.Out, index, protocol.Out))
+	var agent *agentCommand
+	var output commandOutput
+	if prompt := promptFor(job.Prompts, index); prompt != nil && prompt.Input == protocol.PromptOverACP {
+		var err error
+		if agent, err = newAgentCommand(job, log, index, *prompt, prefix+".in"); err != nil {
+			return 0, err
+		}
+		defer agent.closeInput()
+		output = agent
+	} else {
+		output = log.streamFor(job.Out, index, protocol.Out)
+	}
+	out, err := openCommandFIFO(prefix+".out", output)
 	if err != nil {
 		return 0, err
 	}
@@ -182,6 +199,10 @@ func (s *jobShell) run(ctx context.Context, job job, log *recorder, index int, c
 	if err != nil {
 		out.close()
 		return 0, err
+	}
+	var earlier map[int]bool
+	if agent != nil {
+		earlier = descendants(s.cmd.Process.Pid)
 	}
 	if _, err := io.WriteString(s.control, "go\n"); err != nil {
 		out.close()
@@ -191,17 +212,41 @@ func (s *jobShell) run(ctx context.Context, job job, log *recorder, index int, c
 	event, code, err := s.event(ctx)
 	out.file.Close()
 	errs.file.Close()
+	if event != "start" && agent != nil {
+		out.to = agent.shown
+		agent = nil
+	}
+	if agent != nil {
+		if err := agent.start(prefix + ".cwd"); err != nil {
+			out.from.Close()
+			errs.from.Close()
+			return 0, err
+		}
+	}
 	go out.copyOutput()
 	go errs.copyOutput()
 	stopFlush := log.startPeriodicFlush()
 	defer stopFlush()
 	if event == "start" {
+		ended, supervision := make(chan struct{}), sync.WaitGroup{}
+		if agent != nil {
+			supervision.Go(func() { agent.stopWhenAnswered(s.cmd.Process.Pid, earlier, ended) })
+		}
 		event, code, err = s.event(ctx)
+		close(ended)
+		supervision.Wait()
 		if event != "" {
 			code, err = strconv.Atoi(event)
 		}
 	}
+	if agent != nil {
+		// Reading the output may be waiting to write an answer.
+		agent.closeInput()
+	}
 	stdoutOpen, stderrOpen := out.end(), errs.end()
+	if agent != nil && err == nil {
+		code = agent.end(job.Errs, code)
+	}
 	if (stdoutOpen || stderrOpen) && ctx.Err() == nil {
 		log.writeDiagnostic(job.Errs, index, fmt.Sprintf(
 			"job %s: command %s: descendants still hold output pipes; further output will not be logged",
@@ -212,7 +257,7 @@ func (s *jobShell) run(ctx context.Context, job job, log *recorder, index int, c
 
 // A temporary read/write descriptor keeps the FIFO open until the shell has
 // opened its writer and reported the command start.
-func openCommandFIFO(path string, to *commandStream) (*commandPipe, error) {
+func openCommandFIFO(path string, to commandOutput) (*commandPipe, error) {
 	if err := syscall.Mkfifo(path, 0600); err != nil {
 		return nil, err
 	}

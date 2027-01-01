@@ -30,7 +30,8 @@ type reportQuery struct {
 	RunState    []string  `query:"runState,explode" enum:"queued,running,paused,succeeded,failed,cancelled" doc:"Usage statistics only. Repeatable; selects reports whose run is currently in one of these states."`
 	Execution   string    `query:"execution"`
 	Model       string    `query:"model"`
-	GroupBy     string    `query:"groupBy" enum:"workflow,element,model,day,hour,step,job,run" doc:"Omission aggregates the whole selection. day and hour keys are the local date (YYYY-MM-DD) and hour (YYYY-MM-DDTHH) in timeZone. run is accepted by usage statistics only."`
+	GroupBy     string    `query:"groupBy" enum:"workflow,element,model,day,hour,step,job,run,arm" doc:"Omission aggregates the whole selection. day and hour keys are the local date (YYYY-MM-DD) and hour (YYYY-MM-DDTHH) in timeZone. run is accepted by usage statistics only. arm requires an experiment."`
+	Experiment  string    `query:"experiment" doc:"With groupBy=arm, the experiment whose arms to compare. The runs outside it and trials are left out."`
 	TimeZone    string    `query:"timeZone" default:"UTC" doc:"IANA time zone of day and hour keys, such as Europe/Paris."`
 	Limit       int       `query:"limit" default:"50" minimum:"1" maximum:"200"`
 	Cursor      string    `query:"cursor"`
@@ -39,7 +40,7 @@ type reportQuery struct {
 // query checks the parameters for kind (usage, runs or jobs) and returns the
 // cursor key that binds a continuation to every filter.
 func (in reportQuery) query(kind string) (reporting.Query, string, error) {
-	q := reporting.Query{From: in.From, To: in.To, Workflow: in.Workflow, ElementType: in.ElementType, ElementID: in.ElementID, Runs: in.Run, Execution: in.Execution, Model: in.Model, RunStates: in.RunState, Time: in.Time, TimeZone: in.TimeZone, GroupBy: in.GroupBy, Limit: in.Limit}
+	q := reporting.Query{From: in.From, To: in.To, Workflow: in.Workflow, ElementType: in.ElementType, ElementID: in.ElementID, Runs: in.Run, Execution: in.Execution, Model: in.Model, RunStates: in.RunState, Time: in.Time, TimeZone: in.TimeZone, GroupBy: in.GroupBy, Experiment: in.Experiment, Limit: in.Limit}
 	var err error
 	if kind == "usage" {
 		err = q.CheckUsage()
@@ -71,7 +72,7 @@ func (s *Server) mountReporting(group huma.API) {
 	mount(group, access.StatisticsUsageGet, huma.Operation{OperationID: "query-usage", Summary: "Aggregate measurements, tokens and historical costs", Description: "Usage is selected by server acceptance time, in [from,to); runState selects reports by their run's current state. Prices are retained per report. Different prices and currencies remain separate; unpriced consumption is explicit. cached-input is subtracted from input to avoid double counting. Older reports without timestamps remain available when no time filter is supplied.", Method: http.MethodGet, Path: "/statistics/usage", Errors: refusals}, s.queryUsage)
 	mount(group, access.StatisticsRunsGet, huma.Operation{OperationID: "query-run-statistics", Summary: "Aggregate run states and active durations", Description: "Select runs by creation time, or by end time with time=ended. Counts describe current states, not reconstructed historical states. Duration statistics use completed runs' persisted active time, excluding drained pauses and idle resource waits.", Method: http.MethodGet, Path: "/statistics/runs", Errors: refusals}, s.queryRunStatistics)
 	mount(group, access.StatisticsJobsGet, huma.Operation{OperationID: "query-job-statistics", Summary: "Aggregate attempt states, retries and durations", Description: "Select attempts by their start time. Duration statistics describe completed attempts from startedAt to endedAt; each retry is counted separately.", Method: http.MethodGet, Path: "/statistics/jobs", Errors: refusals}, s.queryJobStatistics)
-	mount(group, access.ElementsList, huma.Operation{OperationID: "query-elements", Summary: "List elements", Description: "One row per element record, latest activity first. Run filters (from, to, workflow, state) select the elements with at least one matching run; the figures of a row describe all its runs. Search matches a case-insensitive substring of the element's type/id or title.", Method: http.MethodGet, Path: "/elements", Errors: refusals}, s.queryElements)
+	mount(group, access.ElementsList, huma.Operation{OperationID: "query-elements", Summary: "List elements", Description: "One row per element record, latest activity first. Run filters (from, to, workflow, state) select the elements with at least one matching run; the figures of a row describe all its runs. Search matches part of the element's type/id or title. ASCII letters match either case.", Method: http.MethodGet, Path: "/elements", Errors: refusals}, s.queryElements)
 }
 func (s *Server) queryUsage(ctx context.Context, in *reportQuery) (*usageStatisticsOutput, error) {
 	q, key, err := in.query("usage")

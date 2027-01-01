@@ -8,12 +8,17 @@ import { ReadOnlyContext } from "../parts/read-only";
 import { PromptEditor } from "./editor";
 import { OriginTag, type Origin } from "./origin";
 import { characters, PromptPieces } from "./prompt-pieces";
-import { promptFile, promptName, type PromptPiece } from "./pieces";
+import {
+  pieceName,
+  promptFile,
+  promptName,
+  type PromptPiece,
+} from "./pieces";
 import type { PromptUse } from "./usages";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./prompts.css";
 
-// The selection of the context, pinned at the top of a library.
+// The empty selection opens the shared context at the top of the library.
 export const CONTEXT = "";
 
 export interface LibraryContext {
@@ -21,16 +26,14 @@ export interface LibraryContext {
   hint: string;
   pieces: PromptPiece[];
   set: (pieces: PromptPiece[]) => void;
-  // The context received before, at a workflow: the project's.
+  // Workflows can inherit the project context.
   inherited?: PromptPiece[];
   keep?: boolean;
   setKeep?: (keep: boolean) => void;
   notes?: ReactNode;
 }
 
-// Prompts by name, beside the context of their level: a list to choose
-// from, and the prompt or context chosen. A workflow's library also lists
-// the project prompts it reads as they are, which it can replace.
+// Workflows can override inherited project prompts by name.
 export function PromptLibrary({
   label,
   origin,
@@ -84,6 +87,10 @@ export function PromptLibrary({
     .filter((name) => !Object.hasOwn(own, name))
     .sort((a, b) => a.localeCompare(b))
     .filter(matches);
+  const contextPieces = [
+    ...(context.keep !== false ? (context.inherited ?? []) : []),
+    ...context.pieces,
+  ];
   const current =
     selected === CONTEXT ||
     Object.hasOwn(own, selected) ||
@@ -127,7 +134,7 @@ export function PromptLibrary({
         className={`prompt-library__grid${focused ? " prompt-library__grid--focused" : ""}`}
       >
         <nav className="prompt-library__list" aria-label={text.list(label)}>
-          <span className="prompt-library__group">{text.receivedFirst}</span>
+          <span className="prompt-library__group">{text.sharedContext}</span>
           <button
             type="button"
             className={`prompt-library__item prompt-library__item--context${current === CONTEXT ? " prompt-library__item--on" : ""}`}
@@ -138,19 +145,12 @@ export function PromptLibrary({
               <span>{context.title}</span>
             </span>
             <span className="prompt-library__chips">
-              {[
-                ...(context.keep !== false ? (context.inherited ?? []) : []),
-                ...context.pieces,
-              ].map((piece, at) => (
+              {contextPieces.map((piece, at) => (
                 <span key={at}>
-                  {"prompt" in piece ? piece.prompt : text.textChip}
+                  {"text" in piece ? text.textChip : pieceName(piece)}
                 </span>
               ))}
-              {context.pieces.length +
-                (context.keep !== false
-                  ? (context.inherited?.length ?? 0)
-                  : 0) ===
-                0 && <em>{text.emptyContext}</em>}
+              {contextPieces.length === 0 && <em>{text.emptyContext}</em>}
             </span>
           </button>
           <span className="prompt-library__group">
@@ -279,7 +279,7 @@ function PromptDetail({
   directory: string;
   uses: PromptUse[];
   openUse?: (use: PromptUse) => void;
-  // Absent for a prompt read as it is.
+  // Inherited prompts have no local editor.
   change?: (body: string) => void;
   rename: () => void;
   remove: () => void;
@@ -288,6 +288,8 @@ function PromptDetail({
   const text = useMessages(messages);
   const readOnly = useContext(ReadOnlyContext);
   const editable = !readOnly && change !== undefined;
+  // A variable names this prompt by its value, which a rename does not change.
+  const chosen = uses.some((use) => use.variable !== undefined);
   return (
     <article className="prompt-library__card" aria-label={name}>
       <header className="prompt-library__head">
@@ -299,7 +301,13 @@ function PromptDetail({
         <OriginTag origin={from} />
         {editable && (
           <span className="prompt-library__actions">
-            <Button onClick={rename}>{text.rename}</Button>
+            <Button
+              disabled={chosen}
+              title={chosen ? text.chosen : undefined}
+              onClick={rename}
+            >
+              {text.rename}
+            </Button>
             <Button
               variant="quiet"
               disabled={uses.length > 0}
@@ -334,7 +342,7 @@ function PromptDetail({
             {uses.map((use, at) => (
               <li key={at}>
                 <OriginTag origin={use.origin} name={use.name} />
-                <span>{useText(use, text)}</span>
+                <span>{usageLabel(use, text)}</span>
                 {openUse && (
                   <Button variant="quiet" onClick={() => openUse(use)}>
                     {text.open}
@@ -352,14 +360,20 @@ function PromptDetail({
   );
 }
 
-function useText(use: PromptUse, text: (typeof messages)["en"]): string {
+function usageLabel(use: PromptUse, text: (typeof messages)["en"]): string {
   const what =
     use.what === "context"
       ? text.inContext
       : use.what === "file"
         ? text.inFile(use.path ?? "")
         : text.inAgent(use.command ?? 0);
-  return use.workflow ? `${use.workflow} · ${what}` : what;
+  return [
+    use.workflow,
+    what,
+    use.variable !== undefined && text.byVariable(use.variable),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function ContextDetail({
@@ -395,13 +409,13 @@ function ContextDetail({
               />
             )}
             <div className="prompt-library__inherited">
-              <span>{keep ? text.inheritedFirst : text.notReceived}</span>
+              <span>{keep ? text.inheritedProject : text.notReceived}</span>
               {context.inherited.length === 0 ? (
                 <em>{text.nothing}</em>
               ) : (
                 context.inherited.map((piece, at) => (
                   <span key={at} className="prompt-pieces__chip">
-                    {"prompt" in piece ? piece.prompt : text.textChip}
+                    {"text" in piece ? text.textChip : pieceName(piece)}
                   </span>
                 ))
               )}
@@ -507,17 +521,17 @@ function NameDialog({
 const messages = defineMessages({
   en: {
     list: (label: string) => `${label}: list`,
-    receivedFirst: "Received first by the agents",
+    sharedContext: "Shared agent context",
     prompts: (n: number) => `Prompts (${n})`,
     ownPrompts: (n: number) => `This workflow's (${n})`,
     fromProject: (n: number) => `From the project (${n})`,
     newPrompt: "New",
-    search: "Search a prompt",
+    search: "Search prompts",
     noMatch: "No prompt matches.",
     noPrompt: "No prompt yet.",
     meta: (file: string, size: string, used: string) =>
       `${file} · ${size} characters · ${used}`,
-    inheritedMeta: (size: string) => `${size} characters · read as it is`,
+    inheritedMeta: (size: string) => `${size} characters · inherited`,
     used: (n: number) => `used ${n}×`,
     unused: "unused",
     textChip: "text",
@@ -525,27 +539,30 @@ const messages = defineMessages({
     back: "Prompts",
     rename: "Rename",
     remove: "Delete",
-    inUse: "Remove its uses first.",
-    readAsItIs: "Project prompt, read as it is by this workflow.",
+    inUse: "Remove references to this prompt first.",
+    chosen:
+      "A variable selects this prompt by name. Create the new prompt first, then update the variable.",
+    readAsItIs: "This workflow inherits the project prompt.",
     override: "Replace in this workflow",
     textOf: (name: string) => `Text of ${name}`,
     usedBy: "Used by",
-    noUse: "No use: this prompt can be deleted.",
+    noUse: "No references.",
     open: "Open",
     removeHint: (n: number) =>
       n === 1
-        ? "Delete is unavailable while the prompt is used: remove its use first."
-        : `Delete is unavailable while the prompt is used: remove its ${n} uses first.`,
+        ? "Remove the reference before deleting this prompt."
+        : `Remove all ${n} references before deleting this prompt.`,
     inContext: "context",
     inFile: (path: string) => `file ${path}`,
     inAgent: (command: number) => `agent instructions, command ${command}`,
+    byVariable: (name: string) => `chosen by the variable ${name}`,
     keepProject: "Keep the project context",
-    inheritedFirst: "Project context, received first:",
+    inheritedProject: "Inherited project context:",
     notReceived: "Project context, not received:",
     nothing: "nothing",
     newTitle: "New prompt",
     renameTitle: (name: string) => `Rename ${name}`,
-    renameUses: "Its uses follow the new name.",
+    renameUses: "References to this prompt will use the new name.",
     name: "Name",
     nameRule:
       "A letter, then letters, digits or hyphens, and an optional extension such as .md.",
@@ -560,7 +577,7 @@ const messages = defineMessages({
   },
   fr: {
     list: (label) => `${label} : liste`,
-    receivedFirst: "Reçu en premier par les agents",
+    sharedContext: "Contexte partagé des agents",
     prompts: (n) => `Prompts (${n})`,
     ownPrompts: (n) => `Propres au workflow (${n})`,
     fromProject: (n) => `Du projet (${n})`,
@@ -578,11 +595,13 @@ const messages = defineMessages({
     rename: "Renommer",
     remove: "Supprimer",
     inUse: "Retirez d'abord ses usages.",
+    chosen:
+      "Une variable choisit ce prompt par son nom : ajoutez un prompt avec le nouveau nom, puis changez la variable.",
     readAsItIs: "Prompt du projet, lu tel quel par ce workflow.",
     override: "Remplacer dans ce workflow",
     textOf: (name) => `Texte de ${name}`,
     usedBy: "Utilisé par",
-    noUse: "Aucun usage : ce prompt peut être supprimé.",
+    noUse: "Aucune référence.",
     open: "Ouvrir",
     removeHint: (n) =>
       n === 1
@@ -591,8 +610,9 @@ const messages = defineMessages({
     inContext: "contexte",
     inFile: (path) => `fichier ${path}`,
     inAgent: (command) => `instructions de l'agent, commande ${command}`,
+    byVariable: (name) => `choisi par la variable ${name}`,
     keepProject: "Garder le contexte du projet",
-    inheritedFirst: "Contexte du projet, reçu en premier :",
+    inheritedProject: "Contexte hérité du projet :",
     notReceived: "Contexte du projet, non reçu :",
     nothing: "rien",
     newTitle: "Nouveau prompt",

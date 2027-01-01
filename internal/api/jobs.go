@@ -10,6 +10,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	"github.com/danielgtaylor/huma/v2"
 )
 
 // maxActionBytes bounds inline step results. Larger results use artifacts.
@@ -19,7 +20,9 @@ const maxActionBytes = protocol.MaxActionBytes
 // Worker guards match the path's JobRun ID to the token before these handlers run.
 // Request bodies reuse execution's shared wire types to prevent format drift.
 
-type jobRunInput struct {
+// JobRunInput is the path of every route a job calls. Its name is exported
+// because parameters of unexported embedded structs are not bound.
+type JobRunInput struct {
 	JobRunID string `path:"jobRun" doc:"Job run ID matching the job token."`
 }
 
@@ -59,12 +62,29 @@ type outcomeInput struct {
 }
 
 // readManifest returns the worker's job instructions.
-func (s *Server) readManifest(ctx context.Context, in *jobRunInput) (*manifestOutput, error) {
+func (s *Server) readManifest(ctx context.Context, in *JobRunInput) (*manifestOutput, error) {
 	manifest, err := s.opts.Jobs.Manifest(ctx, in.JobRunID)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read job manifest", err)
 	}
 	return &manifestOutput{CacheControl: "no-store", Body: manifest}, nil
+}
+
+// readResources streams the archive of the job's resources.
+func (s *Server) readResources(ctx context.Context, in *JobRunInput) (*huma.StreamResponse, error) {
+	write, err := s.opts.Jobs.Resources(ctx, in.JobRunID)
+	if err != nil {
+		return nil, translateError(ctx, s.opts.Log, "read job resources", err)
+	}
+	return &huma.StreamResponse{Body: func(out huma.Context) {
+		out.SetHeader("Content-Type", "application/gzip")
+		out.SetHeader("Cache-Control", "no-store")
+		out.SetStatus(http.StatusOK)
+		if err := write(out.BodyWriter()); err != nil {
+			s.opts.Log.Warn("job resources interrupted", "error", err)
+			panic(http.ErrAbortHandler)
+		}
+	}}, nil
 }
 
 // receiveRecords submits a batch for validation against the stored attempt.
@@ -107,12 +127,29 @@ func (s *Server) jobClaims(ctx context.Context, executionID string) (access.Job,
 	return job, nil
 }
 
+type jobBriefInput struct {
+	JobRunInput
+	Workflow bool `query:"workflow" doc:"Return the steps and jobs of the workflow instead."`
+}
+
+type jobBrief struct {
+	Text string `json:"text" doc:"Markdown."`
+}
+
+func (s *Server) readJobBrief(ctx context.Context, in *jobBriefInput) (*bodyOutput[jobBrief], error) {
+	text, err := s.opts.Jobs.Brief(ctx, in.JobRunID, in.Workflow)
+	if err != nil {
+		return nil, translateError(ctx, s.opts.Log, "read job brief", err)
+	}
+	return body(jobBrief{Text: text}), nil
+}
+
 type jobContextOutput struct {
 	CacheControl string `header:"Cache-Control"`
 	Body         corpus.JobContext
 }
 
-func (s *Server) readJobContext(ctx context.Context, in *jobRunInput) (*jobContextOutput, error) {
+func (s *Server) readJobContext(ctx context.Context, in *JobRunInput) (*jobContextOutput, error) {
 	captured, err := s.opts.Jobs.Context(ctx, in.JobRunID)
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "read job context", err)

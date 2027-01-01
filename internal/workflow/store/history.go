@@ -16,9 +16,14 @@ import (
 // differ from event timestamps when concurrent operations record progress.
 func (s *Store[J]) AppendHistory(ctx context.Context, runID string, entry workflow.HistoryEntry) error {
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx,
-			"INSERT INTO "+s.tables.runHistory+" (run, at, kind, step, step_entry, job_run, detail) VALUES (?, ?, ?, ?, ?, ?, ?)",
-			runID, formatTime(entry.At), string(entry.Kind), entry.Step, entry.StepEntry, entry.JobRunID, entry.Detail)
+		query := "INSERT INTO " + s.tables.runHistory + " (run, at, kind, step, step_entry, job_run, detail) SELECT ?, ?, ?, ?, ?, ?, ?"
+		args := []any{runID, formatTime(entry.At), string(entry.Kind), entry.Step, entry.StepEntry, entry.JobRunID, entry.Detail}
+		// A partial stop and its recovery describe the same operator action.
+		if entry.Kind == workflow.HistoryStepStopped {
+			query += " WHERE NOT EXISTS (SELECT 1 FROM " + s.tables.runHistory + " WHERE run = ? AND kind = ? AND step = ? AND step_entry = ?)"
+			args = append(args, runID, string(entry.Kind), entry.Step, entry.StepEntry)
+		}
+		_, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {
 			return fmt.Errorf("writing the history of the run %s: %w", runID, err)
 		}
@@ -42,7 +47,7 @@ func (s *Store[J]) ListHistory(ctx context.Context, runID string, q workflow.His
 		values = append(values, states(q.Kinds)...)
 	}
 	if q.ProblemsOnly {
-		where = append(where, "(kind IN ('job-run-retried', 'timeout-hit', 'run-cancelled', 'run-paused') OR (kind IN ('job-run-ended', 'run-ended') AND detail != 'succeeded'))")
+		where = append(where, "(kind IN ('job-run-retried', 'timeout-hit', 'run-cancelled', 'run-paused', 'step-stopped') OR (kind IN ('job-run-ended', 'run-ended') AND detail != 'succeeded'))")
 	}
 	query := "SELECT rowid, at, kind, step, step_entry, job_run, detail FROM " + s.tables.runHistory +
 		" WHERE " + strings.Join(where, " AND ") + " ORDER BY rowid LIMIT ?"

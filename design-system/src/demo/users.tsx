@@ -20,8 +20,7 @@ export interface UsersDemoProps {
   onActions: (actions: ReactElement | null) => void;
 }
 
-/** Users: comparable values, so rows rather than cards. Sorting is a query the
- *  screen sends; the table renders the page it is given. */
+/** The demo query sorts users before passing them to the table. */
 export function UsersDemo({ onActions }: UsersDemoProps): ReactElement {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>({ field: "name", direction: "asc" });
@@ -31,7 +30,7 @@ export function UsersDemo({ onActions }: UsersDemoProps): ReactElement {
   );
   const [editing, setEditing] = useState<DemoUser>();
   const [role, setRole] = useState<DemoUser["role"]>("reader");
-  const [dirty, setDirty] = useState(false);
+  const dirty = editing !== undefined && role !== editing.role;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const result = useMemo(() => queryUsers({ search, sort }), [search, sort]);
@@ -65,7 +64,6 @@ export function UsersDemo({ onActions }: UsersDemoProps): ReactElement {
   function edit(user: DemoUser): void {
     setEditing(user);
     setRole(user.role);
-    setDirty(false);
   }
 
   function beforeClose(): boolean {
@@ -190,16 +188,13 @@ export function UsersDemo({ onActions }: UsersDemoProps): ReactElement {
         <Field
           id="demo-role"
           label="Role"
-          hint="Roles here are illustrative, not an IAM specification."
+          hint="This demo does not save changes to user accounts."
         >
           {(control) => (
             <Picker
               {...control}
               value={role}
-              onValueChange={(next) => {
-                setRole(next);
-                setDirty(true);
-              }}
+              onValueChange={setRole}
               options={Object.entries(roleLabels).map(([value, label]) => ({
                 value: value as DemoUser["role"],
                 label,
@@ -219,7 +214,6 @@ export function UsersDemo({ onActions }: UsersDemoProps): ReactElement {
         onCancel={() => setConfirmDiscard(false)}
         onConfirm={() => {
           setConfirmDiscard(false);
-          setDirty(false);
           setEditing(undefined);
         }}
       />

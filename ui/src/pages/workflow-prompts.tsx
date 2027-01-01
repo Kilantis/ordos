@@ -7,7 +7,7 @@ import {
   useWorkflowPrompts,
   ProjectPromptsContext,
 } from "../prompts/project";
-import type { PromptPiece } from "../prompts/pieces";
+import { pieceName, type PromptPiece } from "../prompts/pieces";
 import {
   emptyJob,
   renamePrompt,
@@ -16,8 +16,7 @@ import {
 } from "./workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
-// The prompts of a workflow: its own, the project's it reads as they are,
-// and its context, received by its agents after the project's.
+// Workflows can override project prompts and append to or replace project context.
 export function WorkflowPrompts({
   draft,
   change,
@@ -75,7 +74,7 @@ export function WorkflowPrompts({
                     step.name,
                     (step.defaults?.context ?? [])
                       .map((piece) =>
-                        "prompt" in piece ? piece.prompt : text.textPiece,
+                        "text" in piece ? text.textPiece : pieceName(piece),
                       )
                       .join(", "),
                   ),
@@ -85,7 +84,7 @@ export function WorkflowPrompts({
             </p>
           ) : undefined,
       }}
-      uses={(name) => workflowUses(draft, name)}
+      uses={(name) => workflowUses(draft, name, project.variables)}
       openUse={openUse}
       change={setOwn}
       rename={(name, next) => change(renamePrompt(draft, name, next))}
@@ -102,13 +101,13 @@ const messages = defineMessages({
     prompts: "Workflow prompts",
     context: "Workflow context",
     contextHint:
-      "The agents of this workflow receive the project context, then these pieces, before those of their step and job.",
+      "By default, agents receive the project context first, followed by the workflow, step and job contexts.",
     id: "<id>",
     textPiece: "text",
     stepAdds: (step: string, pieces: string) =>
       `Step ${step} then adds ${pieces}.`,
     stepRestarts: (step: string) =>
-      `Step ${step} starts again from its own context.`,
+      `Step ${step} uses only its own context.`,
   },
   fr: {
     prompts: "Prompts du workflow",

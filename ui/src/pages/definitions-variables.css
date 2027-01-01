@@ -37,7 +37,34 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.definitions-variables__edit,
+.definitions-variables__arms {
+  display: grid;
+  gap: var(--sienna-space-2);
+}
+/* The name of an arm, then its value. */
+.definitions-variables__arm,
+.definitions-variables__arms > div {
+  display: grid;
+  grid-template-columns: minmax(0, min(8rem, 30%)) minmax(0, 1fr);
+  gap: 0 var(--sienna-space-2);
+  align-items: baseline;
+}
+.definitions-variables__arm label,
+.definitions-variables__arms dt {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  overflow-wrap: anywhere;
+}
+.definitions-variables__arm .ds-field__error {
+  grid-column: 2;
+}
+.definitions-variables__arms,
+.definitions-variables__arms dd {
+  margin: 0;
+}
 .definitions-variables__table input,
+.definitions-experiment input,
 .definitions-variables__table textarea {
   box-sizing: border-box;
   width: 100%;
@@ -54,9 +81,90 @@
 .definitions-variables__table textarea {
   resize: vertical;
 }
-.definitions-variables__table .ds-field__error {
+.definitions-variables__table .ds-field__error,
+.definitions-experiment .ds-field__error {
   display: block;
   margin-top: var(--sienna-space-1);
+}
+.definitions-experiments {
+  display: grid;
+  gap: var(--sienna-space-3);
+  margin-top: var(--sienna-space-4);
+}
+.definitions-experiments h2 {
+  margin: 0;
+  font-size: var(--sienna-text-section);
+}
+.definitions-experiments p {
+  margin: 0;
+}
+.definitions-variables .sub {
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+}
+.definitions-experiment {
+  display: grid;
+  justify-items: start;
+  gap: var(--sienna-space-2);
+  min-width: 0;
+  padding: var(--sienna-space-4);
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--sienna-card-radius);
+  background: var(--sienna-raised);
+}
+.definitions-experiment header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sienna-space-2);
+  width: 100%;
+}
+.definitions-experiment h3 {
+  margin: 0;
+  font-size: var(--sienna-text-section);
+}
+.definitions-experiment__name {
+  flex: 1 1 12rem;
+  max-width: 24rem;
+}
+.definitions-experiment__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sienna-space-2);
+}
+.definitions-experiment table {
+  width: 100%;
+  max-width: 34rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.definitions-experiment th {
+  padding: var(--sienna-space-1) var(--sienna-space-2) var(--sienna-space-1) 0;
+  color: var(--sienna-muted);
+  font-size: var(--sienna-text-meta);
+  font-weight: var(--sienna-weight-medium);
+  text-align: left;
+}
+.definitions-experiment th:nth-child(2) {
+  width: 30%;
+}
+.definitions-experiment th:nth-child(3) {
+  width: 4.5rem;
+}
+.definitions-experiment th:nth-child(4) {
+  width: 3rem;
+}
+.definitions-experiment td {
+  padding: var(--sienna-space-1) var(--sienna-space-2) var(--sienna-space-1) 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.definitions-experiment td:nth-child(n + 3) {
+  vertical-align: middle;
+}
+.definitions-experiment__share {
+  font-variant-numeric: tabular-nums;
 }
 .definitions-variables__yaml textarea {
   box-sizing: border-box;
@@ -76,6 +184,23 @@
   }
   .definitions-variables__table th:nth-child(3) {
     width: 5.5rem;
+  }
+  /* A variable being edited: its name and Remove, then its value below. */
+  .definitions-variables__table:has(.definitions-variables__row) thead {
+    display: none;
+  }
+  .definitions-variables__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-top: 1px solid var(--sienna-line);
+  }
+  .definitions-variables__row td {
+    border-top: 0;
+  }
+  .definitions-variables__row td:nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    padding-top: 0;
   }
 }
 /* What others saved meanwhile, merged into the page. */

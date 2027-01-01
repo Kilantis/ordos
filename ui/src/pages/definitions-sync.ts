@@ -1,6 +1,4 @@
-// Keep a page's edits in step with its draft: read the draft again in the
-// background, merge what others saved with the local edits, and save with the
-// same merge, so that no change is lost on either side.
+// Merge local edits against the last known draft revision before retrying a save.
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,8 +33,8 @@ import {
   defineMessages,
 } from "../../../design-system/src/i18n";
 
-// The server state edits build on: a draft revision, or the published
-// definitions once the draft left, with the current published version.
+// Edits start from a saved draft revision. If the draft no longer exists,
+// the editor falls back to the published definitions.
 export interface DraftBase {
   draft?: DefinitionsDraft;
   definitions: Definitions;
@@ -81,9 +79,8 @@ export async function refreshPublished(
   );
 }
 
-// Read the draft again. When it left, the published definitions are read
-// first, so a page never shows the contents of a draft that left as
-// published.
+// If the draft was published or deleted, refresh the published definitions
+// before switching the page to the current version.
 export async function refreshDraft(
   queryClient: QueryClient,
   id: string,
@@ -169,7 +166,7 @@ export type DraftEvent =
   | { kind: "saved"; author?: string; at?: string; names: string[] }
   | { kind: "published"; author: string; at: string; version: number }
   | { kind: "discarded" }
-  // The draft left; who published or discarded it is unknown.
+  // Without version history we cannot distinguish publication from deletion.
   | { kind: "gone" };
 
 function changedNames(before: Definitions, after: Definitions): string[] {
@@ -182,7 +179,12 @@ function changedNames(before: Definitions, after: Definitions): string[] {
     ].sort(),
   );
   const text = messages[currentLanguage()];
-  for (const kind of ["variables", "prompts", "elements"] as const) {
+  for (const kind of [
+    "variables",
+    "experiments",
+    "prompts",
+    "elements",
+  ] as const) {
     const oldValues = before[kind] ?? {};
     const newValues = after[kind] ?? {};
     for (const name of [
@@ -562,7 +564,6 @@ export function useDraftEditing({
           definitions: written.saved.definitions,
           version: current.version,
         });
-        if (!current.draft) void refreshPublished(queryClient);
         return {
           saved: written.saved,
           contents: mine,
@@ -576,6 +577,10 @@ export function useDraftEditing({
         current.draft?.id,
       );
       if ("failed" in read) return read;
+      if (!read.base.draft) {
+        showCurrent(queryClient, read.base, current.draft?.id);
+        return { failed: messages[currentLanguage()].noDraft };
+      }
       const event = describeChange(current, read.base) ?? {
         kind: "saved",
         author: read.base.draft?.author,
@@ -727,8 +732,11 @@ function refusedText(event: DraftEvent, me?: string): string {
 
 const messages = defineMessages({
   en: {
-    projectEntry: (kind: "variables" | "prompts" | "elements", name: string) =>
-      `${kind === "variables" ? "variable" : kind === "prompts" ? "prompt" : "element declaration"} ${name}`,
+    projectEntry: (
+      kind: "variables" | "experiments" | "prompts" | "elements",
+      name: string,
+    ) =>
+      `${{ variables: "variable", experiments: "experiment", prompts: "prompt", elements: "element declaration" }[kind]} ${name}`,
     projectContext: "project context",
     others: (count: number) => `${count} others`,
     changed: (
@@ -760,8 +768,8 @@ const messages = defineMessages({
       return mine
         ? `Merged with your changes from another tab${at}.`
         : author
-          ? `Merged with the changes of ${author}${at}.`
-          : `Merged with the changes of another editor${at}.`;
+          ? `Merged with changes by ${author}${at}.`
+          : `Merged with changes by another editor${at}.`;
     },
     mergedPublished: (
       author: string,
@@ -782,11 +790,11 @@ const messages = defineMessages({
     notReady: "The draft is still loading.",
     unreadable: "Unable to read the edits.",
     busy: "The draft keeps changing. Try again in a moment.",
-    noDraft: "This draft no longer exists: choose another draft to save to.",
+    noDraft: "This draft no longer exists: copy your edits before leaving.",
   },
   fr: {
     projectEntry: (kind, name) =>
-      `${kind === "variables" ? "la variable" : kind === "prompts" ? "le prompt" : "la déclaration d’élément"} ${name}`,
+      `${{ variables: "la variable", experiments: "l'expérience", prompts: "le prompt", elements: "la déclaration d'élément" }[kind]} ${name}`,
     projectContext: "le contexte du projet",
     others: (count) => `${count} autres`,
     changed: (author, mine, names, when) => {
@@ -827,6 +835,6 @@ const messages = defineMessages({
     unreadable: "Impossible de lire les modifications.",
     busy: "Le brouillon change sans cesse. Réessayez dans un instant.",
     noDraft:
-      "Ce brouillon n'existe plus : choisissez un autre brouillon pour enregistrer.",
+      "Ce brouillon n'existe plus : copiez vos modifications avant de quitter la page.",
   },
 });

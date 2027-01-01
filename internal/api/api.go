@@ -1,6 +1,6 @@
 // Package api serves ordos's operator and worker HTTP APIs and generates OpenAPI
-// from their route and type declarations. Operator credentials and job tokens
-// have separate authentication boundaries. Handler, validation and routing errors
+// from their route and type declarations. The standard API and the context of a job
+// have separate guards. Handler, validation and routing errors
 // share one response format; internal failures are logged and sanitized.
 package api
 
@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/activity"
+	"code.kilantis.com/ordos/internal/configfiles"
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/layers"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -24,9 +27,13 @@ import (
 // Version identifies the API contract independently of the binary build version.
 const Version = "1"
 
-// Operator routes use their own authority. Worker routes are declared separately
-// with their token confinement boundary.
-const userRoutes = "/api/v1"
+// The standard API is under userRoutes, where each route has a permission. The
+// context of a job is under workerRoutes, where its token gives the access the
+// job declares.
+const (
+	userRoutes   = "/api/v1"
+	workerRoutes = "/api/v1/jobRuns"
+)
 
 // Options supplies dependencies checked by New. Authentication supports an
 // external provider; Secrets, SigningKeys and Registries form an optional set.
@@ -39,9 +46,8 @@ type Options struct {
 	Authenticator  Authenticator
 	Authentication Authentication
 	CLIAccess      CLIAccess
-	// Roles resolves a caller's fresh permissions (builtin union custom role
-	// grants) and manages custom roles. Required whenever Authentication is
-	// set, since every authenticated request resolves permissions through it.
+	// Roles manages custom roles and resolves assignments for authenticators
+	// that do not return grants. Required with Authentication.
 	Roles Roles
 	// IAMBindings is the unified read/write surface over identity roles and
 	// federation grants. Optional: nil disables the /iam/bindings routes.
@@ -59,16 +65,33 @@ type Options struct {
 	// APIURL is the audience for service assertions and the browser origin.
 	APIURL string
 
-	Objects ObjectStore
+	// Files opens the sets of files. Optional: nil disables their routes, and
+	// those of the runs' inputs and outputs.
+	Files Files
 	// Cache serves the job-scoped build/tool cache. Optional: nil disables the
-	// /cache routes. Unlike Objects, it is never reached by operator routes.
-	Cache    ResourceCache
-	Corpus   Corpus
+	// /cache routes, which only jobs reach.
+	Cache  ResourceCache
+	Corpus Corpus
+	// Layers lists the elements that changed memory or files.
+	Layers *layers.Store
+	// Audit keeps the requests of authenticated callers. Optional: nil records
+	// nothing and disables the /audit route.
+	Audit Audit
+	// Conversations stores agent transcripts. A nil store disables the
+	// /conversations routes and rejects worker uploads.
+	Conversations Conversations
+	// Activity is the journal of the calls the runs' jobs make.
+	Activity *activity.Store
 	Settings Settings
-	Secrets  Secrets
-	// Variables manages non-secret configuration values. Optional: nil
-	// disables the /variables routes.
-	Variables Variables
+	// Lifecycle previews rules. Optional: nil does not mount the preview.
+	Lifecycle Lifecycle
+	Secrets   Secrets
+	// Parameters manages non-secret configuration values. Optional: nil
+	// disables the /parameters routes.
+	Parameters Parameters
+	// CredentialUses tells which parameters and secrets the definitions and the
+	// unfinished runs use. Optional.
+	CredentialUses configfiles.Uses
 	// Registries manages image-pull credentials.
 	Registries          Registries
 	SigningKeys         SigningKeys
@@ -90,6 +113,8 @@ type Options struct {
 	// Selftest runs installation checks and reads their report.
 	Selftest Selftest
 	Jobs     Jobs
+	// Trials runs drafts. Without it, the API has no trial routes.
+	Trials Trials
 	// Workers serves worker binaries through an unauthenticated route.
 	Workers Workers
 	// CA serves this project's generated root certificate, when it has one.
@@ -102,11 +127,9 @@ type Options struct {
 	// ArtifactLimit supplies the current positive limit when settings are dynamic.
 	ArtifactLimit func() int64
 
-	// ObjectMetadataLimit supplies how many bytes of labels one object may
-	// carry. It is optional: left out, the built-in default applies, which is
-	// what keeps the contract generator able to build a Server from empty
-	// dependencies.
-	ObjectMetadataLimit func() int64
+	// FileLabelsLimit supplies how many bytes the labels of one file may take.
+	// Nil selects 8 KiB, the default of the setting.
+	FileLabelsLimit func() int64
 
 	// Log receives panics and internal errors. Nil selects slog.Default.
 	Log *slog.Logger
@@ -195,6 +218,8 @@ func (o Options) usable() error {
 		{"Engine", o.Engine != nil},
 		{"Settings", o.Settings != nil},
 		{"Corpus", o.Corpus != nil},
+		{"Layers", o.Layers != nil},
+		{"Activity", o.Activity != nil},
 		{"WorkflowDefinitions", o.WorkflowDefinitions != nil},
 		{"DefinitionsDrafts", o.DefinitionsDrafts != nil},
 		{"Project", o.Project != nil},
@@ -224,15 +249,11 @@ func (s *Server) artifactLimit() int64 {
 	return s.opts.MaxArtifactBytes
 }
 
-// defaultObjectMetadataBytes is the label budget a Server built without live
-// settings applies: the same 8 KiB the configuration defaults to.
-const defaultObjectMetadataBytes = 8 << 10
-
-func (s *Server) objectMetadataLimit() int64 {
-	if s.opts.ObjectMetadataLimit != nil {
-		return s.opts.ObjectMetadataLimit()
+func (s *Server) fileLabelsLimit() int64 {
+	if s.opts.FileLabelsLimit != nil {
+		return s.opts.FileLabelsLimit()
 	}
-	return defaultObjectMetadataBytes
+	return 8 << 10
 }
 
 // ServeHTTP answers one request.
@@ -256,8 +277,31 @@ func (s *Server) OpenAPI() ([]byte, error) {
 // declared alongside the route and read by shared middleware.
 const permissionKey = "ordos.permission"
 
-// mount registers a protected operator route with its required permission.
+// mount registers an operator route whose permission must be held without a
+// condition.
 func mount[I, O any](to huma.API, want access.Permission, op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
+	mountReaching(to, want, func(*I) (access.Condition, error) { return access.Condition{}, nil }, op, handle)
+}
+
+// mountReaching registers an operator route whose permission may be held under
+// a condition. reach describes what a request touches, which one of the caller's
+// roles must cover.
+func mountReaching[I, O any](to huma.API, want access.Permission, reach func(*I) (access.Condition, error), op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
+	mountHolding(to, want, op, func(ctx context.Context, in *I) (*O, error) {
+		touched, err := reach(in)
+		if err != nil {
+			return nil, err
+		}
+		if err := allow(ctx, want, touched); err != nil {
+			return nil, err
+		}
+		return handle(ctx, in)
+	})
+}
+
+// mountHolding checks whether the caller has the permission on any resource.
+// The handler must check that the permission covers the requested resources.
+func mountHolding[I, O any](to huma.API, want access.Permission, op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
 	if op.Metadata == nil {
 		op.Metadata = map[string]any{}
 	}
@@ -266,8 +310,23 @@ func mount[I, O any](to huma.API, want access.Permission, op huma.Operation, han
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-ordos-permission"] = want
+	if trial := want.ForTrial(); trial != want && strings.Contains(op.Path, "{run}") {
+		op.Extensions["x-ordos-trial-permission"] = trial
+	}
 	op.Errors = append(op.Errors, http.StatusForbidden)
 	huma.Register(to, op, handle)
+}
+
+// allow refuses a request that reaches more than its caller's roles grant.
+func allow(ctx context.Context, want access.Permission, reach access.Condition) error {
+	caller, _ := CallerOf(ctx)
+	if ctx.Value(trialKey) != nil {
+		want = want.ForTrial()
+	}
+	if err := caller.Allow(want, reach); err != nil {
+		return translateAccessError(err)
+	}
+	return nil
 }
 
 // mountAuthenticated requires operator authentication without a specific permission.
@@ -284,16 +343,23 @@ func mountOpen[I, O any](to huma.API, op huma.Operation, handle func(ctx context
 	huma.Register(to, op, handle)
 }
 
-// schemaName adds Knowledge, Memory or Compute to schema names to avoid
-// collisions and ambiguous names such as Resources or Policy. The type string
-// identifies generic arguments, including knowledge.ListItem in corpus.Page.
+// schemaName adds a family to schema names that would collide or be ambiguous,
+// such as Resources or Entry.
 func schemaName(t reflect.Type, hint string) string {
+	named := t
+	if named.Kind() == reflect.Pointer {
+		named = named.Elem()
+	}
+	if name, ok := entrySchemaNames[named]; ok {
+		return name
+	}
 	name := huma.DefaultSchemaNamer(t, hint)
 	identity := t.PkgPath() + " " + t.String()
 	for _, family := range []struct{ path, prefix string }{
-		{"internal/knowledge", "Knowledge"},
-		{"internal/memories", "Memory"},
 		{"internal/compute", "Compute"},
+		{"internal/audit", "Audit"},
+		{"internal/lifecycle", "Lifecycle"},
+		{"internal/conversations", "Conversation"},
 	} {
 		if strings.Contains(identity, family.path) && !strings.HasPrefix(name, family.prefix) {
 			return family.prefix + name
@@ -306,10 +372,11 @@ func apiConfig() huma.Config {
 	config := huma.DefaultConfig("ordos", Version)
 	config.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaName)
 	config.Components.Schemas.RegisterTypeAlias(reflect.TypeFor[definitions.Prompt](), reflect.TypeFor[Prompt]())
+	config.Components.Schemas.RegisterTypeAlias(reflect.TypeFor[definitions.Variable](), reflect.TypeFor[VersionVariable]())
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"operatorToken": {
 			Type: "http", Scheme: "bearer",
-			Description: "CLI or service-account access token, or a token from a configured federation. Roles must grant x-ordos-permission. Job tokens are not accepted.",
+			Description: "CLI or service-account access token, or a token from a configured federation. Roles must grant x-ordos-permission, or x-ordos-trial-permission when the run is a trial. A running job sends its job token: it holds the roles its definition declares, and its run's activity records its requests.",
 		},
 		"sessionCookie": {Type: "apiKey", In: "cookie", Name: sessionCookie, Description: "Host-only Secure HttpOnly browser session cookie."},
 		"csrfToken":     {Type: "apiKey", In: "header", Name: "X-CSRF-Token", Description: "Session CSRF token returned by login or auth/me. Session mutations also require the configured Origin."},

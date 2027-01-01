@@ -81,7 +81,7 @@ test("a revision saved by someone else names the definitions it changed", () => 
     `You changed review and forge in another tab ${formatWhen(savedAt)}.`,
   );
   expect(mergedText(event!)).toBe(
-    `Merged with the changes of paul (${formatMoment(savedAt)}).`,
+    `Merged with changes by paul (${formatMoment(savedAt)}).`,
   );
 });
 
@@ -94,7 +94,7 @@ test("a revision with the same contents is no change to report", () => {
   ).toBeUndefined();
 });
 
-test("a draft that left with a newer version was published", () => {
+test("a missing draft with a newer version is reported as published", () => {
   const event = describeChange(
     {
       draft: draft(2, published),
@@ -114,7 +114,7 @@ test("a draft that left with a newer version was published", () => {
   );
 });
 
-test("a draft that left without a new version was discarded", () => {
+test("a missing draft with no newer version is reported as discarded", () => {
   expect(
     describeChange(
       {

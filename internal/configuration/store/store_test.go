@@ -13,6 +13,7 @@ import (
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 func TestStore_PatchAtomicAndPersistent(t *testing.T) {

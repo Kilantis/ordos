@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,6 +48,39 @@ test("stop retains the PID when the process does not exit", () => {
       stdio: ["ignore", "pipe", "pipe"],
     });
     expect(existsSync(join(work, "server.pid"))).toBe(true);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("reset refuses a directory without a project", () => {
+  const work = mkdtempSync(join(tmpdir(), "ordos-script-"));
+  try {
+    writeFileSync(join(work, "notes"), "keep");
+    const result = spawnSync("bash", ["tools/project.sh", "reset"], {
+      env: { ...process.env, ORDOS_INTERFACE_PROJECT: work, ORDOS_INTERFACE_BIN: work },
+      encoding: "utf8",
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("refusing to remove");
+    expect(existsSync(join(work, "notes"))).toBe(true);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("stop never signals another process named by a stale PID file", () => {
+  const work = mkdtempSync(join(tmpdir(), "ordos-script-"));
+  try {
+    writeFileSync(join(work, "server.pid"), String(process.pid));
+    execFileSync("bash", ["-c", `
+      kill() { touch "$ORDOS_INTERFACE_PROJECT/signalled"; }
+      source tools/project.sh stop
+    `], {
+      env: { ...process.env, ORDOS_INTERFACE_PROJECT: work, ORDOS_INTERFACE_BIN: work },
+    });
+    expect(existsSync(join(work, "signalled"))).toBe(false);
+    expect(existsSync(join(work, "server.pid"))).toBe(false);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

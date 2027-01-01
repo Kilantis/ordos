@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"code.kilantis.com/ordos/internal/corpus"
@@ -69,28 +70,25 @@ type SecretFileValue struct {
 	Value string `json:"value"`
 }
 
-// VariableFileValue carries non-secret configuration. It is kept apart from
-// SecretFileValue because variable files are world-readable and unmasked.
-type VariableFileValue struct {
-	Path  string `json:"path"`
-	Value string `json:"value"`
-}
-
 // Job is the manifest for one attempt. Local streams are supplied to the worker separately.
 type Job struct {
 	// Context is descriptive; the server authorizes every knowledge entry operation independently.
 	Context corpus.JobContext `json:"context"`
 	// SecretFiles are written before commands.
 	SecretFiles []SecretFileValue `json:"secretFiles,omitempty"`
-	// VariableFiles are written before commands, with mode 0644.
-	VariableFiles []VariableFileValue `json:"variableFiles,omitempty"`
-	// Files contains literal files, written before commands with mode 0644.
+	// Files contains the files with literal, variable or parameter content,
+	// written before commands with mode 0644.
 	Files map[string]string `json:"files,omitempty"`
-	// Environment lists definition environment entries, secrets and variables
-	// to copy from the container.
+	// ResourceFiles maps destinations to what ResourcePrefix reads. They are
+	// written first, read-only, from the job's resource archive.
+	ResourceFiles map[string]string `json:"resourceFiles,omitempty"`
+	// Environment lists the entries the job declares, whatever gives their
+	// value, to copy from the container.
 	Environment []string `json:"environment,omitempty"`
 	// Prompts are the instructions its commands are given, at most one each.
 	Prompts []Prompt `json:"prompts,omitempty"`
+	// Brief is what ordos says of the job before each of its prompts.
+	Brief string `json:"brief,omitempty"`
 	// Name identifies the job in worker diagnostics.
 	Name string `json:"name"`
 	// Attempt is the one-based attempt number.
@@ -113,6 +111,15 @@ type Job struct {
 	// Masking is by value, so values shared by names or changed over time can
 	// all be covered without retaining their names.
 	MaskValues []string `json:"maskValues,omitempty"`
+}
+
+// ResourcePrefix reads the resource a file declares: one key or, ending with a
+// slash, every key under a prefix. A slash alone selects them all.
+func ResourcePrefix(declared string) (prefix string, several bool) {
+	if declared == "/" {
+		return "", true
+	}
+	return declared, strings.HasSuffix(declared, "/")
 }
 
 // Job variables identify the attempt to its commands and locate its workflow's

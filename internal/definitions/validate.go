@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/execution/protocol"
@@ -15,43 +14,49 @@ import (
 
 // Available lists the project's configured names a declaration may
 // reference. A nil slice skips the lookup for that kind; a non-nil slice is
-// exhaustive. The variables of the definitions add to the variable names.
+// exhaustive.
 type Available struct {
-	Secrets   []string
+	Secrets    []string
+	Parameters []string
+	// Variables are those of the definitions.
 	Variables []string
+	// Resources are the keys of the files published with the definitions.
+	Resources []string
 	// Prompts are the prompts of the project, by name; a workflow's own
 	// replace those of the same name.
 	Prompts map[string]string
 }
 
-// ValidateWorkflow checks the display name and description, executable job configuration and
+// ValidateWorkflow checks the display name, descriptions, executable job configuration and
 // resource permissions.
 // Executed jobs must fit ordos compute policy once its defaults apply.
 // The workflow engine separately validates scheduling rules and references.
 func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy compute.Policy, available Available) error {
 	refusal := &Refusal{}
 	checkName(refusal, "name", spec.Name)
-	checkDescription(refusal, "description", spec.Description)
-	if available.Variables != nil && len(spec.Defaults.VersionVariables) > 0 {
-		available.Variables = append(slices.Clip(available.Variables), slices.Collect(maps.Keys(spec.Defaults.VersionVariables))...)
-	}
+	requireDescription(refusal, "description", spec.Description)
+	variables := spec.Defaults.VersionVariables
 	checkJobSettings(refusal, "workflow", spec.Defaults, available)
-	if err := spec.Defaults.Access.Validate(true); err != nil {
-		refusal.refuse("access", "valid resource scopes", err.Error())
+	if err := spec.Defaults.Access.Validate(); err != nil {
+		refusal.refuse("access", "valid grants", err.Error())
 	}
+	checkRoles(refusal, "roles", spec.Defaults.Roles)
 	checkPrompts(refusal, "prompts", spec.Prompts)
 	prompts := WorkflowPrompts(available.Prompts, spec.Prompts)
-	checkPromptUse(refusal, "workflow", spec.Defaults, prompts)
+	checkPromptUse(refusal, "workflow", spec.Defaults, prompts, variables)
 	for _, name := range slices.Sorted(maps.Keys(spec.Jobs)) {
-		checkPromptUse(refusal, "jobs."+shorten(name), spec.Jobs[name].Spec, prompts)
+		requireDescription(refusal, "jobs."+shorten(name)+".description", spec.Jobs[name].Description)
+		checkPromptUse(refusal, "jobs."+shorten(name), spec.Jobs[name].Spec, prompts, variables)
+		checkRoles(refusal, "jobs."+shorten(name)+".roles", spec.Jobs[name].Spec.Roles)
 	}
 	used := make(map[string]bool)
 	for _, step := range spec.Steps {
 		field := "steps." + shorten(step.Name)
+		requireDescription(refusal, field+".description", step.Description)
 		checkJobSettings(refusal, field, step.Defaults, available)
-		checkPromptUse(refusal, field, step.Defaults, prompts)
-		if err := step.Defaults.Access.Validate(true); err != nil {
-			refusal.refuse(field+".access", "valid resource scopes", err.Error())
+		checkPromptUse(refusal, field, step.Defaults, prompts, variables)
+		if err := step.Defaults.Access.Validate(); err != nil {
+			refusal.refuse(field+".access", "valid grants", err.Error())
 		}
 		jobs := slices.Clone(step.Jobs)
 		if step.Prepare != nil {
@@ -69,8 +74,15 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 				where = field + ".after"
 			}
 			checkJobConfig(refusal, where, job.Spec, available)
-			if err := job.Spec.Access.Validate(job.SetsOutput); err != nil {
-				refusal.refuse(where+".access", "valid resource scopes", err.Error())
+			for index, command := range job.Spec.Commands {
+				if len(command.Prompt.Variables()) > 0 {
+					if err := command.Prompt.checkArms(prompts, variables); err != nil {
+						refusal.refuse(fmt.Sprintf("%s.commands[%d].prompt", where, index), "a valid prompt in every arm", err.Error())
+					}
+				}
+			}
+			if err := job.Spec.Access.Validate(); err != nil {
+				refusal.refuse(where+".access", "valid grants", err.Error())
 			}
 			checkJobCeiling(refusal, where+".timeout", job.Timeout, limits)
 			checkJobCompute(refusal, where+".compute", job.Spec.Compute, policy)
@@ -81,31 +93,33 @@ func ValidateWorkflow(spec workflow.Spec[Job], limits workflow.Limits, policy co
 			continue
 		}
 		where := "jobs." + shorten(name)
-		job := ResolvePrompts(spec.Jobs[name].Spec, prompts)
+		job := ResolvePrompts(spec.Jobs[name].Spec, prompts, variables)
 		checkJobCommands(refusal, where, job)
 		checkJobSettings(refusal, where, job, available)
-		if err := job.Access.Validate(true); err != nil {
-			refusal.refuse(where+".access", "valid resource scopes", err.Error())
+		if err := job.Access.Validate(); err != nil {
+			refusal.refuse(where+".access", "valid grants", err.Error())
 		}
 	}
 	return refusal.err()
 }
 
+const workflowPromptWant = "a prompt of the workflow or of the project"
+
 // checkPromptUse checks the prompts a declaration names: its context, its
 // prompt files and its agent commands' prompts. Resolved jobs carry the same
 // names, so they are reported once, where they are written.
-func checkPromptUse(refusal *Refusal, field string, job Job, prompts map[string]string) {
-	checkPromptReferences(refusal, field+".context", job.Context, prompts)
+func checkPromptUse(refusal *Refusal, field string, job Job, prompts map[string]string, variables map[string]Variable) {
+	checkPromptReferences(refusal, field+".context", workflowPromptWant, job.Context, prompts, variables)
 	for _, path := range slices.Sorted(maps.Keys(job.PromptFiles)) {
 		where := field + ".files." + shorten(path)
 		if len(job.PromptFiles[path]) == 0 {
-			refusal.refuse(where, "text or {prompt: name}", "an empty list")
+			refusal.refuse(where, promptWant, "an empty list")
 		}
-		checkPromptReferences(refusal, where, job.PromptFiles[path], prompts)
+		checkPromptReferences(refusal, where, workflowPromptWant, job.PromptFiles[path], prompts, variables)
 	}
 	for index, command := range job.Commands {
 		if command.Agent != nil {
-			checkPromptReferences(refusal, fmt.Sprintf("%s.commands[%d].prompt", field, index), command.Prompt, prompts)
+			checkPromptReferences(refusal, fmt.Sprintf("%s.commands[%d].prompt", field, index), workflowPromptWant, command.Prompt, prompts, variables)
 		}
 	}
 }
@@ -121,28 +135,9 @@ func checkJobConfig(refusal *Refusal, field string, job Job, available Available
 // runnerTag is a slug of 1 to 64 characters.
 var runnerTag = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
-// maxVersionVariableBytes bounds the value of a definitions variable like a
-// project variable's.
+// maxVersionVariableBytes bounds the value of a definitions variable, like that
+// of a parameter.
 const maxVersionVariableBytes = 64 << 10
-
-// CheckVersionVariables checks the variables of definitions: names and values
-// follow the rules of project variables, and, when the project's names are
-// known, no name is also a project variable's.
-func CheckVersionVariables(variables map[string]string, projectNames []string) error {
-	refusal := &Refusal{}
-	for _, name := range slices.Sorted(maps.Keys(variables)) {
-		field := "variables." + shorten(name)
-		if name == "" || len(name) > 200 || strings.TrimSpace(name) != name || strings.ContainsRune(name, 0) || !utf8.ValidString(name) {
-			refusal.refuse(field, "a name of 1 to 200 bytes without surrounding whitespace or NUL", quote(name))
-		} else if slices.Contains(projectNames, name) {
-			refusal.refuse(field, "a name no project variable uses", quote(name))
-		}
-		if value := variables[name]; len(value) > maxVersionVariableBytes || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
-			refusal.refuse(field, "UTF-8 text of at most 65536 bytes without NUL", fmt.Sprintf("%d bytes", len(value)))
-		}
-	}
-	return refusal.err()
-}
 
 func checkJobCommands(refusal *Refusal, field string, job Job) {
 	if len(job.Commands) == 0 {
@@ -163,7 +158,8 @@ func checkJobSettings(refusal *Refusal, field string, job Job, available Availab
 	}{
 		{"env", "", job.Env, nil},
 		{"env", "an available secret name", job.Secrets, available.Secrets},
-		{"env", "an available variable name", job.Variables, available.Variables},
+		{"env", "a variable of the definitions", job.Variables, available.Variables},
+		{"env", "an available parameter name", job.Parameters, available.Parameters},
 	}
 	// Reserve ORDOS_PROMPT so job environment entries cannot replace the command prompt.
 	if slices.ContainsFunc(job.Commands, func(c Command) bool { return c.Agent != nil && c.Input == "env" }) {
@@ -185,6 +181,9 @@ func checkJobSettings(refusal *Refusal, field string, job Job, available Availab
 	// declaration wins.
 	for i, source := range sources {
 		for _, variable := range slices.Sorted(maps.Keys(source.values)) {
+			if variable == "" || strings.ContainsAny(variable, "=\x00") {
+				refusal.refuse(field+"."+source.field, "a nonempty environment name without = or NUL", quote(variable))
+			}
 			for _, other := range sources[i+1:] {
 				if _, both := other.values[variable]; both {
 					refusal.refuse(field+"."+source.field+"."+shorten(variable),
@@ -205,7 +204,8 @@ func checkJobSettings(refusal *Refusal, field string, job Job, available Availab
 		names       []string
 	}{
 		{"access.read.secrets", "an available secret name", job.Access.Read.Secrets, available.Secrets},
-		{"access.read.variables", "an available variable name", job.Access.Read.Variables, available.Variables},
+		{"access.read.variables", "a variable of the definitions", job.Access.Read.Variables, available.Variables},
+		{"access.read.parameters", "an available parameter name", job.Access.Read.Parameters, available.Parameters},
 	} {
 		for _, name := range list.declared {
 			if name == "" || list.names != nil && !slices.Contains(list.names, name) {
@@ -250,7 +250,13 @@ func checkJobFiles(refusal *Refusal, field string, job Job, available Available)
 	for _, file := range job.VariableFiles {
 		where := checkPath(file.Path)
 		if file.Variable == "" || available.Variables != nil && !slices.Contains(available.Variables, file.Variable) {
-			refusal.refuse(where, "an available variable name", quote(file.Variable))
+			refusal.refuse(where, "a variable of the definitions", quote(file.Variable))
+		}
+	}
+	for _, file := range job.ParameterFiles {
+		where := checkPath(file.Path)
+		if file.Parameter == "" || available.Parameters != nil && !slices.Contains(available.Parameters, file.Parameter) {
+			refusal.refuse(where, "an available parameter name", quote(file.Parameter))
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(job.Files)) {
@@ -259,6 +265,26 @@ func checkJobFiles(refusal *Refusal, field string, job Job, available Available)
 	for _, path := range slices.Sorted(maps.Keys(job.PromptFiles)) {
 		checkPath(path)
 	}
+	for _, path := range slices.Sorted(maps.Keys(job.ResourceFiles)) {
+		where, resource := checkPath(path), job.ResourceFiles[path]
+		if _, several := protocol.ResourcePrefix(resource); strings.HasSuffix(path, "/") && !several {
+			refusal.refuse(where, "a file path for one resource, or a resource prefix ending with a slash", quote(resource))
+		}
+		if !available.hasResource(resource) {
+			refusal.refuse(where, "a resource of the definitions, or a prefix with a trailing slash that holds some", quote(resource))
+		}
+	}
+}
+
+func (a Available) hasResource(resource string) bool {
+	if a.Resources == nil {
+		return resource != ""
+	}
+	prefix, several := protocol.ResourcePrefix(resource)
+	if !several {
+		return slices.Contains(a.Resources, resource)
+	}
+	return slices.ContainsFunc(a.Resources, func(key string) bool { return strings.HasPrefix(key, prefix) })
 }
 
 // checkJobCompute checks an executed job's resources with the project defaults

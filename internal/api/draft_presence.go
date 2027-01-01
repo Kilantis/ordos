@@ -132,12 +132,12 @@ func (p *draftPresence) expire(now time.Time) {
 }
 
 func (s *Server) mountDraftPresence(group huma.API) {
-	mount(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "signal-definitions-draft-presence", Summary: "Signal that a tab works on a draft",
+	mountHolding(group, access.DefinitionsDraftsUpdate, huma.Operation{OperationID: "signal-definitions-draft-presence", Summary: "Signal that a tab works on a draft",
 		Description: "Record or refresh the caller's tab, the draft it works on and what it shows. A tab works on one draft at a time; without a signal for 75 seconds it is no longer listed. The server keeps presence in memory only.",
-		Method:      http.MethodPut, Path: "/definitions/drafts/{id}/presence", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4 << 10, Errors: refusals}, s.signalDraftPresence)
+		Method:      http.MethodPut, Path: "/definitions/drafts/{id}/presence", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4 << 10, Metadata: auditedAs(unaudited), Errors: refusals}, s.signalDraftPresence)
 	mount(group, access.DefinitionsDraftsGet, huma.Operation{OperationID: "list-definitions-draft-presence", Summary: "List the tabs working on a draft",
 		Description: "Group the tabs that signalled on this draft within the last 75 seconds by identity, the caller's included.",
-		Method:      http.MethodGet, Path: "/definitions/drafts/{id}/presence", Errors: refusals}, s.listDraftPresence)
+		Method:      http.MethodGet, Path: "/definitions/drafts/{id}/presence", Metadata: auditedAs(unaudited), Errors: refusals}, s.listDraftPresence)
 }
 
 func (s *Server) signalDraftPresence(ctx context.Context, in *draftPresenceInput) (*struct{}, error) {

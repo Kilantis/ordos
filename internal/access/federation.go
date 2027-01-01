@@ -94,20 +94,3 @@ func ParseFederationPrincipal(principal string) (federationID, attribute, value 
 func CallerPrincipal(federationID, subject string) string {
 	return EncodeFederationPrincipal(federationID, SubjectAttribute, subject)
 }
-
-// UnionRoles deduplicates roles across every matched grant, preserving the
-// order roles are first seen.
-func UnionRoles(grants [][]Role) []Role {
-	seen := map[Role]struct{}{}
-	var out []Role
-	for _, roles := range grants {
-		for _, role := range roles {
-			if _, ok := seen[role]; ok {
-				continue
-			}
-			seen[role] = struct{}{}
-			out = append(out, role)
-		}
-	}
-	return out
-}

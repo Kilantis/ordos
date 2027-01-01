@@ -59,13 +59,12 @@ func writeJSON(value any) (string, error) {
 func readJSON[T any](text string) (T, error) {
 	var value T
 	if err := json.Unmarshal([]byte(text), &value); err != nil {
-		return value, fmt.Errorf("decode %T from JSON %q: %w", value, text, err)
+		return value, fmt.Errorf("decode %T from JSON: %w", value, err)
 	}
 	return value, nil
 }
 
-// maxPage mirrors the hooks API's 200-item policy. Enforce it here too so direct
-// repository callers cannot load unbounded history, including request bodies.
+// maxPage matches the hooks API's limit on call summaries per page.
 const maxPage = 200
 
 // checkLimit requires an explicit bounded page size; zero is not unlimited.

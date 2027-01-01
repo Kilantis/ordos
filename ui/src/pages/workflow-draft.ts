@@ -1,7 +1,11 @@
 // Local workflow editor model; workflow-contract.ts converts it to API definitions.
 import type { PromptPiece } from "../prompts/pieces";
-import { renamePieces } from "../prompts/pieces";
-import type { TriggerSubscription, WorkflowJob } from "../api/api";
+import { pieceOf, pieceValue, renamePieces } from "../prompts/pieces";
+import type {
+  Assignment,
+  TriggerSubscription,
+  WorkflowJob,
+} from "../api/api";
 import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
 import type { ComputeResources } from "../api/compute";
 import {
@@ -13,6 +17,8 @@ export type JobAccess = NonNullable<WorkflowJob["access"]>;
 
 export interface WorkflowDraft {
   defaults?: JobDefaultsDraft;
+  // Roles every job has on the standard API, in addition to its own.
+  roles?: Assignment[];
   prompts?: Record<string, string>;
   // The workflow ID, its key in the definitions.
   workflow: string;
@@ -39,6 +45,8 @@ export interface WorkflowDraft {
 export interface StepDraft {
   defaults?: JobDefaultsDraft;
   name: string;
+  // What the step does, in free text.
+  description?: string;
   timeout: string;
   // Runs before ordinary jobs.
   before?: JobDraft;
@@ -66,29 +74,38 @@ export function orderedJobs(
 
 export type Part = "before" | "job" | "after";
 
-// Agent commands receive a prompt through stdin or an environment variable.
+// The ordosw commands a job names by their first word.
+export const ordoswCommands = [
+  "files",
+  "memory",
+  "knowledge",
+  "scratch",
+  "resources",
+  "input",
+  "output",
+  "secret",
+  "variable",
+  "parameter",
+] as const;
+
+// Agent commands receive a prompt through stdin, the environment or ACP.
 export interface JobInstruction {
-  type:
-    | "cmd"
-    | "agent"
-    | "objects"
-    | "input"
-    | "output"
-    | "knowledge"
-    | "memory"
-    | "secret"
-    | "variable";
+  type: "cmd" | "agent" | (typeof ordoswCommands)[number];
   id: string;
   command: string;
   // An agent's instructions, in order.
   prompt?: PromptPiece[];
-  input?: "stdin" | "env";
+  input?: "stdin" | "env" | "acp";
+  // Reports the consumption that the agent sends over ACP.
+  tokens?: boolean;
 }
 
 export interface JobDraft {
   missing?: boolean;
   sequence: JobInstruction[];
   name: string;
+  // What the job does, in free text.
+  description?: string;
   image: string;
   // Empty uses the image's working directory.
   workdir: string;
@@ -105,6 +122,8 @@ export interface JobDraft {
   // Empty uses the server’s default job timeout.
   timeout: string;
   access: JobAccess;
+  // Roles on the standard API, in addition to those of the workflow.
+  roles?: Assignment[];
 }
 
 export type JobDefaultsDraft = Pick<
@@ -152,14 +171,16 @@ export function blank(): WorkflowDraft {
 export function emptyStep(step: string): StepDraft {
   return {
     name: step,
+    description: "",
     timeout: "",
-    jobs: [emptyJob(step === "" ? "" : step)],
+    jobs: [emptyJob(step)],
   };
 }
 
 export function emptyJob(name: string): JobDraft {
   return {
     name,
+    description: "",
     image: "",
     workdir: "",
     sequence: [],
@@ -192,20 +213,11 @@ export function updateJob(
     job === previous || (previous.name !== "" && job.name === previous.name)
       ? next
       : job;
-  const jobDefinitions = Object.fromEntries(
-    Object.entries(draft.jobDefinitions ?? {}).filter(
-      ([name]) => name !== previous.name,
-    ),
-  );
-  Object.defineProperty(jobDefinitions, next.name, {
-    value: next,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+  const jobDefinitions = { ...draft.jobDefinitions };
+  delete jobDefinitions[previous.name];
   return {
     ...draft,
-    jobDefinitions,
+    jobDefinitions: { ...jobDefinitions, [next.name]: next },
     steps: draft.steps.map((step) => {
       if (!orderedJobs(step).some(({ job }) => replace(job) !== job))
         return step;
@@ -220,42 +232,23 @@ export function updateJob(
 }
 
 export function nextJobName(draft: WorkflowDraft): string {
-  const names = new Set([
-    ...draft.steps.flatMap((step) =>
-      orderedJobs(step).map(({ job }) => job.name),
-    ),
-    ...Object.keys(draft.jobDefinitions ?? {}),
-  ]);
+  const jobs = jobsByName(draft);
   let index = 1;
-  while (names.has(`job-${index}`)) index++;
+  while (jobs.has(`job-${index}`)) index++;
   return `job-${index}`;
 }
 
-// Removing the last use in the editor removes that job; deliberately unused declarations remain.
-export function removeUnreferencedJobs(
-  previous: WorkflowDraft,
-  next: WorkflowDraft,
-): WorkflowDraft {
-  const references = (draft: WorkflowDraft) =>
-    new Set(
-      draft.steps.flatMap((step) =>
-        orderedJobs(step).map(({ job }) => job.name),
-      ),
-    );
-  const before = references(previous),
-    after = references(next);
-  return {
-    ...next,
-    jobDefinitions: Object.fromEntries(
-      Object.entries(next.jobDefinitions ?? {}).filter(
-        ([name]) => !before.has(name) || after.has(name),
-      ),
-    ),
-  };
+// Step edits change references. Only the Jobs view or whole-workflow YAML
+// deletes a declaration. Missing references must stay unresolved.
+export function declaredJobs(draft: WorkflowDraft): Record<string, JobDraft> {
+  const added = [...jobsByName(draft)].filter(
+    ([name, job]) =>
+      !job.missing && !Object.hasOwn(draft.jobDefinitions ?? {}, name),
+  );
+  return { ...draft.jobDefinitions, ...Object.fromEntries(added) };
 }
 
-// Every job of the workflow by name: those of its steps and those it declares
-// without a step. A job not named yet is listed under the empty name.
+// Include unused declarations. For jobs in steps, prefer the values being edited.
 export function jobsByName(draft: WorkflowDraft): Map<string, JobDraft> {
   const jobs = new Map<string, JobDraft>();
   for (const [name, job] of Object.entries(draft.jobDefinitions ?? {}))
@@ -267,14 +260,10 @@ export function jobsByName(draft: WorkflowDraft): Map<string, JobDraft> {
 
 // The pieces of a file whose source is prompts.
 export function filePieces(value: FileValue): PromptPiece[] {
-  if (typeof value === "string") return [{ text: value }];
-  if (Array.isArray(value))
-    return value.map((piece) =>
-      typeof piece === "string"
-        ? { text: piece }
-        : { prompt: piece.prompt },
-    );
-  return "prompt" in value ? [{ prompt: value.prompt }] : [];
+  if (Array.isArray(value)) return value.map(pieceOf);
+  return typeof value === "string" || "prompt" in value
+    ? [pieceOf(value)]
+    : [];
 }
 
 export function renamePrompt(
@@ -342,24 +331,8 @@ export function renamePrompt(
 
 // The API form of a file whose source is prompts.
 export function fileValue(pieces: PromptPiece[]): FileValue {
-  const list = pieces.map((piece) =>
-    "text" in piece ? piece.text : { prompt: piece.prompt },
-  );
+  const list = pieces.map(pieceValue);
   return list.length === 1 && typeof list[0] !== "string" ? list[0] : list;
-}
-
-export function canInheritOutput(
-  step: StepDraft,
-  fromWorkflow = false,
-): boolean {
-  if (fromWorkflow && step.defaults?.access.write?.objects !== undefined)
-    return true;
-  return orderedJobs(step).every(
-    ({ job, part }) =>
-      job.access.write?.objects !== undefined ||
-      part === "after" ||
-      (part === "job" && !step.after && step.jobs.length === 1),
-  );
 }
 
 const messages = defineMessages({

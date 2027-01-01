@@ -1,11 +1,15 @@
 import { WorkflowSection } from "./workflow-section";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Text } from "../parts/field";
+import { DescriptionField } from "./description-field";
+import { ReadOnlyContext } from "../parts/read-only";
 import { RunnerTags } from "./runner-tags";
 import { ComputeEditor } from "./compute";
 import { JobPrompt } from "../prompts/job-prompt";
 import { Pairs } from "./workflow-pairs";
 import { JobAccessEditor } from "./job-access";
+import { JobRoles } from "./job-roles";
+import type { Assignment } from "../api/api";
 import type { JobDefaults } from "../api/workflow-defaults";
 import type { JobDraft } from "./workflow-draft";
 import type { ContextLayers } from "../prompts/agent-context";
@@ -15,14 +19,15 @@ import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 export function JobEditor({
   job,
   write,
-  canOutput,
   inherited = {},
+  workflowRoles,
   layers,
   prompts = {},
   origins = {},
 }: {
-  canOutput: boolean;
   inherited?: JobDefaults;
+  // The roles every job of the workflow has.
+  workflowRoles?: Assignment[];
   // The context the job inherits, layer by layer.
   layers?: ContextLayers;
   // The prompts the workflow reads, by name, and where each comes from.
@@ -32,36 +37,23 @@ export function JobEditor({
   write: (what: Partial<JobDraft>) => void;
 }) {
   const text = useMessages(messages);
-  const [section, setSection] = useState("instructions");
+  const readOnly = useContext(ReadOnlyContext);
+  const sections = ["instructions", "access", "roles", "runtime", "environment"] as const;
+  const [section, setSection] = useState<(typeof sections)[number]>("instructions");
   return (
     <>
       <div className="wl-editor-tabs" role="group" aria-label={text.settings}>
-        {[
-          ["instructions", text.instructions],
-          ["access", text.access],
-          ["runtime", text.runtime],
-          ["environment", text.environment],
-        ].map(([id, label]) => (
+        {sections.map((id) => (
           <button
             key={id}
             aria-pressed={section === id}
             onClick={() => setSection(id)}
           >
-            {label}
+            {text[id]}
           </button>
         ))}
       </div>
-      <WorkflowSection
-        key={section}
-        title={
-          {
-            instructions: text.instructions,
-            access: text.access,
-            runtime: text.runtime,
-            environment: text.environment,
-          }[section]!
-        }
-      >
+      <WorkflowSection key={section} title={text[section]}>
         {section === "instructions" && (
           <div className="wl-fields">
             <Text
@@ -70,10 +62,16 @@ export function JobEditor({
               value={job.name}
               set={(name) => write({ name })}
             />
+            <DescriptionField
+              value={job.description}
+              set={
+                readOnly ? undefined : (description) => write({ description })
+              }
+            />
             <Text
               label={text.image}
               width="long"
-              placeholder={inherited.image ?? text.imageRequired}
+              placeholder={inherited.image || text.imageRequired}
               hint={text.imageHint}
               value={job.image}
               set={(image) => write({ image })}
@@ -84,8 +82,15 @@ export function JobEditor({
           <JobAccessEditor
             access={job.access}
             inherited={inherited.access}
-            canOutput={canOutput}
             change={(access) => write({ access })}
+          />
+        )}
+        {section === "roles" && (
+          <JobRoles
+            job={job.name}
+            roles={job.roles}
+            inherited={workflowRoles}
+            change={(roles) => write({ roles })}
           />
         )}
         {section === "runtime" && (
@@ -104,7 +109,7 @@ export function JobEditor({
               <Text
                 label={text.workdir}
                 width="long"
-                placeholder={inherited.workdir ?? text.imageWorkdir}
+                placeholder={inherited.workdir || text.imageWorkdir}
                 value={job.workdir}
                 set={(workdir) => write({ workdir })}
                 hint={text.workdirHint}
@@ -134,7 +139,7 @@ export function JobEditor({
               keyed={text.filePath}
               prompts={prompts}
               origins={origins}
-              multiline
+              fileDestinations
             />
           </div>
         )}
@@ -159,18 +164,19 @@ const messages = defineMessages({
     settings: "Job settings",
     instructions: "Commands & instructions",
     access: "Resource access",
+    roles: "Roles",
     runtime: "Execution",
     environment: "Environment & files",
     jobName: "Job name",
     image: "Container image",
     imageRequired: "Required unless inherited",
-    imageHint: "Empty uses the step or workflow image.",
+    imageHint: "Leave blank to inherit the step or workflow image.",
     workdir: "Working directory",
     imageWorkdir: "The image's working directory",
     workdirHint:
-      "Absolute path, also used as HOME; it must be writable by the job's user. Empty uses the step or workflow directory, else the image's.",
+      "Enter an absolute path that the job user can write to. The job also uses it as HOME. Leave blank to use the directory from the step, workflow or image, in that order.",
     timeout: "Job timeout",
-    timeoutHint: "For example 30m; empty uses the project default.",
+    timeoutHint: "Enter a duration such as 30m. Leave blank to use the project default.",
     environmentLabel: "Environment",
     environmentName: "Environment name",
     files: "Files",
@@ -180,6 +186,7 @@ const messages = defineMessages({
     settings: "Paramètres du job",
     instructions: "Commandes et instructions",
     access: "Accès aux ressources",
+    roles: "Rôles",
     runtime: "Exécution",
     environment: "Environnement et fichiers",
     jobName: "Nom du job",

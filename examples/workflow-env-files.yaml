@@ -1,24 +1,27 @@
 type: workflow
 id: env-files
 workflow:
+  description: Shows where a job's environment and files come from.
   image: alpine:3.22
   env:
     LOG_LEVEL: debug
-    ORDOS_BOARD_URL: {variable: ordos-board-url}
+    ORDOS_BOARD_URL: {parameter: ordos-board-url}
     GITLAB_TOKEN: {secret: gitlab-token}
   files:
-    ~/.ssh/known_hosts: {variable: git-known-hosts}
+    ~/.ssh/known_hosts: {parameter: git-known-hosts}
     ~/.ssh/id_ed25519: {secret: git-key}
     ~/.gitconfig: |
       [user]
         name = Demo
 steps:
   - name: check
+    description: Reads the files the job receives.
     env:
       LOG_LEVEL: info
     jobs: [check]
 jobs:
   check:
+    description: Prints the message file.
     env:
       LOG_LEVEL: ""
     files:

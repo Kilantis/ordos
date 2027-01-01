@@ -38,8 +38,8 @@ func TestSettings_RejectInvalidValues(t *testing.T) {
 		func(s *configuration.Settings) { s.ArtifactMaxMiB = 0 },
 		func(s *configuration.Settings) { s.LogMaxRunMiB = -1 },
 		func(s *configuration.Settings) { s.ArtifactMaxMiB = math.MaxInt64 },
-		func(s *configuration.Settings) { s.ObjectMetadataKiB = 0 },
-		func(s *configuration.Settings) { s.ObjectMetadataKiB = math.MaxInt64 },
+		func(s *configuration.Settings) { s.FileLabelsKiB = 0 },
+		func(s *configuration.Settings) { s.FileLabelsKiB = math.MaxInt64 },
 		func(s *configuration.Settings) { s.Compute.Maximum.CPU = "fast" },
 		func(s *configuration.Settings) {
 			s.Compute.Maximum.Memory = "1Gi"
@@ -54,42 +54,42 @@ func TestSettings_RejectInvalidValues(t *testing.T) {
 	}
 }
 
-func TestObjectMetadataLimitPatch(t *testing.T) {
+func TestFileLabelsLimitPatch(t *testing.T) {
 	current := configuration.Defaults()
-	if current.ObjectLimits().TotalBytes != 8<<10 {
-		t.Fatalf("default label budget: %+v", current.ObjectLimits())
+	if current.MaxFileLabelsBytes() != 8<<10 {
+		t.Fatalf("default label budget: %d", current.MaxFileLabelsBytes())
 	}
 	var patch configuration.Patch
-	if err := json.Unmarshal([]byte(`{"objectMetadataKiB":32}`), &patch); err != nil {
+	if err := json.Unmarshal([]byte(`{"fileLabelsKiB":32}`), &patch); err != nil {
 		t.Fatal(err)
 	}
 	next, err := patch.Apply(current)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.MaxObjectMetadataBytes() != 32<<10 || next.KnowledgeLimits != current.KnowledgeLimits {
+	if next.MaxFileLabelsBytes() != 32<<10 {
 		t.Fatalf("patch: %+v", next)
 	}
 }
 
-func TestKnowledgeSettingsPatch(t *testing.T) {
+func TestCorpusSettingsPatch(t *testing.T) {
 	current := configuration.Defaults()
 	var patch configuration.Patch
-	if err := json.Unmarshal([]byte(`{"languages":{"exchange":"FR-fr","additional":["de"]},"knowledgeLimits":{"contentKiB":2,"queryChars":512}}`), &patch); err != nil {
+	if err := json.Unmarshal([]byte(`{"languages":{"exchange":"FR-fr","additional":["de"]},"lifecycle":{"limits":{"memory":{"entryKiB":2}}}}`), &patch); err != nil {
 		t.Fatal(err)
 	}
 	next, err := patch.Apply(current)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.Languages.Exchange != "fr-FR" || next.Languages.Documentation != "en" || next.KnowledgeLimits.StorageLimits().ContentBytes != 2048 || next.KnowledgeLimits.QueryChars != 512 || next.KnowledgeLimits.TitleChars != current.KnowledgeLimits.TitleChars {
+	if next.Languages.Exchange != "fr-FR" || next.Languages.Documentation != "en" || next.Lifecycle.Limits.Memory.EntryKiB != 2 || next.Lifecycle.Limits.Knowledge != current.Lifecycle.Limits.Knowledge || len(next.Lifecycle.Rules) != len(current.Lifecycle.Rules) {
 		t.Fatalf("patch: %+v", next)
 	}
 	(*patch.Languages.Additional)[0] = "es"
 	if next.Languages.Additional[0] != "de" || len(current.Languages.Additional) != 0 {
 		t.Fatal("settings alias patch or original")
 	}
-	for _, body := range []string{`{"languages":{"documentation":"!"}}`, `{"knowledgeLimits":{"contentKiB":0}}`, `{"languages":{"additional":["en"]}}`} {
+	for _, body := range []string{`{"languages":{"documentation":"!"}}`, `{"lifecycle":{"limits":{"memory":{"entryKiB":0}}}}`, `{"lifecycle":{"limits":{"knowledge":{"entryKiB":65537}}}}`, `{"lifecycle":{"rules":[{"kind":"runs"}]}}`, `{"indexConcurrency":0}`, `{"languages":{"additional":["en"]}}`} {
 		var invalid configuration.Patch
 		if err := json.Unmarshal([]byte(body), &invalid); err != nil {
 			t.Fatal(err)

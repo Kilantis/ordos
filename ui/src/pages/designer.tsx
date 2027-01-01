@@ -1,11 +1,11 @@
 import { WorkflowSection } from "./workflow-section";
 import { DefaultsEditor } from "./workflow-defaults";
+import { JobRoles } from "./job-roles";
 import type { ReactElement } from "react";
 import { Checkbox, Text } from "../parts/field";
 import "./designer.css";
 import type { WorkflowDraft } from "./workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
-import { canInheritOutput } from "./workflow-draft";
 import { usePromptOrigins, useWorkflowPrompts } from "../prompts/project";
 
 // Workflow execution limits and shared job settings.
@@ -79,8 +79,13 @@ export function WorkflowSettings({
           value={draft.defaults}
           prompts={prompts}
           origins={origins}
-          canOutput={draft.steps.every((step) => canInheritOutput(step, true))}
           change={(defaults) => change({ defaults })}
+        />
+      </WorkflowSection>
+      <WorkflowSection title={text.roles} collapsible>
+        <JobRoles
+          roles={draft.roles}
+          change={(roles) => change({ roles })}
         />
       </WorkflowSection>
     </>
@@ -92,7 +97,7 @@ const messages = defineMessages({
     execution: "Execution",
     concurrencyGroup: "Concurrency group",
     concurrencyGroupHint:
-      "Runs in the same group never overlap on one element. Empty uses the workflow identifier.",
+      "Runs in the same group never overlap on one element. Leave blank to use the workflow identifier.",
     maxRuns: "Maximum concurrent workflow runs",
     maxRunsHint: "Across all elements. Zero or empty is unlimited.",
     maxGroupRuns: "Maximum concurrent group runs",
@@ -106,6 +111,7 @@ const messages = defineMessages({
     priority: "Priority",
     priorityHint: "Default run priority. Higher values are scheduled first.",
     sharedSettings: "Shared job settings",
+    roles: "Job roles",
   },
   fr: {
     execution: "Exécution",
@@ -127,5 +133,6 @@ const messages = defineMessages({
     priorityHint:
       "Priorité par défaut des runs. Les valeurs les plus élevées sont planifiées en premier.",
     sharedSettings: "Paramètres communs des jobs",
+    roles: "Rôles des jobs",
   },
 });

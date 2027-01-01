@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 )
@@ -37,7 +38,7 @@ func TestStore_PrefixIsolation(t *testing.T) {
 		log  *executionstore.Log
 		text string
 	}{{first, "first"}, {second, "second"}} {
-		if err := fixture.log.Add(t.Context(), logBatch(1, 1, fixture.text)); err != nil {
+		if _, err := fixture.log.Add(t.Context(), logBatch(1, 1, fixture.text)); err != nil {
 			t.Fatal(err)
 		}
 	}

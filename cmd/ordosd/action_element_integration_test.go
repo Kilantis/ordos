@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
@@ -27,7 +28,7 @@ func TestSetAction_ChecksOnlyNewElementIdentities(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, executionSchema} {
+	for _, schema := range []schema{workflowSchema, executionSchema, activity.Schema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -44,7 +45,7 @@ func TestSetAction_ChecksOnlyNewElementIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Objects: []objects.Scope{objects.Output}}}, Image: "busybox", Commands: []definitions.Command{{Run: new("true")}}}
+	job := definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Output: true}}, Image: "busybox", Commands: []definitions.Command{{Run: new("true")}}}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{
 		{Name: "build", Jobs: []workflow.Job[definitions.Job]{{Name: "compile", SetsOutput: true, Spec: job}}},
 	}}
@@ -67,7 +68,7 @@ func TestSetAction_ChecksOnlyNewElementIdentities(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	port := jobsPort{server: &server{engine: workflow.New[definitions.Job](nil, runs, workflow.Config{}),
+	port := jobsPort{server: &server{database: database, workflows: runs, activity: activity.New(database), engine: workflow.New[definitions.Job](nil, runs, workflow.Config{}),
 		executions: executions, log: slog.New(slog.DiscardHandler)}}
 
 	for _, tt := range []struct {

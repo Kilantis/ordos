@@ -13,6 +13,7 @@ import { accounts, deleteAccount, writeAccount, createBinding } from "../api/api
 import { queryClient } from "../shell/queries";
 import { withRouter } from "../testing/router";
 import { Credentials, IAM, SigningKeys } from "./access-settings";
+import { Audit } from "./audit";
 
 // jsdom does not implement the modal dialog the credential drawers open.
 if (HTMLDialogElement.prototype.showModal === undefined) {
@@ -68,7 +69,7 @@ test("an account is created without roles and removed", async () => {
   draw(<IAM section="users" />);
   await screen.findByRole("table", { name: "User accounts" });
   answerConfirmations();
-  fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add user" }));
   fireEvent.change(screen.getByLabelText("Username"), {
     target: { value: "a-reader" },
   });
@@ -118,7 +119,7 @@ test("a role is assigned to an account that already exists", async () => {
     true,
   );
   expect(created.ok).toBe(true);
-  expect((await createBinding("role-test", ["viewer"])).ok).toBe(true);
+  expect((await createBinding("role-test", [{ role: "viewer" }])).ok).toBe(true);
   try {
     draw(<IAM section="assignments" />);
     await screen.findByRole("button", { name: "Edit roles of role-test" });
@@ -133,6 +134,9 @@ test("a role is assigned to an account that already exists", async () => {
       drawer.getByRole("combobox", { name: "Add another role" }),
       { target: { value: "user" } },
     );
+    fireEvent.change(drawer.getAllByLabelText("Keys starting with")[1], {
+      target: { value: "docs/" },
+    });
     fireEvent.click(drawer.getByRole("button", { name: "Save roles" }));
     await waitFor(() =>
       expect(
@@ -146,10 +150,13 @@ test("a role is assigned to an account that already exists", async () => {
     const roles = listed.ok
       ? (listed.value.find((one) => one.id === "role-test")?.roles ?? [])
       : [];
-    expect([...roles].sort(), "the roles ordos now holds").toEqual([
-      "user",
-      "viewer",
+    expect(roles, "the roles ordos now holds").toEqual([
+      { role: "user", condition: { prefix: "docs/" } },
+      { role: "viewer" },
     ]);
+    expect(
+      (await screen.findByText("user (keys starting with docs/)")).tagName,
+    ).toBe("LI");
   } finally {
     await deleteAccount("users", "role-test");
   }
@@ -160,7 +167,7 @@ test("a secret is written from the drawer, recorded in the audit, replaced and r
   draw(<Credentials section="secrets" />);
   const listed = await screen.findByRole("region", { name: "Secrets" });
 
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add secret" }));
   const adding = screen.getByRole("dialog", { name: "Add a secret" });
   fireEvent.change(within(adding).getByLabelText("Name"), {
     target: { value: "a-test-secret" },
@@ -208,13 +215,13 @@ test("a secret is written from the drawer, recorded in the audit, replaced and r
 
   cleanup();
   queryClient.clear();
-  draw(<Credentials section="audit" />);
+  draw(<Audit selection={{ text: "a-test-secret" }} />);
   const audit = await screen.findByRole("table", {
-    name: "Credential operations",
+    name: "Recorded requests",
   });
   await waitFor(() =>
     expect(audit.textContent, "what the audit recorded").toContain(
-      "a-test-secret",
+      "PUT /secrets/a-test-secret",
     ),
   );
 
@@ -241,7 +248,7 @@ test("a registry credential is written from the drawer, edited and removed again
   const listed = await screen.findByRole("region", { name: "Registries" });
   await within(listed).findByText("No registry credentials configured.");
 
-  fireEvent.click(screen.getByRole("button", { name: "Add registry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add registry" }));
   const adding = screen.getByRole("dialog", {
     name: "Add registry credentials",
   });
@@ -307,7 +314,7 @@ test("the signing key is rotated, and the one it replaced is retired", async () 
   draw(<SigningKeys />);
   const card = await screen.findByRole("region", { name: "Signing keys" });
   const before = (await within(card).findAllByRole("listitem")).length;
-  fireEvent.click(within(card).getByRole("button", { name: "Rotate" }));
+  fireEvent.click(await within(card).findByRole("button", { name: "Rotate" }));
 
   await waitFor(() =>
     expect(

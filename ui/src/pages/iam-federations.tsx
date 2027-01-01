@@ -43,10 +43,9 @@ export function IAMFederations(): ReactElement {
     () => false,
   );
   const federationList = answer?.ok ? answer.value : [];
-  const [open, setOpen] = useState<string>();
+  const [opened, setOpen] = useState<Federation>();
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState("");
-  const opened = federationList.find((one) => one.id === open);
 
   async function refresh(): Promise<void> {
     await cache.invalidateQueries({ queryKey: ["federations"] });
@@ -80,12 +79,13 @@ export function IAMFederations(): ReactElement {
         {creating && can("create-federation") && (
           <FederationDrawer
             onClose={() => setCreating(false)}
-            onSaved={async (text, id) => {
+            onSaved={async (text, saved) => {
               setMessage(text);
               setCreating(false);
-              setOpen(id);
+              setOpen(saved);
               await refresh();
             }}
+            onRefused={() => void refresh()}
           />
         )}
         <Table
@@ -100,7 +100,7 @@ export function IAMFederations(): ReactElement {
                 <button
                   className="user-name"
                   aria-label={text.open(one.id)}
-                  onClick={() => setOpen(one.id)}
+                  onClick={() => setOpen(one)}
                 >
                   {one.name || one.id}
                 </button>
@@ -118,12 +118,12 @@ export function IAMFederations(): ReactElement {
               cell: (one) => (one.enabled ? text.enabled : text.disabled),
             },
           ]}
-          onRowActivate={(one) => setOpen(one.id)}
+          onRowActivate={(one) => setOpen(one)}
           rowActions={(one) => (
             <Menu
               label={text.actions(one.name || one.id)}
               items={[
-                { key: "open", label: text.view, onSelect: () => setOpen(one.id) },
+                { key: "open", label: text.view, onSelect: () => setOpen(one) },
               ]}
             />
           )}
@@ -146,13 +146,15 @@ export function IAMFederations(): ReactElement {
         />
         {opened !== undefined && (
           <FederationDrawer
-            key={opened.id}
+            key={opened.id + opened.etag}
             existing={opened}
             onClose={() => setOpen(undefined)}
-            onSaved={async (text) => {
+            onSaved={async (text, saved) => {
+              setOpen(saved);
               setMessage(text);
               await refresh();
             }}
+            onRefused={() => void refresh()}
             onDeleted={async (text) => {
               setMessage(text);
               setOpen(undefined);
@@ -172,11 +174,13 @@ function FederationDrawer({
   existing,
   onClose,
   onSaved,
+  onRefused,
   onDeleted,
 }: {
   existing?: Federation;
   onClose: () => void;
-  onSaved: (message: string, id: string) => Promise<void>;
+  onSaved: (message: string, saved: Federation) => Promise<void>;
+  onRefused: () => void;
   onDeleted?: (message: string) => Promise<void>;
 }): ReactElement {
   const text = useMessages(messages);
@@ -234,6 +238,10 @@ function FederationDrawer({
 
   async function submit(): Promise<void> {
     if (busy || !canWrite) return;
+    if (attributes.some((attribute) => !attribute.name.trim() || !attribute.value.trim())) {
+      setError(text.incompleteAttribute);
+      return;
+    }
     if (!issuer.startsWith("https://")) {
       setError(text.issuerHttps);
       return;
@@ -258,7 +266,6 @@ function FederationDrawer({
         // Names are slugs and may be trimmed; a template renders a value
         // matched literally, so it is sent exactly as typed.
         attributes: attributes
-          .filter((one) => one.name.trim() !== "")
           .map((one) => ({ name: one.name.trim(), value: one.value })),
         subject: { value: subject },
         enabled,
@@ -266,16 +273,17 @@ function FederationDrawer({
       const answer =
         existing === undefined
           ? await createFederation(body)
-          : await putFederation(existing.id, body);
+          : await putFederation(existing.id, body, existing.etag);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
+        onRefused();
         return;
       }
       await onSaved(
         existing === undefined
           ? text.created(answer.value.id)
           : text.saved(answer.value.id),
-        answer.value.id,
+        answer.value,
       );
       if (existing === undefined) frame.current?.close();
       else setEditing(false);
@@ -295,6 +303,7 @@ function FederationDrawer({
       const answer = await deleteFederation(existing.id);
       if (!answer.ok) {
         setError(errorMessage(answer.error));
+        onRefused();
         return;
       }
       await onDeleted(text.deleted(existing.id));
@@ -616,7 +625,7 @@ function FederationDrawer({
           </fieldset>
         </form>
       )}
-      {existing !== undefined && (
+      {existing !== undefined && can("list-iam-bindings") && (
         <p className="drawer__b">
           <Link to="/iam/assignments">{text.manageAssignments}</Link>
         </p>
@@ -632,7 +641,7 @@ const messages = defineMessages({
     search: "Search federations…",
     add: "Add federation",
     filters: "Federation filters",
-    loading: "Reading federations.",
+    loading: "Loading federations…",
     caption: "Configured federations",
     open: (id: string) => `Open ${id}`,
     issuer: "Issuer",
@@ -644,8 +653,9 @@ const messages = defineMessages({
     empty: "No federation configured.",
     noMatch: "No federation matches this name.",
     pages: "Federation pages",
-    issuerHttps: "The issuer must be an https:// URL.",
-    discoveryHttps: "The discovery URL must be an https:// URL, or left empty.",
+    incompleteAttribute: "Enter a name and a value template for each attribute.",
+    issuerHttps: "The issuer must be an HTTPS URL.",
+    discoveryHttps: "Enter an HTTPS discovery URL or leave the field blank.",
     created: (id: string) => `Federation ${id} created.`,
     saved: (id: string) => `Federation ${id} saved.`,
     deleteConfirm: (id: string) =>
@@ -667,14 +677,14 @@ const messages = defineMessages({
     idHint:
       "Lowercase letters, digits and hyphens. Used in binding principals (fed:<id>:<attribute>:<value>) and cannot be changed later.",
     displayName: "Display name",
-    issuerHint: "Must be https://. Exactly matches the token's iss claim.",
-    discoveryHint: "Empty uses issuer + /.well-known/openid-configuration.",
-    audiencesHint: "Comma-separated. A token's aud must intersect this list.",
+    issuerHint: "Enter the HTTPS URL that exactly matches the token's iss claim.",
+    discoveryHint: "Leave blank to use /.well-known/openid-configuration under the issuer URL.",
+    audiencesHint: "Separate audiences with commas. The token's aud claim must include at least one of them.",
     extraCaBundle: "Extra trusted CA bundle",
     caHint:
       "Optional PEM certificate(s) for a privately hosted issuer. System roots are always trusted; TLS verification is never disabled.",
     subjectHint:
-      "What tells two callers of this federation apart, such as {{sub}} or {{repository}}:{{ref}}. A claim that is missing or not a scalar refuses the token.",
+      "Use claims such as {{sub}} or {{repository}}:{{ref}} to identify callers. ordos rejects tokens if a referenced claim is missing or is not a scalar.",
     valueTemplate: "Value template",
     removeAttribute: (name: string | number) => `Remove attribute ${name}`,
     remove: "Remove",
@@ -705,6 +715,7 @@ const messages = defineMessages({
     empty: "Aucune fédération configurée.",
     noMatch: "Aucune fédération ne correspond à ce nom.",
     pages: "Pages de fédérations",
+    incompleteAttribute: "Saisissez un nom et un modèle de valeur pour chaque attribut.",
     issuerHttps: "L'émetteur doit être une URL https://.",
     discoveryHttps:
       "L'URL de découverte doit être une URL https://, ou rester vide.",

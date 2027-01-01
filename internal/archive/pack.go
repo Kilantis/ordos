@@ -51,17 +51,16 @@ func Pack(ctx context.Context, output io.Writer, source string, compressed bool,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		relative := name
-		if exclude != "" && filepath.Join(base, relative) == exclude {
+		if exclude != "" && filepath.Join(base, name) == exclude {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if relative == "." {
+		if name == "." {
 			return nil
 		}
-		return write(ctx, archive, root, name, filepath.ToSlash(relative), entry)
+		return write(ctx, archive, root, name, filepath.ToSlash(name), entry)
 	})
 	if err != nil {
 		return err
@@ -98,6 +97,9 @@ func write(ctx context.Context, archive *tar.Writer, root *os.Root, name, relati
 	header.Name = relative
 	if info.IsDir() {
 		header.Name += "/"
+	}
+	if _, err := memberPath(header); err != nil {
+		return err
 	}
 	// Keep permissions and precise modification times, but omit host ownership.
 	header.Uid, header.Gid, header.Uname, header.Gname = 0, 0, "", ""

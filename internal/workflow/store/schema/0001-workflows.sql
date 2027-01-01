@@ -33,7 +33,10 @@ CREATE TABLE {{prefix}}workflow_runs (
     workflow_revision INTEGER NOT NULL DEFAULT 1,
     workflow_spec TEXT NOT NULL DEFAULT '{}',
     group_name TEXT NOT NULL DEFAULT '',
-    pending_end TEXT
+    pending_end TEXT,
+    arms TEXT NOT NULL DEFAULT '{}' CHECK (json_type(arms) = 'object'),
+    trial TEXT CHECK ((trial IS NOT NULL) = (element_type = 'trial')
+        AND (trial IS NULL OR (element_id = id AND json_valid(trial))))
 );
 
 CREATE TABLE {{prefix}}job_runs (

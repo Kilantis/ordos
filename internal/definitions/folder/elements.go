@@ -1,111 +1,101 @@
 package folder
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/documents"
 )
 
-// readElements decodes the elements object of a project fragment, by
-// element type, keeping the counters, sections and entries in the order the
-// file declares them.
-func readElements(raw json.RawMessage) (map[string]definitions.ElementDeclaration, error) {
-	types, values, err := orderedFields(raw)
+// ReadElement reads the declaration of an element type as a project document
+// writes it: the counters, sections and entries are objects by key, whose
+// order is the one shown.
+func ReadElement(typ string, raw json.RawMessage) (definitions.ElementDeclaration, error) {
+	var declaration definitions.ElementDeclaration
+	parts, err := documents.ReadObject(raw)
 	if err != nil {
-		return nil, errors.New("elements must be an object of element types")
+		return declaration, fmt.Errorf("elements.%s must be an object", typ)
 	}
-	declared := make(map[string]definitions.ElementDeclaration, len(types))
-	for _, typ := range types {
-		parts, fields, err := orderedFields(values[typ])
-		if err != nil {
-			return nil, fmt.Errorf("elements.%s must be an object", typ)
+	for _, part := range parts.Keys() {
+		if part != "counters" && part != "sections" && part != "entries" {
+			return declaration, fmt.Errorf("unknown field %q in elements.%s; declare counters, sections and entries", part, typ)
 		}
-		var declaration definitions.ElementDeclaration
-		for _, part := range parts {
-			if part != "counters" && part != "sections" && part != "entries" {
-				return nil, fmt.Errorf("unknown field %q in elements.%s; declare counters, sections and entries", part, typ)
+		entries, err := documents.ReadObject(parts.Raw(part))
+		if err != nil {
+			return declaration, fmt.Errorf("elements.%s.%s must be an object", typ, part)
+		}
+		for _, key := range entries.Keys() {
+			switch part {
+			case "counters":
+				counter := definitions.CounterDeclaration{}
+				err = readEntry(entries.Raw(key), &counter)
+				counter.Key = key
+				declaration.Counters = append(declaration.Counters, counter)
+			case "sections":
+				section := definitions.SectionDeclaration{}
+				err = readEntry(entries.Raw(key), &section)
+				section.Key = key
+				declaration.Sections = append(declaration.Sections, section)
+			case "entries":
+				entry := definitions.EntryDeclaration{}
+				err = readEntry(entries.Raw(key), &entry)
+				entry.Key = key
+				declaration.Entries = append(declaration.Entries, entry)
 			}
-			keys, entries, err := orderedFields(fields[part])
 			if err != nil {
-				return nil, fmt.Errorf("elements.%s.%s must be an object", typ, part)
-			}
-			for _, key := range keys {
-				field := fmt.Sprintf("elements.%s.%s.%s", typ, part, key)
-				switch part {
-				case "counters":
-					var counter struct {
-						Title string `json:"title"`
-						Mode  string `json:"mode"`
-						Unit  string `json:"unit"`
-					}
-					if err := strictly(entries[key], &counter); err != nil {
-						return nil, fmt.Errorf("%s: %w", field, err)
-					}
-					declaration.Counters = append(declaration.Counters, definitions.CounterDeclaration{Key: key, Title: counter.Title, Mode: counter.Mode, Unit: counter.Unit})
-				case "sections":
-					var section struct {
-						Title string `json:"title"`
-					}
-					if err := strictly(entries[key], &section); err != nil {
-						return nil, fmt.Errorf("%s: %w", field, err)
-					}
-					declaration.Sections = append(declaration.Sections, definitions.SectionDeclaration{Key: key, Title: section.Title})
-				case "entries":
-					entry := definitions.EntryDeclaration{Key: key}
-					var fields struct {
-						Title   *string `json:"title"`
-						Section string  `json:"section"`
-						State   string  `json:"state"`
-						Who     string  `json:"who"`
-						Link    string  `json:"link"`
-						Detail  string  `json:"detail"`
-					}
-					if err := strictly(entries[key], &fields); err != nil {
-						return nil, fmt.Errorf("%s: %w", field, err)
-					}
-					if fields.Title != nil {
-						entry.Title = *fields.Title
-					}
-					entry.Section, entry.State, entry.Who, entry.Link, entry.Detail = fields.Section, fields.State, fields.Who, fields.Link, fields.Detail
-					declaration.Entries = append(declaration.Entries, entry)
-				}
+				return declaration, fmt.Errorf("elements.%s.%s.%s: %w", typ, part, key, err)
 			}
 		}
-		declared[typ] = declaration
 	}
-	return declared, nil
+	return declaration, nil
 }
 
-// orderedFields returns the keys of a JSON object in order, and their values.
-func orderedFields(raw json.RawMessage) ([]string, map[string]json.RawMessage, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
-		return nil, nil, errors.New("not an object")
+// readEntry decodes a counter, a section or an entry, whose key is that of the
+// object holding it.
+func readEntry(raw json.RawMessage, value any) error {
+	fields, err := documents.ReadObject(raw)
+	if err != nil {
+		return err
 	}
-	var keys []string
-	values := map[string]json.RawMessage{}
-	for decoder.More() {
-		token, err := decoder.Token()
+	if fields.Raw("key") != nil {
+		return fmt.Errorf("unknown field %q", "key")
+	}
+	return jsonv2.Unmarshal(raw, value, jsonv2.RejectUnknownMembers(true))
+}
+
+// Element writes a declaration as ReadElement reads it.
+func Element(declaration definitions.ElementDeclaration) (json.RawMessage, error) {
+	var parts documents.Object
+	for _, part := range []struct {
+		name   string
+		values any
+	}{{"counters", declaration.Counters}, {"sections", declaration.Sections}, {"entries", declaration.Entries}} {
+		encoded, err := encode(part.values)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		key := token.(string)
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil {
-			return nil, nil, err
+		var listed []json.RawMessage
+		if err := json.Unmarshal(encoded, &listed); err != nil {
+			return nil, err
 		}
-		keys = append(keys, key)
-		values[key] = value
+		var entries documents.Object
+		for _, one := range listed {
+			fields, err := documents.ReadObject(one)
+			if err != nil {
+				return nil, err
+			}
+			var key string
+			if err := json.Unmarshal(fields.Raw("key"), &key); err != nil {
+				return nil, err
+			}
+			fields.Remove("key")
+			entries.Set(key, fields)
+		}
+		if len(listed) > 0 {
+			parts.Set(part.name, entries)
+		}
 	}
-	return keys, values, nil
-}
-
-// strictly decodes raw into value, refusing unknown fields.
-func strictly(raw json.RawMessage, value any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(value)
+	return encode(parts)
 }

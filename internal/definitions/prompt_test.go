@@ -23,6 +23,9 @@ func TestValidateWorkflow_CommandTypes(t *testing.T) {
 		{"env", definitions.Command{Agent: new("agent --prompt {{prompt}}"), Prompt: definitions.Text("Review."), Input: "env"}, true},
 		{"both run and agent", definitions.Command{Run: new("true"), Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "stdin"}, false},
 		{"variable", definitions.Command{Variable: new("get region --out ~/.region")}, true},
+		{"parameter", definitions.Command{Parameter: new("get region")}, true},
+		{"empty parameter", definitions.Command{Parameter: new("")}, false},
+		{"parameter and variable", definitions.Command{Parameter: new("get region"), Variable: new("get region")}, false},
 		{"empty command", definitions.Command{}, false},
 		{"empty variable", definitions.Command{Variable: new("")}, false},
 		{"both secret and variable", definitions.Command{Secret: new("file token ~/.token"), Variable: new("get region")}, false},
@@ -32,6 +35,9 @@ func TestValidateWorkflow_CommandTypes(t *testing.T) {
 		{"run with prompt", definitions.Command{Run: new("true"), Prompt: definitions.Text("Review.")}, false},
 		{"run with input", definitions.Command{Run: new("true"), Input: "stdin"}, false},
 		{"empty prompt", definitions.Command{Agent: new("agent"), Input: "stdin"}, false},
+		{"tokens over ACP", definitions.Command{Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "acp", Tokens: true}, true},
+		{"tokens without ACP", definitions.Command{Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "stdin", Tokens: true}, false},
+		{"tokens without agent", definitions.Command{Run: new("true"), Tokens: true}, false},
 		{"missing input", definitions.Command{Agent: new("agent"), Prompt: definitions.Text("Review.")}, false},
 		{"stdin marker", definitions.Command{Agent: new("agent {{prompt}}"), Prompt: definitions.Text("Review."), Input: "stdin"}, false},
 	} {
@@ -68,6 +74,7 @@ func TestJob_CommandReorderingKeepsInstructions(t *testing.T) {
 		{Agent: new("agent"), Prompt: definitions.Text("Review."), Input: "stdin"},
 		{Run: new("prepare")},
 		{Variable: new("get region --out ~/.region")},
+		{Parameter: new("get region")},
 	}}
 	job.Commands[0], job.Commands[1] = job.Commands[1], job.Commands[0]
 	commands, prompts, err := job.ExecutionCommands()
@@ -75,7 +82,7 @@ func TestJob_CommandReorderingKeepsInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if commands[0] != "prepare" || commands[1] != "agent" || commands[2] != "ordosw variable get region --out ~/.region" ||
-		len(prompts) != 1 || prompts[0].Command != 1 || prompts[0].Body != "Review." {
+		commands[3] != "ordosw parameter get region" || len(prompts) != 1 || prompts[0].Command != 1 || prompts[0].Body != "Review." {
 		t.Fatalf("%v %v", commands, prompts)
 	}
 }
@@ -98,22 +105,24 @@ func TestJob_ExecutionRejectsMissingCommand(t *testing.T) {
 
 func TestJob_ShortcutsKeepShellSyntax(t *testing.T) {
 	job := definitions.Job{Commands: []definitions.Command{
-		{Objects: new(`get element/source "$DIR" --recursive`)},
-		{Input: "manifest > events.json"},
+		{Files: new(`get source "$DIR" --recursive`)},
+		{Scratch: new("put build.tar build.tar")},
+		{Resources: new("get skills/ .agents/skills -r")},
+		{Input: "--last > events.json"},
 		{Output: new("action ready --body result.json")},
-		{Knowledge: new(`search "design" --mode hybrid`)},
-		{Memory: new("list --scope element")},
+		{Knowledge: new(`search "design" --limit 5`)},
+		{Memory: new("list decisions/")},
 		{Secret: new("file token token --mode 0400")},
 	}}
 	commands, prompts, err := job.ExecutionCommands()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`ordosw objects get element/source "$DIR" --recursive`, "ordosw input manifest > events.json", "ordosw output action ready --body result.json", `ordosw knowledge search "design" --mode hybrid`, "ordosw memory list --scope element", "ordosw secret file token token --mode 0400"}
+	want := []string{`ordosw files get source "$DIR" --recursive`, "ordosw scratch put build.tar build.tar", "ordosw resources get skills/ .agents/skills -r", "ordosw input --last > events.json", "ordosw output action ready --body result.json", `ordosw knowledge search "design" --limit 5`, "ordosw memory list decisions/", "ordosw secret file token token --mode 0400"}
 	if !slices.Equal(commands, want) || len(prompts) != 0 {
 		t.Fatalf("commands=%v prompts=%v", commands, prompts)
 	}
-	for _, command := range []definitions.Command{{Objects: new("get x"), Run: new("true")}, {Secret: new("")}, {Input: "  "}, {Memory: new("list"), Prompt: definitions.Text("instructions")}} {
+	for _, command := range []definitions.Command{{Files: new("get x"), Run: new("true")}, {Secret: new("")}, {Input: "  "}, {Memory: new("list"), Prompt: definitions.Text("instructions")}} {
 		if command.Check() == nil {
 			t.Fatalf("accepted invalid shortcut: %+v", command)
 		}
@@ -187,10 +196,11 @@ func contextWorkflow() (workflow.Spec[definitions.Job], map[string]string) {
 	job := definitions.Job{Image: "agent", Context: definitions.Prompt{{Name: "cypress.md"}}, PromptFiles: map[string]definitions.Prompt{"AGENTS.md": {{Name: "vocabulary"}, {Text: "Answer in French."}}},
 		Commands: []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Text("Plan the tests.")}, {Run: new("true")}}}
 	spec := workflow.Spec[definitions.Job]{
-		Defaults: definitions.Job{Context: definitions.Prompt{{Name: "vocabulary"}}},
-		Prompts:  map[string]string{"cypress.md": "Prove each scenario in Cypress."},
-		Steps:    []workflow.Step[definitions.Job]{{Name: "plan", Jobs: []workflow.Job[definitions.Job]{{Name: "plan-test", Spec: job}}}},
-		Jobs:     map[string]workflow.Job[definitions.Job]{"plan-test": {Name: "plan-test", Spec: job}},
+		Description: "Tests a change.",
+		Defaults:    definitions.Job{Context: definitions.Prompt{{Name: "vocabulary"}}},
+		Prompts:     map[string]string{"cypress.md": "Prove each scenario in Cypress."},
+		Steps:       []workflow.Step[definitions.Job]{{Name: "plan", Description: "Chooses the tests.", Jobs: []workflow.Job[definitions.Job]{{Name: "plan-test", Spec: job}}}},
+		Jobs:        map[string]workflow.Job[definitions.Job]{"plan-test": {Name: "plan-test", Description: "Lists the scenarios.", Spec: job}},
 	}
 	return spec, prompts
 }
@@ -199,7 +209,7 @@ func TestResolvePrompts_ContextComesFirstAndAddsUpByLayer(t *testing.T) {
 	spec, project := contextWorkflow()
 	prompts := definitions.WorkflowPrompts(project, spec.Prompts)
 	declared := spec.Jobs["plan-test"].Spec
-	resolved := definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts)
+	resolved := definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts, nil)
 	body, complete := resolved.Commands[0].Prompt.Body()
 	if want := "Say knowledge base.\n\nProve each scenario in Cypress.\n\nPlan the tests."; !complete || body != want {
 		t.Fatalf("agent prompt = %q, want %q", body, want)
@@ -211,7 +221,7 @@ func TestResolvePrompts_ContextComesFirstAndAddsUpByLayer(t *testing.T) {
 		t.Fatalf("prompt file = %q, %v", resolved.Files["AGENTS.md"], resolved.PromptFiles)
 	}
 	declared.InheritContext = new(false)
-	resolved = definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts)
+	resolved = definitions.ResolvePrompts(definitions.Inherit(spec.Defaults, declared), prompts, nil)
 	if body, _ := resolved.Commands[0].Prompt.Body(); body != "Prove each scenario in Cypress.\n\nPlan the tests." {
 		t.Fatalf("inheritContext false kept the inherited context: %q", body)
 	}
@@ -245,10 +255,10 @@ func TestValidateWorkflow_PromptNamesAndReferences(t *testing.T) {
 }
 
 func TestCheckProjectPrompts(t *testing.T) {
-	if err := definitions.CheckProjectPrompts(map[string]string{"rules.md": "Be brief."}, definitions.Prompt{{Name: "rules.md"}, {Text: "Answer in French."}}); err != nil {
+	if err := definitions.CheckProjectPrompts(definitions.Definitions{Prompts: map[string]string{"rules.md": "Be brief."}, Context: definitions.Prompt{{Name: "rules.md"}, {Text: "Answer in French."}}}); err != nil {
 		t.Fatal(err)
 	}
-	refusal := refusalOf(t, definitions.CheckProjectPrompts(map[string]string{"bad name": "x"}, definitions.Prompt{{Name: "absent"}, {Text: " "}}))
+	refusal := refusalOf(t, definitions.CheckProjectPrompts(definitions.Definitions{Prompts: map[string]string{"bad name": "x"}, Context: definitions.Prompt{{Name: "absent"}, {Text: " "}}}))
 	for _, field := range []string{"prompts.bad name", "context[0]", "context[1]"} {
 		if !hasFault(refusal, field, "") {
 			t.Errorf("%s accepted: %v", field, refusal.Faults)

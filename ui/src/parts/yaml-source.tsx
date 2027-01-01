@@ -32,20 +32,17 @@ export function YamlSourceEditor({
   const [base, setBase] = useState(initial.text);
   const [text, setText] = useState(buffer?.text ?? initial.text);
   const [error, setError] = useState(buffer?.error ?? initial.error);
-  const previousSource = useRef(initial.text);
+  const source = buffer?.text ?? initial.text;
+  const previousSource = useRef(source);
   const applying = useRef(false);
   useEffect(() => {
-    // Keep typed formatting, but refresh the YAML after a form edit.
-    if (
-      previousSource.current !== initial.text &&
-      !applying.current &&
-      !buffer
-    ) {
+    // Keep typed formatting until a form edit or cancellation replaces the source.
+    if (previousSource.current !== source && !applying.current && !buffer) {
       setText(initial.text);
       setBase(initial.text);
       setError(initial.error);
     }
-    previousSource.current = initial.text;
+    previousSource.current = source;
     applying.current = false;
   });
   return (
@@ -107,6 +104,7 @@ export function YamlSourceEditor({
           type="button"
           disabled={text === base}
           onClick={() => {
+            applying.current = true;
             setText(base);
             dirty?.(false);
             retain?.(undefined);

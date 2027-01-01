@@ -38,11 +38,11 @@ function Editor() {
   return (
     <>
       {guard}
-      <Link to="/variables">Other page</Link>
+      <Link to="/parameters">Other page</Link>
       <ModeSwitch yaml={yaml} show={showYaml} />
       {yaml ? (
         <ConfigurationSource
-          subject="variables"
+          subject="parameters"
           editable
           onEditStateChange={editStateChanged}
         />
@@ -59,7 +59,7 @@ function setup() {
     vi.fn(async () =>
       Response.json({
         files: {
-          "variables.yaml": "type: variables\nvariables: {region: eu}\n",
+          "parameters.yaml": "type: parameters\nparameters: {region: eu}\n",
         },
       }),
     ),
@@ -72,7 +72,7 @@ function setup() {
   });
   const other = createRoute({
     getParentRoute: () => root,
-    path: "/variables",
+    path: "/parameters",
     component: () => <p>Destination</p>,
   });
   const router = createRouter({
@@ -94,7 +94,7 @@ function setup() {
 test("staying on a mode change preserves YAML; discarding switches", async () => {
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "YAML" }));
-  const source = await screen.findByLabelText("Content of variables.yaml");
+  const source = await screen.findByLabelText("Content of parameters.yaml");
   fireEvent.change(source, { target: { value: "unfinished YAML" } });
   fireEvent.click(screen.getByRole("button", { name: "Form" }));
   const asked = within(
@@ -114,7 +114,7 @@ test("staying on a mode change preserves YAML; discarding switches", async () =>
   expect(
     (
       (await screen.findByLabelText(
-        "Content of variables.yaml",
+        "Content of parameters.yaml",
       )) as HTMLTextAreaElement
     ).value,
   ).toContain("region: eu");
@@ -123,7 +123,7 @@ test("staying on a mode change preserves YAML; discarding switches", async () =>
 test("staying on navigation preserves edits; discarding leaves the page", async () => {
   const router = setup();
   fireEvent.click(await screen.findByRole("button", { name: "YAML" }));
-  const source = await screen.findByLabelText("Content of variables.yaml");
+  const source = await screen.findByLabelText("Content of parameters.yaml");
   fireEvent.change(source, { target: { value: "unfinished YAML" } });
   fireEvent.click(screen.getByRole("link", { name: "Other page" }));
   fireEvent.click(

@@ -54,7 +54,7 @@ func TestSigningPortConcurrentRotationAndRollback(t *testing.T) {
 	var changes sync.WaitGroup
 	for range 8 {
 		changes.Go(func() {
-			if _, err := p.RotateSigningKey(ctx, "operator"); err != nil {
+			if _, err := p.RotateSigningKey(ctx); err != nil {
 				t.Error(err)
 			}
 			token, err := signer.Issue(access.Job{Execution: "attempt"}, now)
@@ -86,10 +86,10 @@ func TestSigningPortConcurrentRotationAndRollback(t *testing.T) {
 	if _, err := fresh.Parse(token, now); err != nil {
 		t.Fatalf("memory differs from durable keyring: %v", err)
 	}
-	if err := p.DeleteSigningKey(ctx, active, "operator", false); !errors.Is(err, access.ErrSigningKeyInUse) {
+	if err := p.DeleteSigningKey(ctx, active, false); !errors.Is(err, access.ErrSigningKeyInUse) {
 		t.Fatalf("early removal=%v", err)
 	}
-	if err := p.DeleteSigningKey(ctx, active, "operator", true); err != nil {
+	if err := p.DeleteSigningKey(ctx, active, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := signer.Parse(old, now); err == nil {
@@ -103,7 +103,7 @@ func TestSigningPortConcurrentRotationAndRollback(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.RotateSigningKey(ctx, "operator"); err == nil {
+	if _, err := p.RotateSigningKey(ctx); err == nil {
 		t.Fatal("rotation with unreadable registry succeeded")
 	}
 	if _, err := signer.Parse(token, now); err != nil {
@@ -123,7 +123,7 @@ func TestSigningPortConcurrentRotationAndRollback(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := p.RotateSigningKey(cancelled, "operator"); err == nil {
+	if _, err := p.RotateSigningKey(cancelled); err == nil {
 		t.Fatal("cancelled rotation succeeded")
 	}
 }

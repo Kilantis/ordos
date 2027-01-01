@@ -8,43 +8,46 @@ import (
 	"maps"
 	"slices"
 
+	"code.kilantis.com/ordos/internal/documents"
 	"gopkg.in/yaml.v3"
 )
 
 // Documents exports the selected subjects, or all subjects when none are
 // selected. Secret values and registry passwords become environment references.
-// Successful exports fit within the import limits.
+// Successful exports fit within the limit of a request.
 func Documents(ctx context.Context, store Store, subjects []string) (map[string][]byte, error) {
-	documents, err := configurationDocuments(ctx, store, subjects)
+	written, err := configurationDocuments(ctx, store, subjects)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDocumentSizes(documents); err != nil {
-		return nil, err
+	total := 0
+	for _, content := range written {
+		total += len(content)
 	}
-	return documents, nil
+	if total > MaxTotalBytes {
+		return nil, &documents.Error{Problems: []string{fmt.Sprintf("the configuration exceeds %d bytes", MaxTotalBytes)}}
+	}
+	return written, nil
 }
 
 func configurationDocuments(ctx context.Context, store Store, subjects []string) (map[string][]byte, error) {
 	if len(subjects) == 0 {
-		for _, one := range Subjects {
-			subjects = append(subjects, one.Kind)
-		}
+		subjects = documents.Configuration
 	}
-	documents := map[string][]byte{}
+	written := map[string][]byte{}
 	var settings json.RawMessage
-	for _, one := range Subjects {
-		if !slices.Contains(subjects, one.Kind) {
+	for _, kind := range documents.Configuration {
+		if !slices.Contains(subjects, kind) {
 			continue
 		}
-		if !store.available(one.Kind) {
-			return nil, &Error{Problems: []string{"this project has no " + one.Kind}}
+		if !store.available(kind) {
+			return nil, &documents.Error{Problems: []string{"this project has no " + kind}}
 		}
 		var content []byte
 		var err error
-		switch one.Kind {
-		case VariablesKind:
-			content, err = variablesDocument(ctx, store.Variables)
+		switch kind {
+		case ParametersKind:
+			content, err = parametersDocument(ctx, store.Parameters)
 		case SecretsKind:
 			content, err = secretsDocument(ctx, store)
 		case RegistriesKind:
@@ -61,30 +64,30 @@ func configurationDocuments(ctx context.Context, store Store, subjects []string)
 					return nil, err
 				}
 			}
-			content, err = settingsDocument(settings, one.Kind)
+			content, err = settingsDocument(settings, kind)
 		}
 		if err != nil {
 			return nil, err
 		}
-		documents[one.File] = content
+		written[FileName(kind)] = content
 	}
-	return documents, nil
+	return written, nil
 }
 
-func variablesDocument(ctx context.Context, store Variables) ([]byte, error) {
-	listed, err := listEntries(ctx, Store{Variables: store}, VariablesKind)
+func parametersDocument(ctx context.Context, store Parameters) ([]byte, error) {
+	listed, err := listEntries(ctx, Store{Parameters: store}, ParametersKind)
 	if err != nil {
 		return nil, err
 	}
 	values := &yaml.Node{Kind: yaml.MappingNode}
 	for _, name := range slices.Sorted(maps.Keys(listed)) {
-		variable, err := store.GetVariable(ctx, name)
+		parameter, err := store.GetParameter(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		values.Content = append(values.Content, scalar(name), scalar(variable.Value))
+		values.Content = append(values.Content, scalar(name), scalar(parameter.Value))
 	}
-	return document(VariablesKind, "variables", values)
+	return document(ParametersKind, "parameters", values)
 }
 
 func secretsDocument(ctx context.Context, store Store) ([]byte, error) {
@@ -145,8 +148,12 @@ func settingsDocument(settings json.RawMessage, kind string) ([]byte, error) {
 	fields := root.Content[0]
 	written := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar(kind)}}
 	for at := 0; at+1 < len(fields.Content); at += 2 {
-		if SettingsSubject(fields.Content[at].Value) == kind {
-			written.Content = append(written.Content, fields.Content[at], fields.Content[at+1])
+		switch name, value := fields.Content[at], fields.Content[at+1]; {
+		case SettingsSubject(name.Value) != kind:
+		case holdsOneSetting(kind):
+			written.Content = append(written.Content, value.Content...)
+		default:
+			written.Content = append(written.Content, name, value)
 		}
 	}
 	plainStyle(written)

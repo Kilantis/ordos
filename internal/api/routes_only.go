@@ -22,14 +22,18 @@ func routesOnlyServer() *Server {
 	server.opts.Federations = &struct{ Federations }{}
 	server.opts.Workload = &struct{ Workload }{}
 	server.opts.WorkloadKeys = &struct{ WorkloadKeys }{}
-	server.opts.Objects = &struct{ ObjectStore }{}
+	server.opts.Trials = &struct{ Trials }{}
+	server.opts.Files = &struct{ Files }{}
 	server.opts.Cache = &struct{ ResourceCache }{}
 	server.opts.Corpus = &struct{ Corpus }{}
 	server.opts.Reporting = &struct{ Reporting }{}
 	server.opts.Elements = &struct{ Elements }{}
 	server.opts.ModelPrices = &struct{ ModelPrices }{}
 	server.opts.Executions = &struct{ Executions }{}
-	server.opts.Variables = &struct{ Variables }{}
+	server.opts.Conversations = &struct{ Conversations }{}
+	server.opts.Audit = &struct{ Audit }{}
+	server.opts.Lifecycle = &struct{ Lifecycle }{}
+	server.opts.Parameters = &struct{ Parameters }{}
 	server.mountUserAPI()
 	server.mountWorkerAPI()
 	server.mountVault()

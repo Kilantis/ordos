@@ -39,22 +39,22 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	}()
 	const original, replacement = "original-private-deploy-value", "replacement-private-deploy-value"
 	const firstRegion, secondRegion = "eu-west", "eu-central"
-	if err := s.vault.PutSecret(t.Context(), "deploy", original, "operator", true); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "deploy", original, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.vault.PutVariable(t.Context(), "region", firstRegion, "operator", true); err != nil {
+	if err := s.vault.PutParameter(t.Context(), "region", firstRegion, "operator", true); err != nil {
 		t.Fatal(err)
 	}
 	spec := workflow.JobRunSpec[definitions.Job]{RunID: "run", StepName: "build", JobName: "compile", Job: definitions.Job{Image: "alpine",
-		Secrets: map[string]string{"DEPLOY_TOKEN": "deploy"}, Variables: map[string]string{"REGION": "region"}}}
-	first, _, err := s.launcher.compose("attempt-before-rotation", spec)
+		Secrets: map[string]string{"DEPLOY_TOKEN": "deploy"}, Parameters: map[string]string{"REGION": "region"}}}
+	first, _, err := s.launcher.compose(t.Context(), "attempt-before-rotation", spec)
 	if err != nil || first.Environment["DEPLOY_TOKEN"] != original || first.Environment["REGION"] != firstRegion {
 		t.Fatalf("first environment=%v error=%v", first.Environment, err)
 	}
-	if err := s.vault.PutSecret(t.Context(), "deploy", replacement, "operator", false); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "deploy", replacement, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.vault.PutVariable(t.Context(), "region", secondRegion, "operator", false); err != nil {
+	if err := s.vault.PutParameter(t.Context(), "region", secondRegion, "operator", false); err != nil {
 		t.Fatal(err)
 	}
 	s.close()
@@ -63,13 +63,13 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaunched, _, err := s.launcher.compose("attempt-before-rotation", spec)
+	relaunched, _, err := s.launcher.compose(t.Context(), "attempt-before-rotation", spec)
 	if err != nil || relaunched.Environment["DEPLOY_TOKEN"] != original || relaunched.Environment["REGION"] != firstRegion {
 		t.Fatalf("restarted environment=%v error=%v", relaunched.Environment, err)
 	}
 	captured, err := s.launcher.attemptValues("attempt-before-rotation", spec.Job)
 	maskValues := s.launcher.maskValues("attempt-before-rotation", captured.Secrets)
-	// A variable is configuration: it stays readable in records and diagnostics.
+	// A parameter is configuration: it stays readable in records and diagnostics.
 	if err != nil || !slices.Contains(maskValues, original) || slices.Contains(maskValues, replacement) || slices.Contains(maskValues, firstRegion) {
 		t.Fatalf("manifest masking values=%v error=%v", maskValues, err)
 	}
@@ -77,7 +77,7 @@ func TestAttemptValuesComposeAndMaskAfterRotationAndRestart(t *testing.T) {
 	if strings.Contains(diagnostic, original) || !strings.Contains(diagnostic, "[REDACTED]") || !strings.Contains(diagnostic, replacement) || !strings.Contains(diagnostic, firstRegion) {
 		t.Fatalf("runtime masking used wrong secret generation: %s", diagnostic)
 	}
-	next, _, err := s.launcher.compose("attempt-after-rotation", spec)
+	next, _, err := s.launcher.compose(t.Context(), "attempt-after-rotation", spec)
 	if err != nil || next.Environment["DEPLOY_TOKEN"] != replacement || next.Environment["REGION"] != secondRegion {
 		t.Fatalf("new attempt environment=%v error=%v", next.Environment, err)
 	}
@@ -95,7 +95,7 @@ func TestFileSecretsCapturedWithoutContainerEnvironment(t *testing.T) {
 	l.vault = s.vault
 	job := definitions.Job{Image: "alpine", SecretFiles: []definitions.SecretFile{{Secret: "auth", Path: "~/.tool/auth.json"}}}
 	spec := workflow.JobRunSpec[definitions.Job]{RunID: "run", StepName: "step", JobName: "job", Job: job}
-	launch, _, err := l.compose("file-attempt", spec)
+	launch, _, err := l.compose(t.Context(), "file-attempt", spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestFileSecretsCapturedWithoutContainerEnvironment(t *testing.T) {
 			t.Fatal("file secret leaked into environment")
 		}
 	}
-	if err := s.vault.PutSecret(t.Context(), "auth", "rotated-auth", "operator", false); err != nil {
+	if err := s.vault.PutSecret(t.Context(), "auth", "rotated-auth", false); err != nil {
 		t.Fatal(err)
 	}
 	values, err := l.attemptValues("file-attempt", job)

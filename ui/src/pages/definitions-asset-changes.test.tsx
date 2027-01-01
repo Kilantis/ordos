@@ -1,10 +1,13 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { objectsPage } from "../api/objects";
+import { filePage, versionAssets } from "../api/files";
 import { AssetChanges, readAssetStates } from "./definitions-asset-changes";
 
-vi.mock("../api/objects", () => ({ objectsPage: vi.fn() }));
+vi.mock("../api/files", async (original) => ({
+  ...(await original<typeof import("../api/files")>()),
+  filePage: vi.fn(),
+}));
 vi.mock("../shell/permissions", () => ({
   useAllowed: () => () => true,
 }));
@@ -14,8 +17,8 @@ afterEach(() => {
 });
 
 test("a permissions-only change is shown as modified", async () => {
-  vi.mocked(objectsPage).mockImplementation(
-    async (location) =>
+  vi.mocked(filePage).mockImplementation(
+    async (set) =>
       ({
         ok: true,
         value: {
@@ -23,11 +26,11 @@ test("a permissions-only change is shown as modified", async () => {
             {
               key: "run.sh",
               etag: "same-content",
-              mode: location.version === 1 ? 420 : 493,
+              mode: set.path === versionAssets(1).path ? 420 : 493,
             },
           ],
         },
-      }) as Awaited<ReturnType<typeof objectsPage>>,
+      }) as Awaited<ReturnType<typeof filePage>>,
   );
   render(
     <QueryClientProvider
@@ -43,11 +46,11 @@ test("a permissions-only change is shown as modified", async () => {
 });
 
 test("a comparison cannot silently omit assets beyond its page limit", async () => {
-  vi.mocked(objectsPage).mockResolvedValue({
+  vi.mocked(filePage).mockResolvedValue({
     ok: true,
-    value: { items: [], prefixes: [], next: "next-page" },
+    value: { items: [], prefixes: [], nextPageToken: "next-page" },
   });
   const result = await readAssetStates({ version: 1 });
   expect(result.ok).toBe(false);
-  expect(objectsPage).toHaveBeenCalledTimes(20);
+  expect(filePage).toHaveBeenCalledTimes(20);
 });

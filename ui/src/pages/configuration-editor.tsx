@@ -10,10 +10,8 @@ export interface ConfigurationEditState {
   busy: boolean;
 }
 
-// The Form | YAML mode of a configuration page. Changing mode or leaving the
-// page with unapplied edits asks to stay or discard them, as Definitions
-// pages do; leaving during an application is refused. Render `guard` on the
-// page.
+// Render `guard` to confirm discarding edits before switching modes or leaving
+// the page. Both actions are blocked while changes are being applied.
 export function useConfigurationEditor(): {
   yaml: boolean;
   showYaml: (yaml: boolean) => void;

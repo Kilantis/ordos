@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
@@ -16,6 +17,13 @@ type Host interface {
 	// ReportOutcome reports the command outcome before final log delivery. A failed
 	// command is not a worker crash; its status belongs here, not in Run's error.
 	ReportOutcome(context.Context, protocol.Outcome) error
+	// Converse acknowledges messages of an agent's conversation. Their numbers
+	// identify those a retry sends again.
+	Converse(context.Context, conversations.Batch) error
+	// ReportUsage adds consumption to the attempt. A retry reuses the report's ID.
+	ReportUsage(context.Context, protocol.UsageReport) error
+	// Resources opens the archive of the resources the manifest declares.
+	Resources(context.Context) (io.ReadCloser, error)
 }
 
 // IO supplies local streams. Output is forwarded unchanged; reported records are masked.

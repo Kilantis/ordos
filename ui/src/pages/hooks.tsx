@@ -26,9 +26,8 @@ import {
 import "./hooks.css";
 import { Pagination, usePageCursor } from "../parts/pagination";
 
-// Published trigger definitions by delivery path, or by ID for the entries
-// source. A call names the path that received it, or the entries trigger
-// definition; one no published trigger has any more stays shown as is.
+// Webhook calls identify the endpoint by path. Entry changes use the
+// trigger definition ID. Older calls may have no published definition.
 type PublishedTriggers = ReadonlyMap<string, HookEndpoint>;
 
 function usePublishedTriggers(): PublishedTriggers {
@@ -77,12 +76,7 @@ function TriggerLabel({
   );
 }
 
-function hasRun(request: TriggerCall): boolean {
-  return request.triggered.some((one) => one.run !== undefined);
-}
-
 const filters = [
-  { id: "", label: "all" },
   { id: "started", label: "startedRun" },
   { id: "none", label: "noRun" },
   { id: "fault", label: "errors" },
@@ -156,9 +150,7 @@ export function Hooks(): ReactElement {
           {
             key: "result",
             label: text.result,
-            options: filters
-              .filter((one) => one.id !== "")
-              .map((one) => ({ value: one.id, label: text[one.label] })),
+            options: filters.map((one) => ({ value: one.id, label: text[one.label] })),
           },
         ]}
         tags={[
@@ -237,6 +229,7 @@ function DeliveryRow({
   press: () => void;
 }): ReactElement {
   const text = useMessages(messages);
+  const runs = deliveryRuns(request);
   return (
     <button className="ev" type="button" ref={hold} onClick={press}>
       <span className="ev__d">
@@ -259,9 +252,9 @@ function DeliveryRow({
       <span className="ev__d">
         <span className="ev__k">{text.runs}</span>
         <span
-          className={hasRun(request) ? "ev__o ev__o--run" : "ev__o ev__o--none"}
+          className={runs ? "ev__o ev__o--run" : "ev__o ev__o--none"}
         >
-          {hasRun(request) ? deliveryRuns(request) : text.noRun}
+          {runs || text.noRun}
         </span>
       </span>
       <span className="ev__c" aria-hidden="true">
@@ -280,8 +273,10 @@ function DeliveryDetails({
   triggers: PublishedTriggers;
   onBack: () => void;
 }): ReactElement {
+  const can = useAllowed();
   const heading = useRef<HTMLHeadingElement>(null);
   const text = useMessages(messages);
+  const outcomes = request.triggered.filter((one) => one.matched || one.fault);
   useEffect(() => heading.current?.focus(), []);
   return (
     <div className="pane">
@@ -312,19 +307,17 @@ function DeliveryDetails({
         </section>
         <section>
           <h3 className="pane__k">{text.workflows}</h3>
-          {request.triggered
-            .filter((one) => one.matched || one.fault)
-            .map((one, at) => (
-              <TriggerResult
-                key={`${one.workflow} ${one.step ?? ""} ${at}`}
-                triggered={one}
-              />
-            ))}
-          {!request.triggered.some((one) => one.matched || one.fault) && (
+          {outcomes.map((one, at) => (
+            <TriggerResult
+              key={`${one.workflow} ${one.step ?? ""} ${at}`}
+              triggered={one}
+            />
+          ))}
+          {outcomes.length === 0 && (
             <div className="ev__c">{text.noWorkflows}</div>
           )}
         </section>
-        <DeliveryBody id={request.id} />
+        {can("read-trigger-call") && <DeliveryBody id={request.id} />}
       </div>
     </div>
   );
@@ -347,7 +340,6 @@ function TriggerResult({
           text.trigger}
       </dt>
       <dd>
-        {!triggered.matched && triggered.fault === undefined && text.notMatched}
         {triggered.fault !== undefined && triggered.fault}
         {triggered.matched && triggered.fault === undefined && (
           <>
@@ -372,6 +364,7 @@ function TriggeredRun({ id }: { id: string }) {
     (value) => value.ok && !isRunTerminal(value.value),
     !can("read-run"),
   );
+  if (!can("read-run")) return <span className="trigger-run">{id}</span>;
   return (
     <div className="trigger-run">
       <Link to="/runs/$run" params={{ run: id }}>
@@ -452,7 +445,6 @@ function deliveryRuns(request: TriggerCall): string {
 
 const messages = defineMessages({
   en: {
-    all: "All",
     startedRun: "Started a run",
     noRun: "No run",
     errors: "Errors",
@@ -474,7 +466,6 @@ const messages = defineMessages({
     accepted: "Accepted",
     workflows: "Workflows",
     noWorkflows: "No workflows triggered.",
-    notMatched: "Not matched",
     matched: "Matched",
     atStep: (step: string) => ` · at ${step}`,
     viewRun: "View run",
@@ -485,7 +476,6 @@ const messages = defineMessages({
     noBody: "No body",
   },
   fr: {
-    all: "Tous",
     startedRun: "A lancé un run",
     noRun: "Aucun run",
     errors: "Erreurs",
@@ -507,7 +497,6 @@ const messages = defineMessages({
     accepted: "Accepté",
     workflows: "Workflows",
     noWorkflows: "Aucun workflow déclenché.",
-    notMatched: "Non correspondant",
     matched: "Correspondant",
     atStep: (step) => ` · étape ${step}`,
     viewRun: "Voir le run",

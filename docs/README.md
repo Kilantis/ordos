@@ -1,14 +1,13 @@
 # ordos documentation
 
-ordos runs workflows in containers. A request identifies an element, such as an
-issue or repository. The workflow processes it through steps, runs jobs, and
-uses their results to choose what happens next. Requests come from the CLI or
-a webhook.
+ordos runs workflows in containers. A webhook, an operator request or a
+change to a watched entry starts a run for an element, such as an issue or a
+repository. Each step runs jobs and uses their results to choose the next step.
 
 The Go engine handles scheduling and execution. Project declarations supply
-images, commands, resource permissions, secrets, and transitions. Docker and Kubernetes
-are supported runtimes; SQLite stores state, and disk or S3 stores resource contents
-and archived logs.
+images, commands, resource permissions, secrets, and transitions. Docker and
+Kubernetes are supported runtimes. SQLite stores state by default. Disk or S3
+holds files, archived logs and archived conversations.
 
 ## Start here
 
@@ -21,9 +20,10 @@ or YAML files.
 ## Reading paths
 
 - **Deciding whether to use ordos:** [Why ordos](why.md),
-  [From idea to delivery](delivery-flow.md), [Is a project ready?](adoption.md),
-  then the [factory example](../examples/factory/README.md).
+  [From idea to delivery](delivery-flow.md), then
+  [Is a project ready?](adoption.md).
 - **Writing workflows:** [Getting started](getting-started.md),
+  [Deploy your first workflows](first-workflows.md),
   [Workflow and hook declarations](formats.md), [Workflow behavior](workflows.md),
   [Writing agent instructions](agent-instructions.md),
   [Knowledge and memory](knowledge-and-memory.md) and [Proof of work](proof.md).
@@ -40,6 +40,7 @@ or YAML files.
 | [From idea to delivery](delivery-flow.md) | An intent flow with ordos-board, its building blocks and guardrails |
 | [Is a project ready?](adoption.md) | Readiness criteria, preparing a project and roles day to day |
 | [Getting started](getting-started.md) | Prerequisites, building from source, creating an ordos project and running a job |
+| [Deploy your first workflows](first-workflows.md) | How to run an agent when GitHub, GitLab, Gitea or ordos-board sends a webhook |
 | [Installation and updates](distribution.md) | Run a server distribution directly, with Docker Compose or Helm, and update it |
 | [Production checklist](production.md) | Access, TLS, exposure, backups, monitoring and upgrades |
 | [Configuration](configuration.md) | Server settings, backends, limits, and secrets |
@@ -47,11 +48,13 @@ or YAML files.
 | [Workflow behavior](workflows.md) | Elements, steps, transitions, queues, retries, and pauses |
 | [Operations](operations.md) | CLI, editing definitions, and troubleshooting |
 | [Writing agent instructions](agent-instructions.md) | What goes in AGENTS.md, prompts, skills and memory, and tuning them |
-| [Knowledge and memory](knowledge-and-memory.md) | Scopes, memory practice, publishing knowledge |
+| [Knowledge and memory](knowledge-and-memory.md) | Global memory, what an element changes, publishing knowledge |
 | [Proof of work](proof.md) | Recording what a change actually did, with ordos-board's proof format |
 | [API](api.md) | Permission rule, route catalog, write semantics, errors, and pagination |
 | [Usage and statistics](reporting.md) | Model prices, historical costs, run statistics and element queries |
-| [Objects](objects.md) | Resource scopes, version checks, input/output and logs |
+| [Files, inputs and outputs](files.md) | What jobs exchange through ordos, versions, run activity and the build cache |
+| [Execution logs](logs.md) | What a job's log holds, its limits and how to read it |
+| [Agent conversations](conversations.md) | How to collect, upload, read and delete conversations |
 | [Security](security.md) | Roles, tokens, webhook proofs, trust boundaries and the threat model for agent jobs |
 | [Connecting ordos-board](ordos-board.md) | Webhooks from the tracker, identities and job access to the board |
 | [Architecture](architecture.md) | Components, contracts, persistence, and runtime recovery |

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"code.kilantis.com/ordos/internal/objects/cli"
 )
 
 func TestHost_UnknownResourceSize(t *testing.T) {
@@ -27,8 +29,7 @@ func TestHost_UnknownResourceSize(t *testing.T) {
 	}))
 	defer server.Close()
 	client := &host{client: server.Client(), server: server.URL, token: "token", execution: "job", idleTimeout: time.Second}
-	resources, _, _ := resourceAddress(client, "objects", "run/object")
-	if err := client.finish(resources.request(t.Context(), http.MethodPut, "/content", nil, strings.NewReader("content"), -1, "", true)); err != nil {
+	if err := client.finish(client.sendFiles(t.Context(), cli.Request{Method: http.MethodPut, Path: []string{"files", "key"}, Body: strings.NewReader("content"), Size: -1})); err != nil {
 		t.Fatal(err)
 	}
 	got := <-requests

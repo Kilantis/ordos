@@ -1,0 +1,15 @@
+type: trigger
+id: github
+definition:
+  name: GitHub
+  path: /api/v1/hooks/github
+  # GitHub signs each request with the webhook secret.
+  proof: {type: hmac, header: x-hub-signature-256, prefix: "sha256=", secret: github-hook}
+  triggers:
+    pull-request:
+      description: A pull request is opened or receives commits. Forks and drafts start nothing.
+      when: >-
+        body.action in ['opened', 'reopened', 'ready_for_review', 'synchronize'] && !body.pull_request.draft
+        && body.pull_request.head.repo.full_name == body.repository.full_name
+      identifier: "'pull-request/' + body.repository.name + '-' + string(body.number)"
+      dedupKey: headers['x-github-delivery']

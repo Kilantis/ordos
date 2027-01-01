@@ -27,11 +27,11 @@ func (s *Store) recordVersion(ctx context.Context, tx *sql.Tx, publication defin
 	if err != nil {
 		return 0, err
 	}
-	variables := defs.Variables
-	if variables == nil {
-		variables = map[string]string{}
+	variables, err := encodeParts(defs.Variables)
+	if err != nil {
+		return 0, err
 	}
-	values, err := json.Marshal(variables)
+	experiments, err := encodeParts(defs.Experiments)
 	if err != nil {
 		return 0, err
 	}
@@ -39,11 +39,7 @@ func (s *Store) recordVersion(ctx context.Context, tx *sql.Tx, publication defin
 	if err != nil {
 		return 0, err
 	}
-	declared := defs.Elements
-	if declared == nil {
-		declared = map[string]definitions.ElementDeclaration{}
-	}
-	elements, err := json.Marshal(declared)
+	elements, err := encodeParts(defs.Elements)
 	if err != nil {
 		return 0, err
 	}
@@ -51,8 +47,8 @@ func (s *Store) recordVersion(ctx context.Context, tx *sql.Tx, publication defin
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(number), 0) + 1 FROM "+s.prefix+"definitions_versions").Scan(&number); err != nil {
 		return 0, err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO "+s.prefix+"definitions_versions (number, published_at, author, name, metadata, variables, prompts, elements) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		number, publication.At.UTC().Format(time.RFC3339Nano), publication.Author, publication.Name, string(encoded), string(values), string(prompts), string(elements))
+	_, err = tx.ExecContext(ctx, "INSERT INTO "+s.prefix+"definitions_versions (number, published_at, author, name, metadata, variables, experiments, prompts, elements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		number, publication.At.UTC().Format(time.RFC3339Nano), publication.Author, publication.Name, string(encoded), variables, experiments, string(prompts), elements)
 	if err != nil {
 		return 0, err
 	}
@@ -161,20 +157,7 @@ func (s *Store) GetVersionSummary(ctx context.Context, number int64) (definition
 
 func (s *Store) versionDefinitions(ctx context.Context, tx *sql.Tx, number int64) (definitions.Definitions, error) {
 	defs := definitions.Definitions{Workflows: map[string]workflow.Spec[definitions.Job]{}, Endpoints: map[string]definitions.EndpointDeclaration{}}
-	var variables, prompts, declared string
-	if err := tx.QueryRowContext(ctx, "SELECT variables, prompts, elements FROM "+s.prefix+"definitions_versions WHERE number = ?", number).Scan(&variables, &prompts, &declared); err != nil {
-		return defs, err
-	}
-	var err error
-	if defs.Variables, err = decodeVariables(variables); err != nil {
-		return defs, fmt.Errorf("version %d: %w", number, err)
-	}
-	stored, err := decodePrompts(prompts)
-	if err != nil {
-		return defs, fmt.Errorf("version %d: %w", number, err)
-	}
-	defs.Prompts, defs.Context = stored.Prompts, stored.Context
-	if defs.Elements, err = decodeElements(declared); err != nil {
+	if err := s.projectPartsTx(ctx, tx, number, &defs); err != nil {
 		return defs, fmt.Errorf("version %d: %w", number, err)
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT workflow_id, spec FROM "+s.prefix+"definitions_version_workflows WHERE version = ?", number)

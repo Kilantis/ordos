@@ -2,9 +2,12 @@ package definitions
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 
+	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/compute"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/objects"
@@ -32,19 +35,34 @@ type Job struct {
 	// Secrets maps environment variables to configured secret names.
 	Secrets     map[string]string
 	SecretFiles []SecretFile
-	// Variables maps environment variables to configured variable names.
-	Variables     map[string]string
-	VariableFiles []VariableFile
+	// Variables maps environment variables to variables of the definitions, and
+	// Parameters to parameters of the project.
+	Variables      map[string]string
+	VariableFiles  []VariableFile
+	Parameters     map[string]string `json:",omitempty"`
+	ParameterFiles []ParameterFile   `json:",omitempty"`
+	// ResourceFiles maps destinations to resources of the definitions, which
+	// protocol.ResourcePrefix reads.
+	ResourceFiles map[string]string `json:",omitempty"`
 	Access        objects.Access
+	// Roles are what the job holds on the standard API. A workflow's defaults
+	// carry the roles of all its jobs; a job's own do not include them.
+	Roles []access.Assignment `json:",omitempty"`
 	// RunnerTags select runtime capabilities the adapter provides, such as a
 	// Docker tag's mounts. ordos does not interpret them.
 	RunnerTags []string
 	// Compute declares the container's CPU, memory and disk requests and limits.
 	// Project defaults fill unset amounts when the job starts.
 	Compute compute.Resources
+	// PromptVariables keeps the names a job reads after prompt expansion.
+	PromptVariables []string `json:",omitempty"`
 	// VersionVariables holds values from the run's published definitions.
-	// These names cannot also refer to project variables.
-	VersionVariables map[string]string `json:",omitempty"`
+	VersionVariables map[string]Variable `json:",omitempty"`
+	// Experiments are those the variables of a workflow belong to, and
+	// PromptChoices the prompts these variables may choose, by name. A workflow's
+	// defaults carry them until a run draws its arms.
+	Experiments   map[string]Experiment `json:",omitempty"`
+	PromptChoices map[string]string     `json:",omitempty"`
 }
 
 type SecretFile struct {
@@ -55,6 +73,22 @@ type SecretFile struct {
 type VariableFile struct {
 	Variable string `json:"variable" minLength:"1"`
 	Path     string `json:"path" minLength:"1"`
+}
+
+type ParameterFile struct {
+	Parameter string `json:"parameter" minLength:"1"`
+	Path      string `json:"path" minLength:"1"`
+}
+
+// ContextAccess includes implicit reads from injections, prompt selection
+// and permission to edit the element's entries.
+func (j Job) ContextAccess() objects.Access {
+	granted := j.Access
+	granted.Read.Secrets = j.SecretNames()
+	granted.Read.Parameters = j.ParameterNames()
+	granted.Read.Variables = j.VariableNames()
+	granted.Read.Entries = granted.ReadsEntries()
+	return granted
 }
 
 // SecretNames includes injected secrets and secrets readable on demand.
@@ -71,56 +105,122 @@ func (j Job) SecretNames() []string {
 	return slices.Compact(names)
 }
 
-// VariableNames includes injected variables and variables readable on demand.
+// VariableNames includes injected variables, those that choose a prompt and
+// those readable on demand.
 func (j Job) VariableNames() []string {
 	names := make([]string, 0, len(j.Variables)+len(j.VariableFiles))
 	names = append(names, j.Access.Read.Variables...)
+	names = append(names, j.PromptVariables...)
 	for _, name := range j.Variables {
 		names = append(names, name)
 	}
 	for _, file := range j.VariableFiles {
 		names = append(names, file.Variable)
 	}
+	for prompt := range j.prompts() {
+		names = append(names, prompt.Variables()...)
+	}
 	slices.Sort(names)
 	return slices.Compact(names)
 }
 
-// ProjectVariableNames are the variable names ordos resolves: those
-// the job references or may read that its definitions do not declare.
-func (j Job) ProjectVariableNames() []string {
-	return slices.DeleteFunc(j.VariableNames(), func(name string) bool {
-		_, own := j.VersionVariables[name]
-		return own
+// ParameterNames includes injected parameters and those readable on demand.
+func (j Job) ParameterNames() []string {
+	names := make([]string, 0, len(j.Parameters)+len(j.ParameterFiles))
+	names = append(names, j.Access.Read.Parameters...)
+	for _, name := range j.Parameters {
+		names = append(names, name)
+	}
+	for _, file := range j.ParameterFiles {
+		names = append(names, file.Parameter)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// WithVersionVariables captures only the variables the workflow uses, with what
+// a run needs to choose between their arms. An unrelated variable must not
+// change its revision or enter a run snapshot.
+func WithVersionVariables(spec workflow.Spec[Job], defs Definitions) workflow.Spec[Job] {
+	selectValues := func(names iter.Seq[string]) map[string]Variable {
+		var selected map[string]Variable
+		for name := range names {
+			if value, ok := defs.Variables[name]; ok {
+				if selected == nil {
+					selected = make(map[string]Variable)
+				}
+				selected[name] = value
+			}
+		}
+		return selected
+	}
+	spec.Defaults.VersionVariables, spec.Defaults.Experiments, spec.Defaults.PromptChoices = nil, nil, nil
+	if len(defs.Variables) > 0 {
+		spec.Defaults.VersionVariables = selectValues(maps.Keys(WorkflowNames(spec, Job.VariableNames)))
+	}
+	for _, variable := range spec.Defaults.VersionVariables {
+		if experiment, declared := defs.Experiments[variable.Experiment]; declared && variable.Arms != nil {
+			if spec.Defaults.Experiments == nil {
+				spec.Defaults.Experiments = make(map[string]Experiment)
+			}
+			spec.Defaults.Experiments[variable.Experiment] = experiment
+		}
+	}
+	if len(spec.Defaults.Experiments) > 0 {
+		spec.Defaults.PromptChoices = promptChoices(spec, defs)
+	}
+	return mapStepJobs(spec, func(job Job) Job {
+		job.VersionVariables = nil
+		if len(spec.Defaults.VersionVariables) > 0 {
+			job.VersionVariables = selectValues(slices.Values(job.VariableNames()))
+		}
+		return job
 	})
 }
 
-// WithVersionVariables returns spec with the variables of its definitions in
-// its defaults and every resolved job, replacing any it carried.
-func WithVersionVariables(spec workflow.Spec[Job], variables map[string]string) workflow.Spec[Job] {
-	if len(variables) == 0 {
-		variables = nil
-	}
-	spec.Defaults.VersionVariables = variables
+// mapStepJobs copies the executable jobs, leaving their declarations untouched.
+func mapStepJobs(spec workflow.Spec[Job], apply func(Job) Job) workflow.Spec[Job] {
 	steps := make([]workflow.Step[Job], len(spec.Steps))
 	for at, step := range spec.Steps {
 		step.Jobs = slices.Clone(step.Jobs)
 		for index := range step.Jobs {
-			step.Jobs[index].Spec.VersionVariables = variables
+			step.Jobs[index].Spec = apply(step.Jobs[index].Spec)
 		}
 		if step.Prepare != nil {
 			prepare := *step.Prepare
-			prepare.Spec.VersionVariables = variables
+			prepare.Spec = apply(prepare.Spec)
 			step.Prepare = &prepare
 		}
 		if step.WrapUpJob != nil {
 			wrapUp := *step.WrapUpJob
-			wrapUp.Spec.VersionVariables = variables
+			wrapUp.Spec = apply(wrapUp.Spec)
 			step.WrapUpJob = &wrapUp
 		}
 		steps[at] = step
 	}
 	spec.Steps = steps
 	return spec
+}
+
+// promptChoices returns the prompts the experiments may choose for a workflow.
+func promptChoices(spec workflow.Spec[Job], defs Definitions) map[string]string {
+	prompts := WorkflowPrompts(defs.Prompts, spec.Prompts)
+	var choices map[string]string
+	for name := range WorkflowNames(spec, Job.promptVariables) {
+		variable := defs.Variables[name]
+		if variable.Arms == nil {
+			continue
+		}
+		for _, chosen := range variable.values() {
+			if text, found := prompts[chosen]; found {
+				if choices == nil {
+					choices = make(map[string]string)
+				}
+				choices[chosen] = text
+			}
+		}
+	}
+	return choices
 }
 
 // CommandCount is the number of command blocks the worker will report.
@@ -130,14 +230,18 @@ func (j Job) CommandCount() int { return len(j.Commands) }
 type Command struct {
 	Run       *string `json:"run,omitempty"`
 	Agent     *string `json:"agent,omitempty"`
-	Objects   *string `json:"objects,omitempty"`
+	Files     *string `json:"files,omitempty"`
+	Scratch   *string `json:"scratch,omitempty"`
+	Resources *string `json:"resources,omitempty"`
 	Output    *string `json:"output,omitempty"`
 	Knowledge *string `json:"knowledge,omitempty"`
 	Memory    *string `json:"memory,omitempty"`
 	Secret    *string `json:"secret,omitempty"`
 	Variable  *string `json:"variable,omitempty"`
-	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name} naming a prompt of the workflow or of the project, or a list of these, joined in order by a blank line. Not allowed for other commands."`
-	Input     string  `json:"input,omitempty" doc:"Agent prompt delivery (stdin or env), or arguments for ordosw input when no agent is declared."`
+	Parameter *string `json:"parameter,omitempty"`
+	Prompt    Prompt  `json:"prompt,omitempty" doc:"Agent instructions: text, {prompt: name}, {prompt: {variable: name}} or a list of these, joined in order by a blank line. Not allowed for other commands."`
+	Input     string  `json:"input,omitempty" doc:"How the agent receives its prompt: stdin, env, or acp for the Agent Client Protocol, which also collects the conversation. Without an agent, the arguments of ordosw input."`
+	Tokens    bool    `json:"tokens,omitempty" doc:"Reports the token consumption that the agent sends over ACP. Requires the input acp."`
 }
 
 func (c Command) shell() (string, error) {
@@ -147,9 +251,10 @@ func (c Command) shell() (string, error) {
 		name  string
 		value *string
 	}{
-		{"run", c.Run}, {"agent", c.Agent}, {"objects", c.Objects},
+		{"run", c.Run}, {"agent", c.Agent},
+		{"files", c.Files}, {"scratch", c.Scratch}, {"resources", c.Resources},
 		{"output", c.Output}, {"knowledge", c.Knowledge}, {"memory", c.Memory},
-		{"secret", c.Secret}, {"variable", c.Variable},
+		{"secret", c.Secret}, {"variable", c.Variable}, {"parameter", c.Parameter},
 	} {
 		if entry.value == nil {
 			continue
@@ -171,7 +276,7 @@ func (c Command) shell() (string, error) {
 		command = "ordosw input " + c.Input
 	}
 	if count != 1 {
-		return "", fmt.Errorf("declare exactly one command: run, agent, objects, input, output, knowledge entries, memory, secret or variable")
+		return "", fmt.Errorf("declare exactly one command: run, agent, files, scratch, resources, input, output, knowledge, memory, secret, variable or parameter")
 	}
 	return command, nil
 }
@@ -192,19 +297,20 @@ func (c Command) resolve() (string, error) {
 		if len(c.Prompt) > 0 {
 			return "", fmt.Errorf("only agent can declare a prompt")
 		}
+		if c.Tokens {
+			return "", fmt.Errorf("only agent can declare tokens")
+		}
 		return command, nil
+	}
+	if c.Tokens && c.Input != protocol.PromptOverACP {
+		return "", fmt.Errorf("tokens requires the prompt input acp")
 	}
 	if body, complete := c.Prompt.Body(); complete {
 		if err := (protocol.Prompt{Input: c.Input, Body: body}).Check(); err != nil {
 			return "", err
 		}
-	} else if c.Input != "stdin" && c.Input != "env" {
-		return "", fmt.Errorf("prompt input must be stdin or env")
 	}
-	if c.Input == "stdin" && strings.Contains(*c.Agent, protocol.PromptMarker) {
-		return "", fmt.Errorf("stdin agent cannot use %s", protocol.PromptMarker)
-	}
-	return command, nil
+	return command, protocol.CheckPromptInput(c.Input, *c.Agent)
 }
 
 // ExecutionCommands translates validated declarations into the worker protocol.
@@ -220,9 +326,9 @@ func (j Job) ExecutionCommands() ([]string, []protocol.Prompt, error) {
 		if c.Agent != nil {
 			body, complete := c.Prompt.Body()
 			if !complete {
-				return nil, nil, fmt.Errorf("command %d: prompt %q is not resolved", i+1, c.Prompt.Names()[0])
+				return nil, nil, fmt.Errorf("command %d: prompt is not resolved", i+1)
 			}
-			prompts = append(prompts, protocol.Prompt{Command: i, Input: c.Input, Body: body})
+			prompts = append(prompts, protocol.Prompt{Command: i, Input: c.Input, Body: body, Tokens: c.Tokens})
 		}
 	}
 	return commands, prompts, nil

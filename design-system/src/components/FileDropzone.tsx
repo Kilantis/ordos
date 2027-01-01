@@ -16,22 +16,19 @@ export function FileDropzone({
   const text = useMessages(messages);
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [error, setError] = useState("");
+  const [multipleFiles, setMultipleFiles] = useState(false);
+  const isDisabled = () => disabled || picker.current?.matches(":disabled");
   const select = (files: FileList | null) => {
-    if (disabled || !files?.length) return;
-    if (files.length !== 1) {
-      setError(text.oneFile);
-      return;
-    }
-    setError("");
-    onSelect(files[0]);
+    if (isDisabled() || !files?.length) return;
+    setMultipleFiles(files.length > 1);
+    if (files.length === 1) onSelect(files[0]);
   };
   return (
     <div
       className={`ds-file-dropzone${over ? " ds-file-dropzone--over" : ""}`}
       onDragOver={(event) => {
         event.preventDefault();
-        if (!disabled) setOver(true);
+        if (!isDisabled()) setOver(true);
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
@@ -62,7 +59,7 @@ export function FileDropzone({
           event.target.value = "";
         }}
       />
-      {error && <span role="alert">{error}</span>}
+      {multipleFiles && <span role="alert">{text.oneFile}</span>}
     </div>
   );
 }

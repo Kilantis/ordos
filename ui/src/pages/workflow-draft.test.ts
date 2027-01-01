@@ -5,14 +5,16 @@ import {
   blank,
   emptyJob,
   updateJob,
-  removeUnreferencedJobs,
+  declaredJobs,
 } from "./workflow-draft";
 import {
+  checkShape,
   fromWorkflow,
   workflowSpec,
   transitionSpec,
   fromTransitions,
 } from "./workflow-contract";
+import type { WorkflowSpec } from "./workflow-contract";
 
 function example() {
   const d = blank();
@@ -36,8 +38,8 @@ function example() {
             { key: "~/.gitconfig", value: "[user]\n  name = Demo\n" },
           ],
           access: {
-            read: { objects: [] },
-            write: { objects: ["run"], memory: ["element"] },
+            read: { files: false },
+            write: { scratch: true, memory: true },
           },
         },
       ],
@@ -67,8 +69,8 @@ test("workflow conversion preserves the complete job contract", () => {
       "~/.gitconfig": "[user]\n  name = Demo\n",
     },
     access: {
-      read: { objects: [] },
-      write: { objects: ["run"], memory: ["element"] },
+      read: { files: false },
+      write: { scratch: true, memory: true },
     },
   });
 });
@@ -110,10 +112,10 @@ test("after preserves multiline shell commands literally", () => {
         command: "echo 'hello'\nprintf '%s' '$HOME'\n\n",
       },
     ],
-    access: { write: { objects: [] } },
+    access: { write: { knowledge: [] } },
   };
   const spec = workflowSpec(d);
-  expect(spec.jobs.collect.access?.write?.objects).toEqual([]);
+  expect(spec.jobs.collect.access?.write?.knowledge).toEqual([]);
   expect(workflowSpec(fromWorkflow(spec, d))).toEqual(spec);
   expect(spec.jobs.collect.commands).toEqual(
     d.steps[0].after!.sequence.map((item) => ({
@@ -138,17 +140,17 @@ test("invalid numeric settings and duplicate environment variables cannot silent
   expect(() => workflowSpec(d)).toThrow("Duplicate destination");
 });
 
-test("concurrency limits and access scopes survive import and export", () => {
+test("concurrency limits and knowledge prefixes survive import and export", () => {
   const d = example();
   d.maxConcurrentRuns = "2";
   d.maxConcurrentGroupRuns = "4";
-  d.steps[0].jobs[0].access = { read: { objects: ["assets", "project"] } };
+  d.steps[0].jobs[0].access = { read: { knowledge: ["rules/", "guides/"] } };
   const spec = workflowSpec(d);
   expect(spec.maxConcurrentRuns).toBe(2);
   expect(spec.maxConcurrentGroupRuns).toBe(4);
-  expect(spec.jobs.build.access?.read?.objects).toEqual([
-    "assets",
-    "project",
+  expect(spec.jobs.build.access?.read?.knowledge).toEqual([
+    "rules/",
+    "guides/",
   ]);
   expect(workflowSpec(fromWorkflow(spec, d))).toEqual(spec);
 });
@@ -166,10 +168,10 @@ test("an unnamed transition cannot be exported as an executable definition", () 
   expect(() => workflowSpec(d)).toThrow("named action");
 });
 
-test("access defaults and explicit empty scopes survive JSON import and export", () => {
+test("access defaults and explicit refusals survive JSON import and export", () => {
   for (const access of [
     {},
-    { read: { objects: [], memory: [] }, write: { objects: [] } },
+    { read: { knowledge: [], memory: false }, write: { files: false } },
   ]) {
     const draft = blank();
     draft.steps[0].jobs[0].access = access;
@@ -235,39 +237,13 @@ test("missing draft references remain unresolved until the job is edited", () =>
   expect(workflowSpec(edited).jobs.missing.image).toBe("alpine");
 });
 
-test("removing a last use deletes its job but preserves other references and unused declarations", () => {
+test("step edits preserve unused jobs without defining missing references", () => {
   const spec = workflowSpec(example());
-  spec.jobs.setup = { image: "alpine" };
-  spec.jobs.finish = { image: "alpine" };
   spec.jobs.unused = { image: "alpine" };
-  spec.steps[0].before = "setup";
-  spec.steps[0].after = "finish";
-  spec.steps.push({ name: "repeat", jobs: ["build"] });
+  spec.steps[0].before = "missing";
   const draft = fromWorkflow(spec);
-  const withoutExtras = removeUnreferencedJobs(draft, {
-    ...draft,
-    steps: [
-      { ...draft.steps[0], before: undefined, after: undefined },
-      draft.steps[1],
-    ],
-  });
-  expect(Object.keys(workflowSpec(withoutExtras).jobs).sort()).toEqual([
-    "build",
-    "unused",
-  ]);
-  const withoutFirst = removeUnreferencedJobs(withoutExtras, {
-    ...withoutExtras,
-    steps: withoutExtras.steps.slice(1),
-  });
-  expect(Object.keys(workflowSpec(withoutFirst).jobs).sort()).toEqual([
-    "build",
-    "unused",
-  ]);
-  const withoutLast = removeUnreferencedJobs(withoutFirst, {
-    ...withoutFirst,
-    steps: [{ ...withoutFirst.steps[0], jobs: [] }],
-  });
-  expect(Object.keys(workflowSpec(withoutLast).jobs)).toEqual(["unused"]);
+  const next = { ...draft, steps: [], jobDefinitions: declaredJobs(draft) };
+  expect(Object.keys(workflowSpec(next).jobs).sort()).toEqual(["build", "unused"]);
   expect(() =>
     updateJob(draft, draft.steps[0].jobs[0], { name: "unused" }),
   ).toThrow("already exists");
@@ -276,18 +252,21 @@ test("removing a last use deletes its job but preserves other references and unu
 test("command shortcuts and agent input modes survive editor round trips", () => {
   const spec = workflowSpec(example());
   spec.jobs.build.commands = [
-    { objects: "get element/sources/ sources --recursive" },
-    { input: "manifest > events.json" },
+    { files: "get sources/ sources --recursive" },
+    { scratch: "put notes.md notes.md" },
+    { resources: "get rules.md rules.md" },
+    { input: "list > inputs.json" },
     { output: "action ready --element intent --id 42 --body result.json" },
     { knowledge: "search architecture" },
     { memory: "list" },
     { secret: "file gitlab-token token --mode 0400" },
     { variable: "get ordos-board-ca --out ca.pem" },
     { agent: "claude -p", input: "env", prompt: "Review the code." },
+    { agent: "coder", input: "acp", tokens: true, prompt: "Fix it." },
   ];
   spec.jobs.build.access = {
-    read: { secrets: ["gitlab-token"], memory: [] },
-    write: { objects: ["output"] },
+    read: { secrets: ["gitlab-token"], memory: false },
+    write: { output: true, scratch: true },
   };
   expect(workflowSpec(fromWorkflow(spec))).toEqual(spec);
 });
@@ -334,7 +313,7 @@ test("renaming a prompt updates every job use and unused declarations", () => {
   expect(draft.prompts).toEqual({ review: "Instructions" });
 });
 
-test("project variable references survive editing at every inheritance level", () => {
+test("variable and parameter references survive editing at every inheritance level", () => {
   const d = example();
   const shared = {
     ...emptyJob(""),
@@ -343,17 +322,17 @@ test("project variable references survive editing at every inheritance level", (
   d.defaults = shared;
   d.steps[0].defaults = {
     ...shared,
-    env: [{ key: "URL", value: { variable: "test-url" } }],
+    env: [{ key: "URL", value: { parameter: "test-url" } }],
   };
   d.steps[0].jobs[0].files = [
-    { key: "~/.ssh/known_hosts", value: { variable: "known-hosts" } },
+    { key: "~/.ssh/known_hosts", value: { parameter: "known-hosts" } },
   ];
-  d.steps[0].jobs[0].access.read = { variables: [] };
+  d.steps[0].jobs[0].access.read = { variables: [], parameters: ["api-url"] };
   const spec = workflowSpec(d);
   expect(spec.env).toEqual({ URL: { variable: "api-url" } });
-  expect(spec.steps[0].env).toEqual({ URL: { variable: "test-url" } });
+  expect(spec.steps[0].env).toEqual({ URL: { parameter: "test-url" } });
   expect(spec.jobs.build.files).toEqual({
-    "~/.ssh/known_hosts": { variable: "known-hosts" },
+    "~/.ssh/known_hosts": { parameter: "known-hosts" },
   });
   expect(workflowSpec(fromWorkflow(spec, d))).toEqual(spec);
 });
@@ -428,4 +407,54 @@ test("the name round trips apart from the ID, saved without surrounding spaces",
   });
   expect("name" in workflowSpec({ ...draft, name: " " })).toBe(false);
   expect(fromWorkflow(workflowSpec(example())).name).toBe("");
+});
+
+test("roles of a workflow and of a job survive the editor", () => {
+  const spec: WorkflowSpec = {
+    roles: [{ role: "viewer" }],
+    steps: [{ name: "build", jobs: ["import"] }],
+    jobs: {
+      import: {
+        commands: [],
+        roles: [{ role: "user", condition: { prefix: "docs/" } }],
+      },
+    },
+  };
+  checkShape(spec, "workflow");
+  const draft = fromWorkflow(spec);
+  expect(workflowSpec(draft)).toEqual(spec);
+  // A limit left empty in the form is not declared.
+  draft.roles = [{ role: "viewer", condition: { prefix: "" } }];
+  expect(workflowSpec(draft).roles).toEqual([{ role: "viewer" }]);
+  expect(() =>
+    checkShape({ ...spec, roles: [{ name: "viewer" }] }, "workflow"),
+  ).toThrow("Unknown field workflow.roles[0].name.");
+});
+
+test("descriptions and resource files survive the editor", () => {
+  const spec: WorkflowSpec = {
+    description: "Reviews a change.",
+    steps: [
+      { name: "read", description: "Reads the change.", jobs: ["read"] },
+    ],
+    jobs: {
+      read: {
+        description: "Reads the change with the shared kit.",
+        commands: [],
+        files: { "kit/": { resource: "review/" }, "all/": { resource: "/" } },
+      },
+    },
+  };
+  checkShape(spec, "workflow");
+  expect(workflowSpec(fromWorkflow(spec))).toEqual(spec);
+  const files = (value: unknown) => () =>
+    checkShape({ commands: [], files: { kit: value } }, "job");
+  expect(files({ resource: 1 })).toThrow(
+    "job.files.kit must be text, {secret: name}, {variable: name}, {parameter: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.",
+  );
+  expect(files({ resource: "a", secret: "b" })).toThrow("job.files.kit");
+  expect(() =>
+    checkShape({ commands: [], env: { KIT: { resource: "a" } } }, "job"),
+  ).toThrow("job.env.KIT must be a string");
+  expect(files({ parameter: "ca" })).not.toThrow();
 });

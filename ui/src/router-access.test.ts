@@ -12,7 +12,7 @@ function holding(permissions: string[]) {
     });
 }
 
-test("a definitions page requires reading the draft, the version or the current definitions its address shows", () => {
+test("definitions pages check permission for the draft or version in the URL", () => {
   const can = holding(["definitions.get"]);
   for (const path of [
     "/workflows",
@@ -31,7 +31,7 @@ test("a definitions page requires reading the draft, the version or the current 
   expect(pageAllowed(drafts, access, {})).toBe(false);
 });
 
-test("an administration section requires the read it shows", () => {
+test("each administration section checks its own read permission", () => {
   const access =
     router.routesByPath["/administration"].options.staticData?.access;
   const status = holding(["project.get"]);
@@ -50,46 +50,26 @@ test("an administration section requires the read it shows", () => {
 });
 
 test("every page of the application declares its access", () => {
-  // Memories and knowledge declare theirs with their own permission change.
-  const pending = [
-    "/knowledge",
-    "/knowledge/$key",
-    "/memories",
-    "/memories/new",
-    "/memories/$key",
-  ];
   const undeclared = Object.values(router.routesById)
     .filter(
       (route) =>
         route.parentRoute?.id === "/framed" &&
         route.options.component !== undefined &&
         route.options.beforeLoad === undefined &&
-        route.options.staticData?.access === undefined &&
-        !pending.includes(route.fullPath),
+        route.options.staticData?.access === undefined,
     )
     .map((route) => route.fullPath);
   expect(undeclared).toEqual([]);
 });
 
-test("object search works across scopes and browsing needs a listing", () => {
+test("the Files page accepts permission to list global files or contexts", () => {
   const access = router.routesByPath["/files"].options.staticData?.access;
   expect(pageAllowed(holding([]), access, {})).toBe(false);
-  expect(
-    pageAllowed(holding(["objects.search"]), access, {
-      scope: "assets",
-      q: "log",
-    }),
-  ).toBe(true);
-  expect(
-    pageAllowed(holding(["assets.objects.list"]), access, {
-      scope: "assets",
-      q: "log",
-    }),
-  ).toBe(false);
-  expect(pageAllowed(holding(["runs.objects.list"]), access, {})).toBe(true);
+  expect(pageAllowed(holding(["files.list"]), access, {})).toBe(true);
+  expect(pageAllowed(holding(["contexts.list"]), access, {})).toBe(true);
 });
 
-test("current assets need the version list, a numbered version does not", () => {
+test("only current assets require permission to list versions", () => {
   const access =
     router.routesByPath["/definition-assets"].options.staticData?.access;
   const versions = holding(["definitions.versions.get"]);

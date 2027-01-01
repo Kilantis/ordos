@@ -80,8 +80,9 @@ func TestEndJobRun_RetryBackoff(t *testing.T) {
 	}
 }
 
-func TestEndJobRun_ExhaustedRetries(t *testing.T) {
+func TestEndJobRun_NonzeroExitIsNotRetried(t *testing.T) {
 	f := newProject(Config{MaxConcurrentJobs: 1})
+	f.retry(RetryPolicy{Attempts: 2})
 	spec := oneStep("compile", "one")
 	spec.Steps[0].Transitions = []Transition{{On: "again", Step: "compile"}}
 	f.declare(t, "build", spec)
@@ -198,18 +199,10 @@ func TestEndJobRun_OutputJobSelectsTransition(t *testing.T) {
 }
 
 func TestEndJobRun_WorkflowHandover(t *testing.T) {
-	f := newProject(Config{MaxConcurrentJobs: 1})
-	f.declare(t, "deploy", oneStep("push", "other"))
-	outputJob := job("one")
-	outputJob.SetsOutput = true
-	f.declare(t, "build", Spec[string]{Steps: []Step[string]{{
-		Name:        "compile",
-		Jobs:        []Job[string]{outputJob},
-		Transitions: []Transition{{On: "ship", Workflow: "deploy"}},
-	}}})
+	f := handover(t)
 	run := f.start(t, "build", "one")
 	f.round(t)
-	f.end(t, run.ID, "one", JobRunSucceeded, Result{Action: "ship", OutputContent: "the tag", OutputKey: "image"})
+	f.end(t, run.ID, "one", JobRunSucceeded, Result{Action: "ship", OutputContent: "the tag"})
 
 	if state := f.run(t, run.ID).Status.State; state != RunSucceeded {
 		t.Fatalf("handover source state = %s, want succeeded", state)
@@ -228,7 +221,7 @@ func TestEndJobRun_WorkflowHandover(t *testing.T) {
 	if destination.Spec.Element != run.Spec.Element {
 		t.Errorf("destination element = %+v, want %+v", destination.Spec.Element, run.Spec.Element)
 	}
-	want := Event{Name: "ship", Content: "the tag", Key: "image", At: f.at,
+	want := Event{Name: "ship", Content: "the tag", At: f.at,
 		Source: EventSource{Kind: "transition", WorkflowID: "build", RunID: run.ID, Step: "compile", StepEntry: 1}}
 	if len(destination.Spec.Events) != 1 || destination.Spec.Events[0] != want {
 		t.Errorf("destination events = %+v, want [%+v]", destination.Spec.Events, want)
@@ -738,7 +731,7 @@ func TestRank_TerminalStates(t *testing.T) {
 	if !ok {
 		t.Fatalf("rank does not recognize %s", JobRunSucceeded)
 	}
-	for _, state := range []JobRunState{JobRunSucceeded, JobRunFailed, JobRunCancelled} {
+	for _, state := range []JobRunState{JobRunSucceeded, JobRunFailed, JobRunCancelled, JobRunInterrupted} {
 		rank, ok := state.rank()
 		if !ok || rank != last {
 			t.Errorf("the rank of %s: want %d, got %d (known: %t)", state, last, rank, ok)
@@ -747,7 +740,7 @@ func TestRank_TerminalStates(t *testing.T) {
 			t.Errorf("completed state %s is not terminal", state)
 		}
 	}
-	for _, state := range []JobRunState{JobRunQueued, JobRunCreating, JobRunStarting, JobRunRunning} {
+	for _, state := range []JobRunState{JobRunQueued, JobRunCreating, JobRunStarting, JobRunRunning, JobRunInterrupting} {
 		rank, ok := state.rank()
 		if !ok {
 			t.Errorf("rank does not recognize %s", state)

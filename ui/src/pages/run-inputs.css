@@ -1,0 +1,50 @@
+.run-items {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+.run-items h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.run-items ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.run-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--sienna-line);
+  font-size: 13px;
+}
+.run-items > ul > li:last-child .run-item {
+  border-bottom: 0;
+}
+.run-item header,
+.run-item__files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.run-item strong,
+.run-item__files button {
+  overflow-wrap: anywhere;
+}
+.run-item header > span,
+.run-item time,
+.run-item__files span {
+  color: var(--sienna-muted);
+}
+.run-item time {
+  margin-left: auto;
+}
+.run-item pre {
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -253,9 +253,9 @@ func TestToken_RejectsDuplicateFields(t *testing.T) {
 			`{"exp":2000000000,"execution":"e-1"}`,
 		},
 		{
-			"duplicate artifact key",
+			"case variant of execution",
 			`{"alg":"HS256","typ":"JWT"}`,
-			`{"exp":2000000000,"execution":"e-1","pull":[{"scope":"element","key":"sources","key":"secrets"}]}`,
+			`{"exp":2000000000,"execution":"e-1","Execution":"e-2"}`,
 		},
 	} {
 		if _, err := signer.Parse(forge(t, forged.head, forged.claims, key), now); err == nil {
@@ -293,8 +293,7 @@ func TestToken_RejectsOversizedInputBeforeDecoding(t *testing.T) {
 }
 
 func TestToken_IssueAndParseShareSizeLimit(t *testing.T) {
-	// Previously Issue could return oversized tokens that Parse rejected on every
-	// job request. The largest issuable token must remain parseable.
+	// Parse must accept the largest token Issue can produce.
 	signer := signer(t)
 	jobWithName := func(count int) access.Job {
 		declaration := job()

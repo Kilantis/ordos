@@ -108,6 +108,10 @@
     margin-left: 0;
   }
 }
+.stats__arms {
+  margin-bottom: var(--space-4);
+}
+.stats__arms > .card,
 .stats-sections > .card {
   min-width: 0;
   container-type: inline-size;

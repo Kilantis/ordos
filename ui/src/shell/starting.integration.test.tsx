@@ -31,7 +31,7 @@ test.each([
   expect(topbar?.textContent).not.toMatch(/project running|Failed|7 of 12/);
 });
 
-test("an operator starts a run by hand, and is left on the run they started", async () => {
+test("starting a run manually opens the new run", async () => {
   renderPage("/runs");
 
   fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
@@ -55,9 +55,9 @@ test("an operator starts a run by hand, and is left on the run they started", as
     await within(breadcrumb).findByText("check/by-hand – ingest"),
     "the element and workflow of the run it started",
   ).toBeDefined();
-  const events = await screen.findByRole("region", { name: "Input events" });
+  const events = await screen.findByRole("region", { name: "Inputs" });
   expect(
-    within(events).getByText("asked"),
+    await within(events).findByText("asked"),
     "the event it carries",
   ).toBeDefined();
 
@@ -66,7 +66,7 @@ test("an operator starts a run by hand, and is left on the run they started", as
   if (started.ok) for (const run of started.value) await stopRun(run.id);
 });
 
-test("an element that is not two words is refused in the project's own words", async () => {
+test("an invalid element identifier shows the server validation error", async () => {
   renderPage("/runs");
 
   fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
@@ -74,13 +74,13 @@ test("an element that is not two words is refused in the project's own words", a
   fireEvent.click(screen.getByRole("button", { name: "Start the run" }));
 
   const refusal = await screen.findByRole("alert");
-  expect(refusal.textContent, "the field ordos named").toContain("id");
-  expect(refusal.textContent, "what ordos would have taken").toContain(
+  expect(refusal.textContent, "invalid field").toContain("id");
+  expect(refusal.textContent, "expected format").toContain(
     "lowercase letters",
   );
 });
 
-test("the panel offers no step to start at", async () => {
+test("the start dialog does not offer a choice of entry step", async () => {
   renderPage("/runs");
 
   fireEvent.click(await screen.findByRole("button", { name: "Start a run" }));
@@ -94,8 +94,8 @@ test("the top bar leaves project controls in settings", async () => {
     await screen.findByRole("navigation", { name: "Breadcrumb" }),
   ).toBeDefined();
   expect(
-    screen.queryByRole("button", { name: "Put on standby" }),
-    "a control that stops the whole project, beside the page being read",
+    screen.queryByRole("button", { name: "Put ordos on standby" }),
+    "standby belongs in administration",
   ).toBeNull();
 });
 
@@ -107,13 +107,13 @@ test("ordos is put on standby from the installation overview", async () => {
   );
   expect(
     await screen.findByRole("button", { name: "Resume ordos" }),
-    "what the control then offers",
+    "standby can be reversed",
   ).toBeDefined();
 
   fireEvent.click(screen.getByRole("button", { name: "Resume ordos" }));
   expect(
     await screen.findByRole("button", { name: "Put ordos on standby" }),
-    "what the control offers once ordos admits work again",
+    "standby is available again after resuming",
   ).toBeDefined();
 });
 

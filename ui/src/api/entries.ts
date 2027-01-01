@@ -1,117 +1,254 @@
-import type { ApiResult } from "./http";
-import type { Scope } from "./contract";
+import { get, mutate, type ApiResult } from "./http";
+import { encodeBase64Url } from "./base64url";
+import type {
+  ContextPage,
+  ContextSearch,
+  IndexOverview,
+  OperationId,
+  ReindexResponse,
+  TextEntry,
+  TextEntryContent,
+  TextEntryDetail,
+  TextEntryDocument,
+  TextEntryPage,
+  TextEntryRevisionPage,
+  TextSearch,
+  TextSearchResult,
+} from "./contract";
 
-// Shared scope addressing and paged content reads for knowledge and memories.
+export type Collection = "memory" | "knowledge";
 
+// Entries are global unless an element (type/id) selects its local memory.
 export interface EntryLocation {
-  scope?: Scope["kind"];
+  collection: Collection;
+  element?: string;
+}
+
+export interface EntryFilters {
+  q?: string;
+  mode?: "text" | "vector";
+  prefix?: string;
+  state?: string;
+  source?: string;
+  language?: string;
+  indexState?: string;
+  // Days, as 2026-01-31.
+  updatedAfter?: string;
+  updatedBefore?: string;
+  orderBy?: "updated";
+}
+
+const verbs = {
+  list: "list",
+  read: "read",
+  write: "write",
+  delete: "delete",
+  exclude: "exclude",
+  include: "include",
+  reindex: "reindex",
+  revisions: "list-revisions",
+} as const;
+
+// The operation behind a verb, whose permission the interface checks.
+export function entryOperation(
+  verb: keyof typeof verbs,
+  { collection, element }: EntryLocation,
+): OperationId {
+  return `${verbs[verb]}-${
+    element ? "context-memories" : collection === "memory" ? "memories" : "knowledge"
+  }`;
+}
+
+export function searchOperation({
+  collection,
+  element,
+}: EntryLocation): OperationId {
+  if (element) return "search-contexts";
+  return collection === "memory" ? "search-memories" : "search-knowledge";
+}
+
+export function splitElement(element: string): { type: string; id: string } {
+  const at = element.indexOf("/");
+  return { type: element.slice(0, at), id: element.slice(at + 1) };
+}
+
+function collectionPath({ collection, element }: EntryLocation): string {
+  if (!element) return collection === "memory" ? "/memories" : "/knowledge";
+  const { type, id } = splitElement(element);
+  return `/contexts/${encodeURIComponent(type)}/${encodeURIComponent(id)}/memories`;
+}
+
+function entryPath(location: EntryLocation, key: string): string {
+  return `${collectionPath(location)}/${encodeBase64Url(key)}`;
+}
+
+// Link to an entry, preserving its element context.
+export function entryRoute({ collection, element }: EntryLocation, key: string) {
+  return {
+    to: collection === "memory" ? "/memories/$key" : "/knowledge/$key",
+    params: { key: encodeBase64Url(key) },
+    search: { element },
+  } as const;
+}
+
+export function locationOf(entry: {
+  collection: string;
+  element?: string;
+}): EntryLocation {
+  return {
+    collection: entry.collection === "knowledge" ? "knowledge" : "memory",
+    element: entry.element,
+  };
+}
+
+function startOfDay(day: string | undefined): string | undefined {
+  const at = new Date(`${day}T00:00:00`);
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+}
+
+export function entryPage(
+  location: EntryLocation,
+  filters: EntryFilters,
+  pageToken?: string,
+  pageSize?: number,
+) {
+  return get<TextEntryPage>(collectionPath(location), {
+    query: {
+      prefix: filters.prefix,
+      state: filters.state,
+      source: filters.source,
+      language: filters.language,
+      indexState: filters.indexState,
+      updatedAfter: startOfDay(filters.updatedAfter),
+      updatedBefore: startOfDay(filters.updatedBefore),
+      orderBy: filters.orderBy,
+      pageToken,
+      pageSize,
+    },
+  });
+}
+
+function searchBody(filters: EntryFilters): TextSearch {
+  return {
+    query: filters.q ?? "",
+    mode: filters.mode,
+    prefix: filters.prefix,
+    sources: filters.source ? [filters.source] : undefined,
+    languages: filters.language ? [filters.language] : undefined,
+    updatedAfter: startOfDay(filters.updatedAfter),
+    updatedBefore: startOfDay(filters.updatedBefore),
+  };
+}
+
+export function searchEntries(collection: Collection, filters: EntryFilters) {
+  return mutate<TextSearchResult>("POST", `${collectionPath({ collection })}:search`, {
+    body: searchBody(filters),
+  });
+}
+
+export interface ContextFilters
+  extends Pick<EntryFilters, "updatedAfter" | "updatedBefore"> {
   elementType?: string;
-  elementId?: string;
-  runId?: string;
-  workflowId?: string;
+  elementState?: "open" | "closed";
 }
 
-export function entryScope(location: EntryLocation): Scope | undefined {
-  if (!location.scope) return undefined;
-  return {
-    kind: location.scope,
-    type: location.scope === "element" ? location.elementType : undefined,
-    id:
-      location.scope === "element"
-        ? location.elementId
-        : location.scope === "run"
-          ? location.runId
-          : location.scope === "workflow"
-            ? location.workflowId
-            : undefined,
+export function contextPage(
+  filters: ContextFilters,
+  pageToken?: string,
+  pageSize?: number,
+) {
+  return get<ContextPage>("/contexts", {
+    query: {
+      elementType: filters.elementType,
+      elementState: filters.elementState,
+      updatedAfter: startOfDay(filters.updatedAfter),
+      updatedBefore: startOfDay(filters.updatedBefore),
+      orderBy: "updated",
+      pageToken,
+      pageSize,
+    },
+  });
+}
+
+export function searchContexts(filters: ContextFilters & EntryFilters) {
+  const body: ContextSearch = {
+    ...searchBody(filters),
+    elementType: filters.elementType,
+    elementState: filters.elementState,
   };
+  return mutate<TextSearchResult>("POST", "/contexts:search", { body });
 }
 
-// Convert a returned scope to the location used by API clients.
-export function locationOfScope(scope: Scope): EntryLocation {
-  return {
-    scope: scope.kind,
-    elementType: scope.kind === "element" ? scope.type : undefined,
-    elementId: scope.kind === "element" ? scope.id : undefined,
-    runId: scope.kind === "run" ? scope.id : undefined,
-    workflowId: scope.kind === "workflow" ? scope.id : undefined,
-  };
-}
+export const readEntry = (location: EntryLocation, key: string) =>
+  get<TextEntryDetail>(entryPath(location, key));
 
-// scopePath is the owning scope's part of a collection path: the collection
-// segment ("/knowledge", "/memories") follows it.
-export function scopePath(location: EntryLocation): string {
-  switch (location.scope) {
-    case "element":
-      return `/elements/${encodeURIComponent(location.elementType ?? "")}/${encodeURIComponent(location.elementId ?? "")}`;
-    case "run":
-      return `/runs/${encodeURIComponent(location.runId ?? "")}`;
-    case "workflow":
-      return `/workflows/${encodeURIComponent(location.workflowId ?? "")}`;
-    default:
-      return "/project";
-  }
-}
-
-export const editorBytes = 8 * 1024 * 1024;
-
-// A content page as every stored-text route returns it.
-export interface ContentPageLike {
-  id: string;
-  revision: number;
-  offset: number;
-  content: string;
-  totalBytes: number;
-  nextOffset?: number;
-}
-
-// collectContent reads one revision's whole body through the caller's page
-// reader. Every page must belong to the selected revision; a conflict never
-// advances it.
-export async function collectContent(
-  read: (offset: number) => Promise<ApiResult<ContentPageLike>>,
+export const readRevision = (
+  location: EntryLocation,
+  key: string,
   revision: number,
-): Promise<ApiResult<string>> {
-  const pages: string[] = [];
-  let offset = 0;
-  let id: string | undefined;
-  let total: number | undefined;
-  for (;;) {
-    const answer = await read(offset);
-    if (!answer.ok) return answer;
-    const page = answer.value;
-    if (page.totalBytes > editorBytes)
-      return {
-        ok: false,
-        error: { code: "EDITOR_LIMIT", message: "Content exceeds the editor limit" },
-      };
-    if (
-      (id !== undefined && page.id !== id) ||
-      page.revision !== revision ||
-      page.offset !== offset ||
-      (total !== undefined && total !== page.totalBytes)
-    ) {
-      return {
-        ok: false,
-        error: { code: "CLIENT_ERROR", message: "Inconsistent content page" },
-      };
-    }
-    id = page.id;
-    total = page.totalBytes;
-    const end = offset + new TextEncoder().encode(page.content).length;
-    if (
-      end > total ||
-      (page.nextOffset === undefined
-        ? end !== total
-        : page.nextOffset !== end || end <= offset)
-    ) {
-      return {
-        ok: false,
-        error: { code: "CLIENT_ERROR", message: "Invalid content page offset" },
-      };
-    }
-    pages.push(page.content);
-    if (page.nextOffset === undefined) return { ok: true, value: pages.join("") };
-    offset = page.nextOffset;
-  }
+) => get<TextEntryContent>(`${entryPath(location, key)}/revisions/${revision}`);
+
+// The global memory an element's entry replaces, as a revision and its text.
+// A deleted one has no text, but still has its last revision.
+export async function readGlobal(
+  key: string,
+): Promise<ApiResult<{ revision: number; content: string }>> {
+  const location: EntryLocation = { collection: "memory" };
+  const current = await readEntry(location, key);
+  if (current.ok || current.error.code !== "NOT_FOUND") return current;
+  const last = await entryRevisions(location, key, undefined, 1);
+  if (!last.ok) return last;
+  const latest = last.value.items[0];
+  // The key may have been recreated between the two requests.
+  if (latest && latest.action !== "delete")
+    return readRevision(location, key, latest.revision);
+  return { ...last, value: { revision: latest?.revision ?? 0, content: "" } };
 }
+
+export const entryRevisions = (
+  location: EntryLocation,
+  key: string,
+  pageToken?: string,
+  pageSize?: number,
+) =>
+  get<TextEntryRevisionPage>(`${entryPath(location, key)}/revisions`, {
+    query: { pageToken, pageSize },
+  });
+
+const matching = (etag: string) => JSON.stringify(etag);
+
+// Without the ETag of the version it replaces, a write creates the entry.
+// `base` is the global revision an element's entry now accounts for.
+export const writeEntry = (
+  location: EntryLocation,
+  key: string,
+  document: TextEntryDocument,
+  { etag, base }: { etag?: string; base?: number } = {},
+) =>
+  mutate<TextEntry>("PUT", entryPath(location, key), {
+    query: { base },
+    etag: etag === undefined ? undefined : matching(etag),
+    createOnly: etag === undefined,
+    body: document,
+  });
+
+export function changeEntry(
+  location: EntryLocation,
+  key: string,
+  etag: string,
+  action: "exclude" | "include" | "delete",
+) {
+  const path = entryPath(location, key);
+  return action === "delete"
+    ? mutate<TextEntry>("DELETE", path, { etag: matching(etag) })
+    : mutate<TextEntry>("POST", `${path}:${action}`, { etag: matching(etag) });
+}
+
+export const reindexEntry = (location: EntryLocation, key: string) =>
+  mutate<ReindexResponse>("POST", `${entryPath(location, key)}:reindex`);
+
+export const searchIndex = (request?: string) =>
+  get<IndexOverview>("/searchIndex", { query: { request } });
+
+export const rebuildSearchIndex = () =>
+  mutate<ReindexResponse>("POST", "/searchIndex:rebuild");

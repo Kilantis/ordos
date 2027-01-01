@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-jose/go-jose/v4"
 )
@@ -20,7 +21,7 @@ type Authentication interface {
 	ResetPassword(context.Context, string, string) error
 	CreateIdentity(context.Context, access.Identity, string) error
 	GetIdentity(context.Context, string, string) (access.Identity, error)
-	GetServiceAccountByPublicID(context.Context, string) (access.Identity, error)
+	ServicePublicKeys(context.Context, string) ([]access.ServiceKey, error)
 	UpdateIdentity(context.Context, string, string, access.IdentityPatch) error
 	ListIdentities(context.Context, string, string, string, int) ([]access.Identity, error)
 	DeleteIdentity(context.Context, string, string) error
@@ -79,7 +80,7 @@ type identityInput struct {
 	ID   string `path:"id"`
 	Body struct {
 		Name     string `json:"name,omitempty" maxLength:"200"`
-		Enabled  bool   `json:"enabled,omitempty" default:"true"`
+		Enabled  *bool  `json:"enabled,omitempty" doc:"Defaults to true."`
 		Password string `json:"password" minLength:"12" maxLength:"72"`
 	}
 }
@@ -87,7 +88,7 @@ type serviceIdentityInput struct {
 	ID   string `path:"id"`
 	Body struct {
 		Name    string `json:"name,omitempty" maxLength:"200"`
-		Enabled bool   `json:"enabled,omitempty" default:"true"`
+		Enabled *bool  `json:"enabled,omitempty" doc:"Defaults to true."`
 	}
 }
 type identityPatchInput struct {
@@ -99,6 +100,16 @@ type setPasswordInput struct {
 	Body struct {
 		Password string `json:"password" minLength:"12" maxLength:"72"`
 	}
+}
+
+// Principal is who a request comes from.
+type Principal struct {
+	ID          string              `json:"id,omitempty"`
+	Session     string              `json:"session,omitempty"`
+	Roles       []access.Assignment `json:"roles"`
+	Permissions []access.Permission `json:"permissions" doc:"What the roles grant, everywhere or under their condition."`
+	Proof       access.Proof        `json:"proof"`
+	CSRF        string              `json:"csrf,omitempty"`
 }
 
 type identityIDInput struct {
@@ -144,8 +155,8 @@ type sessionsOutput struct{ Body []access.Session }
 
 func (s *Server) mountAuthentication() {
 	public := huma.NewGroup(s.api, userRoutes)
-	mountOpen(public, huma.Operation{OperationID: "login", Method: http.MethodPost, Path: "/auth/login", MaxBodyBytes: 4096, Errors: refusals}, s.login)
-	mountOpen(public, huma.Operation{OperationID: "exchange-service-assertion", Method: http.MethodPost, Path: "/auth/token", MaxBodyBytes: 16384, Errors: refusals}, s.exchangeService)
+	mountOpen(public, huma.Operation{OperationID: "login", Middlewares: huma.Middlewares{s.auditSignIn}, Method: http.MethodPost, Path: "/auth/login", MaxBodyBytes: 4096, Errors: refusals}, s.login)
+	mountOpen(public, huma.Operation{OperationID: "exchange-service-assertion", Middlewares: huma.Middlewares{s.auditSignIn}, Method: http.MethodPost, Path: "/auth/token", MaxBodyBytes: 16384, Errors: refusals}, s.exchangeService)
 	mountOpen(public, huma.Operation{
 		OperationID: "read-service-account-jwks",
 		Summary:     "Read a service account's public keys as a JWKS document",
@@ -155,15 +166,11 @@ func (s *Server) mountAuthentication() {
 	group := huma.NewGroup(s.api, userRoutes)
 	group.UseMiddleware(operatorGuard(s.opts))
 	group.UseSimpleModifier(s.operatorSecurity)
-	mountAuthenticated(group, huma.Operation{OperationID: "current-identity", Method: http.MethodGet, Path: "/auth/me", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*struct{ Body access.Caller }, error) {
+	mountAuthenticated(group, huma.Operation{OperationID: "current-identity", Method: http.MethodGet, Path: "/auth/me", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*struct{ Body Principal }, error) {
 		caller, _ := CallerOf(ctx)
-		// Permissions is already resolved fresh (builtin union custom role
-		// grants) by operatorGuard whenever Options.Roles is wired; fall back
-		// to builtin-only grants otherwise so this route stays useful without it.
-		if caller.Permissions == nil {
-			caller.Permissions = access.Grants(caller.Roles)
-		}
-		return &struct{ Body access.Caller }{caller}, nil
+		return &struct{ Body Principal }{Principal{
+			ID: caller.ID, Session: caller.Session, Roles: caller.Roles, Permissions: caller.Permissions(), Proof: caller.Proof, CSRF: caller.CSRF,
+		}}, nil
 	})
 	if s.opts.Roles != nil {
 		s.mountRoles(group)
@@ -175,7 +182,7 @@ func (s *Server) mountAuthentication() {
 		}
 		return nil, s.authError(ctx, s.opts.Authentication.ChangeOwnPassword(ctx, caller.ID, in.Body.Current, in.Body.Next, s.opts.Now()))
 	})
-	mountAuthenticated(group, huma.Operation{OperationID: "renew-session", Method: http.MethodPost, Path: "/auth/renew", Errors: refusals}, s.renewSession)
+	mountAuthenticated(group, huma.Operation{OperationID: "renew-session", Method: http.MethodPost, Path: "/auth/renew", Metadata: auditedAs(unaudited), Errors: refusals}, s.renewSession)
 	mountAuthenticated(group, huma.Operation{OperationID: "logout", Method: http.MethodPost, Path: "/auth/logout", DefaultStatus: http.StatusNoContent, Errors: refusals}, s.logout)
 	mountAuthenticated(group, huma.Operation{OperationID: "list-own-sessions", Method: http.MethodGet, Path: "/auth/sessions", Errors: refusals}, func(ctx context.Context, in *identitiesInput) (*sessionsOutput, error) {
 		caller, _ := CallerOf(ctx)
@@ -222,11 +229,11 @@ func (s *Server) mountAuthentication() {
 		createOp := huma.Operation{OperationID: "create-" + resource, Method: http.MethodPost, Path: path + "/{id}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals}
 		if kind == "service" {
 			mount(group, createByKind[kind], createOp, func(ctx context.Context, in *serviceIdentityInput) (*struct{}, error) {
-				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled, Roles: []access.Role{}}, ""))
+				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled == nil || *in.Body.Enabled}, ""))
 			})
 		} else {
 			mount(group, createByKind[kind], createOp, func(ctx context.Context, in *identityInput) (*struct{}, error) {
-				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled, Roles: []access.Role{}}, in.Body.Password))
+				return nil, s.authError(ctx, s.opts.Authentication.CreateIdentity(ctx, access.Identity{ID: in.ID, Kind: kind, Name: in.Body.Name, Enabled: in.Body.Enabled == nil || *in.Body.Enabled}, in.Body.Password))
 			})
 		}
 		mount(group, updateByKind[kind], huma.Operation{OperationID: "update-" + resource, Method: http.MethodPatch, Path: path + "/{id}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals}, func(ctx context.Context, in *identityPatchInput) (*struct{}, error) {
@@ -293,6 +300,7 @@ func (s *Server) mountAuthentication() {
 		if err := s.opts.Authentication.PutKey(ctx, in.ID, keyID, out.Body.PublicKey); err != nil {
 			return nil, s.authError(ctx, err)
 		}
+		audit.Changed(ctx, "/iam/serviceAccounts/"+in.ID+"/keys/"+keyID)
 		return out, nil
 	})
 	mount(group, access.IAMServiceAccountsKeysDelete, huma.Operation{OperationID: "delete-service-key", Method: http.MethodDelete, Path: "/iam/serviceAccounts/{id}/keys/{key}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *serviceKeyIDInput) (*struct{}, error) {
@@ -319,6 +327,7 @@ func (s *Server) login(ctx context.Context, in *loginInput) (*sessionOutput, err
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
+	signedIn(ctx, login.Session.Account, access.BySession)
 	return sessionResponse(login), nil
 }
 func sessionResponse(login access.Login) *sessionOutput {
@@ -355,6 +364,7 @@ func (s *Server) exchangeService(ctx context.Context, in *exchangeInput) (*excha
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
+	signedIn(ctx, login.Session.Account, access.ByServiceToken)
 	out := &exchangeOutput{CacheControl: "no-store"}
 	out.Body.AccessToken = token
 	out.Body.TokenType = "Bearer"
@@ -368,28 +378,17 @@ type serviceAccountJWKSInput struct {
 
 // Public discovery uses a separate ID so its URL does not expose the account login.
 func (s *Server) readServiceAccountJWKS(ctx context.Context, in *serviceAccountJWKSInput) (*jwksOutput, error) {
-	account, err := s.opts.Authentication.GetServiceAccountByPublicID(ctx, in.PublicID)
+	keys, err := s.opts.Authentication.ServicePublicKeys(ctx, in.PublicID)
 	if err != nil {
 		return nil, s.authError(ctx, err)
 	}
 	set := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{}}
-	after := ""
-	for {
-		keys, err := s.opts.Authentication.ListKeys(ctx, account.ID, after, 200)
+	for _, key := range keys {
+		public, err := access.ParseServicePublicKey(key.PublicKey)
 		if err != nil {
 			return nil, s.authError(ctx, err)
 		}
-		for _, key := range keys {
-			public, err := access.ParseServicePublicKey(key.PublicKey)
-			if err != nil {
-				return nil, s.authError(ctx, err)
-			}
-			set.Keys = append(set.Keys, jose.JSONWebKey{Key: public, KeyID: key.ID, Use: "sig", Algorithm: "EdDSA"})
-		}
-		if len(keys) < 200 {
-			break
-		}
-		after = keys[len(keys)-1].ID
+		set.Keys = append(set.Keys, jose.JSONWebKey{Key: public, KeyID: key.ID, Use: "sig", Algorithm: "EdDSA"})
 	}
 	out, err := rawJWKS(set)
 	if err != nil {

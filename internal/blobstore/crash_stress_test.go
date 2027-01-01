@@ -15,3 +15,7 @@ func TestDurability_InterruptedWriteLeavesNoUnlistedData(t *testing.T) {
 func TestDurability_InterruptedDeleteLeavesNoUnlistedData(t *testing.T) {
 	testCrashDelays(t, "delete", verifySurvivingObjectIsListed)
 }
+
+func TestDurability_InterruptedReplacementPreservesWholeObject(t *testing.T) {
+	testCrashDelays(t, "replace", verifyReplacement)
+}

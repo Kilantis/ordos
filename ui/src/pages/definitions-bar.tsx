@@ -1,6 +1,6 @@
 import "./definitions-bar.css";
 import { useId, useRef, useState } from "react";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { createPortal } from "react-dom";
 import type { ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,6 +26,7 @@ import { Status } from "../../../design-system/src/components/Status";
 import type { StatusTone } from "../../../design-system/src/components/Status";
 import { Notice } from "../../../design-system/src/components/states";
 import {
+  checkDraft,
   definitions as readPublished,
   definitionsVersion,
   definitionsVersions,
@@ -37,6 +38,7 @@ import type {
   Definitions,
   DefinitionsDraft,
   DefinitionsVersionSummary,
+  DraftCheck,
 } from "../api/api";
 import {
   draftErrorMessage,
@@ -64,8 +66,11 @@ import {
 } from "./definitions-versions";
 import { DraftDialog, draftLabel, useDraftUpdate } from "./definitions-drafts";
 import { DefinitionsPicker } from "./definitions-picker";
+import { TrialDialog } from "./trial-dialog";
 import { ConflictPanel } from "./definitions-conflicts";
 import { ProjectChanges } from "./definitions-project-changes";
+import { AffectedPaths } from "./definitions-affected";
+import { RoleChanges } from "./definitions-role-changes";
 import { AssetChanges } from "./definitions-asset-changes";
 import type {
   DefinitionsView,
@@ -192,7 +197,7 @@ export function VersionFacts({
   );
 }
 
-// What the publication confirmation read: the draft as it will be published.
+// The publication preview shows the saved revision that will be published.
 type PublicationCheck =
   | { reading: true }
   | { failed: string }
@@ -202,6 +207,8 @@ type PublicationCheck =
       version?: DefinitionsVersionSummary;
       // The version the draft started from, when it is not the current one.
       base?: Definitions;
+      // What the publication affects; undefined when the reader may not ask.
+      checks?: DraftCheck;
       // The draft revision shown before this read.
       since: string;
     };
@@ -236,7 +243,7 @@ export function DefinitionsBar({
   const queryClient = useQueryClient();
   const metadataId = useId();
   const [dialog, setDialog] = useState<
-    "publish" | "discard" | "reload" | "create"
+    "publish" | "discard" | "reload" | "create" | "try"
   >();
   // The version a new draft starts from, the current one when undefined.
   const [startFrom, setStartFrom] = useState<number>();
@@ -248,6 +255,7 @@ export function DefinitionsBar({
   const [versionName, setVersionName] = useState("");
   const [checked, setChecked] = useState(false);
   const [check, setCheck] = useState<PublicationCheck>();
+  const publicationRead = useRef(0);
   // The publication refusal can be followed by reading the draft again.
   const [stale, setStale] = useState(false);
   const rowList = useRef<HTMLDivElement>(null);
@@ -336,11 +344,14 @@ export function DefinitionsBar({
     open("create");
   }
 
-  // Read what publication would publish, and show it on the page too.
+  // Review the saved draft against the latest publication.
   async function readPublication(since: string): Promise<void> {
+    // Closing and reopening the dialog can leave an older validation in flight.
+    const request = ++publicationRead.current;
     setCheck({ reading: true });
     setStale(false);
     setFailure("");
+    setAsIs(false);
     const [current, publishedNow, versions] = await Promise.all([
       draft
         ? getDraft(draft.id)
@@ -350,6 +361,7 @@ export function DefinitionsBar({
         ? definitionsVersions({ limit: 1 })
         : undefined,
     ]);
+    if (request !== publicationRead.current) return;
     if (!current.ok) {
       setCheck({ failed: errorMessage(current.error) });
       return;
@@ -359,22 +371,35 @@ export function DefinitionsBar({
       return;
     }
     queryClient.setQueryData(["definitions"], publishedNow);
-    // A draft that left was published or deleted: the page follows.
+    // Refresh the page if someone has published or deleted the draft.
     if (!current.value) await refreshPublished(queryClient);
     if (draft) queryClient.setQueryData(["draft", draft.id], current);
     const latest = versions?.ok ? versions.value.items[0] : undefined;
-    // What the versions published since the draft's start changed.
+    // Compare the draft's base version with the latest publication.
     let base: Definitions | undefined;
     const start = current.value?.baseVersion;
     if (latest && start && start !== latest.version) {
       const read = await definitionsVersion(start);
+      if (request !== publicationRead.current) return;
       if (read.ok) base = read.value;
+    }
+    // Publication checks the revision, so any edits after this read will cause a conflict.
+    let checks: DraftCheck | undefined;
+    if (current.value && can("validate-definitions-draft")) {
+      const answer = await checkDraft(current.value.id);
+      if (request !== publicationRead.current) return;
+      if (!answer.ok) {
+        setCheck({ failed: draftErrorMessage(answer.error, me) });
+        return;
+      }
+      checks = answer.value;
     }
     setCheck({
       draft: current.value,
       published: publishedNow.value,
       version: latest,
       base,
+      checks,
       since,
     });
   }
@@ -408,8 +433,7 @@ export function DefinitionsBar({
     setFailure("");
     try {
       const done = await publishDraft(
-        target.id,
-        target.etag,
+        target,
         metadata.metadata,
         late && asIs,
         versionName.trim(),
@@ -420,9 +444,8 @@ export function DefinitionsBar({
           setFailure(change ? changedSince(change) : text.draftGone);
           setStale(true);
         } else if (done.error.code === "CONFLICT") {
-          // A version was published meanwhile: show the choice again.
           setFailure(text.behindNow);
-          void readPublication(revisionKey(target));
+          setStale(true);
         } else setFailure(draftErrorMessage(done.error, me));
         return;
       }
@@ -442,9 +465,14 @@ export function DefinitionsBar({
     setFailure("");
     try {
       if (draft) {
-        const removed = await discardDraft(draft.id);
-        if (!removed.ok && removed.error.code !== "NOT_FOUND")
-          throw new Error(errorMessage(removed.error));
+        const removed = await discardDraft(draft);
+        if (!removed.ok && removed.error.code !== "NOT_FOUND") {
+          // The next attempt needs the current tags.
+          await queryClient.invalidateQueries({
+            queryKey: ["draft", draft.id],
+          });
+          throw new Error(draftErrorMessage(removed.error, me));
+        }
         queryClient.removeQueries({ queryKey: ["draft", draft.id] });
       }
       await queryClient.invalidateQueries({ queryKey: ["drafts"] });
@@ -466,7 +494,7 @@ export function DefinitionsBar({
       queryClient.invalidateQueries({ queryKey: ["drafts"] }),
       queryClient.invalidateQueries({ queryKey: ["definitions"] }),
       queryClient.invalidateQueries({ queryKey: ["definitions-versions"] }),
-      queryClient.invalidateQueries({ queryKey: ["objects"] }),
+      queryClient.invalidateQueries({ queryKey: ["files"] }),
     ]);
     reset();
   }
@@ -479,7 +507,14 @@ export function DefinitionsBar({
     "published" in check &&
     checkedDraft !== undefined &&
     draftBehind(checkedDraft, check.version);
-  // The pack of the definitions shown, with their assets.
+  // The publisher may not change one of the paths or roles.
+  const refused =
+    check !== undefined &&
+    "published" in check &&
+    check.checks !== undefined &&
+    (check.checks.affected.some((one) => one.refused) ||
+      check.checks.roleChanges.some((one) => one.refused !== undefined));
+  // Export the selected definitions and their assets together.
   const exported =
     (editingDraft
       ? can("read-definitions-draft")
@@ -498,6 +533,14 @@ export function DefinitionsBar({
       : pending
         ? text.saveFirst
         : undefined;
+  const tryReason = !can("start-trial")
+    ? text.noTryRight
+    : !editingDraft
+      ? text.noDraftToTry
+      : pending
+        ? text.saveFirstTry
+        : undefined;
+  const { workflow } = useLocation().search;
   const updateReason = pending
     ? text.saveFirstUpdate
     : !can("rebase-definitions-draft")
@@ -527,7 +570,7 @@ export function DefinitionsBar({
               </Button>
               <Button
                 variant="primary"
-                disabled={editor.saving || !!editor.blocked}
+                disabled={view.missingDraft || editor.saving || !!editor.blocked}
                 title={editor.blocked}
                 onClick={() => editor.save()}
               >
@@ -559,6 +602,7 @@ export function DefinitionsBar({
     !!notice;
   return (
     <>
+      {view.missingDraft && <p role="alert">{text.copyEdits}</p>}
       {trailSlot &&
         createPortal(
           <DefinitionsPicker
@@ -589,10 +633,11 @@ export function DefinitionsBar({
             <Button
               variant="quiet"
               disabled={!canCreate || busy}
+              aria-label={text.newDraft}
               title={canCreate ? text.newDraftTitle : text.noCreateRight}
               onClick={() => create(view.readOnly ? shownNumber : undefined)}
             >
-              <Plus size={16} /> {text.newDraft}
+              <Plus size={16} /> {!narrow && text.newDraft}
             </Button>
             <ArchiveImport
               draft={editingDraft ? draft : undefined}
@@ -684,14 +729,26 @@ export function DefinitionsBar({
               </Button>
             ) : (
               !(narrow && pending) && (
-                <Button
-                  variant={pending ? "outline" : "primary"}
-                  disabled={publishReason !== undefined || busy}
-                  title={publishReason}
-                  onClick={() => open("publish")}
-                >
-                  {text.publish}
-                </Button>
+                <>
+                  {!narrow && (
+                    <Button
+                      variant="outline"
+                      disabled={tryReason !== undefined || busy}
+                      title={tryReason ?? text.tryHint}
+                      onClick={() => open("try")}
+                    >
+                      {text.try}
+                    </Button>
+                  )}
+                  <Button
+                    variant={pending ? "outline" : "primary"}
+                    disabled={publishReason !== undefined || busy}
+                    title={publishReason}
+                    onClick={() => open("publish")}
+                  >
+                    {text.publish}
+                  </Button>
+                </>
               )
             )}
             <Menu
@@ -699,6 +756,12 @@ export function DefinitionsBar({
               items={[
                 ...(narrow
                   ? [
+                      {
+                        key: "try",
+                        label: text.try,
+                        disabled: tryReason !== undefined || busy,
+                        onSelect: () => open("try"),
+                      },
                       {
                         key: "compare",
                         label: text.viewChanges,
@@ -837,6 +900,13 @@ export function DefinitionsBar({
         </section>
       )}
       <ConflictPanel editing={updating.editing} />
+      {dialog === "try" && draft && (
+        <TrialDialog
+          draft={draft}
+          workflow={workflow}
+          close={() => setDialog(undefined)}
+        />
+      )}
       <Dialog
         open={dialog === "publish"}
         title={text.publishTitle}
@@ -851,7 +921,9 @@ export function DefinitionsBar({
             {checkedDraft && (
               <Button
                 variant="primary"
-                disabled={busy || stale || (lateCheck && !asIs)}
+                disabled={
+                  busy || stale || refused || (lateCheck && !asIs)
+                }
                 onClick={() => void publish()}
               >
                 {busy ? text.publishing : text.publish}
@@ -988,6 +1060,11 @@ export function DefinitionsBar({
                 before={check.published}
                 after={checkedDraft.definitions}
               />
+              <AffectedPaths paths={check.checks?.affected ?? []} />
+              <RoleChanges changes={check.checks?.roleChanges ?? []} />
+              {!can("validate-definitions-draft") && (
+                <p className="draft-changes__empty">{text.checksUnknown}</p>
+              )}
             </>
           )}
         {dialog === "publish" && checkedDraft && (
@@ -1169,43 +1246,28 @@ const messages = defineMessages({
       `Version ${version} published ${at}, read only.`,
     versionNoticeShort: (version: number) => `Version ${version}, read only.`,
     bar: "Definitions version",
-    shown: "Version shown",
-    draft: "Draft",
-    unpublished: "Unpublished changes",
-    publishedVersions: "Published versions",
-    current: "Current published version",
-    older: "Show older versions",
-    loadingVersions: "Loading versions…",
-    noVersion: "No published version",
-    by: (author: string) => `by ${author}`,
-    migration: "recorded at upgrade",
-    count: (count: number) =>
-      count === 0
-        ? "no changes"
-        : count === 1
-          ? "1 change"
-          : `${count} changes`,
-    revision: (revision: number) => `revision ${revision}`,
     publishedBy: (at: string, author: string) => `Published ${at} by ${author}`,
     recorded: (at: string) =>
       `Recorded ${at} at upgrade, from the definitions already published`,
     metadataOf: (version: number) => `Metadata of version ${version}`,
-    allMetadata: (count: number) => `Show all ${count} metadata`,
+    allMetadata: (count: number) => `Show all ${count} metadata entries`,
     lessMetadata: "Show less",
     saveFirst: "Save or cancel the changes on this page before publishing.",
+    try: "Try",
+    tryHint: "Run a workflow, a step or a job of this draft",
+    saveFirstTry: "Save or cancel the changes on this page before trying it.",
+    noTryRight: "You cannot start trials.",
+    noDraftToTry: "Choose or create a draft to try.",
     comparingNow: "The changes are shown.",
     nothingToCompare: "There is no earlier version to compare with.",
     noCreateRight: "You cannot create a draft to import into.",
     noEditRight: "You cannot change the draft.",
     nothingToExport: "Nothing to export yet.",
-    noEdits: "No changes on this page.",
-    saveHint: "Save the changes on this page to the draft.",
     save: "Save to draft",
     noPublishRight: "You cannot publish the draft.",
     noDraft: "Choose or create a draft to publish.",
     viewChanges: "Compare",
     notices: "Draft notices",
-    fromNothing: "from nothing",
     export: "Export",
     discard: "Delete the draft",
     publish: "Publish draft",
@@ -1215,8 +1277,6 @@ const messages = defineMessages({
     newDraftTitle: "New draft",
     importLabel: "Import",
     more: "More actions",
-    drafts: "Drafts",
-    since: (version: number) => `since v${version}`,
     behindNotice: (base: number | undefined, current: number) =>
       `${
         !base
@@ -1240,7 +1300,7 @@ const messages = defineMessages({
     publishAsIs: "Publish as it is: the changes published since are undone",
     lostTitle: "Changes published since the draft started, which this undoes",
     behindNow:
-      "A version was published meanwhile: update the draft or publish it as it is.",
+      "The draft assets or published version changed. Reload and review the changes.",
     reload: "Reload",
     publishTitle: "Publish the draft?",
     publishDescription:
@@ -1275,6 +1335,8 @@ const messages = defineMessages({
         : `Your edits and those of ${who} change ${count} fields differently.`,
     resolve: "Resolve",
     readingDraft: "Reading the current draft…",
+    checksUnknown:
+      "You need permission to edit drafts to see which paths and roles will change.",
     changedSince: (author: string | undefined, when: string) =>
       `${author ? `Changed by ${author}` : "Changed"}${when ? ` ${when}` : ""} since you last loaded it.`,
     changedInOtherTab: (when: string) =>
@@ -1287,8 +1349,9 @@ const messages = defineMessages({
       `${
         author === undefined ? "You published" : `${author} published`
       } v${version} ${when}. This draft no longer exists.`,
+    copyEdits: "This draft was published or deleted. Copy your edits before leaving.",
     draftGone:
-      "The draft no longer exists: it was published or deleted meanwhile.",
+      "This draft has been published or deleted.",
     published: "Draft published.",
     discarded: "Draft deleted. Published versions are unchanged.",
     noChanges: "No workflow or endpoint changed.",
@@ -1322,23 +1385,6 @@ const messages = defineMessages({
       `Version ${version} publiée le ${at}, en lecture seule.`,
     versionNoticeShort: (version) => `Version ${version}, en lecture seule.`,
     bar: "Version des définitions",
-    shown: "Version affichée",
-    draft: "Brouillon",
-    unpublished: "Modifications non publiées",
-    publishedVersions: "Versions publiées",
-    current: "Version publiée actuelle",
-    older: "Afficher des versions plus anciennes",
-    loadingVersions: "Chargement des versions…",
-    noVersion: "Aucune version publiée",
-    by: (author) => `par ${author}`,
-    migration: "enregistrée à la mise à niveau",
-    count: (count) =>
-      count === 0
-        ? "aucune modification"
-        : count === 1
-          ? "1 modification"
-          : `${count} modifications`,
-    revision: (revision) => `révision ${revision}`,
     publishedBy: (at, author) => `Publiée le ${at} par ${author}`,
     recorded: (at) =>
       `Enregistrée le ${at} à la mise à niveau, depuis les définitions déjà publiées`,
@@ -1352,14 +1398,17 @@ const messages = defineMessages({
     noCreateRight: "Vous ne pouvez pas créer de brouillon où importer.",
     noEditRight: "Vous ne pouvez pas modifier le brouillon.",
     nothingToExport: "Rien à exporter pour le moment.",
-    noEdits: "Aucune modification en cours sur cette page.",
-    saveHint: "Enregistrer dans le brouillon les modifications de cette page.",
     save: "Enregistrer",
     noPublishRight: "Vous ne pouvez pas publier le brouillon.",
+    try: "Essayer",
+    tryHint: "Exécuter un workflow, une étape ou un job de ce brouillon",
+    saveFirstTry:
+      "Enregistrez ou annulez les modifications de cette page avant de l'essayer.",
+    noTryRight: "Vous ne pouvez pas lancer d'essais.",
+    noDraftToTry: "Choisissez ou créez un brouillon à essayer.",
     noDraft: "Choisissez ou créez un brouillon pour publier.",
     viewChanges: "Comparer",
     notices: "Avis sur le brouillon",
-    fromNothing: "partie de zéro",
     export: "Exporter",
     discard: "Supprimer le brouillon",
     publish: "Publier",
@@ -1369,8 +1418,6 @@ const messages = defineMessages({
     newDraftTitle: "Nouveau brouillon",
     importLabel: "Importer",
     more: "Autres actions",
-    drafts: "Brouillons",
-    since: (version) => `depuis v${version}`,
     behindNotice: (base, current) =>
       `${
         !base
@@ -1397,7 +1444,7 @@ const messages = defineMessages({
     lostTitle:
       "Changements publiés depuis le départ du brouillon, que la publication annule",
     behindNow:
-      "Une version a été publiée entre-temps : mettez le brouillon à jour ou publiez-le tel quel.",
+      "Les fichiers du brouillon ou la version publiée ont changé. Rechargez et vérifiez les changements.",
     reload: "Recharger",
     publishTitle: "Publier le brouillon ?",
     publishDescription:
@@ -1432,6 +1479,8 @@ const messages = defineMessages({
         : `Vos modifications et celles de ${who} changent ${count} champs différemment.`,
     resolve: "Résoudre",
     readingDraft: "Lecture du brouillon actuel…",
+    checksUnknown:
+      "Lister les chemins et les rôles que cette publication change demande la permission de modifier les brouillons.",
     changedSince: (author, when) =>
       `${author ? `Modifié par ${author}` : "Modifié"}${when ? ` ${when}` : ""} depuis votre dernier chargement.`,
     changedInOtherTab: (when) =>
@@ -1440,6 +1489,7 @@ const messages = defineMessages({
       `${
         author === undefined ? "Vous avez publié" : `${author} a publié`
       } la v${version} ${when}. Ce brouillon n'existe plus.`,
+    copyEdits: "Ce brouillon a été publié ou supprimé. Copiez vos modifications avant de quitter la page.",
     draftGone:
       "Le brouillon n'existe plus : il a été publié ou supprimé entre-temps.",
     published: "Brouillon publié.",

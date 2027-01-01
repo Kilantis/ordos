@@ -32,31 +32,32 @@ export function sameDefinition(left: unknown, right: unknown): boolean {
   );
 }
 
+export function compareNamedDefinitions(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Record<Change, string[]> {
+  const names = [
+    ...new Set([...Object.keys(before), ...Object.keys(after)]),
+  ].sort();
+  return {
+    added: names.filter((name) => !Object.hasOwn(before, name)),
+    modified: names.filter(
+      (name) =>
+        Object.hasOwn(before, name) &&
+        Object.hasOwn(after, name) &&
+        !sameDefinition(before[name], after[name]),
+    ),
+    removed: names.filter((name) => !Object.hasOwn(after, name)),
+  };
+}
+
 export function definitionChanges(
   published: Definitions,
   draft: Definitions,
 ): DefinitionChanges {
-  const compare = (
-    before: Record<string, unknown>,
-    after: Record<string, unknown>,
-  ): Record<Change, string[]> => {
-    const names = [
-      ...new Set([...Object.keys(before), ...Object.keys(after)]),
-    ].sort();
-    return {
-      added: names.filter((name) => !Object.hasOwn(before, name)),
-      modified: names.filter(
-        (name) =>
-          Object.hasOwn(before, name) &&
-          Object.hasOwn(after, name) &&
-          !sameDefinition(before[name], after[name]),
-      ),
-      removed: names.filter((name) => !Object.hasOwn(after, name)),
-    };
-  };
   return {
-    workflows: compare(published.workflows, draft.workflows),
-    triggers: compare(published.triggers, draft.triggers),
+    workflows: compareNamedDefinitions(published.workflows, draft.workflows),
+    triggers: compareNamedDefinitions(published.triggers, draft.triggers),
   };
 }
 

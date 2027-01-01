@@ -16,16 +16,17 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 
 | Path | Content |
 |---|---|
-| `cmd/ordos` | Operator API client. |
+| `cmd/ordos` | Entry point for the standard API client. |
+| `internal/ordoscli` | The commands of `ordos`, which the worker also runs in jobs. |
 | `cmd/ordosd` | Server entrypoint and composition. |
-| `cmd/ordosw` | Container worker and its HTTP client. |
-| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,access,knowledge,memories,corpus,selftest,db}` | Domain libraries and their internal implementations. |
+| `cmd/ordosw` | Container worker and its HTTP client. Invoked as `ordos`, it is the API client of the job. |
+| `internal/{workflow,hooks,execution,worker,runner,blobstore,objects,outputs,layers,access,brief,corpus,activity,audit,conversations,lifecycle,selftest,db}` | Domain libraries and their internal implementations. |
 | `internal/execution/protocol` | Shared worker/server messages and wire validation, without local I/O. |
 | `internal/{api,definitions,settings,configuration,repository}` | API, declarations, installation readers, runtime settings and cross-domain persistence. |
-| `internal/{workflow,execution,definitions,access,configuration,objects,knowledge,memories,elements,selftest}/store/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
-| `internal/pages` | The operator interface as the server serves it. Its generated `dist/` bundle is ignored by Git. |
+| `internal/{workflow,execution,definitions,access,configuration,objects,corpus,conversations,elements,selftest}/store/schema`, `internal/{activity,audit,outputs}/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
+| `internal/pages` | Serves the embedded operator interface. Its generated `dist/` bundle is ignored by Git. |
 | `native/corpus` | The Rust search library linked by native builds. |
-| `ui/` | The operator interface: its sources, its tools and its tests. |
+| `ui/` | Source code, tools and tests for the operator interface. |
 | `design-system/` | A copy of Sienna, the shared design system. Change Sienna, not this copy. |
 | `skills/`, `agents/` | Project skills and agent roles kept as source material. |
 | `examples/` | Configuration and secrets templates. |
@@ -68,17 +69,17 @@ Build one platform at a time in a checkout: prepared UI/native resources are sha
 requires prepared UI and native resources. The root script prepares them,
 builds all workers, copies model files alongside the binaries and packages the
 results. `./run.sh package --examples-only` regenerates the Docker YAML examples
-from each application's reference configuration. The production tags are
+from the reference configuration. The production tags are
 `ui,native`.
 
-Native knowledge and memory search also requires Rust and a C/C++ compiler on the builder.
-`./run.sh ordos native` compiles Edge/tokenizers and prepares the checksum-pinned
+Vector search needs the embedding model, whose library requires Rust and a C/C++ compiler on the builder.
+`./run.sh ordos native` compiles the tokenizer and prepares the checksum-pinned
 model and ONNX Runtime package. The production root build runs this step; `./run.sh ordos build prod`
-requires these resources to have been prepared. Development builds omit the native
-engine. `./run.sh ordos test native`
-runs real native integration tests. Ordinary Go checks omit the native engine;
+requires these resources to have been prepared. Development builds omit the
+model and need no C compiler: SQLite and its vector functions are Go code. `./run.sh ordos test native`
+runs real native integration tests. Ordinary Go checks test search with a substitute model;
 the Darwin vet pass does not verify its native linkage. See
-[native search](../native/corpus/README.md) for targets and packaging.
+[the native library](../native/corpus/README.md) for targets and packaging.
 
 For Linux releases and Compose archives, use the Debian Bookworm builder so the
 native binary does not require a newer libc than the runtime image:
@@ -139,7 +140,7 @@ Commit the copy with the change that uses it. `./run.sh design-system check`
 fails when `design-system/` differs from the copy recorded in `SOURCE`; CI runs
 it, so edits made directly in `design-system/` are refused.
 
-Its own commands:
+Run the interface commands from the repository root.
 
 ```sh
 npm --prefix ui run types
@@ -182,12 +183,11 @@ permission names of its own (`ui/src/shell/permissions.ts`):
   or any of a set (`anyOf`). The choice can depend on search parameters.
   Navigation hides inaccessible pages. Direct links show an access denied
   message when the caller lacks the required permissions.
-  `router-access.test.ts` fails when an application page declares none,
-  except memories and knowledge.
+  `router-access.test.ts` fails when an application page declares none.
 - A control is shown when the caller may call the operation it triggers.
 - A section that needs another read is left out when that read is refused.
-- A form that needs a read to be filled in, such as the roles to choose from,
-  requires that read as well as its write.
+- A form that loads options, such as a list of roles, requires permission to
+  read those options as well as permission to save the form.
 
 `useAllowed()` answers for one or more operations, all required; combine
 answers with `&&` and `||`.
@@ -271,8 +271,8 @@ ORDOS_PROBE_KUBECONFIG=/path/to/kubeconfig ORDOS_KUBE_NAMESPACE=ordos \
 
 [`kube.sh`](../tools/kube.sh) can create a disposable cluster using Docker, k3d and
 kubectl. It does not install those tools or change the default kubeconfig.
-`up` replaces any existing cluster with the configured name, so use a dedicated
-test name. From the repository root:
+`up` replaces any existing cluster with the configured name, `ordos-test` by
+default, so use a dedicated test name. From the repository root:
 
 ```sh
 export ORDOS_KUBE_CLUSTER=ordos-development
@@ -348,11 +348,12 @@ Persistence adapters expose embedded schema files under a stable migration names
 checks recorded filenames and content digests, and applies pending files.
 
 `workflow/store`, `execution/store`, `definitions/store`, `access/store`,
-`configuration/store`, `knowledge/store`, `memories/store`, `elements/store` and `selftest/store` expose
+`configuration/store`, `elements/store` and `selftest/store` expose
 `Schema(prefix)` and require the same prefix in `New`. Their prefixes apply to
-tables, indexes and migration namespaces. The server passes `ordos_`, except for knowledge (`ordos_knowledge_`) and memories
-(`ordos_memories_`); this is a Go composition choice, not a
-deployment configuration field.
+tables, indexes and migration namespaces. The server passes `ordos_`; this is a Go
+composition choice, not a deployment configuration field. `corpus/store`,
+`conversations/store`, `activity`, `audit`, `outputs`, `repository/hooks` and
+`objects/store` use fixed names and call `Schema()` without a prefix.
 
 1. Add a new ordered file to the owning adapter's `schema/` directory.
 2. Keep previously applied files byte-for-byte unchanged, including comments.

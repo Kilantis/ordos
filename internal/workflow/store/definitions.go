@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -24,7 +25,7 @@ func (s *Store[J]) CreateWorkflow(ctx context.Context, id string, spec workflow.
 		_, err := tx.ExecContext(ctx,
 			"INSERT INTO "+s.tables.workflows+" (id, spec) VALUES (?, ?)",
 			id, encoded)
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			return workflow.ErrWorkflowExists
 		}
 		if err != nil {
@@ -76,7 +77,7 @@ func (s *Store[J]) DeleteWorkflow(ctx context.Context, id string, expectedRevisi
 			return err
 		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM "+s.tables.workflows+" WHERE id = ? AND revision = ?", id, expectedRevision)
-		if isForeignKeyConflict(err) {
+		if db.ConflictOf(err) == db.ForeignKeyConflict {
 			return referenceFault("id", "a workflow without dependent declarations", id)
 		}
 		if err != nil {

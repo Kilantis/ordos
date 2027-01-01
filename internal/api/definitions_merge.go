@@ -43,7 +43,7 @@ func PathKey(path []any) string {
 // MergeDefinitions merges three ways the definitions a draft started from
 // (base), the draft's (mine) and those of the version it updates from
 // (theirs). Objects merge field by field; a workflow's steps are matched by
-// name, jobs, prompts, variables and trigger definitions by their key, and
+// name, jobs, prompts, variables, experiments and trigger definitions by their key, and
 // every other list is one value. On a conflict, the result keeps mine.
 func MergeDefinitions(base, mine, theirs Definitions) (Definitions, []MergeConflict, error) {
 	values := make([]any, 3)

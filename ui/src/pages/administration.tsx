@@ -1,3 +1,5 @@
+import { AuditSettings } from "./audit-settings";
+import { LifecycleSettings } from "./lifecycle-settings";
 import { SearchIndexSettings } from "./search-index-settings";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
@@ -12,11 +14,15 @@ import "./administration.css";
 import { Execution, InstallationCheck, Scheduling } from "./execution-settings";
 import { ConfigurationTransfer } from "./configuration-transfer";
 
-export type AdminSection = "overview" | "execution" | "access" | "search-index";
+export type AdminSection =
+  | "overview"
+  | "execution"
+  | "access"
+  | "search-index"
+  | "lifecycle"
+  | "audit";
 
-// The sidebar routes to each section directly; the page adds no navigation of
-// its own. "access" is kept because links to it exist: it only says where
-// accounts and credentials moved.
+// Keep old access links working after the move to IAM.
 export function Administration({
   section,
 }: {
@@ -35,6 +41,10 @@ export function Administration({
         <SearchIndexSettings />
       ) : section === "execution" ? (
         <Execution />
+      ) : section === "lifecycle" ? (
+        <LifecycleSettings />
+      ) : section === "audit" ? (
+        <AuditSettings />
       ) : section === "access" ? (
         <Moved />
       ) : (
@@ -50,8 +60,6 @@ export function Administration({
   );
 }
 
-// Status, admission and the installation check: what an operator looks at to
-// decide whether ordos is healthy and taking work.
 function Installation({ status }: { status: ProjectStatus }): ReactElement {
   const can = useAllowed();
   const shortcutsAllowed = can("list-runs") === true;
@@ -146,15 +154,18 @@ function Installation({ status }: { status: ProjectStatus }): ReactElement {
 }
 
 function Moved(): ReactElement {
+  const can = useAllowed();
   const text = useMessages(messages);
   return (
     <div className="admin-layout admin-layout--one">
       <section className="card admin-card admin-wide" aria-label={text.access}>
         <h2>{text.movedTitle}</h2>
         <p>{text.moved}</p>
-        <Link className="admin-text-link" to="/iam/users">
-          {text.users} <span aria-hidden="true">→</span>
-        </Link>
+        {can("list-users") === true && (
+          <Link className="admin-text-link" to="/iam/users">
+            {text.users} <span aria-hidden="true">→</span>
+          </Link>
+        )}
       </section>
     </div>
   );
@@ -168,7 +179,7 @@ const shortcuts = {
 
 const messages = defineMessages({
   en: {
-    reading: "Reading the installation.",
+    reading: "Loading installation status…",
     health: "Installation health",
     needsAttention: "Needs attention",
     available: "Available",
@@ -191,7 +202,7 @@ const messages = defineMessages({
     access: "Access",
     movedTitle: "Access has its own pages",
     moved:
-      "Accounts, their role assignments and the built-in roles are under identity and access. Secrets, the credential audit and registry credentials are under credentials. Signing keys have a page of their own.",
+      "Accounts, their role assignments and the built-in roles are under identity and access. Secrets and registry credentials are under credentials. Signing keys have a page of their own.",
     users: "Users",
   },
   fr: {
@@ -218,7 +229,7 @@ const messages = defineMessages({
     access: "Accès",
     movedTitle: "L'accès a ses propres pages",
     moved:
-      "Les comptes, leurs attributions de rôles et les rôles intégrés se trouvent sous identité et accès. Les secrets, l'audit des identifiants et les identifiants de registre se trouvent sous identifiants. Les clés de signature ont leur propre page.",
+      "Les comptes, leurs attributions de rôles et les rôles intégrés se trouvent sous identité et accès. Les secrets et les identifiants de registre se trouvent sous identifiants. Les clés de signature ont leur propre page.",
     users: "Utilisateurs",
   },
 });

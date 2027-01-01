@@ -124,8 +124,6 @@ func (s *Store) ListReceived(ctx context.Context, q hooks.ReceivedQuery) (hooks.
 		}
 		defer rows.Close()
 
-		page.Items = nil
-		page.Next = ""
 		var last int64
 		for rows.Next() {
 			if len(page.Items) == q.Limit {

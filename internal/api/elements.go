@@ -24,7 +24,7 @@ type Elements interface {
 	Entries(ctx context.Context, typ, id string) (EntryList, error)
 	PutEntry(ctx context.Context, typ, id, key string, write elements.EntryWrite, author elements.Author) (EntryView, error)
 	DeleteEntry(ctx context.Context, typ, id, key string, author elements.Author) error
-	DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment string, author elements.Author) (EntryView, error)
+	DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment, expectedVersion string, author elements.Author) (EntryView, error)
 	EntryHistory(ctx context.Context, typ, id, key string) ([]elements.EntryChange, error)
 	Runs(ctx context.Context, typ, id, after string, limit int) (reporting.ElementRunPage, error)
 	Statistics(ctx context.Context, typ, id string) (reporting.ElementStatistics, error)
@@ -44,13 +44,14 @@ type JobElement struct {
 // declared counters.
 type ElementDetail struct {
 	reporting.ElementSummary
-	StatusChangedAt time.Time        `json:"statusChangedAt"`
-	StatusBy        *elements.Author `json:"statusBy,omitempty"`
-	StatusNote      string           `json:"statusNote,omitempty"`
-	ClosedAt        time.Time        `json:"closedAt,omitzero" doc:"For a closed element: when it closed."`
-	Tokens          string           `json:"tokens" doc:"Total of non-overlapping token quantities, as an exact decimal integer."`
-	ComputeSeconds  int64            `json:"computeSeconds" doc:"Sum of the durations of its completed job attempts."`
-	Counters        []Counter        `json:"counters" doc:"Counters its type declares, in declaration order."`
+	StatusChangedAt time.Time         `json:"statusChangedAt"`
+	StatusBy        *elements.Author  `json:"statusBy,omitempty"`
+	StatusNote      string            `json:"statusNote,omitempty"`
+	Arms            map[string]string `json:"arms,omitempty" doc:"Arm its runs take in each experiment they entered, by experiment."`
+	ClosedAt        time.Time         `json:"closedAt,omitzero" doc:"For a closed element: when it closed."`
+	Tokens          string            `json:"tokens" doc:"Total of non-overlapping token quantities, as an exact decimal integer."`
+	ComputeSeconds  int64             `json:"computeSeconds" doc:"Sum of the durations of its completed job attempts."`
+	Counters        []Counter         `json:"counters" doc:"Counters its type declares, in declaration order."`
 }
 
 // Counter is a counter an element type declares, with the element's value.
@@ -72,6 +73,7 @@ type Watcher struct {
 // EntryView is an entry with the entries triggers watching it by key.
 type EntryView struct {
 	elements.Entry
+	Version  string    `json:"version"`
 	Watchers []Watcher `json:"watchers,omitempty"`
 	// Warnings name what the write's element type does not declare.
 	Warnings []string `json:"warnings,omitempty" doc:"Accepted names the element type does not declare, such as a section."`
@@ -154,7 +156,8 @@ type StatusNote struct {
 // Decision explains an approval or refusal. The comment replaces the
 // entry's detail, which is cleared without one.
 type Decision struct {
-	Comment string `json:"comment,omitempty" maxLength:"500"`
+	ExpectedVersion string `json:"expectedVersion,omitempty" minLength:"1" doc:"version of the entry the person read; the decision is refused if the entry changed since."`
+	Comment         string `json:"comment,omitempty" maxLength:"500"`
 }
 
 type elementOutput struct{ Body ElementDetail }
@@ -206,7 +209,7 @@ func (s *Server) mountElements(group huma.API) {
 	}
 	path := "/elements/{type}/{id}"
 	mount(group, access.ElementsGet, huma.Operation{OperationID: "read-element", Summary: "Read an element",
-		Description: "Its record, figures, active runs and declared counters. It is also the parent resource for its objects, knowledge and memories.",
+		Description: "Its record, figures, active runs and declared counters. The memory and files its runs changed are under /contexts/{type}/{id}.",
 		Method:      http.MethodGet, Path: path, Errors: refusals}, s.readElement)
 	mount(group, access.ElementsUpdate, huma.Operation{OperationID: "update-element", Summary: "Set an element's title or link",
 		Description: "An omitted field is left as it is; empty text clears it. Links accept http and https addresses only.",
@@ -243,9 +246,11 @@ func (s *Server) mountElements(group huma.API) {
 		Method:      http.MethodGet, Path: path + "/statistics", Errors: refusals}, s.readElementStatistics)
 }
 
-// person names the signed-in caller as an author.
-func person(ctx context.Context) elements.Author {
+func elementAuthor(ctx context.Context) elements.Author {
 	caller, _ := CallerOf(ctx)
+	if caller.Proof == access.ByJobToken {
+		return elements.RunAuthor(caller.Job.Run, caller.Job.Workflow, caller.Job.Name)
+	}
 	return elements.PersonAuthor(caller.ID)
 }
 
@@ -258,7 +263,7 @@ func (s *Server) elementsError(ctx context.Context, operation string, err error)
 		return Refuse(NotFound, "element not found")
 	case errors.Is(err, elements.ErrEntryNotFound):
 		return Refuse(NotFound, "entry not found")
-	case errors.Is(err, elements.ErrNotAwaitingPerson), errors.Is(err, elements.ErrTooManyEntries):
+	case errors.Is(err, elements.ErrEntryChanged), errors.Is(err, elements.ErrNotAwaitingPerson), errors.Is(err, elements.ErrTooManyEntries):
 		return Refuse(Conflict, err.Error())
 	}
 	return translateError(ctx, s.opts.Log, operation, err)
@@ -293,7 +298,7 @@ func (s *Server) setElementStatus(ctx context.Context, in *elementStatusInput, s
 	if in.Body != nil {
 		note = in.Body.Note
 	}
-	detail, err := s.opts.Elements.SetStatus(ctx, in.Type, in.ID, status, person(ctx), note)
+	detail, err := s.opts.Elements.SetStatus(ctx, in.Type, in.ID, status, elementAuthor(ctx), note)
 	if err != nil {
 		return nil, s.elementsError(ctx, "change element status", err)
 	}
@@ -319,7 +324,7 @@ func (s *Server) listElementEntries(ctx context.Context, in *ElementPathInput) (
 }
 
 func (s *Server) putElementEntry(ctx context.Context, in *entryPutInput) (*entryOutput, error) {
-	entry, err := s.opts.Elements.PutEntry(ctx, in.Type, in.ID, in.Key, in.Body.write(), person(ctx))
+	entry, err := s.opts.Elements.PutEntry(ctx, in.Type, in.ID, in.Key, in.Body.write(), elementAuthor(ctx))
 	if err != nil {
 		return nil, s.elementsError(ctx, "write entry", err)
 	}
@@ -327,7 +332,7 @@ func (s *Server) putElementEntry(ctx context.Context, in *entryPutInput) (*entry
 }
 
 func (s *Server) deleteElementEntry(ctx context.Context, in *entryKeyInput) (*emptyResponse, error) {
-	if err := s.opts.Elements.DeleteEntry(ctx, in.Type, in.ID, in.Key, person(ctx)); err != nil {
+	if err := s.opts.Elements.DeleteEntry(ctx, in.Type, in.ID, in.Key, elementAuthor(ctx)); err != nil {
 		return nil, s.elementsError(ctx, "delete entry", err)
 	}
 	return &emptyResponse{}, nil
@@ -342,11 +347,11 @@ func (s *Server) refuseElementEntry(ctx context.Context, in *entryDecisionInput)
 }
 
 func (s *Server) decideElementEntry(ctx context.Context, in *entryDecisionInput, approve bool) (*entryOutput, error) {
-	var comment string
+	var comment, expectedVersion string
 	if in.Body != nil {
-		comment = in.Body.Comment
+		comment, expectedVersion = in.Body.Comment, in.Body.ExpectedVersion
 	}
-	entry, err := s.opts.Elements.DecideEntry(ctx, in.Type, in.ID, in.Key, approve, comment, person(ctx))
+	entry, err := s.opts.Elements.DecideEntry(ctx, in.Type, in.ID, in.Key, approve, comment, expectedVersion, elementAuthor(ctx))
 	if err != nil {
 		return nil, s.elementsError(ctx, "decide entry", err)
 	}
@@ -487,7 +492,7 @@ func (s *Server) setJobElementStatus(ctx context.Context, in *jobElementStatusIn
 	return &emptyResponse{}, nil
 }
 
-func (s *Server) listJobEntries(ctx context.Context, _ *jobRunInput) (*entryListOutput, error) {
+func (s *Server) listJobEntries(ctx context.Context, _ *JobRunInput) (*entryListOutput, error) {
 	element, err := s.jobElement(ctx, "access.read.entries", readsEntries)
 	if err != nil {
 		return nil, err
@@ -520,4 +525,20 @@ func (s *Server) deleteJobEntry(ctx context.Context, in *jobEntryKeyInput) (*emp
 		return nil, s.elementsError(ctx, "delete entry", err)
 	}
 	return &emptyResponse{}, nil
+}
+
+func (s *Server) mountJobElements(group huma.API) {
+	huma.Register(group, huma.Operation{
+		OperationID: "job-list-elements", Summary: "List elements",
+		Method: http.MethodGet, Path: "/{jobRun}/elements", Errors: refusals,
+	}, func(ctx context.Context, in *elementsQuery) (*elementsOutput, error) {
+		job, ok := JobOf(ctx)
+		if !ok {
+			return nil, Refuse(Forbidden, "a job is required")
+		}
+		if _, err := s.opts.Jobs.Context(ctx, job.Execution); err != nil {
+			return nil, translateError(ctx, s.opts.Log, "list elements", err)
+		}
+		return s.queryElements(ctx, in)
+	})
 }

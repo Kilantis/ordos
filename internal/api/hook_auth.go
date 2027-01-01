@@ -42,14 +42,5 @@ func (s *Server) AuthenticateHook(ctx context.Context, authorization string) (ac
 	if caller.Proof != access.ByServiceToken && caller.Proof != access.ByWorkloadFederation {
 		return access.Caller{}, Refuse(Forbidden, "a machine identity is required")
 	}
-	if o.Roles != nil {
-		if _, err := o.Roles.ResolvePermissions(ctx, caller.Roles); err != nil {
-			if errors.Is(err, access.ErrNoRole) {
-				return access.Caller{}, Refuse(Forbidden, "identity roles are no longer available")
-			}
-			o.Log.ErrorContext(ctx, "resolve hook identity roles failed", "error", err)
-			return access.Caller{}, Refuse(Internal, "could not resolve hook identity roles")
-		}
-	}
 	return caller, nil
 }

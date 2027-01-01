@@ -14,10 +14,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"os"
 	"strings"
 	"testing"
@@ -57,7 +57,7 @@ func newProbe(t *testing.T) *probe {
 	return newProbeFor(t, randomProjectID())
 }
 
-// newProbeFor also supports restarting a runner for the same prober.
+// newProbeFor also supports restarting a runner for the same project.
 func newProbeFor(t *testing.T, project string) *probe {
 	t.Helper()
 	runner, err := New(section(probeSocket()), project, probeCleanupTimeout, slog.New(slog.DiscardHandler))
@@ -133,14 +133,8 @@ func (p *probe) inspect(t *testing.T, id string) client.ContainerInspectResult {
 	return container
 }
 
-// randomProjectID generates a valid six-letter ID to reduce overlap between probes.
-func randomProjectID() string {
-	identifier := make([]byte, 6)
-	for i := range identifier {
-		identifier[i] = byte('a' + rand.IntN(26))
-	}
-	return string(identifier)
-}
+// Use a digit to avoid user project IDs, which contain only letters.
+func randomProjectID() string { return "0" + strings.ToLower(rand.Text()[:5]) }
 
 // exits creates an entrypoint that immediately exits with code.
 func exits(code int) []string {
@@ -349,6 +343,15 @@ func TestStart_ReusesRunningContainer(t *testing.T) {
 }
 
 func TestStop_AllowsPreparedTrapToComplete(t *testing.T) {
+	checkTerminationTrap(t, probeGrace)
+}
+
+func TestStop_ZeroGraceUsesOneSecondMinimum(t *testing.T) {
+	checkTerminationTrap(t, 0)
+}
+
+func checkTerminationTrap(t *testing.T, grace time.Duration) {
+	t.Helper()
 	runner := newProbe(t)
 	handle := runner.start(t, "trapping", traps(42))
 	ctx, cancel := context.WithTimeout(t.Context(), probeWait)
@@ -364,7 +367,7 @@ func TestStop_AllowsPreparedTrapToComplete(t *testing.T) {
 		t.Fatalf("trap not ready: %v", scanner.Err())
 	}
 	stopped := make(chan error, 1)
-	go func() { stopped <- runner.Stop(ctx, handle, probeGrace) }()
+	go func() { stopped <- runner.Stop(ctx, handle, grace) }()
 	if !scanner.Scan() || !strings.HasSuffix(scanner.Text(), "ORDOS_TRAPPED") {
 		t.Fatalf("trap did not complete: %v", scanner.Err())
 	}
@@ -606,34 +609,6 @@ func TestWatch_CancellationPreservesRunningContainer(t *testing.T) {
 	}
 	if state := runner.inspect(t, string(handle)).Container.State; state == nil || state.Status != "running" {
 		t.Fatalf("cancelled Watch changed running container: %+v", state)
-	}
-}
-
-func TestStop_ZeroGraceUsesOneSecondMinimum(t *testing.T) {
-	runner := newProbe(t)
-	handle := runner.start(t, "trapping", traps(42))
-	ctx, cancel := context.WithTimeout(t.Context(), probeWait)
-	defer cancel()
-	logs, err := runner.daemon.ContainerLogs(ctx, string(handle), client.ContainerLogsOptions{ShowStdout: true, Follow: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer logs.Close()
-	scanner := bufio.NewScanner(logs)
-	// Docker multiplexing headers precede the line, so match its marker suffix.
-	if !scanner.Scan() || !strings.HasSuffix(scanner.Text(), "ORDOS_READY") {
-		t.Fatalf("trap not ready: %v", scanner.Err())
-	}
-	stopped := make(chan error, 1)
-	go func() { stopped <- runner.Stop(ctx, handle, 0) }()
-	if !scanner.Scan() || !strings.HasSuffix(scanner.Text(), "ORDOS_TRAPPED") {
-		t.Fatalf("trap did not complete: %v", scanner.Err())
-	}
-	if err := <-stopped; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runner.daemon.ContainerInspect(ctx, string(handle), client.ContainerInspectOptions{}); !cerrdefs.IsNotFound(err) {
-		t.Fatalf("container remains after stop: %v", err)
 	}
 }
 

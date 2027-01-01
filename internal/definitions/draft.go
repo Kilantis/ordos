@@ -17,7 +17,10 @@ type Definitions struct {
 	Endpoints map[string]EndpointDeclaration
 	// Variables are text values by name, common to every workflow of the
 	// definitions.
-	Variables map[string]string `json:",omitempty"`
+	Variables map[string]Variable `json:",omitempty"`
+	// Experiments split elements between arms, which give some variables
+	// different values.
+	Experiments map[string]Experiment `json:",omitempty"`
 	// Prompts are the prompts of the project, by name, which every
 	// workflow reads unless it declares its own of the same name.
 	Prompts map[string]string `json:",omitempty"`
@@ -32,8 +35,10 @@ type Definitions struct {
 // Draft contains working definitions. Several drafts can exist; each save
 // replaces a draft's contents and records a new revision.
 type Draft struct {
-	ID       string
-	Revision int64
+	// AssetsETag identifies the asset snapshot returned on creation and detailed reads.
+	AssetsETag string
+	ID         string
+	Revision   int64
 	// Name is the optional name given at creation.
 	Name string
 	// BaseVersion is the published version the draft started from, or last
@@ -41,8 +46,7 @@ type Draft struct {
 	BaseVersion int64
 	// CreatedBy is the author of the draft's first revision, when recorded.
 	CreatedBy string
-	// Author and SavedAt identify who wrote this revision and when, when
-	// recorded.
+	// Author and SavedAt identify who saved this revision and when, if known.
 	Author      string
 	SavedAt     time.Time
 	Definitions Definitions
@@ -52,7 +56,12 @@ type Draft struct {
 type DraftEdit struct {
 	Author string
 	At     time.Time
+	Allow  AllowPaths
 }
+
+// AllowPaths decides, in the transaction that makes a change, whether its author
+// may affect these paths of the definitions. Nil allows every path.
+type AllowPaths func(paths []string) error
 
 // DraftStart describes a new draft: its optional name and the version it
 // copies, zero for the current version.
@@ -86,9 +95,8 @@ var (
 	ErrDraftBehind  = errors.New("draft started from an earlier version")
 )
 
-// DraftBehindError refuses to publish a draft that started from a version
-// other than the current one, unless the publication takes it as it is. It
-// matches ErrDraftBehind.
+// DraftBehindError reports a stale base version when the caller has not
+// chosen to publish the draft as is. It matches ErrDraftBehind.
 type DraftBehindError struct {
 	Base, Current int64
 }

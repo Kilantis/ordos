@@ -30,6 +30,14 @@ function decimal(value: number): string {
   });
 }
 
+// The arm of each experiment, by experiment.
+export function formatArms(arms: Record<string, string>): string {
+  return Object.keys(arms)
+    .sort()
+    .map((experiment) => `${experiment} = ${arms[experiment]}`)
+    .join(", ");
+}
+
 export function formatElement(element: Element): string {
   return `${element.type}/${element.id}`;
 }

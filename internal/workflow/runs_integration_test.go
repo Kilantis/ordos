@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/workflow"
 	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
 )

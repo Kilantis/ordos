@@ -17,7 +17,6 @@ import (
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/runner"
 	"code.kilantis.com/ordos/internal/workflow"
 	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
@@ -192,7 +191,7 @@ func recoveryLauncher(t *testing.T) (*launcher, *db.Database) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, executionSchema, objectsSchema} {
+	for _, schema := range []schema{workflowSchema, executionSchema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -241,7 +240,8 @@ func recoveryLauncher(t *testing.T) (*launcher, *db.Database) {
 	policy.CleanupTimeout = workflow.Duration(time.Second)
 	return &launcher{
 		lifetime: t.Context(), engine: workflow.New[definitions.Job](nil, runs, workflow.Config{}), executions: executions,
-		files: disk.Files(), objects: objectstore.New(database, disk.Files()), log: slog.New(slog.DiscardHandler), wake: func() {}, configuration: func() configuration.Settings { return policy },
-		watching: map[string]attemptWatch{}, maxRunLogBytes: 64 << 20,
+		files: disk.Files(), log: slog.New(slog.DiscardHandler), wake: func() {}, configuration: func() configuration.Settings { return policy },
+		conversations: openConversations(t, database, disk.Files()),
+		watching:      map[string]attemptWatch{}, maxRunLogBytes: 64 << 20,
 	}, database
 }

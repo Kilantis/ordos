@@ -22,7 +22,7 @@ function rows(): HTMLElement[] {
   return [...document.querySelectorAll(".ev")] as HTMLElement[];
 }
 
-test("every request is listed, whether it started a run or nothing", async () => {
+test("the list includes requests that did and did not start runs", async () => {
   renderPage("/received");
 
   expect(
@@ -35,7 +35,7 @@ test("every request is listed, whether it started a run or nothing", async () =>
   ).toBeGreaterThan(1);
   expect(
     screen.getAllByText("No run").length,
-    "the requests that started nothing",
+    "requests that started no runs",
   ).toBeGreaterThan(0);
 });
 
@@ -52,7 +52,7 @@ test("result filters query the server", async () => {
   });
 });
 
-test("a request opens onto how it arrived, and says what each trigger made of it", async () => {
+test("call details show the request path and matching triggers", async () => {
   renderPage("/received");
 
   const row = (await screen.findByText("2077", { selector: ".ev__e" })).closest(
@@ -63,7 +63,7 @@ test("a request opens onto how it arrived, and says what each trigger made of it
   const detail = (await screen.findByText("Request")).closest(
     ".pane",
   ) as HTMLElement;
-  expect(rows().length, "the list gives way to the whole call").toBe(0);
+  expect(rows().length, "the full-page view hides the list").toBe(0);
   expect(document.activeElement, "the detail heading takes focus").toBe(
     detail.querySelector(".pane__n"),
   );
@@ -136,7 +136,7 @@ test("search filters hook calls through the server", async () => {
   ).toBeDefined();
 });
 
-test("a request opens onto what it carried", async () => {
+test("call details include the request body and headers", async () => {
   renderPage("/received");
 
   fireEvent.click((await findForgeCalls())[0].closest("button") as HTMLElement);

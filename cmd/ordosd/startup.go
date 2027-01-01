@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -28,6 +29,12 @@ func prepareFiles(c settings.Settings) error {
 func recoverConfigured(ctx context.Context, c settings.Settings, user string) error {
 	if c.InitialPassword == "" {
 		return errors.New("initial-password is required for recovery")
+	}
+	// Opening SQLite would create a missing database, as on an unmounted volume.
+	if c.Database.Engine == "" {
+		if _, err := os.Stat(c.Database.Path); err != nil {
+			return fmt.Errorf("locating the database for recovery: %w", err)
+		}
 	}
 	database, err := db.Open(ctx, c.Database)
 	if err != nil {

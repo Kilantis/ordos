@@ -1,8 +1,6 @@
-// Package objects is the model of the addressable objects an ordos project holds: an
-// Address pairs a namespace with a key, an Object carries the metadata of the
-// bytes at that address, and Access declares which scopes a job may read and
-// write. Storing and serving the bytes belongs to the store and cache
-// subpackages; keeping them belongs to blobstore.
+// Package objects defines project files, their addresses and job access.
+// An Address pairs a namespace with a key. An Object describes the content
+// at that address. The store and cache packages use blobstore for the bytes.
 package objects
 
 import (
@@ -16,6 +14,7 @@ import (
 
 var (
 	ErrNotFound = errors.New("resource not found")
+	// ErrConflict means the address does not hold the version the caller read.
 	ErrConflict = errors.New("resource version conflict")
 	ErrReadOnly = errors.New("resource collection is read-only")
 	ErrInvalid  = errors.New("invalid resource request")
@@ -24,47 +23,98 @@ var (
 	ErrTooLarge = errors.New("resource exceeds a configured limit")
 )
 
+// Files is the namespace of the global files.
+const Files = "files"
+
+// Layer is the namespace of the files an element, named type/id, changed.
+func Layer(element string) string { return layerPrefix + element }
+
+const layerPrefix = "element/"
+
+// Scratch is the namespace of the files the jobs of a run share.
+func Scratch(runID string) string { return "run/" + runID + "/scratch" }
+
+// Attachments is the namespace of the files of a knowledge entry.
+func Attachments(key string) string { return "knowledge/" + key }
+
+// LayerElement returns the element whose layer a namespace holds, or nothing.
+func LayerElement(namespace string) string {
+	if element, ok := strings.CutPrefix(namespace, layerPrefix); ok {
+		return element
+	}
+	return ""
+}
+
 type Address struct {
 	Namespace string
 	Key       string
 }
 
-// Object describes stored bytes. Metadata contains labels when requested or captured.
+// FileState identifies the content and permissions of a file across copies.
+type FileState struct {
+	Kind string
+	Mode uint32
+	ETag string
+}
+
+// Object describes stored bytes.
 type Object struct {
-	ID        string            `json:"id"`
-	Revision  int64             `json:"revision"`
-	Namespace string            `json:"namespace"`
-	Key       string            `json:"key"`
+	ID        string `json:"id"`
+	Revision  int64  `json:"revision"`
+	Namespace string `json:"-"`
+	Key       string `json:"key"`
+	// Element names the element that changed the file, as type/id, empty for
+	// every other file.
+	Element   string            `json:"element,omitempty"`
 	ETag      string            `json:"etag"`
-	Kind      string            `json:"kind"`
+	Kind      string            `json:"kind" enum:"file,symlink,chunked,hidden" doc:"chunked is a large file. hidden marks a global file the element deleted for itself."`
 	Size      int64             `json:"size"`
 	Mode      uint32            `json:"mode"`
 	Target    string            `json:"target,omitempty"`
 	UpdatedAt time.Time         `json:"updatedAt"`
-	Metadata  map[string]string `json:"metadata,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	// Base is the ETag of the global file an element's version accounts for,
+	// empty when there was none.
+	Base string `json:"base,omitempty"`
+	// Stale means the global file has changed since.
+	Stale bool `json:"stale,omitempty"`
+	// Created means the change that returned the file replaced nothing.
+	Created bool `json:"-"`
+}
+
+// ForJob returns the file as a job sees it: its view has one version of each
+// key, and does not tell which layer holds it.
+func (o Object) ForJob() Object {
+	o.Element, o.Base, o.Stale = "", "", false
+	return o
 }
 
 const (
 	File    = "file"
 	Symlink = "symlink"
 
-	// Chunked names an object stored as an ordered sequence of
-	// content-addressed chunks rather than one whole-object blob (see
-	// objects/store's putContent). It is never a valid input Kind for Put:
-	// the store alone decides File vs Chunked from the content it is given.
+	// Chunked is a file stored as an ordered sequence of content-addressed
+	// chunks. The store alone decides it from the content it is given.
 	Chunked = "chunked"
+	// Hidden marks, in an element's layer, a global file the element does not
+	// see.
+	Hidden = "hidden"
 )
 
-// An empty condition creates only. Force bypasses version checks, not access checks.
+// Condition is what must hold for a change to apply. The zero Condition
+// accepts any state.
 type Condition struct {
-	ETag            string
-	Force           bool
-	RequireExisting bool
+	// Create requires a free key.
+	Create bool
+	// ETag requires the object at the key to still have it.
+	ETag string
 }
 
-func (c Condition) Validate() error {
-	if c.Force && c.ETag != "" {
-		return fmt.Errorf("force and ETag cannot be combined: %w", ErrInvalid)
+// Check compares the condition with the object at the key, if any. A key that
+// only hides a global file is free.
+func (c Condition) Check(current *Object) error {
+	if c.Create && current != nil && current.Kind != Hidden || c.ETag != "" && (current == nil || current.ETag != c.ETag) {
+		return ErrConflict
 	}
 	return nil
 }
@@ -74,36 +124,33 @@ type ListOptions struct {
 	Delimiter string
 	Cursor    string
 	Limit     int
-	// Sort names the column a page is ordered by, ByKey or BySize, and Order
-	// the direction, Ascending or Descending. Empty selects the defaults,
-	// ByKey and Ascending. Size is not unique, so a page ordered by it is
-	// ordered by (size, key) and its cursor carries both.
+	// Sort selects the column. Order defaults to ascending for keys and
+	// descending for size or update time. Keys break ties in the same direction.
 	Sort  string
 	Order string
-	// Metadata keeps only the objects carrying each named label with exactly
-	// that value; MetaPrefixes, only those whose named label starts with the
-	// given text. Both are index ranges over (namespace, name, value). An
-	// empty value in Metadata matches the label set to the empty string, which
-	// is a label the object carries; it does not mean "any value".
-	Metadata     map[string]string
-	MetaPrefixes map[string]string
-	// IncludeMetadata fills each returned object's Metadata. Without it the field
-	// is absent, which says the listing did not report labels, not that the
-	// objects have none.
-	IncludeMetadata bool
+	// Labels keeps the objects carrying each named label with exactly that
+	// value; LabelPrefixes, those whose named label starts with the text. An
+	// empty value in Labels matches a label set to the empty string.
+	Labels        map[string]string
+	LabelPrefixes map[string]string
+	// Text matches a substring of the key, a label name or a label value.
+	Text          string
+	UpdatedAfter  time.Time
+	UpdatedBefore time.Time
 }
 
 const (
 	ByKey      = "key"
 	BySize     = "size"
+	ByUpdated  = "updated"
 	Ascending  = "asc"
 	Descending = "desc"
 )
 
 type Page struct {
-	Items    []Object `json:"items"`
-	Prefixes []string `json:"prefixes"`
-	Next     string   `json:"next,omitempty"`
+	Items    []Object
+	Prefixes []string
+	Next     string
 }
 
 type Range struct {

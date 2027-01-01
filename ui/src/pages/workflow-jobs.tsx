@@ -1,5 +1,3 @@
-// The jobs of a workflow: the list, in step order then those without a step,
-// and the sheet of the job chosen, which can be created, renamed or deleted.
 import {
   usePromptOrigins,
   useWorkflowPrompts,
@@ -11,7 +9,6 @@ import { Button } from "../../../design-system/src/components/Button";
 import { ConfirmDialog } from "../../../design-system/src/components/Dialog";
 import { Plus } from "../../../design-system/src/components/icons";
 import { inheritDefaults } from "../api/workflow-defaults";
-import { defaultsSpec } from "./workflow-contract";
 import { JobEditor } from "./job-editor";
 import { partText } from "./workflow-steps";
 import {
@@ -21,9 +18,16 @@ import {
   orderedJobs,
   updateJob,
 } from "./workflow-draft";
-import type { JobDraft, WorkflowDraft } from "./workflow-draft";
+import type { JobDefaultsDraft, JobDraft, WorkflowDraft } from "./workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./workflow-jobs.css";
+
+// The editor only needs inherited hints. File and environment rows may
+// still contain duplicate keys until the user finishes editing them.
+function jobHints(defaults?: JobDefaultsDraft) {
+  const { image, workdir, runnerTags, access, compute } = defaults ?? {};
+  return { image, workdir, runnerTags, access, compute };
+}
 
 // Where each job is used: the step index and the line shown under its name.
 function uses(
@@ -41,17 +45,6 @@ function uses(
     }
   });
   return found;
-}
-
-// Whether the job may write the step's output: the after job, or the only
-// job of a step without one.
-function outputJob(draft: WorkflowDraft, name: string, at?: number): boolean {
-  const step = at === undefined ? undefined : draft.steps[at];
-  if (!step) return false;
-  return (
-    step.after?.name === name ||
-    (!step.after && step.jobs.length === 1 && step.jobs[0].name === name)
-  );
 }
 
 export function JobsPanel({
@@ -79,30 +72,20 @@ export function JobsPanel({
   const [removing, setRemoving] = useState<string>();
   const jobs = jobsByName(draft);
   const used = uses(draft);
-  const order = [
-    ...new Set([
-      ...draft.steps.flatMap((one) =>
-        orderedJobs(one).map(({ job }) => job.name),
-      ),
-      ...jobs.keys(),
-    ]),
-  ].filter((name) => jobs.has(name));
+  // List jobs in order of first use, followed by unused declarations.
+  const order = [...new Set([...used.keys(), ...jobs.keys()])];
   const name =
     selected !== undefined && jobs.has(selected) ? selected : order[0];
   const job = name === undefined ? undefined : jobs.get(name);
   const stepIndex = step ?? used.get(name ?? "")?.[0]?.at;
 
   function create(): void {
-    const made = emptyJob(nextJobName(draft));
-    const jobDefinitions = { ...(draft.jobDefinitions ?? {}) };
-    Object.defineProperty(jobDefinitions, made.name, {
-      value: made,
-      enumerable: true,
-      configurable: true,
-      writable: true,
+    const newJob = emptyJob(nextJobName(draft));
+    write({
+      ...draft,
+      jobDefinitions: { ...draft.jobDefinitions, [newJob.name]: newJob },
     });
-    write({ ...draft, jobDefinitions });
-    select(made.name);
+    select(newJob.name);
   }
   function remove(removed: string): void {
     const keep = (one: JobDraft | undefined) =>
@@ -191,15 +174,15 @@ export function JobsPanel({
                   }
                 : {}),
             }}
-            canOutput={outputJob(draft, name, stepIndex)}
             inherited={inheritDefaults(
-              defaultsSpec(draft.defaults),
-              defaultsSpec(
+              jobHints(draft.defaults),
+              jobHints(
                 stepIndex === undefined
                   ? undefined
                   : draft.steps[stepIndex]?.defaults,
               ),
             )}
+            workflowRoles={draft.roles}
             write={(what) => {
               try {
                 write(updateJob(draft, job, what));
@@ -219,7 +202,7 @@ export function JobsPanel({
           (used.get(removing ?? "") ?? []).length > 0
             ? text.removeUsed(
                 (used.get(removing ?? "") ?? [])
-                  .map((use) => use.text.split(" · ")[0])
+                  .map((use) => draft.steps[use.at].name)
                   .join(", "),
               )
             : text.removeUnused
@@ -247,7 +230,7 @@ const messages = defineMessages({
     remove: "Delete the job",
     keep: "Keep the job",
     removeTitle: (name: string) => `Delete job ${name}?`,
-    removeUsed: (steps: string) => `It is removed from the steps ${steps}.`,
+    removeUsed: (steps: string) => `This also removes the job from ${steps}.`,
     removeUnused: "No step uses it.",
     failed: "Unable to change the job.",
   },

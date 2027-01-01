@@ -36,7 +36,7 @@ func TestWorkloadIdentityRequiresRunningAttempt(t *testing.T) {
 		workflow.JobRunCancelled, workflow.JobRunInterrupted,
 	} {
 		t.Run(string(state), func(t *testing.T) {
-			job := resourceAttempt(t, s, string(state), objects.Access{}, nil, false)
+			job := runningJob(t, s, string(state), objects.Access{})
 			at := time.Now().UTC()
 			token, err := signer.Issue(job, at)
 			if err != nil {

@@ -294,11 +294,13 @@ export function pathText(
             ? text.asset(part)
             : path[0] === "variables"
               ? text.variable(part)
-              : path[0] === "prompts"
-                ? text.projectPrompt(part)
-                : path[0] === "elements"
-                  ? text.element(part)
-                  : text.endpoint(part),
+              : path[0] === "experiments"
+                ? text.experiment(part)
+                : path[0] === "prompts"
+                  ? text.projectPrompt(part)
+                  : path[0] === "elements"
+                    ? text.element(part)
+                    : text.endpoint(part),
       );
       continue;
     }
@@ -361,6 +363,7 @@ const messages = defineMessages({
     job: (name: string) => `job ${name}`,
     prompt: (name: string) => `prompt ${name}`,
     variable: (name: string) => `variable ${name}`,
+    experiment: (name: string) => `experiment ${name}`,
     projectPrompt: (name: string) => `project prompt ${name}`,
     projectContext: "project context",
     trigger: (name: string) => `trigger ${name}`,
@@ -413,6 +416,7 @@ const messages = defineMessages({
     job: (name) => `job ${name}`,
     prompt: (name) => `prompt ${name}`,
     variable: (name) => `variable ${name}`,
+    experiment: (name) => `expérience ${name}`,
     projectPrompt: (name) => `prompt du projet ${name}`,
     projectContext: "contexte du projet",
     trigger: (name) => `déclencheur ${name}`,

@@ -1,48 +1,62 @@
-// Package lines splits command output into bounded lines. Splitting long lines
-// prevents output without newlines from accumulating in memory indefinitely.
+// Package lines splits command output into bounded records.
 package lines
 
-import "bytes"
+import (
+	"bytes"
+	"unicode/utf8"
+)
 
-// Splitter buffers incomplete lines. It is not safe for concurrent use; each
-// output stream needs its own instance to avoid combining stdout and stderr.
+// Splitter belongs to one output stream. Line receives the record at
+// window[start:end] with up to ContextBytes of the same line on either side
+// for masking. The window is valid only during the callback.
 type Splitter struct {
-	// MaxBytes must be positive. Longer lines are split; a line exactly this
-	// long stays whole and does not produce an extra empty line.
-	MaxBytes int
-	// Line receives each line without its newline. The slice is only valid
-	// during the callback; callers that retain it must copy it.
-	Line func([]byte)
+	MaxBytes     int
+	ContextBytes int
+	Line         func(window []byte, start, end int)
 
-	// rest holds the incomplete final line.
-	rest []byte
+	rest  []byte
+	start int
 }
 
-// Append buffers output and emits complete lines in order.
 func (c *Splitter) Append(p []byte) {
 	c.rest = append(c.rest, p...)
-	for {
-		newline := bytes.IndexByte(c.rest, '\n')
-		switch {
-		// Check the newline first to avoid an extra empty line at the limit.
-		case newline >= 0 && newline <= c.MaxBytes:
-			c.Line(c.rest[:newline])
-			c.rest = c.rest[newline+1:]
-		case len(c.rest) > c.MaxBytes:
-			c.Line(c.rest[:c.MaxBytes])
-			c.rest = c.rest[c.MaxBytes:]
-		default:
-			return
-		}
-	}
+	c.emit(false)
 }
 
-// Flush emits any unterminated final line and clears the buffer. It emits
-// nothing if the output ended with a newline or was empty.
 func (c *Splitter) Flush() {
-	if len(c.rest) == 0 {
-		return
-	}
-	c.Line(c.rest)
+	c.emit(true)
 	c.rest = nil
+	c.start = 0
+}
+
+func (c *Splitter) emit(final bool) {
+	for c.start < len(c.rest) {
+		pending := c.rest[c.start:]
+		n := min(len(pending), c.MaxBytes+c.ContextBytes+1)
+		newline := bytes.IndexByte(pending[:n], '\n')
+		if newline >= 0 {
+			n = newline
+		} else if !final && n <= c.MaxBytes+c.ContextBytes {
+			return
+		}
+		if n <= c.MaxBytes {
+			c.Line(c.rest[:c.start+n], c.start, c.start+n)
+			c.rest = pending[min(n+1, len(pending)):]
+			c.start = 0
+			continue
+		}
+		// A rune may straddle both the record limit and two writes.
+		end := c.MaxBytes
+		for end > 0 && c.MaxBytes-end < utf8.UTFMax && !utf8.RuneStart(pending[end]) {
+			end--
+		}
+		if end == 0 || c.MaxBytes-end == utf8.UTFMax {
+			end = c.MaxBytes
+		}
+		c.Line(c.rest[:c.start+min(n, end+c.ContextBytes)], c.start, c.start+end)
+		c.start += end
+		discard := max(c.start-c.ContextBytes, 0)
+		c.rest = c.rest[discard:]
+		c.start -= discard
+	}
 }

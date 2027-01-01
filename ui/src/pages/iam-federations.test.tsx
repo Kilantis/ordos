@@ -33,7 +33,9 @@ afterEach(() => {
 interface Call {
   method: string;
   path: string;
+  search: string;
   body?: string;
+  version: string | null;
 }
 
 const rolesFixture = [{ name: "operator", builtin: true, permissions: [] }];
@@ -48,7 +50,9 @@ function server(routes: Record<string, unknown> = {}): Call[] {
       calls.push({
         method,
         path: url.pathname,
+        search: url.search,
         body: typeof options?.body === "string" ? options.body : undefined,
+        version: new Headers(options?.headers).get("If-Match"),
       });
       const answer =
         routes[`${method} ${url.pathname}`] ??
@@ -85,6 +89,7 @@ const oneFederation = {
   enabled: true,
   created: "2026-01-01T00:00:00Z",
   updated: "2026-01-01T00:00:00Z",
+  etag: '"one"',
 };
 
 test("a federation is created from the drawer", async () => {
@@ -214,5 +219,28 @@ test("a federation reader can inspect details without mutation controls", async 
   expect(screen.queryByRole("button", { name: "Add federation" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Edit federation" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Delete federation" })).toBeNull();
+  client.clear();
+});
+
+test("federation edits retain the opened version across a background refresh", async () => {
+  const routes = {
+    "GET /api/v1/federations": [oneFederation],
+    "PUT /api/v1/federations/github-actions": oneFederation,
+  };
+  const calls = server(routes);
+  const client = draw();
+  fireEvent.click(await screen.findByRole("button", { name: "Open github-actions" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit federation" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save federation" }));
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "repo" } });
+  routes["GET /api/v1/federations"] = [
+    { ...oneFederation, etag: '"two"', enabled: false },
+  ];
+  await client.invalidateQueries({ queryKey: ["federations"] });
+  await screen.findByText("Disabled");
+  fireEvent.click(screen.getByRole("button", { name: "Save federation" }));
+  await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.version).toBe(oneFederation.etag));
   client.clear();
 });

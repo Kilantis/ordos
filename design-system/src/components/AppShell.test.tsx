@@ -94,7 +94,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
   });
 
-  it("keeps the action bar in place whether or not it holds actions", () => {
+  it("renders the action bar container before the page supplies actions", () => {
     useViewport(false);
     const { container, rerender } = render(shell());
     expect(container.querySelector(".ds-app__actions")).toBeTruthy();

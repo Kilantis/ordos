@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,9 +11,11 @@ import (
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/hooks"
+	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
 	"code.kilantis.com/ordos/internal/workflow"
+	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
 )
 
 // enginePort adapts workflow operations to the user API and requests scheduling
@@ -130,7 +133,7 @@ func (p *projectPort) Standby(ctx context.Context, force bool) error {
 	if !force {
 		return nil
 	}
-	q := workflow.RunQuery{States: []workflow.RunState{workflow.RunRunning, workflow.RunPaused}, Limit: maxPage}
+	q := workflow.RunQuery{Kind: workflow.AllRuns, States: []workflow.RunState{workflow.RunRunning, workflow.RunPaused}, Limit: maxPage}
 	var failedRuns []string
 	var faults []error
 	for {
@@ -271,11 +274,8 @@ func (p *healthPort) Components(ctx context.Context) []api.Component {
 		{Name: "storage", Up: p.up(ctx, "storage", p.server.store.CheckHealth)},
 		{Name: p.server.settings.Driver.Name, Up: p.up(ctx, p.server.settings.Driver.Name, p.server.runner.CheckHealth)},
 	}
-	if p.server.memoryEngine != nil {
-		components = append(components, api.Component{Name: "memories", Up: p.server.memoryEngine.Status().Ready})
-	}
-	if p.server.knowledgeEngine != nil {
-		components = append(components, api.Component{Name: "knowledge", Up: p.server.knowledgeEngine.Status().Ready})
+	if p.server.searchEngine != nil {
+		components = append(components, api.Component{Name: "search", Up: p.server.searchEngine.Status().Ready})
 	}
 	return components
 }
@@ -297,12 +297,15 @@ type runsPort struct {
 }
 
 func (p *runsPort) CreateRun(ctx context.Context, request hooks.RunRequest, delivery hooks.Delivery) (string, error) {
-	key, err := (&objectsPort{server: p.server}).prepareInput(ctx, delivery.Body)
+	key := payloadNamespace(delivery.Body)
+	publish, release, err := p.server.objects.StageFile(ctx, objects.Address{Namespace: key, Key: payloadKey}, bytes.NewReader(delivery.Body), int64(len(delivery.Body)))
 	if err != nil {
-		return "", fmt.Errorf("prepare the trigger input: %w", err)
+		return "", fmt.Errorf("storing the trigger's payload: %w", err)
 	}
-	// Hooks owns delivery identity. In particular, a selected key may identify
-	// a retry with changed payload bytes; the first admitted input stays intact.
+	defer release()
+	ctx = workflowstore.WithAdmissionInput(ctx, publish)
+	// The hooks package identifies deliveries by key. A retry can carry
+	// different bytes, but the first admitted input stays intact.
 	spec := workflow.RunRequest{
 		WorkflowID: request.Workflow,
 		StartStep:  request.Step,

@@ -282,3 +282,36 @@ func TestCallWithRetries_ShortCapAppliesFromFirstRetry(t *testing.T) {
 		}
 	})
 }
+
+func TestRecorderMasksAcrossRecordBoundary(t *testing.T) {
+	for _, end := range []string{"", "\n"} {
+		for _, secret := range []string{"private-credential", "private-" + strings.Repeat("x", protocol.MaxLineBytes) + "-credential"} {
+			host := &capturedLog{}
+			rec := newRecorder(t.Context(), job{Job: protocol.Job{MaskValues: []string{secret}}}, host)
+			stream := rec.streamFor(io.Discard, 0, protocol.Out)
+			for _, part := range []string{strings.Repeat("a", protocol.MaxLineBytes-8) + "private-", secret[8:] + "visible" + end} {
+				if _, err := io.WriteString(stream, part); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stream.flushPartialLine()
+			rec.close()
+			got := host.text.String()
+			if strings.Contains(got, "private") || strings.Contains(got, "credential") || strings.Contains(got, "xxx") || !strings.HasSuffix(got, "visible") || !strings.Contains(got, Redacted) {
+				t.Error("split credential not fully masked or unrelated text lost")
+			}
+		}
+	}
+}
+
+type capturedLog struct {
+	Host
+	text strings.Builder
+}
+
+func (h *capturedLog) Log(_ context.Context, b protocol.Batch) error {
+	for _, r := range b.Records {
+		h.text.WriteString(r.Text)
+	}
+	return nil
+}

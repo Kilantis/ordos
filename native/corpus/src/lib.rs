@@ -1,18 +1,13 @@
-mod edge;
 mod tokenizer;
 
 use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-
-pub enum Engine {
-    Edge(edge::Index),
-    Tokenizer(tokenizer::Tokens),
-}
+use tokenizer::Tokens;
 
 const _: () = {
     fn shared<T: Send + Sync>() {}
-    let _ = shared::<Engine>;
+    let _ = shared::<Tokens>;
 };
 
 fn returned(value: Value) -> *mut c_char {
@@ -35,20 +30,12 @@ fn guarded<T>(call: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 // against active calls; each returned string is owned by the caller until free.
 #[no_mangle]
 pub unsafe extern "C" fn ordos_corpus_open(
-    kind: u32,
     config: *const c_char,
     error: *mut *mut c_char,
-) -> *mut Engine {
-    let result = guarded(|| {
-        let config = input(config)?;
-        match kind {
-            1 => edge::Index::open(config).map(Engine::Edge),
-            2 => tokenizer::Tokens::open(config).map(Engine::Tokenizer),
-            _ => Err("unknown engine".into()),
-        }
-    });
+) -> *mut Tokens {
+    let result = guarded(|| Tokens::open(input(config)?));
     match result {
-        Ok(engine) => Box::into_raw(Box::new(engine)),
+        Ok(tokens) => Box::into_raw(Box::new(tokens)),
         Err(e) => {
             if !error.is_null() {
                 *error = returned(json!({"error": e}));
@@ -60,16 +47,12 @@ pub unsafe extern "C" fn ordos_corpus_open(
 
 #[no_mangle]
 pub unsafe extern "C" fn ordos_corpus_call(
-    engine: *const Engine,
+    tokens: *const Tokens,
     request: *const c_char,
 ) -> *mut c_char {
     let result = guarded(|| {
-        let engine = engine.as_ref().ok_or("closed engine")?;
-        let request = input(request)?;
-        match engine {
-            Engine::Edge(e) => e.call(request),
-            Engine::Tokenizer(t) => t.call(request),
-        }
+        let tokens = tokens.as_ref().ok_or("closed tokenizer")?;
+        tokens.call(input(request)?)
     });
     returned(match result {
         Ok(value) => json!({"result": value}),
@@ -78,10 +61,10 @@ pub unsafe extern "C" fn ordos_corpus_call(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ordos_corpus_close(engine: *mut Engine) -> *mut c_char {
+pub unsafe extern "C" fn ordos_corpus_close(tokens: *mut Tokens) -> *mut c_char {
     let result = guarded(|| {
-        if !engine.is_null() {
-            drop(Box::from_raw(engine));
+        if !tokens.is_null() {
+            drop(Box::from_raw(tokens));
         }
         Ok(())
     });

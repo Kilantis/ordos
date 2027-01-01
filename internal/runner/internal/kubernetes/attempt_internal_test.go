@@ -823,8 +823,11 @@ func TestStart_RecoversUnobservedStartup(t *testing.T) {
 	if got.handle != contract.Handle(testNamespace+"/"+pod.Name) {
 		t.Errorf("Start returned unexpected running pod handle %q", got.handle)
 	}
-	if _, found := cluster.findPod(t, pod.Name); !found {
-		t.Errorf("Start deleted running pod %s", pod.Name)
+	// The Get reactor always returns a running pod, even after a delete.
+	for _, action := range cluster.client.Actions() {
+		if action.Matches("delete", "pods") {
+			t.Errorf("Start requested deletion of running pod %s", pod.Name)
+		}
 	}
 }
 

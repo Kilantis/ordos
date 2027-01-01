@@ -11,13 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // runColumns lists columns in scanRun order.
 const runColumns = "id, workflow, workflow_revision, start_step, element_type, element_id, events, priority, " +
 	"handover_run, handover_step, handover_step_entry, " +
-	"state, step, step_since, step_entry, result, created_at, started_at, ended_at, followed, passes, definitions_version"
+	"state, step, step_since, step_entry, result, created_at, started_at, ended_at, followed, passes, definitions_version, trial, arms"
 
 // CreateRun inserts a queued run with a fixed queue position. StartRun sets its
 // element lock later, so changing a queued run's state cannot acquire a lock.
@@ -25,18 +26,26 @@ const runColumns = "id, workflow, workflow_revision, start_step, element_type, e
 // a separate existence check. Runs created directly have no handover.
 func (s *Store[J]) CreateRun(ctx context.Context, run workflow.Run, definition workflow.Spec[J]) error {
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		return s.insertRun(ctx, tx, run, definition)
+		return s.insertRun(ctx, tx, &run, definition)
 	})
 }
 
-func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, definition workflow.Spec[J]) error {
+func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run *workflow.Run, definition workflow.Spec[J]) error {
 	if source := run.Spec.Handover; source != nil {
-		var blocked bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE id = ? AND (state != 'running' OR NOT ("+s.progressAllowedSQL()+")))", source.RunID).Scan(&blocked); err != nil {
+		var current bool
+		query := "SELECT EXISTS(SELECT 1 FROM " + s.tables.runs +
+			" WHERE id = ? AND state = 'running' AND step = ? AND step_entry = ? AND " + s.progressAllowedSQL() + ")"
+		if err := tx.QueryRowContext(ctx, query, source.RunID, source.Step, source.StepEntry).Scan(&current); err != nil {
 			return err
 		}
-		if blocked {
+		if !current {
 			return workflow.ErrRunMoved
+		}
+	}
+	if s.captureRun != nil {
+		var err error
+		if definition, err = s.captureRun(ctx, tx, run, definition); err != nil {
+			return err
 		}
 	}
 	snapshot, err := writeJSON(definition)
@@ -59,24 +68,30 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 	if err != nil {
 		return fmt.Errorf("writing the run %s: %w", run.ID, err)
 	}
+	arms := "{}"
+	if len(run.Spec.Arms) > 0 {
+		arms, err = writeJSON(run.Spec.Arms)
+		if err != nil {
+			return fmt.Errorf("writing the run %s: %w", run.ID, err)
+		}
+	}
+	trial, err := writeTrial(run.Spec.Trial)
+	if err != nil {
+		return fmt.Errorf("writing the run %s: %w", run.ID, err)
+	}
 	handoverRun, handoverStep, handoverEntry := writeHandover(run.Spec.Handover)
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.workflows+" WHERE id = ?)", run.Spec.WorkflowID).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
-		return workflow.ErrNoWorkflow
-	}
-	if err := s.checkDestinations(ctx, tx, run.Spec.WorkflowID, definition); err != nil {
+	group, err := s.checkRunWorkflow(ctx, tx, run.Spec, definition)
+	if err != nil {
 		return err
 	}
 	policy, err := s.queuePolicy(ctx, tx)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx,
+	inserted, err := tx.ExecContext(ctx,
 		"INSERT INTO "+s.tables.runs+" ("+runColumns+", effective_arrival, workflow_spec, group_name)"+
-			" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			" VALUES ("+placeholders(27)+")"+
+			" ON CONFLICT(handover_run, handover_step, handover_step_entry) WHERE handover_run IS NOT NULL DO NOTHING",
 		run.ID, run.Spec.WorkflowID, run.Spec.WorkflowRevision, run.Spec.StartStep,
 		run.Spec.Element.Type, run.Spec.Element.ID, events, run.Spec.Priority,
 		handoverRun, handoverStep, handoverEntry,
@@ -84,14 +99,15 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 		nullableTime(run.Status.StepSince), run.Status.StepEntry, result,
 		formatTime(run.Status.CreationTime),
 		nullableTime(run.Status.StartTime), nullableTime(run.Status.EndTime),
-		followed, passes, nullableVersion(run.Spec.DefinitionsVersion),
-		formatTime(policy.Position(run.Status.CreationTime, run.Spec.Priority)), snapshot, definition.Group(run.Spec.WorkflowID))
-	if isUniqueConflict(err) && run.Spec.Handover != nil {
-		// A conflicting insert leaves the existing run unchanged.
-		return workflow.ErrHandoverTaken
-	}
+		followed, passes, nullableVersion(run.Spec.DefinitionsVersion), trial, arms,
+		formatTime(policy.Position(run.Status.CreationTime, run.Spec.Priority)), snapshot, group)
 	if err != nil {
 		return fmt.Errorf("writing the run %s: %w", run.ID, err)
+	}
+	if n, err := inserted.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return workflow.ErrHandoverTaken
 	}
 	// Assemblers validate references owned by other domains against the newly
 	// captured snapshot, before it becomes runnable. This also covers handovers.
@@ -101,6 +117,34 @@ func (s *Store[J]) insertRun(ctx context.Context, tx *sql.Tx, run workflow.Run, 
 		}
 	}
 	return s.checkDefinitions(ctx, tx)
+}
+
+// checkRunWorkflow returns the group the run joins. A trial joins none, and its
+// workflow need not be published.
+func (s *Store[J]) checkRunWorkflow(ctx context.Context, tx *sql.Tx, spec workflow.RunSpec, definition workflow.Spec[J]) (string, error) {
+	var reserved bool
+	err := tx.QueryRowContext(ctx, "SELECT reserved FROM "+s.tables.workflows+" WHERE id = ?", spec.WorkflowID).Scan(&reserved)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if spec.Trial != nil {
+		if reserved {
+			return "", referenceFault("workflow", "an identifier that the server does not reserve", spec.WorkflowID)
+		}
+		return "", nil
+	}
+	if err != nil {
+		return "", workflow.ErrNoWorkflow
+	}
+	return definition.Group(spec.WorkflowID), s.checkDestinations(ctx, tx, spec.WorkflowID, definition)
+}
+
+// writeTrial stores the absence of a trial as SQL NULL.
+func writeTrial(trial *workflow.Trial) (any, error) {
+	if trial == nil {
+		return nil, nil
+	}
+	return writeJSON(trial)
 }
 
 // nullableVersion stores an unknown definitions version as SQL NULL.
@@ -135,7 +179,7 @@ func (s *Store[J]) StartRun(ctx context.Context, id string, at time.Time, config
 		result, err := tx.ExecContext(ctx,
 			"UPDATE "+s.tables.runs+" SET state = ?, started_at = ?, lock = ? WHERE id = ? AND state = ? AND "+s.progressAllowedSQL(),
 			string(workflow.RunRunning), formatTime(at), lock, id, string(workflow.RunQueued))
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			return workflow.ErrGroupTaken
 		}
 		if err != nil {
@@ -147,7 +191,7 @@ func (s *Store[J]) StartRun(ctx context.Context, id string, at time.Time, config
 		}
 		if started == 0 {
 			// Distinguish a missing run from one that already left the queue.
-			return s.leftQueue(ctx, tx, id)
+			return s.runUpdateConflict(ctx, tx, id, workflow.ErrRunLeftQueue)
 		}
 		return s.captureConfig(ctx, tx, "run", id, config)
 	})
@@ -168,31 +212,26 @@ func (s *Store[J]) readLock(ctx context.Context, tx *sql.Tx, id string) (string,
 	return group + "|" + workflow.Element{Type: elementType, ID: elementID}.String(), nil
 }
 
-// leftQueue distinguishes ErrNoRun from ErrRunLeftQueue after a conditional
-// update affects no rows.
-func (s *Store[J]) leftQueue(ctx context.Context, tx *sql.Tx, id string) error {
-	var state string
-	err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
+// runUpdateConflict distinguishes a missing run from a failed state or
+// step condition when an update affects no rows.
+func (s *Store[J]) runUpdateConflict(ctx context.Context, tx *sql.Tx, id string, conflict error) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE id = ?)", id).Scan(&exists); err != nil {
+		return fmt.Errorf("checking whether run %s exists: %w", id, err)
+	}
+	if !exists {
 		return workflow.ErrNoRun
 	}
-	if err != nil {
-		return fmt.Errorf("reading the state of the run %s: %w", id, err)
-	}
-	return workflow.ErrRunLeftQueue
+	return conflict
 }
 
 // GetRun returns a run by ID, or ErrNoRun if it does not exist.
 func (s *Store[J]) GetRun(ctx context.Context, id string) (workflow.Run, error) {
 	var run workflow.Run
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM "+s.tables.runs+" WHERE id = ?", id)
-		record, err := scanRun(row)
-		if errors.Is(err, sql.ErrNoRows) {
-			return workflow.ErrNoRun
-		}
+		record, err := s.GetRunTx(ctx, tx, id)
 		if err != nil {
-			return fmt.Errorf("reading the run %s: %w", id, err)
+			return err
 		}
 		items := []workflow.Run{record}
 		if err := s.loadRunPipelines(ctx, tx, items); err != nil {
@@ -207,25 +246,44 @@ func (s *Store[J]) GetRun(ctx context.Context, id string) (workflow.Run, error) 
 	return run, nil
 }
 
+// GetRunTx reads a run without loading its pipeline summary.
+func (s *Store[J]) GetRunTx(ctx context.Context, tx *sql.Tx, id string) (workflow.Run, error) {
+	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM "+s.tables.runs+" WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return workflow.Run{}, workflow.ErrNoRun
+	}
+	if err != nil {
+		return workflow.Run{}, fmt.Errorf("reading the run %s: %w", id, err)
+	}
+	return run, nil
+}
+
 // GetRunWorkflow reads the immutable definition and revision stored with the run.
-// Only pause status comes from published definitions; deleted definitions default unpaused.
+// Only pause status comes from published definitions; deleted definitions default
+// unpaused, and a trial does not follow the pause of its workflow.
 func (s *Store[J]) GetRunWorkflow(ctx context.Context, runID string) (workflow.Workflow[J], error) {
 	var definition workflow.Workflow[J]
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx,
-			"SELECT r.workflow, r.workflow_revision, r.workflow_spec, COALESCE(w.paused, 0), COALESCE(w.reserved, 0) FROM "+s.tables.runs+" r"+
-				" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", runID)
-		loaded, err := scanWorkflow[J](row)
-		if errors.Is(err, sql.ErrNoRows) {
-			return workflow.ErrNoRun
-		}
-		if err != nil {
-			return fmt.Errorf("reading definition of run %s: %w", runID, err)
-		}
-		definition = loaded
-		return nil
+		var err error
+		definition, err = s.GetRunWorkflowTx(ctx, tx, runID)
+		return err
 	})
 	return definition, err
+}
+
+// GetRunWorkflowTx reads the captured definition in the caller's transaction.
+func (s *Store[J]) GetRunWorkflowTx(ctx context.Context, tx *sql.Tx, runID string) (workflow.Workflow[J], error) {
+	row := tx.QueryRowContext(ctx,
+		"SELECT r.workflow, r.workflow_revision, r.workflow_spec, COALESCE(w.paused, 0) AND NOT "+onTrial("r")+", COALESCE(w.reserved, 0) FROM "+s.tables.runs+" r"+
+			" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", runID)
+	loaded, err := scanWorkflow[J](row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return workflow.Workflow[J]{}, workflow.ErrNoRun
+	}
+	if err != nil {
+		return workflow.Workflow[J]{}, fmt.Errorf("reading definition of run %s: %w", runID, err)
+	}
+	return loaded, nil
 }
 
 type runListCursor struct {
@@ -233,12 +291,23 @@ type runListCursor struct {
 	Rank                   int
 }
 
-func runListOrder(sort, order string) (column, direction, comparison string, err error) {
+// subjectSQL selects the displayed element, including the subject of a trial.
+func subjectSQL(kind workflow.RunKind) (elementType, elementID, name string) {
+	elementType, elementID = "element_type", "element_id"
+	if kind == workflow.AllRuns {
+		elementType, elementID = "coalesce(json_extract(trial, '$.Element.Type'), element_type)", "coalesce(json_extract(trial, '$.Element.ID'), element_id)"
+	} else if kind == workflow.TrialRuns {
+		elementType, elementID = "json_extract(trial, '$.Element.Type')", "json_extract(trial, '$.Element.ID')"
+	}
+	return elementType, elementID, "(" + elementType + " || '/' || " + elementID + ")"
+}
+
+func runListOrder(sort, order, element string) (column, direction, comparison string, err error) {
 	switch sort {
 	case "created":
 		column = "created_at"
 	case "element":
-		column = "(element_type || '/' || element_id)"
+		column = element
 	case "workflow":
 		column = "workflow"
 	case "state":
@@ -270,9 +339,16 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 	var err error
 	var values []any
 	where := []string{"1 = 1"}
+	elementType, elementID, element := subjectSQL(q.Kind)
+	switch q.Kind {
+	case workflow.PublishedRuns:
+		where = append(where, "NOT "+onTrial(""))
+	case workflow.TrialRuns:
+		where = append(where, onTrial(""))
+	}
 	rank := ""
 	if q.Text != "" && q.Sort != "" {
-		rank = "CASE WHEN instr(lower(element_type || '/' || element_id),lower(?))>0 OR instr(lower(id),lower(?))>0 THEN 0 ELSE 1 END"
+		rank = "CASE WHEN instr(lower(" + element + "),lower(?))>0 OR instr(lower(id),lower(?))>0 THEN 0 ELSE 1 END"
 	}
 	order := "rowid"
 	if q.Sort == "" {
@@ -286,13 +362,13 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 		if q.NewestFirst {
 			order = "rowid DESC"
 			if q.Cursor != "" {
-				where, values = []string{"rowid < ?"}, []any{from}
+				where, values = append(where, "rowid < ?"), []any{from}
 			}
 		} else {
-			where, values = []string{"rowid > ?"}, []any{from}
+			where, values = append(where, "rowid > ?"), []any{from}
 		}
 	} else {
-		column, direction, comparison, err := runListOrder(q.Sort, q.Order)
+		column, direction, comparison, err := runListOrder(q.Sort, q.Order, element)
 		if err != nil {
 			return workflow.Page[workflow.Run]{}, err
 		}
@@ -300,7 +376,7 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 		if q.Cursor != "" {
 			var cursor runListCursor
 			if err := json.Unmarshal([]byte(q.Cursor), &cursor); err != nil || cursor.Sort != q.Sort || cursor.Order != direction || cursor.ID == "" {
-				return workflow.Page[workflow.Run]{}, fmt.Errorf("field cursor: invalid run ordering cursor")
+				return workflow.Page[workflow.Run]{}, referenceFault("cursor", "a valid position for the selected run order", "invalid position")
 			}
 			predicate := "(" + column + comparison + "? OR (" + column + "=? AND id" + comparison + "?))"
 			if rank != "" {
@@ -315,8 +391,8 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 		order = rank + " ASC, " + order
 	}
 	if q.Text != "" {
-		where = append(where, "(instr(lower(id),lower(?))>0 OR instr(lower(workflow),lower(?))>0 OR instr(lower(element_type),lower(?))>0 OR instr(lower(element_type || '/' || element_id),lower(?))>0)")
-		values = append(values, q.Text, q.Text, q.Text, q.Text)
+		where = append(where, "(instr(lower(id),lower(?))>0 OR instr(lower(workflow),lower(?))>0 OR instr(lower("+element+"),lower(?))>0)")
+		values = append(values, q.Text, q.Text, q.Text)
 	}
 	if q.WorkflowID != "" {
 		where = append(where, "workflow = ?")
@@ -327,8 +403,12 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 		values = append(values, q.WorkflowRevision)
 	}
 	if q.Element != nil {
-		where = append(where, "element_type = ?", "element_id = ?")
+		where = append(where, elementType+" = ?", elementID+" = ?")
 		values = append(values, q.Element.Type, q.Element.ID)
+	}
+	if q.Draft != "" {
+		where = append(where, "json_extract(trial, '$.Draft') = ?")
+		values = append(values, q.Draft)
 	}
 	if len(q.States) > 0 {
 		where = append(where, "state IN ("+placeholders(len(q.States))+")")
@@ -373,7 +453,7 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 					previous := page.Items[len(page.Items)-1]
 					value := previous.Spec.WorkflowID
 					if q.Sort == "element" {
-						value = previous.Spec.Element.String()
+						value = previous.Spec.Subject().String()
 					}
 					if q.Sort == "state" {
 						value = string(previous.Status.State)
@@ -381,10 +461,10 @@ func (s *Store[J]) ListRuns(ctx context.Context, q workflow.RunQuery) (workflow.
 					if q.Sort == "created" {
 						value = formatTime(previous.Status.CreationTime)
 					}
-					_, direction, _, _ := runListOrder(q.Sort, q.Order)
+					_, direction, _, _ := runListOrder(q.Sort, q.Order, element)
 					searchRank := 0
 					text := strings.ToLower(q.Text)
-					if !strings.Contains(strings.ToLower(previous.Spec.Element.String()), text) && !strings.Contains(strings.ToLower(previous.ID), text) {
+					if !strings.Contains(strings.ToLower(previous.Spec.Subject().String()), text) && !strings.Contains(strings.ToLower(previous.ID), text) {
 						searchRank = 1
 					}
 					encoded, err := json.Marshal(runListCursor{Sort: q.Sort, Order: direction, Value: value, ID: previous.ID, Rank: searchRank})
@@ -429,7 +509,7 @@ func (s *Store[J]) ChangeRunState(ctx context.Context, id string, expected, next
 		result, err := tx.ExecContext(ctx,
 			"UPDATE "+s.tables.runs+" SET state = ? WHERE id = ? AND state = ?",
 			string(next), id, string(expected))
-		if isUniqueConflict(err) {
+		if db.ConflictOf(err) == db.UniqueConflict {
 			// Resuming conflicts with another run's lock; leave this run unchanged.
 			return workflow.ErrGroupTaken
 		}
@@ -441,15 +521,7 @@ func (s *Store[J]) ChangeRunState(ctx context.Context, id string, expected, next
 			return fmt.Errorf("writing the run %s: %w", id, err)
 		}
 		if updated == 0 {
-			var state string
-			err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&state)
-			if errors.Is(err, sql.ErrNoRows) {
-				return workflow.ErrNoRun
-			}
-			if err != nil {
-				return fmt.Errorf("reading the state of the run %s: %w", id, err)
-			}
-			return workflow.ErrRunMoved
+			return s.runUpdateConflict(ctx, tx, id, workflow.ErrRunMoved)
 		}
 		return s.refreshRunTiming(ctx, tx, id, at)
 	})
@@ -478,27 +550,18 @@ func (s *Store[J]) EndRun(ctx context.Context, id string, state workflow.RunStat
 		}
 		if updated == 0 {
 			// Distinguish a missing run from an already completed run.
-			return s.alreadyEnded(ctx, tx, id)
+			return s.runUpdateConflict(ctx, tx, id, workflow.ErrRunEnded)
+		}
+		if s.finalizeRun != nil {
+			if err := s.finalizeRun(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		return s.refreshRunTiming(ctx, tx, id, at)
 	})
 }
 
-// alreadyEnded distinguishes ErrNoRun from ErrRunEnded after a conditional
-// completion affects no rows.
-func (s *Store[J]) alreadyEnded(ctx context.Context, tx *sql.Tx, id string) error {
-	var state string
-	err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return workflow.ErrNoRun
-	}
-	if err != nil {
-		return fmt.Errorf("reading the state of the run %s: %w", id, err)
-	}
-	return workflow.ErrRunEnded
-}
-
-// EnterStep records a running run's next visit and its initial attempts in one
+// EnterStep records the next step visit and its initial attempts in one
 // transaction. Nil passes preserve existing counts. A stale visit or a run that
 // is no longer running returns ErrRunMoved without inserting any attempts.
 func (s *Store[J]) EnterStep(ctx context.Context, start workflow.StepStart[J]) error {
@@ -538,7 +601,7 @@ func (s *Store[J]) EnterStep(ctx context.Context, start workflow.StepStart[J]) e
 		}
 		if updated == 0 {
 			// Distinguish a missing run from a stale entry number.
-			return s.stepMoved(ctx, tx, start.RunID)
+			return s.runUpdateConflict(ctx, tx, start.RunID, workflow.ErrRunMoved)
 		}
 		events, err := s.readRunInputs(ctx, tx, start.RunID)
 		if err != nil {
@@ -568,20 +631,6 @@ func (s *Store[J]) readRunInputs(ctx context.Context, tx *sql.Tx, id string) ([]
 	return readJSON[[]workflow.Event](encoded)
 }
 
-// stepMoved distinguishes ErrNoRun from ErrRunMoved after a conditional step
-// update affects no rows.
-func (s *Store[J]) stepMoved(ctx context.Context, tx *sql.Tx, id string) error {
-	var entry int
-	err := tx.QueryRowContext(ctx, "SELECT step_entry FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&entry)
-	if errors.Is(err, sql.ErrNoRows) {
-		return workflow.ErrNoRun
-	}
-	if err != nil {
-		return fmt.Errorf("reading current step entry for run %s: %w", id, err)
-	}
-	return workflow.ErrRunMoved
-}
-
 // runRow groups database values so adding a column does not require adding
 // arguments to every scan call.
 type runRow struct {
@@ -597,6 +646,8 @@ type runRow struct {
 	started, ended                                            sql.NullString
 	followed, passes                                          string
 	definitionsVersion                                        sql.NullInt64
+	trial                                                     sql.NullString
+	arms                                                      string
 }
 
 // columns returns scan destinations in runColumns order.
@@ -604,7 +655,7 @@ func (r *runRow) columns() []any {
 	return []any{&r.id, &r.workflowID, &r.workflowRevision, &r.startStep, &r.elementType, &r.elementID, &r.events,
 		&r.priority, &r.handoverRun, &r.handoverStep, &r.handoverStepEntry,
 		&r.state, &r.step, &r.stepSince, &r.stepEntry, &r.result, &r.created,
-		&r.started, &r.ended, &r.followed, &r.passes, &r.definitionsVersion}
+		&r.started, &r.ended, &r.followed, &r.passes, &r.definitionsVersion, &r.trial, &r.arms}
 }
 
 // scanRunOfPage reads a run and its pagination row ID.
@@ -661,6 +712,21 @@ func makeRun(row runRow) (workflow.Run, error) {
 	if err != nil {
 		return workflow.Run{}, fmt.Errorf("the run %s: %w", row.id, err)
 	}
+	var trial *workflow.Trial
+	if row.trial.Valid {
+		read, err := readJSON[workflow.Trial](row.trial.String)
+		if err != nil {
+			return workflow.Run{}, fmt.Errorf("the run %s: %w", row.id, err)
+		}
+		trial = &read
+	}
+	var arms map[string]string
+	if row.arms != "{}" {
+		arms, err = readJSON[map[string]string](row.arms)
+		if err != nil {
+			return workflow.Run{}, fmt.Errorf("the run %s: %w", row.id, err)
+		}
+	}
 	return workflow.Run{
 		ID: row.id,
 		Spec: workflow.RunSpec{
@@ -672,6 +738,8 @@ func makeRun(row runRow) (workflow.Run, error) {
 			Events:             events,
 			Priority:           row.priority,
 			Handover:           readHandover(row),
+			Trial:              trial,
+			Arms:               arms,
 		},
 		Status: workflow.RunStatus{
 			State:        workflow.RunState(row.state),
@@ -701,53 +769,39 @@ func readHandover(row runRow) *workflow.Handover {
 	}
 }
 
-// DeleteReservedRun removes a finished reserved run and every row the engine
-// stored for it: its attempts, history, timing, captured settings and any
-// admission identity. Everything is removed in one transaction, so a failure
-// leaves the run intact for another attempt rather than a partial record.
-//
-// Ordinary runs are refused. Run history is operational state an installation
-// keeps; only the server's own checks are meant to leave no trace. An unfinished
-// run is refused too: its attempts may still hold a slot or a container.
-func (s *Store[J]) DeleteReservedRun(ctx context.Context, runID string) error {
-	return s.database.Write(ctx, func(tx *sql.Tx) error {
-		var state string
-		var reserved bool
-		err := tx.QueryRowContext(ctx,
-			"SELECT r.state, COALESCE(w.reserved, 0) FROM "+s.tables.runs+" r"+
-				" LEFT JOIN "+s.tables.workflows+" w ON w.id = r.workflow WHERE r.id = ?", runID).
-			Scan(&state, &reserved)
-		if errors.Is(err, sql.ErrNoRows) {
-			return workflow.ErrNoRun
+// DeleteRunTx removes a finished run and every row the engine stored for it: its
+// attempts, history, timing, captured settings and any admission identity. An
+// unfinished run is refused: its attempts may still hold a slot or a container.
+func (s *Store[J]) DeleteRunTx(ctx context.Context, tx *sql.Tx, runID string) error {
+	var state string
+	err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", runID).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return workflow.ErrNoRun
+	}
+	if err != nil {
+		return fmt.Errorf("reading the run %s: %w", runID, err)
+	}
+	if !workflow.RunState(state).IsTerminal() {
+		return fmt.Errorf("the run %s is %s and cannot be deleted before it ends", runID, state)
+	}
+	statements := []struct {
+		what string
+		sql  string
+	}{
+		{"captured job settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'job' AND id IN (SELECT id FROM " + s.tables.jobRuns + " WHERE run = ?)"},
+		{"captured run settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'run' AND id = ?"},
+		{"admission identity", "DELETE FROM " + s.tables.admissions + " WHERE run = ?"},
+		{"run timing", "DELETE FROM " + s.tables.runTiming + " WHERE run = ?"},
+		{"run history", "DELETE FROM " + s.tables.runHistory + " WHERE run = ?"},
+		{"attempts", "DELETE FROM " + s.tables.jobRuns + " WHERE run = ?"},
+		{"the run", "DELETE FROM " + s.tables.runs + " WHERE id = ?"},
+	}
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement.sql, runID); err != nil {
+			return fmt.Errorf("deleting %s of run %s: %w", statement.what, runID, err)
 		}
-		if err != nil {
-			return fmt.Errorf("reading the run %s: %w", runID, err)
-		}
-		if !reserved {
-			return fmt.Errorf("the run %s does not belong to a reserved workflow and cannot be deleted", runID)
-		}
-		if !workflow.RunState(state).IsTerminal() {
-			return fmt.Errorf("the run %s is %s and cannot be deleted before it ends", runID, state)
-		}
-		statements := []struct {
-			what string
-			sql  string
-		}{
-			{"captured job settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'job' AND id IN (SELECT id FROM " + s.tables.jobRuns + " WHERE run = ?)"},
-			{"captured run settings", "DELETE FROM " + s.tables.runtimeConfig + " WHERE kind = 'run' AND id = ?"},
-			{"admission identity", "DELETE FROM " + s.tables.admissions + " WHERE run = ?"},
-			{"run timing", "DELETE FROM " + s.tables.runTiming + " WHERE run = ?"},
-			{"run history", "DELETE FROM " + s.tables.runHistory + " WHERE run = ?"},
-			{"attempts", "DELETE FROM " + s.tables.jobRuns + " WHERE run = ?"},
-			{"the run", "DELETE FROM " + s.tables.runs + " WHERE id = ?"},
-		}
-		for _, statement := range statements {
-			if _, err := tx.ExecContext(ctx, statement.sql, runID); err != nil {
-				return fmt.Errorf("deleting %s of run %s: %w", statement.what, runID, err)
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // loadRunPipelines reads one bounded page in a single query. Only step names and

@@ -50,7 +50,12 @@ export function Picker<Value extends string = string>({
   const text = useMessages(messages);
   const [open, setOpen] = useState(false);
   const selectedIndex = options.findIndex((option) => option.value === value);
-  const [active, setActive] = useState(selectedIndex);
+  // Options may be reordered while the user is choosing a value.
+  const [activeValue, setActiveValue] = useState<Value | null>(value);
+  const active = options.findIndex((option) => option.value === activeValue);
+  function setActive(index: number): void {
+    setActiveValue(options[index]?.value ?? null);
+  }
   const field = useRef<HTMLButtonElement | null>(null);
   const list = useRef<HTMLUListElement | null>(null);
   const typed = useRef({ text: "", at: 0 });

@@ -124,8 +124,8 @@ test.each([
   ],
   [
     "state:",
-    "Type a value after state:.",
-    "Saisissez une valeur après state:.",
+    "Enter a value after “state:”.",
+    "Saisissez une valeur après « state: ».",
   ],
   [
     "state:invalid",
@@ -157,4 +157,24 @@ test.each([
   expect((input as HTMLInputElement).value).toBe(value);
   act(() => setLanguage("en"));
   expect(screen.getByRole("alert").textContent).toBe(english);
+});
+
+test("the Search suggestion treats a colon as part of the search text", () => {
+  const changed = vi.fn();
+  render(<FilterTags fields={fields} tags={[]} onChange={changed} />);
+  const input = screen.getByRole("combobox");
+  fireEvent.change(input, { target: { value: "host:8443" } });
+  fireEvent.click(screen.getByRole("option", { name: "Search “host:8443”" }));
+  expect(changed).toHaveBeenCalledWith([{ field: "hyb", value: "host:8443" }]);
+});
+
+test("choosing a new field clears the previous filter error", () => {
+  render(<FilterTags fields={fields} tags={[]} onChange={vi.fn()} />);
+  const input = screen.getByRole("combobox");
+  fireEvent.change(input, { target: { value: "state:invalid" } });
+  fireEvent.submit(input.closest("form")!);
+  expect(screen.getByRole("alert").textContent).toContain("invalid");
+  fireEvent.click(screen.getByRole("button", { name: "Choose filter" }));
+  fireEvent.click(screen.getByRole("option", { name: "Text" }));
+  expect(screen.queryByRole("alert")).toBeNull();
 });

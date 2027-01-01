@@ -1,0 +1,54 @@
+# Claude Code reads new intents in ordos-board and asks follow-up questions.
+type: workflow
+id: questions
+workflow:
+  description: Asks in a comment what is missing from a new intent.
+  image: first-workflows-agent:1
+  workdir: /work
+  timeout: 10m
+  triggers:
+    - {endpoint: ordos-board, trigger: intent-created}
+  env:
+    BOARD_URL: {parameter: ordos-board-url}
+    # Remove this line and the file below when the board has a public certificate.
+    CURL_CA_BUNDLE: /work/board-ca.pem
+    ANTHROPIC_API_KEY: {secret: anthropic-api-key}
+    ANTHROPIC_MODEL: claude-sonnet-5-6
+    CLAUDE_CONFIG_DIR: /work/.agent
+  files:
+    /work/board-ca.pem: {parameter: ordos-board-ca}
+    # Claude Code asks before each command, and ordos accepts.
+    /work/.agent/settings.json: '{"permissions": {"defaultMode": "default"}}'
+steps:
+  - name: ask
+    description: Reads the intent and comments on it.
+    jobs: [ask]
+jobs:
+  ask:
+    description: Runs the agent on the intent, then posts its questions.
+    commands:
+      # The request the board sent: {"event": "intent-created", "intent": "ORD-1"}
+      - run: ordosw input get "$(ordosw input --last | jq -r '.[0].id')/payload" event.json
+      - run: intent="$BOARD_URL/api/v1/intents/$(jq -er .intent event.json)"
+      # The job signs in to the board with its own ordos identity.
+      - run: |
+          board() {
+              curl -fsS -H "Authorization: Bearer $(ordosw identity-token --audience "$BOARD_URL")" \
+                  -H "Content-Type: application/json" "$@"
+          }
+      - run: board "$intent" >intent.json
+      - agent: claude-agent-acp
+        input: acp
+        tokens: true
+        prompt: {prompt: ask}
+      - run: |
+          [ -s questions.md ] || { echo "The agent wrote no questions." >&2; exit 1; }
+          jq -n --rawfile text questions.md '{$text}' | board -o /dev/null -d @- "$intent/comments"
+prompts:
+  ask: |
+    `/work/intent.json` is a request somebody just wrote: its title, its summary
+    (`want`) and its sections (`document`).
+
+    Find what a developer would have to guess before building it. Write at most
+    five questions as a Markdown list in `/work/questions.md`, the most important
+    first. When nothing is missing, say so in one sentence.

@@ -1,37 +1,35 @@
 # Is a project ready?
 
-Agent workflows deliver well on some projects and struggle on others. Before
-handing a project's intents to ordos workflows, check the criteria below with
-the project team. Each has three possible answers: in place, to complete, or a
-blocker that needs a decision.
+Before assigning intents to an ordos workflow, ask the project team how an
+agent will build, test and verify a change. Use the table to identify what
+you can automate today and what still needs work.
 
 ## Readiness criteria
 
-| Criterion | Question | In place | To complete | Blocker |
+| Criterion | Question | In place | Needs work | Blocker |
 |---|---|---|---|---|
-| Steady work | Does the project have intents to hand over, regularly and in sufficient number? | Intents arrive regularly. | Few intents, or only in waves: build a reserve with the team. | The application no longer changes. |
-| Tests that run alone | Do the tests rerun on their own, without touching production systems, and say whether a change is correct? | A suite passes today and reruns without intervention. External dependencies are simulated and test data is available. | Tests are incomplete, unstable, manual, or run only against real systems: build the simulations and data sets. | The only way to check a change is in production. |
+| Steady work | Does the team have a steady supply of intents for the workflow? | Intents arrive regularly. | If work arrives in bursts, prepare a backlog with the team. | The application no longer changes. |
+| Automated tests | Can the agent run the tests without touching production and tell whether the change works? | A suite passes today and reruns without intervention. External dependencies are simulated and test data is available. | Tests are incomplete, unstable, manual, or run only against real systems: build the simulations and data sets. | The only way to check a change is in production. |
 | Self-contained environment | Can an agent fetch the code, build it, run it and change it on its own? | The application builds and starts in a container with its dependencies. | Containerize it or script its startup. | The code cannot be changed, or the application runs only in its target environment. |
 | Team practice | Does the team already work with well-described intents, code review, continuous integration and current documentation? | Intents have acceptance criteria, every change is reviewed and built, documentation is current. | Some of this is missing: support the team and complete the documentation with the people who know the domain. | Rarely a blocker on its own. |
-| External dependencies | Does delivery depend on other teams or systems, especially their test environments? | Dependencies have stable test environments or are simulated. | Environments are missing, shared or unstable, or another team must open access: agree contacts and lead times. | An essential system with no test environment that cannot be simulated. |
+| External dependencies | Does delivery depend on other teams or systems, especially their test environments? | Dependencies have stable test environments or are simulated. | Environments are missing, shared or unstable, or another team must open access: agree on contacts and lead times. | An essential system with no test environment that cannot be simulated. |
 
-When every criterion is in place, start. When some are to complete, the list
-becomes the preparation plan. A blocker needs a decision before going further.
+Start with the items marked **Needs work** as your preparation plan.
+Resolve any blockers with the team before the first run.
 
 ## Preparing a project
 
-- **A first batch of intents.** Written, ready intents to try the workflows
-  on and adjust them. They show what the workflows deliver well on this
-  project.
+- **A first batch of intents.** Choose representative tasks with clear
+  acceptance criteria. Use the results to adjust your workflows.
 - **Data use approved.** Agents work on copies of data in test environments.
   Classify the data in scope and get its use approved before the first
   intent. See [Threat model for agent jobs](security.md#threat-model-for-agent-jobs).
 - **A job image.** An image with the agent CLI, the build tools and what the
   application needs to start, so each job can build and run it. Declare
   [compute](formats.md#compute) limits that fit.
-- **A clear human process.** Who describes the need, who approves it, who
-  reviews, who delivers, and in what order. Workflows take over this path and
-  keep its approvals. Map it to tracker states. See
+- **A clear review process.** Decide who describes and approves each intent,
+  who reviews the change and who delivers it. Map those decisions to tracker
+  states so the workflow preserves each approval. See
   [From idea to delivery](delivery-flow.md).
 - **An `AGENTS.md` in each repository.** Conventions, architecture, build and
   test commands. See [Writing agent instructions](agent-instructions.md).
@@ -52,8 +50,8 @@ person spends time.
 
 | Role | Hands over | Keeps | Watch |
 |---|---|---|---|
-| Product owner | Formatting intents and the back-and-forth to clarify them | Priorities, business decisions, the go-ahead to develop, acceptance on proof | The quality of the first request shapes everything after it. Reviewing a refined intent still takes time. |
-| Technical lead | First-pass review and checking tests by hand | Technical decisions, the rules agents follow, the merge | Review work concentrates on the leads: spread it. Document the rules agents need and verify that their changes follow them. |
+| Product owner | Formatting intents and the back-and-forth to clarify them | Priorities, business decisions, the go-ahead to develop, acceptance based on the recorded proof | The quality of the first request shapes everything after it. Reviewing a refined intent still takes time. |
+| Technical lead | First-pass review and checking tests by hand | Technical decisions, the rules agents follow, the merge | Share review work across the team. Document the rules agents need and verify that their changes follow them. |
 | Developer | Small repetitive fixes and setting up test environments | Complex work, design, peer review; their own agent for exploration | Choosing which intents go to workflows. Understanding generated code well enough to maintain it. Taking over a branch when a workflow stops. |
 | Tester | Running scenarios by hand, collecting screenshots and reports | Test design, the scenario suite and its conventions, the qualification decision | Each scenario must set up and clean up its own data. [Proof](proof.md) shows what was checked and its limits; it does not replace qualification. |
 | Operator | Nothing | The ordos server, its secrets, runtime and network policies | See the [production checklist](production.md). |

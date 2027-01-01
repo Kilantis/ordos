@@ -18,8 +18,7 @@ const Redacted = "redacted"
 // Lines containing no letters or digits are excluded: a JSON brace should not
 // redact every brace in the log. This still over-redacts ordinary text such as
 // "apiVersion: v1" from a kubeconfig, including matches inside longer words.
-// Values split across records, including lines longer than protocol.MaxLineBytes, may
-// remain visible because neither record contains a complete match.
+// Command streams include adjacent bytes when masking a long line.
 //
 // Overlapping matches are merged before replacement. Sequential replacement
 // could otherwise remove the start of a second secret while exposing its end.
@@ -90,16 +89,21 @@ func whitespacePattern(value string) string {
 // nested or overlapping values. Dense matches require repeated searches of
 // overlapping text; text without a match is searched once and returned unchanged.
 func (m *mask) replace(text string) string {
+	return m.window(text, 0, len(text))
+}
+
+// window includes matches crossing either edge but emits only this record.
+func (m *mask) window(text string, lo, hi int) string {
 	if m.pattern == nil {
-		return text
+		return text[lo:hi]
 	}
 	match := m.pattern.FindStringIndex(text)
 	if match == nil {
-		return text
+		return text[lo:hi]
 	}
 	var result strings.Builder
-	result.Grow(len(text))
-	copied := 0
+	result.Grow(hi - lo)
+	copied := lo
 	for match != nil {
 		start, end := match[0], match[1]
 		// Extend this interval through all overlapping matches. Save the
@@ -116,10 +120,16 @@ func (m *mask) replace(text string) string {
 			}
 			searchStart, end = match[0], max(end, match[1])
 		}
-		result.WriteString(text[copied:start])
+		if start >= hi {
+			break
+		}
+		if end <= lo {
+			continue
+		}
+		result.WriteString(text[copied:max(start, lo)])
 		result.WriteString(Redacted)
-		copied = end
+		copied = min(end, hi)
 	}
-	result.WriteString(text[copied:])
+	result.WriteString(text[copied:hi])
 	return result.String()
 }

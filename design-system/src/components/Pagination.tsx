@@ -18,6 +18,7 @@ const messages = defineMessages({
     previous: "Previous",
     next: "Next",
     pageSize: "Rows per page",
+    row: "row",
     rows: "rows",
     page: "Page",
     of: "of",
@@ -27,6 +28,7 @@ const messages = defineMessages({
     previous: "Précédent",
     next: "Suivant",
     pageSize: "Lignes par page",
+    row: "ligne",
     rows: "lignes",
     page: "Page",
     of: "sur",
@@ -36,8 +38,7 @@ const messages = defineMessages({
 export interface PaginationProps {
   /** Accessible name of the navigation landmark. */
   label?: string;
-  /** 1-based page number when the endpoint has page numbers. Cursor endpoints
-   *  leave it out and show Previous/Next only. */
+  /** Page numbers start at 1. Omit this for cursor pagination. */
   page?: number;
   pageSize: number;
   pageSizeOptions?: number[];
@@ -48,7 +49,7 @@ export interface PaginationProps {
   onNext: () => void;
   /** Only when the server actually returned a total. Never computed here. */
   total?: number;
-  /** Number of rows on the current page, used for an honest range. */
+  /** Number of rows returned, which may be less than pageSize on the last page. */
   rowCount?: number;
   labels?: Partial<PaginationLabels>;
 }
@@ -79,7 +80,8 @@ export function Pagination({
         ? `${first}–${last}`
         : `${first}–${last} ${text.of} ${total}`;
   } else if (rowCount !== undefined) {
-    range = `${rowCount} ${text.rows}`;
+    const unit = labels?.rows ?? (rowCount === 1 ? text.row : text.rows);
+    range = `${rowCount} ${unit}`;
   } else if (page !== undefined) {
     range = `${text.page} ${page}`;
   }

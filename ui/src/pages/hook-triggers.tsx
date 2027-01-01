@@ -49,7 +49,7 @@ import { DefinitionId, FixedValue } from "../parts/definition-label";
 import {
   idFixedText,
   idProblem,
-  isNewId,
+  isDefinitionId,
   nameProblem,
   savedName,
 } from "./definition-names";
@@ -63,7 +63,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
-import { maxDescriptionChars } from "./workflow-info";
+import { maxDescriptionChars } from "./description-field";
 import "./hook-triggers.css";
 
 export type TriggerDefinitions = Record<string, EndpointSpec>;
@@ -90,7 +90,7 @@ export function applyTriggerSource(
   active: string,
   text: string,
 ): { hooks: TriggerDefinitions; active: string } {
-  const document = parseDocument(text, { uniqueKeys: true });
+  const document = parseDocument(text, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw new Error(document.errors[0].message);
   const value: unknown = document.toJS({ maxAliasCount: 50 });
   if (!active) {
@@ -500,8 +500,10 @@ export function TriggerEndpointsEditor({
     }
   }, [inDetails]);
 
-  const leaveGuard = useLeaveGuard(dirty || sourceDirty, save, () =>
-    setSourceBuffers({}),
+  const leaveGuard = useLeaveGuard(
+    dirty || sourceDirty,
+    () => sourceDirty ? Promise.resolve(false) : save(),
+    drop,
   );
   useEffect(() => {
     reportUnsaved?.(dirty || sourceDirty);
@@ -681,9 +683,9 @@ export function TriggerEndpointsEditor({
                 if (
                   !Object.hasOwn(hooks, id) &&
                   !published(id) &&
-                  !isNewId(id)
+                  !isDefinitionId("trigger", id)
                 )
-                  throw new Error(`${id}: ${idProblem(id, false)}`);
+                  throw new Error(`${id}: ${idProblem("trigger", id, false)}`);
               change(next.hooks);
               if (next.active !== active) setActive(next.active);
             }}
@@ -917,22 +919,11 @@ export function TriggerEndpointsEditor({
                     </>
                   )}
                   {hook.proof.type === "identity" && (
-                    <Text
-                      label={text.allowedRoles}
-                      value={(hook.proof.roles ?? []).join(", ")}
-                      hint={text.allowedRolesHint}
-                      width="long"
-                      set={(value) =>
-                        update({
-                          ...hook,
-                          proof: {
-                            ...hook.proof,
-                            roles: value
-                              .split(",")
-                              .map((role) => role.trim())
-                              .filter(Boolean),
-                          },
-                        })
+                    <AllowedRoles
+                      key={active}
+                      roles={hook.proof.roles ?? []}
+                      change={(roles) =>
+                        update({ ...hook, proof: { ...hook.proof, roles } })
                       }
                     />
                   )}
@@ -1159,8 +1150,8 @@ export function TriggerEndpointsEditor({
   );
 }
 
-// The ID of a definition never published. A valid, free ID renames the
-// definition as it is typed; another stays in the field with the reason.
+// Before publication, apply valid, unused IDs immediately. Keep invalid
+// input in the field so the user can correct it.
 function EndpointIdField({
   id,
   taken,
@@ -1178,20 +1169,45 @@ function EndpointIdField({
     setShown(id);
     setTyped(id);
   }
-  const problem = idProblem(typed, taken(typed));
+  const problem = idProblem("trigger", typed, taken(typed));
   return (
     <Text
       label={text.endpointId}
       value={typed}
       set={(next) => {
         setTyped(next);
-        if (next !== id && idProblem(next, taken(next)) === undefined)
+        if (
+          next !== id &&
+          idProblem("trigger", next, taken(next)) === undefined
+        )
           rename(next);
       }}
       hint={text.idHint}
       error={problem}
       required
       width="medium"
+    />
+  );
+}
+
+// Keep separators while typing. The saved list contains only complete names.
+function AllowedRoles({ roles, change }: {
+  roles: string[];
+  change: (roles: string[]) => void;
+}): ReactElement {
+  const text = useMessages(messages);
+  const [typed, setTyped] = useState("");
+  const names = (value: string) => value.split(",").map((role) => role.trim()).filter(Boolean);
+  return (
+    <Text
+      label={text.allowedRoles}
+      value={sameDefinition(names(typed), roles) ? typed : roles.join(", ")}
+      hint={text.allowedRolesHint}
+      width="long"
+      set={(value) => {
+        setTyped(value);
+        change(names(value));
+      }}
     />
   );
 }
@@ -1278,7 +1294,7 @@ const messages = defineMessages({
     addEndpoint: "Add endpoint",
     caption: "Trigger endpoints",
     notConfigured: "Not configured",
-    triggerCount: (count: number) => `${count} triggers`,
+    triggerCount: (count: number) => count === 1 ? "1 trigger" : `${count} triggers`,
     endpoint: "Endpoint",
     path: "Path",
     verification: "Verification",
@@ -1289,12 +1305,12 @@ const messages = defineMessages({
     confirmRemoval: "Confirm removal",
     keepEndpoint: "Keep endpoint",
     intro:
-      "An endpoint receives the requests an external tool sends to its address. Its triggers decide whether a request starts a run, and for which element; workflows subscribe to a trigger.",
+      "An endpoint receives requests from an external tool. Workflows subscribe to its triggers, which determine whether to start a run and which element to use.",
     endpointId: "Endpoint ID",
     name: "Name",
-    nameHint: "Shown instead of the identifier; at most 100 characters.",
+    nameHint: "Shown in place of the ID. Use up to 100 characters.",
     idHint:
-      "Workflows subscribe through this identifier. Lowercase letters, digits and hyphens, starting with a letter; it cannot change after the first publication.",
+      "Workflows subscribe through this identifier. Lowercase letters, digits and hyphens; it cannot change after the first publication.",
     pathHint:
       "Address the external tool sends its requests to, under /api/v1/hooks/, for example /api/v1/hooks/board.",
     requestVerification: "Request verification",
@@ -1316,7 +1332,7 @@ const messages = defineMessages({
     signatureSecretHint: "Project secret holding the signing key.",
     allowedRoles: "Allowed roles",
     allowedRolesHint:
-      "IAM roles separated by commas; the sender must hold at least one.",
+      "Separate IAM roles with commas. The sender must hold at least one.",
     signaturePrefix: "Signature prefix",
     signaturePrefixHint:
       "Text before the signature in the header, for example sha256=. Leave empty when there is none.",
@@ -1346,7 +1362,7 @@ const messages = defineMessages({
     addTrigger: "Add trigger",
     triggerDescription: "Description",
     triggerDescriptionHint: (length: number) =>
-      `What this trigger reacts to, shown when it is folded. ${length}/${maxDescriptionChars}`,
+      `Describe what activates this trigger. The description appears when the trigger is collapsed. ${length}/${maxDescriptionChars}`,
     triggerDescriptionTooLong: `At most ${maxDescriptionChars} characters.`,
     noTriggers: "No triggers configured.",
     yamlTitle: (active: string) => `YAML — ${active || "triggers"}`,
@@ -1406,7 +1422,7 @@ const messages = defineMessages({
     nameHint:
       "Affiché à la place de l'identifiant ; 100 caractères au plus.",
     idHint:
-      "Les workflows s'abonnent par cet identifiant. Lettres minuscules, chiffres et tirets, en commençant par une lettre ; il ne change plus après la première publication.",
+      "Les workflows s'abonnent par cet identifiant. Lettres minuscules, chiffres et tirets ; il ne change plus après la première publication.",
     pathHint:
       "Adresse où l'outil externe envoie ses requêtes, sous /api/v1/hooks/, par exemple /api/v1/hooks/board.",
     requestVerification: "Vérification des requêtes",

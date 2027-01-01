@@ -4,19 +4,23 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
@@ -26,7 +30,6 @@ import (
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/hooks"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/reporting"
 	repositoryhooks "code.kilantis.com/ordos/internal/repository/hooks"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
@@ -41,7 +44,7 @@ func TestWorkflowAPI_RevisionValidationAndRunSnapshot(t *testing.T) {
 	draft.Definitions.Workflows[definition.ID] = definition.Definition
 	draft = saveDraft(t, s, draft)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/build", nil, http.StatusNotFound)
-	draftAction(t, s, draft, "validate", http.StatusNoContent)
+	draftAction(t, s, draft, "validate", http.StatusOK)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/workflows/build", nil, http.StatusNotFound)
 	draftAction(t, s, draft, "publish", http.StatusOK)
 	run, err := s.engine.CreateRun(t.Context(), workflow.RunRequest{WorkflowID: "build", Element: workflow.Element{Type: "repo", ID: "one"}})
@@ -111,10 +114,7 @@ func TestWorkflowAPI_RefusesAnAssetsRoot(t *testing.T) {
 }
 
 func TestWorkflowAPI_ProtectsHookDependenciesOnUpdateAndDelete(t *testing.T) {
-	// A workflow owns its trigger dependency by declaring the subscription, so
-	// the protected direction is the workflow's own reference to its step and
-	// to the endpoint and trigger it names, not the endpoint referencing a
-	// workflow.
+	// Each subscription must resolve both its starting step and its trigger.
 	s := definitionServer(t)
 	_, err := publishTestEndpoint(t, s, "source", definitions.EndpointDeclaration{Path: "/api/v1/hooks/source", Proof: definitions.ProofDeclaration{Type: hooks.ProofNone}, Triggers: map[string]hooks.Trigger{"push": {When: "true", Identifier: `"repo/one"`}}})
 	if err != nil {
@@ -159,13 +159,28 @@ func createDraft(t *testing.T, s *server) api.DefinitionsDraft {
 	}
 	return draft
 }
+
+// saveDraft adds the descriptions publication requires where a test has none.
 func saveDraft(t *testing.T, s *server, draft api.DefinitionsDraft) api.DefinitionsDraft {
 	t.Helper()
-	data := definitionRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID, api.DraftContents{Definitions: draft.Definitions, ETag: draft.ETag}, http.StatusOK)
-	if err := json.Unmarshal(data, &draft); err != nil {
-		t.Fatal(err)
+	for id, spec := range draft.Definitions.Workflows {
+		draft.Definitions.Workflows[id] = withDescriptions(spec)
 	}
-	return draft
+	data := definitionRequest(t, s, http.MethodPut, "/api/v1/definitions/drafts/"+draft.ID, api.DraftContents{Definitions: draft.Definitions, ETag: draft.ETag}, http.StatusOK)
+	return decode[api.DefinitionsDraft](t, data)
+}
+
+func withDescriptions(spec api.WorkflowSpec) api.WorkflowSpec {
+	spec.Description = cmp.Or(spec.Description, "Workflow of a test.")
+	spec.Steps, spec.Jobs = slices.Clone(spec.Steps), maps.Clone(spec.Jobs)
+	for at := range spec.Steps {
+		spec.Steps[at].Description = cmp.Or(spec.Steps[at].Description, "Step of a test.")
+	}
+	for name, job := range spec.Jobs {
+		job.Description = cmp.Or(job.Description, "Job of a test.")
+		spec.Jobs[name] = job
+	}
+	return spec
 }
 
 // draftAction validates or publishes a draft. Only publication takes the ETag:
@@ -186,7 +201,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema, objectsSchema} {
+	for _, schema := range []schema{workflowSchema, elementsSchema, executionSchema, definitionsSchema, repositoryhooks.Schema, configurationSchema, selftestSchema, audit.Schema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -210,21 +225,26 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	s.runtimeSettings = &runtimeSettings{server: s}
 	s.runtimeSettings.current.Store(&defaults)
 	attachVault(t, s)
+	s.audit = audit.New(database, func() audit.Settings { return s.operational().Audit }, io.Discard)
 	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = disk.Close() })
-	s.objects = objectstore.New(database, disk.Files())
 	s.cache = objectcache.New(disk.Files())
-	s.launcher = &launcher{files: disk.Files(), objects: s.objects}
+	s.launcher = &launcher{files: disk.Files()}
+	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrateContext(t, database)
+	s.openContext(disk.Files())
 	s.definitionsStore, err = definitionsstore.New(database, workflowTablePrefix, s.validateDefinitions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.definitionsStore.SetWorkflowPublisher(store.ReplaceDefinitionsTx)
 	s.definitionsStore.SetDraftAssets(draftAssets{objects: s.objects})
-	s.vault.SetVariableCreateCheck(s.checkVariableCreate)
 	store.SetDefinitionsVersionReader(s.definitionsStore.CurrentVersionTx)
 	store.SetDefinitionsValidator(func(ctx context.Context, tx *sql.Tx) error {
 		snapshot, err := s.definitionsStore.SnapshotTx(ctx, tx)
@@ -244,12 +264,9 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 		}
 		return nil
 	})
-	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
+	store.SetRunCapture(s.captureRunTx)
 	store.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
 		if err := s.checkRunReferencesTx(ctx, tx, runID); err != nil {
 			return err
@@ -273,7 +290,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Engine: &enginePort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Objects: &objectsPort{server: s}, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Variables: s.vault, Workers: &workers{}, Log: s.log,
+	options := api.Options{Settings: settingsStore, Corpus: &corpusPort{server: s}, MaxArtifactBytes: s.artifactLimit(), Guard: guard, Signer: signer, Authenticator: testOperatorAuthenticator{}, Authentication: s.identities, Roles: s.identities, IAMBindings: s.identities, Engine: &enginePort{server: s}, Trials: &trialsPort{server: s}, WorkflowDefinitions: &workflowDefinitionsPort{server: s}, DefinitionsDrafts: &definitionsPort{server: s}, DefinitionsTriggers: s.definitionsStore, Project: &projectPort{server: s}, Logs: &logsPort{server: s}, TriggerCalls: &triggerCallsPort{receiver: s.receiver}, Health: &healthPort{server: s}, Selftest: &selftestPort{server: s}, Jobs: &jobsPort{server: s}, Files: &filesPort{server: s}, Layers: s.layers, Activity: s.activity, Audit: s.audit, Lifecycle: s.items, FileLabelsLimit: s.fileLabelsLimit, Conversations: &conversationsPort{Store: s.conversations, server: s}, Cache: &cachePort{server: s}, Usage: &usagePort{server: s}, Parameters: s.vault, CredentialUses: s, Workers: &workers{}, Log: s.log,
 		Reporting: reporter, Elements: &elementsPort{server: s, reports: reporter}}
 	for _, change := range configure {
 		change(&options)

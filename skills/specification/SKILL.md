@@ -22,4 +22,5 @@ without reason. Incorporate user feedback by meaning, across related sections.
 Follow the receiving project's document format. The bundled
 [intent schema](references/intent.schema.json) and
 [YAML example](references/intent.example.yaml) describe one supported exchange
-format; use them when the receiving system expects that contract.
+format. When creating an intent in ordos-board, omit the example’s `id`.
+The board assigns it.

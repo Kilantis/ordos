@@ -1,12 +1,8 @@
 /* Compatibility aliases for application CSS that has not been migrated.
 
-   These are the variable names ordos's and ordos-board's stylesheets use today, bound to
-   the v0.3 palette. Importing this file lets an application adopt the new
-   colours before rewriting its own rules. It adds no colour of its own: every
-   value resolves to an `--sienna-*` token.
-
-   This file is temporary. New CSS uses `--sienna-*` directly, and an alias may be
-   removed once no application stylesheet refers to it. */
+   Existing stylesheets can use the Sienna palette through these aliases.
+   Use `--sienna-*` directly in new CSS. Remove an alias only after both
+   applications have stopped using it. */
 
 @import "./tokens.css";
 
@@ -75,8 +71,7 @@
   --search-text: var(--sienna-text);
   --search-placeholder: var(--sienna-muted);
 
-  /* Navigation. The selected item is a discreet background, so the former
-     coloured side stripe resolves to nothing. */
+  /* Navigation uses a subtle background to mark the selected item. */
   --nav-text: var(--sienna-muted);
   --nav-hover-bg: var(--sienna-hover);
   --nav-hover-text: var(--sienna-text);
@@ -161,7 +156,7 @@
   --button-secondary-hover-bg: var(--sienna-soft);
   --focus-ring: var(--sienna-focus-ring);
 
-  /* Printed program output: a light block with a line, never a black one. */
+  /* Program output follows the current theme. */
   --code-bg: var(--sienna-soft);
   --code-line: var(--sienna-line);
   --code-tx: var(--sienna-muted);

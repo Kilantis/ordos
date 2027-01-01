@@ -27,17 +27,20 @@ func (s *Store) Log(jobRun string) *Log {
 	return &Log{database: s.database, jobRun: jobRun, logBatches: s.logBatches, progress: s.progress, runPolicy: s.runPolicy, refresh: s.refresh}
 }
 
-// Add inserts a record batch. Duplicate attempt and batch numbers are ignored,
-// preserving the first batch when a worker retries delivery.
-// Closed logs refuse new batches. Bound logs retain their last accepted number
-// after trimming or archival; unbound logs identify duplicates from live rows.
-func (l *Log) Add(ctx context.Context, batch protocol.Batch) error {
+// Add inserts a record batch and reports whether it is new. Duplicate attempt
+// and batch numbers are ignored, preserving the first batch when a worker
+// retries delivery. Closed logs refuse new batches. Bound logs retain their last
+// accepted number after trimming or archival; unbound logs identify duplicates
+// from live rows.
+func (l *Log) Add(ctx context.Context, batch protocol.Batch) (added bool, err error) {
 	records, err := writeJSON(batch.Records)
 	if err != nil {
-		return fmt.Errorf("encode attempt %s log batch %d: %w", l.jobRun, batch.Number, err)
+		return false, fmt.Errorf("encode attempt %s log batch %d: %w", l.jobRun, batch.Number, err)
 	}
-	return l.database.Write(ctx, func(tx *sql.Tx) error {
-		bound, err := l.addBound(ctx, tx, batch, records)
+	err = l.database.Write(ctx, func(tx *sql.Tx) error {
+		var bound bool
+		var err error
+		bound, added, err = l.addBound(ctx, tx, batch, records)
 		if bound || err != nil {
 			return err
 		}
@@ -53,7 +56,8 @@ func (l *Log) Add(ctx context.Context, batch protocol.Batch) error {
 		if err != nil {
 			return fmt.Errorf("check attempt %s log batch %d: %w", l.jobRun, batch.Number, err)
 		}
-		if changed == 0 {
+		added = changed > 0
+		if !added {
 			var duplicate bool
 			if err := tx.QueryRowContext(ctx,
 				"SELECT EXISTS (SELECT 1 FROM "+l.logBatches+" WHERE job_run = ? AND number = ?)",
@@ -66,6 +70,7 @@ func (l *Log) Add(ctx context.Context, batch protocol.Batch) error {
 		}
 		return nil
 	})
+	return added && err == nil, err
 }
 
 // Records returns all records in batch-number order.
@@ -102,8 +107,9 @@ func (l *Log) Records(ctx context.Context) ([]protocol.Record, error) {
 	return records, nil
 }
 
-// DeleteRecords deletes live records without changing progress. It succeeds if already
-// empty so archival cleanup can be retried after a partial failure.
+// DeleteRecords removes live records and preserves the archive offset.
+// For a bound log without an archive, it advances the offset past the deleted records.
+// Repeated cleanup succeeds even when the log is empty.
 func (l *Log) DeleteRecords(ctx context.Context) error {
 	return l.database.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE "+l.progress+" SET first_record = next_record WHERE job_run = ? AND run_id IS NOT NULL AND log_archived = 0", l.jobRun); err != nil {
@@ -162,28 +168,31 @@ func (l *Log) RecordOutcome(ctx context.Context, outcome protocol.Outcome) error
 
 // RecordAction replaces the current action until outcome reporting or completion.
 func (l *Log) RecordAction(ctx context.Context, action protocol.Action) error {
+	return l.database.Write(ctx, func(tx *sql.Tx) error { return l.RecordActionTx(ctx, tx, action) })
+}
+
+// RecordActionTx lets the caller record the action and its activity together.
+func (l *Log) RecordActionTx(ctx context.Context, tx *sql.Tx, action protocol.Action) error {
 	encoded, err := writeJSON(action)
 	if err != nil {
 		return fmt.Errorf("encode attempt %s action: %w", l.jobRun, err)
 	}
-	return l.database.Write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx,
-			"INSERT INTO "+l.progress+" (job_run, action) VALUES (?, ?)"+
-				" ON CONFLICT(job_run) DO UPDATE SET action = excluded.action"+
-				" WHERE "+l.progress+".outcome IS NULL AND "+l.progress+".actions_closed = 0 AND "+l.progress+".log_closed = 0",
-			l.jobRun, encoded)
-		if err != nil {
-			return fmt.Errorf("record attempt %s action: %w", l.jobRun, err)
-		}
-		changed, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if changed == 0 {
-			return execution.ErrActionsClosed
-		}
-		return nil
-	})
+	result, err := tx.ExecContext(ctx,
+		"INSERT INTO "+l.progress+" (job_run, action) VALUES (?, ?)"+
+			" ON CONFLICT(job_run) DO UPDATE SET action = excluded.action"+
+			" WHERE "+l.progress+".outcome IS NULL AND "+l.progress+".actions_closed = 0 AND "+l.progress+".log_closed = 0",
+		l.jobRun, encoded)
+	if err != nil {
+		return fmt.Errorf("record attempt %s action: %w", l.jobRun, err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return execution.ErrActionsClosed
+	}
+	return nil
 }
 
 // CloseActions returns the last action and prevents further changes atomically.

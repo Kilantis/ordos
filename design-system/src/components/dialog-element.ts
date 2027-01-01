@@ -1,12 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
 
-/** Why a dialog is being closed. Every path goes through the same guard. */
+/** Why a dialog is being closed. Native close() calls bypass the guard. */
 export type CloseReason = "escape" | "backdrop" | "button";
 
 export interface ModalDialog {
@@ -18,6 +19,7 @@ export interface ModalDialog {
 }
 
 interface Options {
+  busy?: boolean;
   open: boolean;
   onClose: (reason: CloseReason) => void;
   /** Return false to keep the dialog open, e.g. unsaved changes. */
@@ -28,15 +30,22 @@ interface Options {
  *  through one guarded close path, and the browser restores focus to whatever
  *  was focused before it opened. */
 export function useModalDialog({
+  busy = false,
   open,
   onClose,
   beforeClose,
 }: Options): ModalDialog {
   const ref = useRef<HTMLDialogElement | null>(null);
   const closing = useRef(false);
-  // Changes each time an open dialog closes, so an asynchronous guard that
-  // settles after its dialog closed is ignored.
+  // A new save or a closed dialog invalidates pending discard decisions.
   const session = useRef(0);
+
+  useLayoutEffect(() => {
+    if (busy) {
+      session.current += 1;
+      closing.current = false;
+    }
+  }, [busy]);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -74,7 +83,7 @@ export function useModalDialog({
 
   const requestClose = useCallback(
     (reason: CloseReason) => {
-      if (closing.current) return;
+      if (busy || closing.current) return;
       const allowed = beforeClose?.(reason) ?? true;
       if (typeof allowed === "boolean") {
         if (allowed) onClose(reason);
@@ -94,7 +103,7 @@ export function useModalDialog({
         },
       );
     },
-    [beforeClose, onClose],
+    [beforeClose, busy, onClose],
   );
 
   useEffect(() => {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"strings"
 )
 
 // Lowercase ASCII avoids both SQL injection and case-insensitive SQLite names
@@ -44,7 +43,7 @@ func (s schemaFS) Open(name string) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	rendered := []byte(strings.ReplaceAll(string(content), "{{prefix}}", s.prefix))
+	rendered := bytes.ReplaceAll(content, []byte("{{prefix}}"), []byte(s.prefix))
 	return &schemaFile{Reader: bytes.NewReader(rendered), info: schemaInfo{FileInfo: info, size: int64(len(rendered))}}, nil
 }
 

@@ -5,10 +5,7 @@ import {
   Table,
   type Column,
 } from "../../../design-system/src/components/Table";
-import {
-  defineMessages,
-  useMessages,
-} from "../../../design-system/src/i18n";
+import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { errorMessage } from "../api/errors";
 import {
   elementRows,
@@ -19,6 +16,7 @@ import { formatMoney, formatRelative } from "../format";
 import { FilterTags, type FilterTag } from "../parts/filter-tags";
 import { Note } from "../parts/note";
 import { Pagination, usePageCursor } from "../parts/pagination";
+import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import "./elements.css";
 
@@ -61,7 +59,8 @@ export function Elements({
 }): ReactElement {
   const text = useMessages(messages);
   const navigate = useNavigate();
-  const legacy = parseElement(filters.element ?? "");
+  const canRead = useAllowed()("read-element");
+  const legacy = canRead ? parseElement(filters.element ?? "") : undefined;
   useEffect(() => {
     if (legacy)
       void navigate({
@@ -107,14 +106,13 @@ export function Elements({
       to: "/elements",
       search: {
         q: value("name"),
-        status:
-          chosen === "closed" || chosen === "all" ? chosen : undefined,
+        status: chosen === "closed" || chosen === "all" ? chosen : undefined,
         type: value("type"),
       },
       replace: true,
     });
   }
-  const back = listSearch({ ...filters, status: filters.status });
+  const back = listSearch(filters);
 
   const columns: Column<ElementRow>[] = [
     {
@@ -122,14 +120,20 @@ export function Elements({
       header: text.element,
       cell: (row) => (
         <span className="elist__identity">
-          <Link
-            className="elist__title"
-            to="/elements/$type/$id"
-            params={{ type: row.type, id: row.id }}
-            search={back}
-          >
-            {row.title ?? `${row.type}/${row.id}`}
-          </Link>
+          {canRead ? (
+            <Link
+              className="elist__title"
+              to="/elements/$type/$id"
+              params={{ type: row.type, id: row.id }}
+              search={back}
+            >
+              {row.title ?? `${row.type}/${row.id}`}
+            </Link>
+          ) : (
+            <span className="elist__title">
+              {row.title ?? `${row.type}/${row.id}`}
+            </span>
+          )}
           {row.title && (
             <span className="elist__id">
               {row.type}/{row.id}
@@ -165,9 +169,7 @@ export function Elements({
             header: text.status,
             width: "96px",
             cell: (row: ElementRow) => (
-              <span
-                className={`elist__status elist__status--${row.status}`}
-              >
+              <span className={`elist__status elist__status--${row.status}`}>
                 {row.status === "open" ? text.open : text.closed}
               </span>
             ),
@@ -237,12 +239,15 @@ export function Elements({
           rows={rows}
           rowKey={(row) => `${row.type}/${row.id}`}
           caption={text.elements}
-          onRowActivate={(row) =>
-            void navigate({
-              to: "/elements/$type/$id",
-              params: { type: row.type, id: row.id },
-              search: back,
-            })
+          onRowActivate={
+            !canRead
+              ? undefined
+              : (row) =>
+                  void navigate({
+                    to: "/elements/$type/$id",
+                    params: { type: row.type, id: row.id },
+                    search: back,
+                  })
           }
           mobileMetadata={(row) => (
             <span className="elist__mobile">
@@ -271,8 +276,7 @@ export function Elements({
 
 function Activity({ row }: { row: ElementRow }): ReactElement {
   const text = useMessages(messages);
-  if (row.active.length === 0)
-    return <span className="elist__none">—</span>;
+  if (row.active.length === 0) return <span className="elist__none">—</span>;
   const started = row.active.filter((one) => one.state !== "queued");
   const queued = row.active.length - started.length;
   return (
@@ -285,16 +289,12 @@ function Activity({ row }: { row: ElementRow }): ReactElement {
           {one.step ? `${one.workflow} · ${one.step}` : one.workflow}
         </Status>
       ))}
-      {queued > 0 && (
-        <span className="elist__more">{text.queued(queued)}</span>
-      )}
+      {queued > 0 && <span className="elist__more">{text.queued(queued)}</span>}
     </span>
   );
 }
 
-function parseElement(
-  value: string,
-): { type: string; id: string } | undefined {
+function parseElement(value: string): { type: string; id: string } | undefined {
   const at = value.indexOf("/");
   if (at <= 0 || at === value.length - 1) return undefined;
   return { type: value.slice(0, at), id: value.slice(at + 1) };
@@ -312,7 +312,7 @@ const messages = defineMessages({
     closed: "Closed",
     all: "All",
     running: "Running",
-    awaiting: "For a person",
+    awaiting: "Needs attention",
     awaitingCount: (count: number) =>
       count === 1
         ? "1 entry awaits a person"
@@ -321,7 +321,7 @@ const messages = defineMessages({
     lastActivity: "Last activity",
     searchElements: "Search by key or title…",
     loading: "Loading elements…",
-    noOpen: "No open element. Elements open with their first run.",
+    noOpen: "No open elements. Elements open with their first run.",
     noMatch: "No element matches these filters.",
     pages: "Element pages",
     queued: (count: number) => `+${count} queued`,

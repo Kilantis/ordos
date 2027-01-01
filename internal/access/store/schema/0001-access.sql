@@ -2,10 +2,26 @@
 CREATE TABLE {{prefix}}auth_identities (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('user', 'service')),
-    roles TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
     password BLOB,
-    updated INTEGER
+    public_id TEXT NOT NULL DEFAULT ''
 );
+
+CREATE UNIQUE INDEX {{prefix}}auth_service_public_id ON {{prefix}}auth_identities(public_id) WHERE kind = 'service';
+
+-- Role assignments for accounts, federated identities, workflows and jobs. Empty fields impose no limit.
+CREATE TABLE {{prefix}}auth_bindings (
+    principal TEXT NOT NULL,
+    role TEXT NOT NULL,
+    prefix TEXT NOT NULL,
+    element_type TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    PRIMARY KEY (principal, role, prefix, element_type)
+) WITHOUT ROWID;
+
+CREATE INDEX {{prefix}}auth_bindings_role ON {{prefix}}auth_bindings(role);
 
 CREATE TABLE {{prefix}}auth_identities_initialization (
     initialized INTEGER PRIMARY KEY CHECK (initialized = 1)
@@ -43,14 +59,6 @@ CREATE TABLE {{prefix}}auth_registries (
     username TEXT NOT NULL,
     ciphertext BLOB NOT NULL,
     updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE {{prefix}}auth_secret_audit (
-    id INTEGER PRIMARY KEY,
-    actor TEXT NOT NULL,
-    operation TEXT NOT NULL,
-    key TEXT NOT NULL,
-    at INTEGER NOT NULL
 );
 
 CREATE TABLE {{prefix}}auth_secrets (
@@ -104,17 +112,6 @@ CREATE TABLE {{prefix}}auth_federations (
     updated INTEGER NOT NULL
 );
 
-CREATE TABLE {{prefix}}auth_federation_grants (
-    id TEXT PRIMARY KEY,
-    federation_id TEXT NOT NULL REFERENCES {{prefix}}auth_federations(id) ON DELETE CASCADE,
-    predicates TEXT NOT NULL,
-    roles TEXT NOT NULL,
-    created INTEGER NOT NULL,
-    created_by TEXT NOT NULL
-);
-
-CREATE UNIQUE INDEX {{prefix}}auth_federation_grants_unique ON {{prefix}}auth_federation_grants(federation_id, predicates);
-
 CREATE TABLE {{prefix}}auth_workload_keys (
     id TEXT PRIMARY KEY,
     ciphertext BLOB NOT NULL,
@@ -124,3 +121,17 @@ CREATE TABLE {{prefix}}auth_workload_keys (
 );
 
 CREATE UNIQUE INDEX {{prefix}}auth_workload_active ON {{prefix}}auth_workload_keys ((1)) WHERE retired_at IS NULL;
+
+-- Non-secret configuration, stored as plain text.
+CREATE TABLE {{prefix}}auth_parameters (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    updated_by TEXT NOT NULL
+);
+
+-- Values captured for an attempt, separate from its encrypted secrets.
+CREATE TABLE {{prefix}}auth_attempt_parameters (
+    execution_id TEXT PRIMARY KEY,
+    content TEXT NOT NULL
+);

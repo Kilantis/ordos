@@ -15,111 +15,45 @@ type Permission string
 // are public for monitoring; the worker download is public because containers
 // fetch that release asset before the worker starts.
 const (
-	// Permissions distinguish resource, scope and operation.
-	ProjectKnowledgeList         Permission = "project.knowledge.list"
-	ProjectKnowledgeGet          Permission = "project.knowledge.get"
-	ProjectKnowledgeUpdate       Permission = "project.knowledge.update"
-	ProjectKnowledgeDelete       Permission = "project.knowledge.delete"
-	ProjectKnowledgeExclude      Permission = "project.knowledge.exclude"
-	ProjectKnowledgeInclude      Permission = "project.knowledge.include"
-	ProjectKnowledgeIndexGet     Permission = "project.knowledge.index.get"
-	ProjectKnowledgePassagesGet  Permission = "project.knowledge.passages.get"
-	ProjectKnowledgeRevisionsGet Permission = "project.knowledge.revisions.get"
+	// Memories are the global entries; element layers are contexts. Get covers
+	// reading, searching and revisions, Update writing and excluding.
+	MemoriesList   Permission = "memories.list"
+	MemoriesGet    Permission = "memories.get"
+	MemoriesUpdate Permission = "memories.update"
+	MemoriesDelete Permission = "memories.delete"
 
-	ElementsKnowledgeList          Permission = "elements.knowledge.list"
-	ElementsKnowledgeGet           Permission = "elements.knowledge.get"
-	ElementsKnowledgeUpdate        Permission = "elements.knowledge.update"
-	ElementsKnowledgeDelete        Permission = "elements.knowledge.delete"
-	ElementsKnowledgeExclude       Permission = "elements.knowledge.exclude"
-	ElementsKnowledgeInclude       Permission = "elements.knowledge.include"
-	ElementsKnowledgeIndexGet      Permission = "elements.knowledge.index.get"
-	ElementsKnowledgePassagesGet   Permission = "elements.knowledge.passages.get"
-	ElementsKnowledgeRevisionsGet  Permission = "elements.knowledge.revisions.get"
-	WorkflowsKnowledgeList         Permission = "workflows.knowledge.list"
-	WorkflowsKnowledgeGet          Permission = "workflows.knowledge.get"
-	WorkflowsKnowledgeUpdate       Permission = "workflows.knowledge.update"
-	WorkflowsKnowledgeDelete       Permission = "workflows.knowledge.delete"
-	WorkflowsKnowledgeExclude      Permission = "workflows.knowledge.exclude"
-	WorkflowsKnowledgeInclude      Permission = "workflows.knowledge.include"
-	WorkflowsKnowledgeIndexGet     Permission = "workflows.knowledge.index.get"
-	WorkflowsKnowledgePassagesGet  Permission = "workflows.knowledge.passages.get"
-	WorkflowsKnowledgeRevisionsGet Permission = "workflows.knowledge.revisions.get"
+	KnowledgeList   Permission = "knowledge.list"
+	KnowledgeGet    Permission = "knowledge.get"
+	KnowledgeUpdate Permission = "knowledge.update"
+	KnowledgeDelete Permission = "knowledge.delete"
 
-	RunsKnowledgeList         Permission = "runs.knowledge.list"
-	RunsKnowledgeGet          Permission = "runs.knowledge.get"
-	RunsKnowledgeUpdate       Permission = "runs.knowledge.update"
-	RunsKnowledgeDelete       Permission = "runs.knowledge.delete"
-	RunsKnowledgeExclude      Permission = "runs.knowledge.exclude"
-	RunsKnowledgeInclude      Permission = "runs.knowledge.include"
-	RunsKnowledgeIndexGet     Permission = "runs.knowledge.index.get"
-	RunsKnowledgePassagesGet  Permission = "runs.knowledge.passages.get"
-	RunsKnowledgeRevisionsGet Permission = "runs.knowledge.revisions.get"
+	// Files are the global files; element layers are contexts. Get covers a
+	// file's labels, Update writing and labelling. Renaming requires Update and
+	// Delete.
+	FilesList   Permission = "files.list"
+	FilesGet    Permission = "files.get"
+	FilesUpdate Permission = "files.update"
+	FilesDelete Permission = "files.delete"
 
-	KnowledgeGet          Permission = "knowledge.get"
-	KnowledgeRevisionsGet Permission = "knowledge.revisions.get"
-	KnowledgeLookup       Permission = "knowledge.lookup"
-	KnowledgeSearch       Permission = "knowledge.search"
-	KnowledgeReindex      Permission = "knowledge.reindex"
+	// Contexts are the changes elements made to the global memory and files.
+	ContextsList   Permission = "contexts.list"
+	ContextsGet    Permission = "contexts.get"
+	ContextsUpdate Permission = "contexts.update"
+	ContextsDelete Permission = "contexts.delete"
 
-	ProjectMemoriesList         Permission = "project.memories.list"
-	ProjectMemoriesGet          Permission = "project.memories.get"
-	ProjectMemoriesUpdate       Permission = "project.memories.update"
-	ProjectMemoriesDelete       Permission = "project.memories.delete"
-	ProjectMemoriesExclude      Permission = "project.memories.exclude"
-	ProjectMemoriesInclude      Permission = "project.memories.include"
-	ProjectMemoriesIndexGet     Permission = "project.memories.index.get"
-	ProjectMemoriesPassagesGet  Permission = "project.memories.passages.get"
-	ProjectMemoriesRevisionsGet Permission = "project.memories.revisions.get"
+	// IndexGet allows callers to inspect the search index for memories,
+	// contexts and knowledge. IndexRebuild allows them to rebuild it.
+	IndexGet     Permission = "index.get"
+	IndexRebuild Permission = "index.rebuild"
 
-	ElementsMemoriesList          Permission = "elements.memories.list"
-	ElementsMemoriesGet           Permission = "elements.memories.get"
-	ElementsMemoriesUpdate        Permission = "elements.memories.update"
-	ElementsMemoriesDelete        Permission = "elements.memories.delete"
-	ElementsMemoriesExclude       Permission = "elements.memories.exclude"
-	ElementsMemoriesInclude       Permission = "elements.memories.include"
-	ElementsMemoriesIndexGet      Permission = "elements.memories.index.get"
-	ElementsMemoriesPassagesGet   Permission = "elements.memories.passages.get"
-	ElementsMemoriesRevisionsGet  Permission = "elements.memories.revisions.get"
-	WorkflowsMemoriesList         Permission = "workflows.memories.list"
-	WorkflowsMemoriesGet          Permission = "workflows.memories.get"
-	WorkflowsMemoriesUpdate       Permission = "workflows.memories.update"
-	WorkflowsMemoriesDelete       Permission = "workflows.memories.delete"
-	WorkflowsMemoriesExclude      Permission = "workflows.memories.exclude"
-	WorkflowsMemoriesInclude      Permission = "workflows.memories.include"
-	WorkflowsMemoriesIndexGet     Permission = "workflows.memories.index.get"
-	WorkflowsMemoriesPassagesGet  Permission = "workflows.memories.passages.get"
-	WorkflowsMemoriesRevisionsGet Permission = "workflows.memories.revisions.get"
+	// Conversations record what job agents said and did. ConversationsGet
+	// allows reading messages and ConversationsCreate allows uploading a conversation.
+	ConversationsList   Permission = "conversations.list"
+	ConversationsGet    Permission = "conversations.get"
+	ConversationsCreate Permission = "conversations.create"
 
-	RunsMemoriesList         Permission = "runs.memories.list"
-	RunsMemoriesGet          Permission = "runs.memories.get"
-	RunsMemoriesUpdate       Permission = "runs.memories.update"
-	RunsMemoriesDelete       Permission = "runs.memories.delete"
-	RunsMemoriesExclude      Permission = "runs.memories.exclude"
-	RunsMemoriesInclude      Permission = "runs.memories.include"
-	RunsMemoriesIndexGet     Permission = "runs.memories.index.get"
-	RunsMemoriesPassagesGet  Permission = "runs.memories.passages.get"
-	RunsMemoriesRevisionsGet Permission = "runs.memories.revisions.get"
-
-	MemoriesGet          Permission = "memories.get"
-	MemoriesRevisionsGet Permission = "memories.revisions.get"
-	MemoriesLookup       Permission = "memories.lookup"
-	MemoriesSearch       Permission = "memories.search"
-	MemoriesReindex      Permission = "memories.reindex"
-
-	// IndexesKnowledgeGet and IndexesMemoriesGet gate the whole-system
-	// indexing overview of each resource: knowledge entries and memories are indexed
-	// separately, so each answers about its own index.
-	IndexesKnowledgeGet Permission = "indexes.knowledge.get"
-	IndexesMemoriesGet  Permission = "indexes.memories.get"
-
-	// AuditsKnowledgeGet and AuditsMemoriesGet gate each resource's own
-	// mutation journal.
-	AuditsKnowledgeGet Permission = "audits.knowledge.get"
-	AuditsMemoriesGet  Permission = "audits.memories.get"
-
-	// AuditsSecretsGet gates reading the secret access and change journal,
-	// separate from reading current secret metadata.
-	AuditsSecretsGet Permission = "audits.secrets.get"
+	// AuditList gates reading who called the API and with what result.
+	AuditList Permission = "audit.list"
 
 	// ModelsList gates listing current model tariffs, distinct from
 	// ModelsGet's single tariff by model name.
@@ -162,8 +96,8 @@ const (
 	ElementsList       Permission = "elements.list"
 
 	// RunsGet gates reading a known run: its record, events, captured
-	// workflow, incoming trigger events with their attachments, and its job
-	// executions with their instructions and usage.
+	// workflow, inputs and outputs with their files, and its job executions
+	// with their instructions and usage.
 	RunsGet Permission = "runs.get"
 
 	// RunsJobsLogsGet gates a job's command output, which can disclose
@@ -171,7 +105,7 @@ const (
 	RunsJobsLogsGet Permission = "runs.jobs.logs.get"
 
 	// RunsCreate gates POST /api/v1/runs, which starts a workflow run for an
-	// element. Job tokens cannot access this operator route.
+	// element. A running job needs this permission on the standard API.
 	RunsCreate Permission = "runs.create"
 
 	// RunsStop gates stopping a run and stopping its current step with a
@@ -183,6 +117,16 @@ const (
 
 	// RunsResume gates POST /api/v1/runs/{run}:resume.
 	RunsResume Permission = "runs.resume"
+
+	// Trials are the runs of drafts. TrialsCreate gates starting one: a
+	// condition limits the paths of the workflows it covers. TrialsGet replaces
+	// runs.get, runs.jobs.logs.get and runs.activity.get on a trial, and
+	// TrialsStop runs.stop, runs.pause and runs.resume.
+	TrialsList           Permission = "trials.list"
+	TrialsGet            Permission = "trials.get"
+	TrialsCreate         Permission = "trials.create"
+	TrialsStop           Permission = "trials.stop"
+	TrialsActivityDelete Permission = "trials.activity.delete"
 
 	// WorkflowsPause gates POST /api/v1/workflows/{workflow}:pause. Existing
 	// work can finish, but a paused workflow does not advance.
@@ -219,40 +163,13 @@ const (
 	DefinitionsDraftsDelete  Permission = "definitions.drafts.delete"
 	DefinitionsDraftsPublish Permission = "definitions.drafts.publish"
 
-	// Reading an object covers its metadata and retained revisions; updating
-	// it covers its metadata. Renaming requires update and delete in the
-	// same scope.
-	ObjectsSearch Permission = "objects.search"
-	ObjectsGet    Permission = "objects.get"
-
-	ProjectObjectsList   Permission = "project.objects.list"
-	ProjectObjectsGet    Permission = "project.objects.get"
-	ProjectObjectsUpdate Permission = "project.objects.update"
-	ProjectObjectsDelete Permission = "project.objects.delete"
-
-	ElementsObjectsList    Permission = "elements.objects.list"
-	ElementsObjectsGet     Permission = "elements.objects.get"
-	ElementsObjectsUpdate  Permission = "elements.objects.update"
-	ElementsObjectsDelete  Permission = "elements.objects.delete"
-	WorkflowsObjectsList   Permission = "workflows.objects.list"
-	WorkflowsObjectsGet    Permission = "workflows.objects.get"
-	WorkflowsObjectsUpdate Permission = "workflows.objects.update"
-	WorkflowsObjectsDelete Permission = "workflows.objects.delete"
-
-	RunsObjectsList   Permission = "runs.objects.list"
-	RunsObjectsGet    Permission = "runs.objects.get"
-	RunsObjectsUpdate Permission = "runs.objects.update"
-	RunsObjectsDelete Permission = "runs.objects.delete"
-
-	// Activity records reads and writes across objects, knowledge entries and
-	// memories. RunsActivityGet gates listing a run's activity and reading the
-	// revisions it observed; deleting activity releases versions retained only
-	// by that run.
+	// RunsActivityGet allows callers to list API calls made by a run's jobs and
+	// read the revisions those jobs saw. Deleting the activity releases versions
+	// retained only by that run.
 	RunsActivityGet    Permission = "runs.activity.get"
 	RunsActivityDelete Permission = "runs.activity.delete"
 
-	// ElementsGet gates reading one element's record, statuses and figures,
-	// the parent resource for its objects/knowledge/memories sub-resources.
+	// ElementsGet gates reading one element's record, statuses and figures.
 	// Distinct from ElementsList, which finds elements across runs.
 	ElementsGet Permission = "elements.get"
 
@@ -270,23 +187,12 @@ const (
 	ElementsEntriesDelete  Permission = "elements.entries.delete"
 	ElementsEntriesApprove Permission = "elements.entries.approve"
 
-	// TriggersCallsList permits listing received trigger calls and reading
-	// their full details. Bodies, headers and paths can contain sender
-	// secrets absent from run metadata. Separate from DefinitionsGet,
-	// which reads trigger definitions rather than runtime call history.
+	// TriggersCallsList exposes paths and results. Reading a request body
+	// and its retained headers requires TriggersCallsGet.
 	TriggersCallsList Permission = "triggers.calls.list"
 
 	// TriggersCallsGet permits reading one received trigger call's full details.
 	TriggersCallsGet Permission = "triggers.calls.get"
-
-	// AssetsObjects{List,Get,Update,Delete} gate the asset-scope object
-	// routes nested under /assets/objects, ordos files every job can
-	// read. They are the same grants as the other object scopes, on the
-	// same route shape.
-	AssetsObjectsList   Permission = "assets.objects.list"
-	AssetsObjectsGet    Permission = "assets.objects.get"
-	AssetsObjectsUpdate Permission = "assets.objects.update"
-	AssetsObjectsDelete Permission = "assets.objects.delete"
 
 	// IAMUsersList gates listing user accounts.
 	IAMUsersList Permission = "iam.users.list"
@@ -339,14 +245,14 @@ const (
 	SecretsDelete Permission = "secrets.delete"
 	SecretsUse    Permission = "secrets.use"
 
-	// VariablesList and VariablesGet gate /api/v1/variables. Variables hold
+	// ParametersList and ParametersGet gate /api/v1/parameters. Parameters hold
 	// non-secret configuration, so reading one returns its value; a workflow
-	// referencing a variable needs only VariablesGet, with no separate use
+	// referencing a parameter needs only ParametersGet, with no separate use
 	// permission.
-	VariablesList   Permission = "variables.list"
-	VariablesGet    Permission = "variables.get"
-	VariablesUpdate Permission = "variables.update"
-	VariablesDelete Permission = "variables.delete"
+	ParametersList   Permission = "parameters.list"
+	ParametersGet    Permission = "parameters.get"
+	ParametersUpdate Permission = "parameters.update"
+	ParametersDelete Permission = "parameters.delete"
 
 	// SigningKeysRotate gates POST /api/v1/signingKeys:rotate.
 	SigningKeysList   Permission = "signingKeys.list"
@@ -381,34 +287,13 @@ const (
 
 // permissions lists supported permissions in route order.
 var permissions = []Permission{
-	ProjectKnowledgeList, ProjectKnowledgeGet, ProjectKnowledgeUpdate,
-	ProjectKnowledgeDelete, ProjectKnowledgeExclude, ProjectKnowledgeInclude,
-	ProjectKnowledgeIndexGet, ProjectKnowledgePassagesGet, ProjectKnowledgeRevisionsGet,
-	ElementsKnowledgeList, ElementsKnowledgeGet, ElementsKnowledgeUpdate,
-	ElementsKnowledgeDelete, ElementsKnowledgeExclude, ElementsKnowledgeInclude,
-	ElementsKnowledgeIndexGet, ElementsKnowledgePassagesGet, ElementsKnowledgeRevisionsGet,
-	WorkflowsKnowledgeList, WorkflowsKnowledgeGet, WorkflowsKnowledgeUpdate,
-	WorkflowsKnowledgeDelete, WorkflowsKnowledgeExclude, WorkflowsKnowledgeInclude,
-	WorkflowsKnowledgeIndexGet, WorkflowsKnowledgePassagesGet, WorkflowsKnowledgeRevisionsGet,
-	RunsKnowledgeList, RunsKnowledgeGet, RunsKnowledgeUpdate,
-	RunsKnowledgeDelete, RunsKnowledgeExclude, RunsKnowledgeInclude,
-	RunsKnowledgeIndexGet, RunsKnowledgePassagesGet, RunsKnowledgeRevisionsGet,
-	KnowledgeGet, KnowledgeRevisionsGet, KnowledgeLookup, KnowledgeSearch, KnowledgeReindex,
-	ProjectMemoriesList, ProjectMemoriesGet, ProjectMemoriesUpdate,
-	ProjectMemoriesDelete, ProjectMemoriesExclude, ProjectMemoriesInclude,
-	ProjectMemoriesIndexGet, ProjectMemoriesPassagesGet, ProjectMemoriesRevisionsGet,
-	ElementsMemoriesList, ElementsMemoriesGet, ElementsMemoriesUpdate,
-	ElementsMemoriesDelete, ElementsMemoriesExclude, ElementsMemoriesInclude,
-	ElementsMemoriesIndexGet, ElementsMemoriesPassagesGet, ElementsMemoriesRevisionsGet,
-	WorkflowsMemoriesList, WorkflowsMemoriesGet, WorkflowsMemoriesUpdate,
-	WorkflowsMemoriesDelete, WorkflowsMemoriesExclude, WorkflowsMemoriesInclude,
-	WorkflowsMemoriesIndexGet, WorkflowsMemoriesPassagesGet, WorkflowsMemoriesRevisionsGet,
-	RunsMemoriesList, RunsMemoriesGet, RunsMemoriesUpdate,
-	RunsMemoriesDelete, RunsMemoriesExclude, RunsMemoriesInclude,
-	RunsMemoriesIndexGet, RunsMemoriesPassagesGet, RunsMemoriesRevisionsGet,
-	MemoriesGet, MemoriesRevisionsGet, MemoriesLookup, MemoriesSearch, MemoriesReindex,
-	IndexesKnowledgeGet, IndexesMemoriesGet,
-	AuditsKnowledgeGet, AuditsMemoriesGet, AuditsSecretsGet,
+	MemoriesList, MemoriesGet, MemoriesUpdate, MemoriesDelete,
+	KnowledgeList, KnowledgeGet, KnowledgeUpdate, KnowledgeDelete,
+	FilesList, FilesGet, FilesUpdate, FilesDelete,
+	ContextsList, ContextsGet, ContextsUpdate, ContextsDelete,
+	IndexGet, IndexRebuild,
+	ConversationsList, ConversationsGet, ConversationsCreate,
+	AuditList,
 	SettingsGet, SettingsUpdate, ModelsList, ModelsGet, ModelsUpdate, ModelsDelete,
 	ProjectGet,
 	ProjectStandby,
@@ -424,6 +309,7 @@ var permissions = []Permission{
 	RunsStop,
 	RunsPause,
 	RunsResume,
+	TrialsList, TrialsGet, TrialsCreate, TrialsStop, TrialsActivityDelete,
 	WorkflowsPause,
 	WorkflowsResume,
 	WorkflowsStop,
@@ -432,15 +318,9 @@ var permissions = []Permission{
 	DefinitionsDraftsList, DefinitionsDraftsGet,
 	DefinitionsDraftsCreate, DefinitionsDraftsUpdate, DefinitionsDraftsDelete,
 	DefinitionsDraftsPublish,
-	ObjectsSearch, ObjectsGet,
-	ProjectObjectsList, ProjectObjectsGet, ProjectObjectsUpdate, ProjectObjectsDelete,
-	ElementsObjectsList, ElementsObjectsGet, ElementsObjectsUpdate, ElementsObjectsDelete,
-	WorkflowsObjectsList, WorkflowsObjectsGet, WorkflowsObjectsUpdate, WorkflowsObjectsDelete,
-	RunsObjectsList, RunsObjectsGet, RunsObjectsUpdate, RunsObjectsDelete,
 	RunsActivityGet, RunsActivityDelete,
 	TriggersCallsList,
 	TriggersCallsGet,
-	AssetsObjectsList, AssetsObjectsGet, AssetsObjectsUpdate, AssetsObjectsDelete,
 	IAMUsersList, IAMUsersGet, IAMUsersCreate, IAMUsersUpdate, IAMUsersResetPassword, IAMUsersDelete,
 	IAMUsersSessionsList, IAMUsersSessionsRevoke,
 	IAMServiceAccountsList, IAMServiceAccountsGet, IAMServiceAccountsCreate, IAMServiceAccountsUpdate, IAMServiceAccountsDelete,
@@ -448,12 +328,26 @@ var permissions = []Permission{
 	IAMServiceAccountsKeysCreate, IAMServiceAccountsKeysDelete,
 	IAMBindingsList, IAMBindingsGet, IAMBindingsUpdate,
 	SecretsList, SecretsUpdate, SecretsDelete, SecretsUse,
-	VariablesList, VariablesGet, VariablesUpdate, VariablesDelete,
+	ParametersList, ParametersGet, ParametersUpdate, ParametersDelete,
 	RegistriesList, RegistriesUpdate, RegistriesDelete,
 	SigningKeysList, SigningKeysRotate, SigningKeysDelete,
 	WorkloadKeysList, WorkloadKeysRotate, WorkloadKeysDelete,
 	IAMRolesList, IAMRolesGet, IAMRolesUpdate, IAMRolesDelete,
 	FederationsList, FederationsGet, FederationsCreate, FederationsUpdate, FederationsDelete,
+}
+
+// ForTrial returns the permission that replaces p when the run a request names
+// is a trial.
+func (p Permission) ForTrial() Permission {
+	switch p {
+	case RunsGet, RunsJobsLogsGet, RunsActivityGet:
+		return TrialsGet
+	case RunsActivityDelete:
+		return TrialsActivityDelete
+	case RunsStop, RunsPause, RunsResume:
+		return TrialsStop
+	}
+	return p
 }
 
 // Permissions returns a copy of the supported permissions in route order.

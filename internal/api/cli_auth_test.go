@@ -11,9 +11,7 @@ import (
 
 func TestCLIApprovalAndRevocationThroughHTTP(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{access.RoleUser}}, "correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: access.Everywhere(access.RoleUser)}, "correct horse battery")
 	// Prepare through the store to isolate authorization from the public peer limiter.
 	device, err := identities.CreateDevice(t.Context(), testTime)
 	if err != nil {

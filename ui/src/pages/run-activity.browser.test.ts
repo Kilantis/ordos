@@ -41,9 +41,8 @@ test("run activity filters and retained versions work at desktop and mobile widt
       requests.push(url);
       const base = `/api/v1/runs/${run}/activity`;
       const path = url.pathname.slice(base.length);
-      const object = {
-        id: "object-1",
-        namespace: "project",
+      const file = {
+        id: "file-1",
         revision: 2,
         key: "notes/readme.txt",
         kind: "file",
@@ -51,60 +50,48 @@ test("run activity filters and retained versions work at desktop and mobile widt
         size: 8,
         etag: "new-tag",
         updatedAt: "2026-09-20T12:00:00Z",
-        metadata: { owner: "docs" },
+        labels: { owner: "docs" },
       };
-      if (path.startsWith("/objects/")) {
-        const before = path.endsWith("/1") || path.endsWith("/1/metadata");
-        if (path.endsWith("/metadata"))
+      if (path.startsWith("/files/")) {
+        const before = path.endsWith("/1") || path.endsWith("/1/labels");
+        if (path.endsWith("/labels"))
           return route.fulfill({
-            json: { ...object, etag: before ? "old-tag" : "new-tag" },
+            json: { ...file, etag: before ? "old-tag" : "new-tag" },
           });
         return route.fulfill({
           contentType: "application/octet-stream",
           body: before ? "old text" : "new text",
         });
       }
-      if (path.startsWith("/memories/"))
+      if (path.startsWith("/entries/"))
         return route.fulfill({
           json: {
-            memory: {
-              title: "Project note",
-              revision: path.endsWith("/1") ? 1 : 2,
-            },
+            summary: "Project note",
+            revision: path.endsWith("/1") ? 1 : 2,
             content: path.endsWith("/1") ? "old note" : "new note",
           },
         });
-      const memory = url.searchParams.get("resource") === "memories";
+      const memory = url.searchParams.get("resource") === "memory";
       const item = {
-        resource: memory ? "memories" : "objects",
+        api: "context",
+        resource: memory ? "memory" : "files",
         id: 1,
         jobRunId: job.id,
-        key: memory ? "project-note" : object.key,
+        key: memory ? "project-note" : file.key,
         operation: "write",
-        at: object.updatedAt,
+        outcome: "retained",
+        at: file.updatedAt,
+        version: { item: memory ? "note-1" : file.id, revision: 2 },
+        before: { item: memory ? "note-1" : file.id, revision: 1 },
         ...(memory
-          ? {
-              entry: {
-                entry: "note-1",
-                scope: { kind: "project" },
-                revision: 2,
-                beforeRevision: 1,
-              },
-            }
+          ? {}
           : {
-              objects: {
-                id: "object-1",
-                revision: 2,
-                beforeRevision: 1,
-                namespace: "project",
-                etag: "new-tag",
-                beforeETag: "old-tag",
+              group: {
+                id: "transfer-1",
+                operation: "sync",
+                root: "notes/",
+                count: 1,
               },
-              groupId: "transfer-1",
-              groupOperation: "sync",
-              groupRoot: "notes/",
-              groupCount:
-                url.searchParams.get("grouped") === "true" ? 1 : undefined,
             }),
       };
       return route.fulfill({ json: { items: [item] } });
@@ -201,7 +188,11 @@ test("run activity filters and retained versions work at desktop and mobile widt
           ),
           fullPage: true,
         });
-      await page.getByRole("tab", { name: "Memories", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Choose filter", exact: true })
+        .click();
+      await page.getByRole("option", { name: "Resource", exact: true }).click();
+      await page.getByRole("option", { name: "Memory", exact: true }).click();
       await page
         .getByRole("button", { name: "project-note", exact: true })
         .click();
@@ -232,8 +223,8 @@ test("run activity filters and retained versions work at desktop and mobile widt
     expect(
       requests.some(
         (url) =>
-          url.searchParams.get("entryId") === "note-1" ||
-          url.searchParams.get("objectId") === "object-1",
+          url.searchParams.get("resource") === "files" &&
+          url.searchParams.get("key") === "notes/readme.txt",
       ),
     ).toBe(true);
     expect(errors).toEqual([]);

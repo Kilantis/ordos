@@ -31,14 +31,12 @@ func readConfig(text []byte) (Settings, []Fault) {
 		return Settings{}, r.faults
 	}
 	fields := r.readFields(node, "", "a mapping of server settings",
-		"listen", "api-url", "worker-api-url", "https", "ignore-certificate", "project-id", "database", "store", "driver", "data-directory", "secrets-file", "initial-admin", "knowledge", "memory", "embedding")
+		"listen", "api-url", "worker-api-url", "https", "ignore-certificate", "project-id", "database", "store", "driver", "data-directory", "secrets-file", "initial-admin", "embedding")
 
 	settings.DataDirectory = r.readText(fields["data-directory"], "data-directory", "a directory path")
 	if settings.DataDirectory == "" {
 		settings.DataDirectory = "data"
 	}
-	settings.Knowledge = r.readIndex(fields["knowledge"], "knowledge", settings.DataDirectory)
-	settings.Memory = r.readIndex(fields["memory"], "memory", settings.DataDirectory)
 	settings.Embedding = r.readEmbedding(fields["embedding"])
 	settings.SecretsFile = r.readText(fields["secrets-file"], "secrets-file", "a secrets file path")
 	if settings.SecretsFile == "" {
@@ -73,13 +71,21 @@ func readConfig(text []byte) (Settings, []Fault) {
 		fields["store"].Encode(map[string]any{"disk": map[string]string{"path": filepath.Join(settings.DataDirectory, "store")}})
 	}
 
-	if _, section := r.readOneName(fields["database"], "database", SQLite); section != nil {
-		where := at("database", SQLite)
-		database := r.readFields(section, where, "a mapping of SQLite settings", "path", "readers", "wait")
+	if name, section := r.readOneName(fields["database"], "database", SQLite, Squo); section != nil {
+		where := at("database", name)
+		known := []string{"path", "readers", "wait"}
+		if name == Squo {
+			known = append(known, "options")
+		}
+		database := r.readFields(section, where, "a mapping of database settings", known...)
 		settings.Database = db.Settings{
-			Path:    r.readText(database["path"], at(where, "path"), "the SQLite file path"),
+			Path:    r.readText(database["path"], at(where, "path"), "the database path"),
 			Readers: r.readNumber(database["readers"], at(where, "readers"), "an integer reader connection count"),
-			Wait:    r.readText(database["wait"], at(where, "wait"), "the SQLite busy timeout"),
+			Wait:    r.readText(database["wait"], at(where, "wait"), "the busy timeout"),
+			Options: r.readOptions(database["options"], at(where, "options")),
+		}
+		if name != SQLite {
+			settings.Database.Engine = name
 		}
 	}
 
@@ -120,9 +126,9 @@ func (r *configReader) required(node *yaml.Node, where, want string) string {
 	return value
 }
 
-// readIdentifier validates ordos label's syntax at its configuration
-// field. The runner rejects an omitted ID when opened. Projects sharing a
-// runtime need distinct IDs to avoid reconciling each other's containers.
+// readIdentifier checks the project ID used in runtime labels. The runner
+// rejects an omitted ID when opened. Projects on the same runtime need distinct
+// IDs to avoid reconciling each other's containers.
 func (r *configReader) readIdentifier(node *yaml.Node, where string) string {
 	want := "at most " + strconv.Itoa(maxIdentifierLetters) + " ASCII letters"
 	before := len(r.faults)
@@ -172,11 +178,9 @@ func (r *configReader) readAPIURL(node *yaml.Node) string {
 	return origin
 }
 
-// readWorkerAPIURL selects the optional origin job containers reach this
-// server on. Absent, api-url also serves this purpose — the common case, and
-// the only one most installations need. A separate value matters when
-// containers cannot reach api-url's address, such as a Docker bridge IP on a
-// machine whose api-url is a public hostname.
+// readWorkerAPIURL reads an optional origin for containers that cannot reach
+// api-url. For example, workers can use a Docker bridge address while users
+// connect through a public hostname.
 func (r *configReader) readWorkerAPIURL(node *yaml.Node) string {
 	address := r.readText(node, "worker-api-url", "an HTTP or HTTPS URL")
 	if address == "" {
@@ -226,9 +230,7 @@ func (r *configReader) readTLS(node *yaml.Node) TLS {
 	return TLS{Enabled: true, CertificateFile: cert, KeyFile: key}
 }
 
-// readWait defaults missing and zero values to defaultLockTimeout. The key database
-// interprets zero as waiting forever, so this setting cannot express an
-// immediate lock attempt and must not pass zero through.
+// readWait uses the disk store's default timeout for missing or zero values.
 func (r *configReader) readWait(node *yaml.Node, where string) time.Duration {
 	wait := r.readDuration(node, where)
 	if wait == 0 {

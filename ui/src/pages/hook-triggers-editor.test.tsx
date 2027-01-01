@@ -27,11 +27,13 @@ test("an endpoint named constructor follows refreshed YAML when no local buffer 
   );
   const view = render(editor("/api/v1/hooks/old"));
   fireEvent.click(screen.getByRole("button", { name: "YAML" }));
-  expect((screen.getByLabelText("Selection YAML") as HTMLTextAreaElement).value)
-    .toContain("path: /api/v1/hooks/old");
+  expect(
+    (screen.getByLabelText("Selection YAML") as HTMLTextAreaElement).value,
+  ).toContain("path: /api/v1/hooks/old");
   view.rerender(editor("/api/v1/hooks/new"));
-  expect((screen.getByLabelText("Selection YAML") as HTMLTextAreaElement).value)
-    .toContain("path: /api/v1/hooks/new");
+  expect(
+    (screen.getByLabelText("Selection YAML") as HTMLTextAreaElement).value,
+  ).toContain("path: /api/v1/hooks/new");
 });
 
 function Editor() {
@@ -300,4 +302,38 @@ test("YAML cannot change a published ID or give a new endpoint an invalid one", 
   ).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "YAML" }));
   expect(screen.getByRole("heading", { name: "Forge GitLab" })).toBeDefined();
+});
+
+test("typing a second identity role keeps the comma until the name is complete", () => {
+  function Roles() {
+    const [hooks, setHooks] = useState<TriggerDefinitions>({
+      forge: {
+        path: "/forge",
+        proof: { type: "identity", roles: ["build"] },
+        triggers: {},
+      },
+    });
+    return (
+      <TriggerEndpointsEditor
+        initialEndpoint="forge"
+        hooks={hooks}
+        dirty={false}
+        hasDraft
+        save={async () => true}
+        notice=""
+        saving={false}
+        change={setHooks}
+        cancel={() => {}}
+      />
+    );
+  }
+  render(<Roles />);
+  const field = screen.getByLabelText("Allowed roles") as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "build," } });
+  expect(field.value).toBe("build,");
+  fireEvent.change(field, { target: { value: field.value + "publish" } });
+  fireEvent.click(screen.getByRole("button", { name: "YAML" }));
+  expect(
+    (screen.getByLabelText("Selection YAML") as HTMLTextAreaElement).value,
+  ).toContain("- publish");
 });

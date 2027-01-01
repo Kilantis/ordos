@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -15,14 +16,20 @@ type Roles interface {
 	ListRoles(ctx context.Context) ([]access.RoleDescriptor, error)
 	GetRole(ctx context.Context, name string) (access.RoleDescriptor, error)
 	PutRole(ctx context.Context, role access.CustomRole, allowMissing bool) error
-	DeleteRole(ctx context.Context, name string) error
-	ResolvePermissions(ctx context.Context, roles []access.Role) ([]access.Permission, error)
+	DeleteRole(ctx context.Context, name, expected string) error
+	ResolveGrants(ctx context.Context, assignments []access.Assignment) ([]access.Grant, error)
 }
 
 type roleNameInput struct {
 	Name string `path:"name"`
 }
+type deleteRoleInput struct {
+	Name    string `path:"name"`
+	IfMatch string `header:"If-Match"`
+}
 type putRoleInput struct {
+	IfMatch      string `header:"If-Match"`
+	IfNoneMatch  string `header:"If-None-Match"`
 	Name         string `path:"name"`
 	AllowMissing bool   `query:"allowMissing"`
 	Body         struct {
@@ -32,18 +39,26 @@ type putRoleInput struct {
 
 // RoleSummary names a role without its permissions.
 type RoleSummary struct {
-	Name    string `json:"name"`
-	Builtin bool   `json:"builtin"`
+	ETag       string                  `json:"etag,omitempty"`
+	Name       string                  `json:"name"`
+	Builtin    bool                    `json:"builtin"`
+	Conditions []access.ConditionField `json:"conditions" doc:"What an assignment of the role can be limited to."`
 }
 
 type roleListOutput struct{ Body []RoleSummary }
-type roleOutput struct{ Body access.RoleDescriptor }
+type roleOutput struct {
+	ETag string `header:"ETag"`
+	Body struct {
+		access.RoleDescriptor
+		Version string `json:"etag"`
+	}
+}
 type permissionListOutput struct{ Body []access.PermissionDescriptor }
 
 func (s *Server) mountRoles(group huma.API) {
 	mount(group, access.IAMRolesList, huma.Operation{
 		OperationID: "list-roles", Summary: "List role names",
-		Description: "Names the builtin and custom roles without their permissions; read one role for its permissions.",
+		Description: "List built-in and custom roles and the conditions each supports. Read an individual role to see its permissions.",
 		Method:      http.MethodGet, Path: "/iam/roles", Errors: refusals,
 	}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
 		items, err := s.opts.Roles.ListRoles(ctx)
@@ -52,28 +67,40 @@ func (s *Server) mountRoles(group huma.API) {
 		}
 		summaries := make([]RoleSummary, 0, len(items))
 		for _, item := range items {
-			summaries = append(summaries, RoleSummary{Name: item.Name, Builtin: item.Builtin})
+			summaries = append(summaries, RoleSummary{ETag: strconv.Quote(item.ETag()), Name: item.Name, Builtin: item.Builtin, Conditions: access.LimitedBy(item.Permissions)})
 		}
 		return &roleListOutput{Body: summaries}, nil
 	})
 	mount(group, access.IAMRolesGet, huma.Operation{OperationID: "read-role", Summary: "Read one role with its permissions", Method: http.MethodGet, Path: "/iam/roles/{name}", Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*roleOutput, error) {
 		item, err := s.opts.Roles.GetRole(ctx, in.Name)
-		return &roleOutput{Body: item}, s.rolesError(ctx, err)
+		out := &roleOutput{ETag: strconv.Quote(item.ETag())}
+		out.Body.RoleDescriptor = item
+		out.Body.Version = out.ETag
+		return out, s.rolesError(ctx, err)
 	})
 	mount(group, access.IAMRolesUpdate, huma.Operation{
 		OperationID: "put-role", Summary: "Create or replace a custom role",
-		Description: "Fails with 404 unless the role already exists, or allowMissing=true is given to create it.",
-		Method:      http.MethodPut, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: refusals,
+		Description: "Fails with 404 unless the role already exists, or allowMissing=true is given to create it. " + conditionalWrite,
+		Method:      http.MethodPut, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, Errors: conditionalRefusals,
 	}, func(ctx context.Context, in *putRoleInput) (*struct{}, error) {
 		caller, _ := CallerOf(ctx)
-		if err := access.CheckCeiling(caller, in.Body.Permissions); err != nil {
+		if err := access.CheckCeiling(caller, in.Body.Permissions, access.Condition{}); err != nil {
 			return nil, s.rolesError(ctx, err)
 		}
-		err := s.opts.Roles.PutRole(ctx, access.CustomRole{Name: in.Name, Permissions: in.Body.Permissions}, in.AllowMissing)
-		return nil, s.rolesError(ctx, err)
+		role := access.CustomRole{Name: in.Name, Permissions: in.Body.Permissions}
+		var err error
+		role.CreateOnly, role.IfMatch, err = optionalPrecondition(in.IfMatch, in.IfNoneMatch, in.AllowMissing)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.rolesError(ctx, s.opts.Roles.PutRole(ctx, role, in.AllowMissing))
 	})
-	mount(group, access.IAMRolesDelete, huma.Operation{OperationID: "delete-role", Method: http.MethodDelete, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *roleNameInput) (*struct{}, error) {
-		return nil, s.rolesError(ctx, s.opts.Roles.DeleteRole(ctx, in.Name))
+	mount(group, access.IAMRolesDelete, huma.Operation{OperationID: "delete-role", Method: http.MethodDelete, Path: "/iam/roles/{name}", DefaultStatus: http.StatusNoContent, Errors: conditionalRefusals}, func(ctx context.Context, in *deleteRoleInput) (*struct{}, error) {
+		tag, err := strongETag(in.IfMatch)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.rolesError(ctx, s.opts.Roles.DeleteRole(ctx, in.Name, tag))
 	})
 	mountAuthenticated(group, huma.Operation{OperationID: "list-permissions", Method: http.MethodGet, Path: "/iam/permissions", Errors: refusals}, func(ctx context.Context, _ *struct{}) (*permissionListOutput, error) {
 		return &permissionListOutput{Body: permissionCatalog()}, nil
@@ -85,6 +112,10 @@ func (s *Server) rolesError(ctx context.Context, err error) error {
 		return nil
 	}
 	switch {
+	case errors.Is(err, access.ErrRoleConflict):
+		return refusePrecondition(RevisionConflict, err.Error())
+	case errors.Is(err, access.ErrRoleExists):
+		return refusePrecondition(AlreadyExists, err.Error())
 	case errors.Is(err, access.ErrNoRole):
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrBuiltinRole):
@@ -100,23 +131,41 @@ func (s *Server) rolesError(ctx context.Context, err error) error {
 
 func permissionCatalog() []access.PermissionDescriptor {
 	descriptions := map[access.Permission]string{
-		access.ObjectsSearch:          "Search objects across scopes.",
-		access.ObjectsGet:             "Read an object by ID, with its metadata and retained revisions.",
-		access.KnowledgeGet:           "Read a knowledge entry by ID across scopes.",
-		access.KnowledgeRevisionsGet:  "Read a retained knowledge entry revision across scopes.",
-		access.MemoriesGet:            "Read a memory by ID across scopes.",
-		access.MemoriesRevisionsGet:   "Read a retained memory revision across scopes.",
-		access.RunsGet:                "Read a run with its events, workflow, input and job executions.",
+		access.MemoriesList:           "List global memories.",
+		access.MemoriesGet:            "Read and search global memories, with their revisions.",
+		access.MemoriesUpdate:         "Create, replace, exclude or include global memories.",
+		access.MemoriesDelete:         "Delete global memories.",
+		access.KnowledgeList:          "List knowledge entries.",
+		access.KnowledgeGet:           "Read and search knowledge entries, with their revisions.",
+		access.KnowledgeUpdate:        "Create, replace, exclude or include knowledge entries.",
+		access.KnowledgeDelete:        "Delete knowledge entries.",
+		access.FilesList:              "List global files.",
+		access.FilesGet:               "Read global files and their labels.",
+		access.FilesUpdate:            "Create, replace or label global files. Renaming one also needs files.delete.",
+		access.FilesDelete:            "Delete global files.",
+		access.ContextsList:           "List elements with local changes to memories or files, along with those changes.",
+		access.ContextsGet:            "Read and search element-specific memories and read element-specific files.",
+		access.ContextsUpdate:         "Create, replace, exclude or include an element's memories, and create, replace or label its files.",
+		access.ContextsDelete:         "Remove an element's changes to memories or files.",
+		access.IndexGet:               "Read the state of the search index.",
+		access.IndexRebuild:           "Compute the search index again, for one entry or for all of them.",
+		access.ConversationsList:      "List the conversations of agents.",
+		access.ConversationsGet:       "Read a conversation with its messages.",
+		access.ConversationsCreate:    "Upload a conversation.",
+		access.RunsGet:                "Read a run with its events, workflow, inputs, outputs and job executions.",
 		access.RunsStop:               "Stop a run or its current step.",
 		access.RunsPause:              "Pause a run.",
 		access.RunsResume:             "Resume a paused run.",
-		access.RunsActivityGet:        "List a run's object, knowledge entry and memory operations and read the revisions it observed.",
-		access.RunsActivityDelete:     "Delete a run's recorded resource activity.",
+		access.TrialsList:             "List trials.",
+		access.TrialsGet:              "Read a trial's inputs, outputs, job executions, logs and activity.",
+		access.TrialsCreate:           "Try a workflow of a draft. Assigning temporary roles also needs iam.bindings.update.",
+		access.TrialsActivityDelete:   "Forget the recorded activity of a trial.",
+		access.TrialsStop:             "Stop, pause or resume a trial.",
+		access.RunsActivityGet:        "List the calls a run's jobs made and read the versions they recorded.",
+		access.RunsActivityDelete:     "Delete a run's recorded activity.",
 		access.WorkflowsPause:         "Pause a workflow.",
 		access.WorkflowsResume:        "Resume a paused workflow.",
-		access.AuditsKnowledgeGet:     "Read knowledge entry change history.",
-		access.AuditsMemoriesGet:      "Read memory change history.",
-		access.AuditsSecretsGet:       "Read the secret access and change journal.",
+		access.AuditList:              "List all requests in the audit log.",
 		access.ProjectGet:             "Read the project status and the latest installation check.",
 		access.ProjectStandby:         "Stop accepting new work.",
 		access.ProjectResume:          "Resume accepting work.",
@@ -133,9 +182,6 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.DefinitionsDraftsGet:   "Read a draft with its assets, its export and the tabs working on it.",
 		access.DefinitionsDraftsUpdate: "Change a draft: save, import, restore, rebase, validate, write its assets " +
 			"and signal work on it.",
-
-		access.AssetsObjectsGet:    "Read an asset object's content and metadata.",
-		access.AssetsObjectsUpdate: "Create or replace an asset object, or change its metadata.",
 
 		access.IAMUsersGet:            "Read a user.",
 		access.IAMUsersList:           "List users.",
@@ -182,7 +228,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 		if description == "" {
 			description = humanizeVerb(verb) + " " + strings.NewReplacer("-", " ", ".", " ").Replace(resource) + "."
 		}
-		out = append(out, access.PermissionDescriptor{Name: permission, Resource: resource, Verb: verb, Description: description})
+		out = append(out, access.PermissionDescriptor{Name: permission, Resource: resource, Verb: verb, Description: description, Conditions: permission.ConditionFields()})
 	}
 	return out
 }

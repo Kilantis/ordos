@@ -48,8 +48,7 @@ func build(t *testing.T, root string, entries ...spec) {
 	}
 }
 
-// record is the observable state of one tree entry. Link modes and times are
-// left out: an archive carries neither.
+// record tracks the fields Extract restores. For symlinks it restores only the target.
 type record struct {
 	mode     fs.FileMode
 	content  string
@@ -186,5 +185,13 @@ func TestPackStopsWhenCanceled(t *testing.T) {
 	cancel()
 	if err := archive.Pack(ctx, &bytes.Buffer{}, source(t), false, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want %v", err, context.Canceled)
+	}
+}
+
+func TestPackRejectsNamesThatCannotBeRestored(t *testing.T) {
+	root := t.TempDir()
+	build(t, root, spec{path: "c:notes", content: "keep", mode: 0600})
+	if err := archive.Pack(t.Context(), &bytes.Buffer{}, root, false, ""); err == nil {
+		t.Fatal("packed an unrestorable archive")
 	}
 }

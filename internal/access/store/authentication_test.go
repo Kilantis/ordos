@@ -13,6 +13,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 )
 
 func authStore(t *testing.T) (*authstore.Store, *db.Database) {
@@ -50,10 +51,8 @@ func TestStoresIsolatePrefixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity := access.Identity{ID: "builder", Kind: "service", Roles: []access.Role{access.RoleViewer}}
-	if err := s.SaveIdentity(ctx, identity, "", true); err != nil {
-		t.Fatal(err)
-	}
+	identity := access.Identity{ID: "builder", Kind: "service", Roles: access.Everywhere(access.RoleViewer)}
+	saveIdentity(t, s, identity, "")
 	items, err := other.ListIdentities(ctx, "service", "", "", 10)
 	if err != nil || len(items) != 0 {
 		t.Fatalf("prefix leak=%v %v", items, err)
@@ -67,15 +66,13 @@ func TestPasswordChangeRevokesSessions(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
 	now := time.Now()
-	identity := access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{access.RoleViewer}}
-	if err := s.SaveIdentity(ctx, identity, "old correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	identity := access.Identity{ID: "alice", Kind: "user", Roles: access.Everywhere(access.RoleViewer)}
+	saveIdentity(t, s, identity, "old correct horse battery")
 	login, err := s.Login(ctx, identity.ID, "old correct horse battery", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveIdentity(ctx, identity, "new correct horse battery", false); err != nil {
+	if err := s.ResetPassword(ctx, identity.ID, "new correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Authenticate(ctx, login.Token, login.CSRF, true, true, now); !errors.Is(err, access.ErrCredentials) {
@@ -93,10 +90,8 @@ func TestSessionRotationCSRFAndRoleRevocation(t *testing.T) {
 	s, database := authStore(t)
 	ctx := t.Context()
 	now := time.Now().UTC()
-	identity := access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{access.RoleOperator}}
-	if err := s.SaveIdentity(ctx, identity, "correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	identity := access.Identity{ID: "alice", Kind: "user", Roles: access.Everywhere(access.RoleOperator)}
+	saveIdentity(t, s, identity, "correct horse battery")
 	if _, err := s.Login(ctx, identity.ID, "wrong", now); !errors.Is(err, access.ErrCredentials) {
 		t.Fatalf("wrong password: %v", err)
 	}
@@ -141,11 +136,8 @@ func TestSessionRotationCSRFAndRoleRevocation(t *testing.T) {
 	if _, err := s.Authenticate(ctx, renewed.Token, renewed.CSRF, true, true, renewed.Session.Expires); !errors.Is(err, access.ErrCredentials) {
 		t.Fatalf("expired session accepted: %v", err)
 	}
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "backup", Kind: "user", Roles: []access.Role{access.RoleOperator}}, "backup correct password", true); err != nil {
-		t.Fatal(err)
-	}
-	identity.Roles = []access.Role{access.RoleViewer}
-	if err := s.SaveIdentity(ctx, identity, "", false); err != nil {
+	saveIdentity(t, s, access.Identity{ID: "backup", Kind: "user", Roles: access.Everywhere(access.RoleOperator)}, "backup correct password")
+	if err := assign(t, s, "alice", access.Assignment{Role: access.RoleViewer}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Authenticate(ctx, renewed.Token, renewed.CSRF, true, true, now); !errors.Is(err, access.ErrCredentials) {
@@ -162,9 +154,7 @@ func TestServiceAssertionReplayRotationAndDeletion(t *testing.T) {
 	now := time.Now().UTC()
 	account := "builder"
 	audience := "https://ordos.example"
-	if err := s.SaveIdentity(ctx, access.Identity{ID: account, Kind: "service", Roles: []access.Role{access.RoleUser}}, "", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, s, access.Identity{ID: account, Kind: "service", Roles: access.Everywhere(access.RoleUser)}, "")
 	credentials, public, err := access.GenerateServiceCredentials(account, "first")
 	if err != nil {
 		t.Fatal(err)
@@ -232,13 +222,9 @@ func TestIdentityPaginationFiltersBeforeLimit(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := context.Background()
 	for _, id := range []string{"a", "b", "c"} {
-		if err := s.SaveIdentity(ctx, access.Identity{ID: id, Kind: "service", Roles: []access.Role{access.RoleViewer}}, "", true); err != nil {
-			t.Fatal(err)
-		}
+		saveIdentity(t, s, access.Identity{ID: id, Kind: "service", Roles: access.Everywhere(access.RoleViewer)}, "")
 	}
-	if err := s.SaveIdentity(ctx, access.Identity{ID: "z", Kind: "user", Roles: []access.Role{access.RoleViewer}}, "correct horse battery", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, s, access.Identity{ID: "z", Kind: "user", Roles: access.Everywhere(access.RoleViewer)}, "correct horse battery")
 	items, err := s.ListIdentities(ctx, "user", "", "", 1)
 	if err != nil || len(items) != 1 || items[0].ID != "z" {
 		t.Fatalf("items=%v err=%v", items, err)

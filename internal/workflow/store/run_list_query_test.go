@@ -3,6 +3,7 @@
 package store_test
 
 import (
+	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -200,5 +201,19 @@ func TestStore_PipelineUsesCapturedStepsAndAllVisitEntries(t *testing.T) {
 	}
 	if !reflect.DeepEqual(detail.Pipeline, got) {
 		t.Fatalf("detail pipeline = %+v; list = %+v", detail.Pipeline, got)
+	}
+}
+
+func TestStore_RefusesMalformedRunPositions(t *testing.T) {
+	store, _ := openReservedStore(t)
+	for _, test := range []struct{ sort, cursor string }{
+		{"", "one"},
+		{"created", `{"Sort":"state","Order":"DESC","ID":"one","Value":"running"}`},
+	} {
+		var refusal *workflow.Refusal
+		_, err := store.ListRuns(t.Context(), workflow.RunQuery{Limit: 1, Sort: test.sort, Cursor: test.cursor})
+		if !errors.As(err, &refusal) {
+			t.Errorf("cursor %q: want refusal, got %v", test.cursor, err)
+		}
 	}
 }

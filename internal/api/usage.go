@@ -31,7 +31,7 @@ type usageQuery struct {
 
 type usageOutput struct {
 	Body struct {
-		Items []reporting.UsageRecord `json:"items" doc:"Incremental reports in arrival order: counts for generic measurements, or tokens with model and category counts. Aggregate the two kinds separately; reports are not cumulative totals."`
+		Items []reporting.UsageRecord `json:"items" doc:"Incremental reports in arrival order. Each report contains counts, values or token usage by model and category. Aggregate each kind separately."`
 		Next  int64                   `json:"next" doc:"Cursor for the next page; unchanged when no reports remain."`
 	}
 }
@@ -45,7 +45,7 @@ func (s *Server) mountUsage(group huma.API) {
 	}, s.readUsage)
 }
 func (s *Server) mountWorkerUsage(group huma.API) {
-	huma.Register(group, huma.Operation{OperationID: "report-usage", Summary: "Report incremental measurements or token consumption", Description: "Supply one of counts, values or tokens. Append a report from a running job. Retry the same ID and contents after a lost response, including after completion; changing an existing report is refused. New reports return 409 when usageMaxAttemptMiB is reached; accepted reports and their delivery retries are preserved.", Method: http.MethodPost, Path: "/{jobRun}/usage", MaxBodyBytes: 32 << 10, Errors: refusals}, s.receiveUsage)
+	huma.Register(group, huma.Operation{OperationID: "report-usage", Summary: "Report incremental measurements or token consumption", Description: "Supply one of counts, values or tokens. Append a report from a running job. Retry the same ID and contents after a lost response, including after completion; changing an existing report is refused. New reports return 409 when usageMaxAttemptMiB is reached; accepted reports and their delivery retries are preserved.", Method: http.MethodPost, Path: "/{jobRun}/usage", Metadata: auditedAs(unaudited), MaxBodyBytes: 32 << 10, Errors: refusals}, s.receiveUsage)
 }
 
 type usageReceipt struct {

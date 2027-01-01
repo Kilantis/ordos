@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import {
   AccountMenu,
   AppShell,
@@ -29,17 +29,11 @@ const sections: { label: string; icon: string; items: PageKey[] }[] = [
   { label: "Configuration", icon: "users", items: ["users"] },
 ];
 
-/** Demonstration application. It plays the part the real applications play:
- *  it owns the routes, the navigation and the page actions, and hands them to
- *  AppShell through its slots. */
+/** The demo supplies navigation and page actions to AppShell. */
 export function App(): ReactElement {
   const [page, setPage] = useState<PageKey>("catalog");
   const [favorites, setFavorites] = useState<string[]>(["runs"]);
   const [actions, setActions] = useState<ReactElement | null>(null);
-  const onActions = useCallback(
-    (next: ReactElement | null) => setActions(next),
-    [],
-  );
 
   return (
     <AppShell
@@ -104,9 +98,9 @@ export function App(): ReactElement {
       }
     >
       {page === "catalog" && <CatalogDemo />}
-      {page === "runs" && <RunsDemo onActions={onActions} />}
-      {page === "users" && <UsersDemo onActions={onActions} />}
-      {page === "workflow" && <WorkflowDemo onActions={onActions} />}
+      {page === "runs" && <RunsDemo onActions={setActions} />}
+      {page === "users" && <UsersDemo onActions={setActions} />}
+      {page === "workflow" && <WorkflowDemo onActions={setActions} />}
     </AppShell>
   );
 }

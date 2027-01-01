@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/access"
 )
 
 // Code is a stable, append-only UPPER_SNAKE error category used for client
@@ -13,15 +15,10 @@ import (
 type Code string
 
 const (
-	RevisionConflict       Code = "REVISION_CONFLICT"
-	PreconditionRequired   Code = "PRECONDITION_REQUIRED"
-	KnowledgeEntryExists   Code = "KNOWLEDGE_ENTRY_EXISTS"
-	KnowledgeEntryDeleted  Code = "KNOWLEDGE_ENTRY_DELETED"
-	KnowledgeEntryNotFound Code = "KNOWLEDGE_ENTRY_NOT_FOUND"
-	MemoryNotFound         Code = "MEMORY_NOT_FOUND"
-	MemoryExists           Code = "MEMORY_EXISTS"
-	MemoryDeleted          Code = "MEMORY_DELETED"
-	IndexUnavailable       Code = "INDEX_UNAVAILABLE"
+	RevisionConflict     Code = "REVISION_CONFLICT"
+	PreconditionRequired Code = "PRECONDITION_REQUIRED"
+	AlreadyExists        Code = "ALREADY_EXISTS"
+	IndexUnavailable     Code = "INDEX_UNAVAILABLE"
 	// InvalidArgument covers invalid fields, declarations and cursor/query mismatches.
 	InvalidArgument Code = "INVALID_ARGUMENT"
 
@@ -55,7 +52,7 @@ const (
 
 // codes lists the categories accepted by Valid.
 var codes = []Code{
-	RevisionConflict, PreconditionRequired, KnowledgeEntryExists, KnowledgeEntryDeleted, KnowledgeEntryNotFound, MemoryNotFound, MemoryExists, MemoryDeleted, IndexUnavailable,
+	RevisionConflict, PreconditionRequired, AlreadyExists, IndexUnavailable,
 	InvalidArgument,
 	NotFound,
 	MethodNotAllowed,
@@ -84,13 +81,13 @@ func (c Code) status() int {
 	switch c {
 	case InvalidArgument:
 		return http.StatusBadRequest
-	case NotFound, KnowledgeEntryNotFound, MemoryNotFound:
+	case NotFound:
 		return http.StatusNotFound
 	case MethodNotAllowed:
 		return http.StatusMethodNotAllowed
 	case Forbidden, InsufficientPermission:
 		return http.StatusForbidden
-	case Conflict, RevisionConflict, KnowledgeEntryExists, KnowledgeEntryDeleted, MemoryExists, MemoryDeleted:
+	case Conflict, RevisionConflict, AlreadyExists:
 		return http.StatusConflict
 	case PreconditionRequired:
 		return http.StatusPreconditionRequired
@@ -116,14 +113,18 @@ const (
 
 	// OfMergeConflicts lists the conflicts a draft update leaves to settle.
 	OfMergeConflicts = "merge_conflicts"
+
+	// OfPermissionLimits lists what the caller's roles limit the permission to.
+	OfPermissionLimits = "permission_limits"
 )
 
 // Detail is a discriminated payload; only fields belonging to Type are populated.
 type Detail struct {
-	Type              string           `json:"type" doc:"Detail category: field_violations, retry_info or merge_conflicts."`
-	Violations        []FieldViolation `json:"violations,omitempty" doc:"Invalid request fields for a field_violations detail."`
-	RetryAfterSeconds int              `json:"retryAfterSeconds,omitempty" doc:"Retry delay in seconds for a retry_info detail."`
-	Conflicts         []MergeConflict  `json:"conflicts,omitempty" doc:"Conflicts to settle for a merge_conflicts detail."`
+	Type              string             `json:"type" doc:"Detail category: field_violations, retry_info, merge_conflicts or permission_limits."`
+	Violations        []FieldViolation   `json:"violations,omitempty" doc:"Invalid request fields for a field_violations detail."`
+	RetryAfterSeconds int                `json:"retryAfterSeconds,omitempty" doc:"Retry delay in seconds for a retry_info detail."`
+	Conflicts         []MergeConflict    `json:"conflicts,omitempty" doc:"Conflicts to settle for a merge_conflicts detail."`
+	Limits            []access.Condition `json:"limits,omitempty" doc:"What the caller's roles limit the permission to, for a permission_limits detail."`
 }
 
 // FieldViolation identifies an invalid request field and its diagnostic. Code
@@ -206,6 +207,14 @@ func Refuse(code Code, message string, with ...Option) *Failure {
 // Refusef constructs a failure with a formatted diagnostic.
 func Refusef(code Code, format string, a ...any) *Failure {
 	return Refuse(code, fmt.Sprintf(format, a...))
+}
+
+// refusePrecondition reports a write whose If-Match or If-None-Match no longer
+// holds: 412 instead of the 409 of its category.
+func refusePrecondition(code Code, message string) *Failure {
+	failure := Refuse(code, message)
+	failure.status = http.StatusPreconditionFailed
+	return failure
 }
 
 // maxMessageValueBytes limits previews of untrusted input in responses and logs.

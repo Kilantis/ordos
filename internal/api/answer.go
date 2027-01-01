@@ -11,6 +11,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/reporting"
 	"code.kilantis.com/ordos/internal/workflow"
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -26,6 +27,9 @@ func translateError(ctx context.Context, log *slog.Logger, operation string, err
 	var already *Failure
 	if errors.As(err, &already) {
 		return already
+	}
+	if errors.Is(err, reporting.ErrInvalidCursor) {
+		return Refuse(InvalidArgument, reporting.ErrInvalidCursor.Error())
 	}
 	if failure := translateAccessError(err); failure != nil {
 		return failure
@@ -54,12 +58,14 @@ func translateError(ctx context.Context, log *slog.Logger, operation string, err
 func translateAccessError(err error) *Failure {
 	var refused *access.Refusal
 	if errors.As(err, &refused) {
-		return Refuse(InsufficientPermission, refused.Error(),
-			WithArgs(Args{"permission": refused.Want.String()}))
+		options := []Option{WithArgs(Args{"permission": refused.Want.String()})}
+		if len(refused.Limits) > 0 {
+			options = append(options, WithDetail(Detail{Type: OfPermissionLimits, Limits: refused.Limits}))
+		}
+		return Refuse(InsufficientPermission, err.Error(), options...)
 	}
 	switch {
 	case errors.Is(err, access.ErrForeignOrigin),
-		errors.Is(err, errOutsideWorkerRoutes),
 		errors.Is(err, access.ErrExpired):
 		return Refuse(Forbidden, err.Error())
 	}

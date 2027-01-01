@@ -2,6 +2,7 @@ type: trigger
 id: demo-source
 definition:
   path: /api/v1/hooks/demo
+  # Local demo only. Anyone who can reach this URL can start a run.
   proof:
     type: none
   triggers:

@@ -2,6 +2,7 @@ package access
 
 import (
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -13,10 +14,16 @@ var (
 	ErrSigningKeyInUse = errors.New("signing key is active or may still verify unexpired tokens")
 )
 
+// ChangeTag is the ETag of an entry last changed at the given time.
+func ChangeTag(at time.Time) string {
+	return strconv.Quote(strconv.FormatInt(at.UnixNano(), 36))
+}
+
 // SecretMetadata never contains the secret value.
 type SecretMetadata struct {
 	Key       string    `json:"key"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	ETag      string    `json:"etag"`
 }
 
 type SigningKeyMetadata struct {
@@ -24,14 +31,6 @@ type SigningKeyMetadata struct {
 	Active    bool       `json:"active"`
 	CreatedAt time.Time  `json:"createdAt"`
 	RetiredAt *time.Time `json:"retiredAt,omitempty"`
-}
-
-type SecretAudit struct {
-	ID        int64     `json:"id"`
-	Actor     string    `json:"actor"`
-	Operation string    `json:"operation"`
-	Key       string    `json:"key"`
-	At        time.Time `json:"at"`
 }
 
 var (
@@ -46,6 +45,7 @@ type RegistryMetadata struct {
 	Host      string    `json:"host"`
 	Username  string    `json:"username"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	ETag      string    `json:"etag"`
 }
 
 // RegistryCredential authenticates image pulls for one host. It carries the
@@ -58,15 +58,11 @@ type RegistryCredential struct {
 
 // CredentialQuery selects one page by name, without reading secret values.
 type CredentialQuery struct {
-	After      string
-	Limit      int
-	Filter     string
+	Exact  string // Match one key or registry host when checking a write.
+	After  string
+	Limit  int
+	Filter string
+	// Prefix keeps the names that start with it. Only parameters support it.
+	Prefix     string
 	Descending bool
-}
-
-type AuditQuery struct {
-	After                      int64
-	Limit                      int
-	Resource, Actor, Operation string
-	Descending                 bool
 }

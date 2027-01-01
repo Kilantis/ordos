@@ -2,210 +2,127 @@ package corpus
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/corpus/entrykey"
 )
 
-// All character limits count Unicode code points; ContentBytes and SnippetBytes
-// count UTF-8 bytes. Identity syntax is fixed, independent of these settings.
-// SourceNameChars and SourceValueChars bound an entry's source fields;
-// reference values share SourceValueChars, since both hold external addresses.
-type Limits struct {
-	ContentBytes     int
-	TitleChars       int
-	SourceNameChars  int
-	SourceValueChars int
-	References       int
-	QueryChars       int
-	SnippetBytes     int
-	SearchResults    int
-	PageItems        int
-}
+const (
+	// maxSummaryChars leaves most of a passage's tokens to its text: every
+	// passage is embedded with the summary.
+	maxSummaryChars     = 300
+	maxSourceNameChars  = 120
+	maxSourceValueChars = 2048
+	maxReferences       = 64
+	maxQueryChars       = 1024
+)
 
-func DefaultLimits() Limits {
-	return Limits{
-		ContentBytes: 1 << 20, TitleChars: 512, SourceNameChars: 120,
-		SourceValueChars: 2048, References: 64, QueryChars: 1024,
-		SnippetBytes: 1024, SearchResults: 50, PageItems: 200,
-	}
-}
-
-func (l Limits) Validate() error {
-	for _, field := range []struct {
-		name  string
-		value int
-	}{
-		{"contentBytes", l.ContentBytes}, {"titleChars", l.TitleChars},
-		{"sourceNameChars", l.SourceNameChars}, {"sourceValueChars", l.SourceValueChars},
-		{"references", l.References}, {"queryChars", l.QueryChars},
-		{"snippetBytes", l.SnippetBytes}, {"searchResults", l.SearchResults}, {"pageItems", l.PageItems},
-	} {
-		if field.value < 1 {
-			return &ValidationError{Field: field.name, Problem: "must be positive"}
-		}
-	}
-	// List and journal pagination fetch one extra row.
-	if l.PageItems == math.MaxInt {
-		return &ValidationError{Field: "pageItems", Problem: "must leave room for the pagination row"}
+// CheckKey requires a path of slugs, such as conventions/naming.
+func CheckKey(key string) error {
+	if !entrykey.Valid(key) {
+		return &ValidationError{Field: "key", Problem: fmt.Sprintf("must be a path of at most %d bytes whose parts are lowercase letters and digits with single hyphens between them", entrykey.MaxBytes)}
 	}
 	return nil
 }
 
-func (s Scope) String() string {
-	switch s.Kind {
-	case ProjectScope:
-		return "project"
-	case ElementScope:
-		return "element/" + s.Type + "/" + s.ID
-	case RunScope:
-		return "run/" + s.ID
-	case WorkflowScope:
-		return "workflow/" + s.ID
-	default:
-		return string(s.Kind)
-	}
-}
-
-func ParseScope(value string) (Scope, error) {
-	p := strings.Split(value, "/")
-	var s Scope
-	switch {
-	case len(p) == 1 && p[0] == "project":
-		s.Kind = ProjectScope
-	case len(p) == 2 && p[0] == "run":
-		s = Scope{Kind: RunScope, ID: p[1]}
-	case len(p) == 2 && p[0] == "workflow":
-		s = Scope{Kind: WorkflowScope, ID: p[1]}
-	case len(p) == 3 && p[0] == "element":
-		s = Scope{Kind: ElementScope, Type: p[1], ID: p[2]}
-	default:
-		return s, &ValidationError{Field: "scope", Problem: "invalid scope"}
-	}
-	return s, s.Validate()
-}
-
-func (s Scope) Validate() error {
-	switch s.Kind {
-	case ProjectScope:
-		if s.Type == "" && s.ID == "" {
-			return nil
-		}
-	case ElementScope:
-		if part(s.Type, 20) && part(s.ID, 40) {
-			return nil
-		}
-	case RunScope:
-		if s.Type == "" && part(s.ID, 120) {
-			return nil
-		}
-	case WorkflowScope:
-		if s.Type == "" && workflowID(s.ID) {
-			return nil
-		}
-	}
-	return &ValidationError{Field: "scope", Problem: "invalid scope"}
-}
-
-func part(value string, limit int) bool {
-	if value == "" || len(value) > limit {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-			return false
-		}
-	}
-	return true
-}
-
-// workflowID accepts the identifiers workflows are published with: new ones
-// are lowercase slugs, older ones may also use capitals, dots and underscores.
-func workflowID(value string) bool {
-	if value == "" || len(value) > 120 {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
-			return false
-		}
-	}
-	return true
-}
-
-// ValidKey reports whether a key is a usable address within a scope.
-func ValidKey(key string) bool {
-	return part(key, 120) && !strings.HasPrefix(key, "-") && !strings.HasSuffix(key, "-") && !strings.Contains(key, "--")
-}
-
-func (f Filter) Validate() error {
-	for _, s := range f {
-		if s.AllScopes {
-			if s.Scope != (Scope{}) {
-				return &ValidationError{Field: "filter.scope", Problem: "all scopes cannot include an exact scope"}
-			}
-		} else if err := s.Scope.Validate(); err != nil {
-			return &ValidationError{Field: "filter.scope", Problem: "invalid scope"}
-		}
-		for _, key := range s.Keys {
-			if !ValidKey(key) {
-				return &ValidationError{Field: "filter.keys", Problem: "must contain valid keys"}
-			}
-		}
+// CheckPrefix requires the beginning of a key. An empty prefix selects every key.
+func CheckPrefix(prefix string) error {
+	if !entrykey.Prefix(prefix) {
+		return &ValidationError{Field: "prefix", Problem: "must be the beginning of a key"}
 	}
 	return nil
 }
 
-func TextLimit(field, value string, limit int) error {
+// CheckElement requires an element named type/id by the rule runs follow, or
+// nothing for the global layer.
+func CheckElement(element string) error {
+	if element == "" {
+		return nil
+	}
+	kind, id, found := strings.Cut(element, "/")
+	if !found || !entrykey.Slug(kind) || len(kind) > 20 || !entrykey.Slug(id) || len(id) > 40 {
+		return &ValidationError{Field: "element", Problem: "must name an element as type/id"}
+	}
+	return nil
+}
+
+func textLimit(field, value string, limit int) error {
 	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > limit {
 		return &ValidationError{Field: field, Problem: fmt.Sprintf("must be UTF-8 text of at most %d characters", limit)}
 	}
 	return nil
 }
 
-func ValidateActor(actor string) error {
-	if strings.TrimSpace(actor) == "" {
-		return &ValidationError{Field: "actor", Problem: "is required"}
+func CheckQuery(query string) error {
+	if query == "" {
+		return &ValidationError{Field: "query", Problem: "must not be empty"}
 	}
-	return TextLimit("actor", actor, 200)
+	return textLimit("query", query, maxQueryChars)
 }
 
-// Reference points at material outside the stored text.
-type Reference struct {
-	Type string `json:"type,omitempty"`
-	ID   string `json:"id,omitempty"`
-	URL  string `json:"url,omitempty"`
-}
-
-// ValidateText checks the parts of a publication that every stored text
-// shares: its body, title, media type, language tag and references. It
-// returns the normalized language tag.
-func ValidateText(title, mediaType, language, text string, refs []Reference, l Limits) (string, error) {
-	if text == "" || len(text) > l.ContentBytes || !utf8.ValidString(text) {
-		return "", &ValidationError{Field: "content", Problem: fmt.Sprintf("must contain 1 to %d UTF-8 bytes", l.ContentBytes)}
+// CheckDocument returns the document as it is stored, with its defaults.
+// language applies when the document names none.
+func CheckDocument(collection Collection, document Document, maxBytes int, language string) (Document, error) {
+	if document.Text == "" || len(document.Text) > maxBytes || !utf8.ValidString(document.Text) {
+		return document, &ValidationError{Field: "content", Problem: fmt.Sprintf("must contain 1 to %d UTF-8 bytes", maxBytes)}
 	}
-	if err := TextLimit("title", title, l.TitleChars); err != nil {
-		return "", err
+	if strings.TrimSpace(document.Summary) == "" || strings.ContainsAny(document.Summary, "\r\n") {
+		return document, &ValidationError{Field: "summary", Problem: "must describe the entry in one line"}
 	}
-	if mediaType != "text/plain" && mediaType != "text/markdown" {
-		return "", &ValidationError{Field: "mediaType", Problem: "must be text/plain or text/markdown"}
+	if err := textLimit("summary", document.Summary, maxSummaryChars); err != nil {
+		return document, err
 	}
-	tag, err := ParseLanguage(language)
-	if err != nil {
-		return "", err
+	switch document.MediaType {
+	case "":
+		document.MediaType = "text/markdown"
+	case "text/markdown", "text/plain":
+	default:
+		return document, &ValidationError{Field: "mediaType", Problem: "must be text/markdown or text/plain"}
 	}
-	if len(refs) > l.References {
-		return "", &ValidationError{Field: "refs", Problem: fmt.Sprintf("must contain at most %d references", l.References)}
+	if document.Language == "" {
+		document.Language = language
 	}
-	for _, ref := range refs {
+	var err error
+	if document.Language, err = ParseLanguage(document.Language); err != nil {
+		return document, err
+	}
+	if err := checkSource(collection, document.Source); err != nil {
+		return document, err
+	}
+	if len(document.Refs) > maxReferences {
+		return document, &ValidationError{Field: "refs", Problem: fmt.Sprintf("must contain at most %d references", maxReferences)}
+	}
+	for _, ref := range document.Refs {
 		if ref == (Reference{}) {
-			return "", &ValidationError{Field: "refs", Problem: "must not contain an empty reference"}
+			return document, &ValidationError{Field: "refs", Problem: "must not contain an empty reference"}
 		}
 		for _, value := range []string{ref.Type, ref.ID, ref.URL} {
-			if err := TextLimit("reference", value, l.SourceValueChars); err != nil {
-				return "", err
+			if err := textLimit("refs", value, maxSourceValueChars); err != nil {
+				return document, err
 			}
 		}
 	}
-	return tag, nil
+	return document, nil
+}
+
+func checkSource(collection Collection, source *Source) error {
+	if collection == Memory {
+		if source != nil {
+			return &ValidationError{Field: "source", Problem: "belongs to knowledge; a memory has none"}
+		}
+		return nil
+	}
+	if source == nil || source.Name == "" || source.ID == "" {
+		return &ValidationError{Field: "source", Problem: "must have a name and an id"}
+	}
+	if err := textLimit("source.name", source.Name, maxSourceNameChars); err != nil {
+		return err
+	}
+	for _, field := range []struct{ name, value string }{{"source.id", source.ID}, {"source.url", source.URL}, {"source.version", source.Version}} {
+		if err := textLimit(field.name, field.value, maxSourceValueChars); err != nil {
+			return err
+		}
+	}
+	return nil
 }

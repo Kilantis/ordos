@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,12 +15,11 @@ import (
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
+	conversationstore "code.kilantis.com/ordos/internal/conversations/store"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
-	"code.kilantis.com/ordos/internal/objects"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/runner"
 	"code.kilantis.com/ordos/internal/workflow"
 )
@@ -46,7 +44,7 @@ type launcher struct {
 
 	executions     *executionstore.Store
 	files          *blobstore.Files
-	objects        *objectstore.Store
+	conversations  *conversationstore.Store
 	maxRunLogBytes int64
 
 	// server is the address used by the worker and its download command.
@@ -56,6 +54,7 @@ type launcher struct {
 	ignoreCertificate bool
 	// trustedCA contains the public root PEM passed to each job.
 	trustedCA     string
+	workerDigests map[string]string
 	vault         *authstore.Vault
 	configuration func() configuration.Settings
 	logLimit      func() int64
@@ -88,7 +87,7 @@ func (l *launcher) Start(ctx context.Context, jobRunID string, spec workflow.Job
 	if _, err := l.workerSettings(ctx, jobRunID); err != nil {
 		return err
 	}
-	launch, token, err := l.compose(jobRunID, spec)
+	launch, token, err := l.compose(ctx, jobRunID, spec)
 	if err != nil {
 		return err
 	}
@@ -166,8 +165,9 @@ func (l *launcher) stopLaunch(jobRunID string) bool {
 	return true
 }
 
-// compose resolves the job environment and worker token.
-func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions.Job]) (execution.Launch, string, error) {
+// compose resolves the job environment and worker token. For trials, the
+// environment names the original element and the token names the private one.
+func (l *launcher) compose(ctx context.Context, jobRunID string, spec workflow.JobRunSpec[definitions.Job]) (execution.Launch, string, error) {
 	// Job settings and grants come from the captured attempt.
 	captured, err := l.attemptValues(jobRunID, spec.Job)
 	if err != nil {
@@ -177,14 +177,8 @@ func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions
 	if err != nil {
 		return execution.Launch{}, "", fmt.Errorf("building environment for attempt %s: %w", jobRunID, err)
 	}
-	token, err := l.signer.Issue(access.Job{
-		Execution: jobRunID,
-		Run:       spec.RunID,
-		Workflow:  spec.WorkflowID,
-		Element:   spec.Element.String(),
-		Step:      spec.StepName,
-		Name:      spec.JobName,
-	}, time.Now())
+	attempt := workflow.JobRun[definitions.Job]{ID: jobRunID, Spec: spec}
+	token, subject, err := issueJobToken(ctx, l.engine, l.signer, attempt, time.Now())
 	if err != nil {
 		return execution.Launch{}, "", err
 	}
@@ -192,8 +186,8 @@ func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions
 	environment[executionVariable] = jobRunID
 	environment[tokenVariable] = token
 	// Job variables take precedence over declared entries.
-	environment[protocol.ElementTypeVariable] = spec.Element.Type
-	environment[protocol.ElementIDVariable] = spec.Element.ID
+	environment[protocol.ElementTypeVariable] = subject.Type
+	environment[protocol.ElementIDVariable] = subject.ID
 	environment[protocol.RunIDVariable] = spec.RunID
 	environment[protocol.WorkflowVariable] = spec.WorkflowID
 	environment[protocol.StepVariable] = spec.StepName
@@ -201,11 +195,14 @@ func (l *launcher) compose(jobRunID string, spec workflow.JobRunSpec[definitions
 	environment[protocol.AttemptVariable] = strconv.Itoa(spec.Attempt)
 	// Clear any image or job environment value when no workdir is declared.
 	environment[workdirVariable] = spec.Job.Workdir
+	environment[insecureVariable] = ""
 	if l.ignoreCertificate {
 		// Apply the override to worker API calls as well as the download.
 		environment[insecureVariable] = "1"
 	} else if l.trustedCA != "" {
 		environment[caPEMVariable] = l.trustedCA
+		environment["ORDOS_WORKER_SHA256_AMD64"] = l.workerDigests["amd64"]
+		environment["ORDOS_WORKER_SHA256_ARM64"] = l.workerDigests["arm64"]
 	}
 	// Project defaults and maximum apply at launch, as the job timeout does,
 	// so a settings change affects the next attempt of an admitted run.
@@ -245,10 +242,10 @@ const (
 	insecureVariable = "ORDOS_INSECURE"
 )
 
-// resolveEnvironment combines ordinary values with the captured secrets and
+// resolveEnvironment combines literal values with the secrets, parameters and
 // variables the declaration names.
-func resolveEnvironment(job definitions.Job, captured authstore.AttemptValues) (map[string]string, error) {
-	environment := make(map[string]string, len(job.Env)+len(job.Secrets)+len(job.Variables)+3)
+func resolveEnvironment(job definitions.Job, captured attemptValues) (map[string]string, error) {
+	environment := make(map[string]string, len(job.Env)+len(job.Secrets)+len(job.Parameters)+len(job.Variables)+3)
 	for variable, value := range job.Env {
 		environment[variable] = value
 	}
@@ -258,6 +255,7 @@ func resolveEnvironment(job definitions.Job, captured authstore.AttemptValues) (
 		values      map[string]string
 	}{
 		{"secrets", "secret", job.Secrets, captured.Secrets},
+		{"parameters", "parameter", job.Parameters, captured.Parameters},
 		{"variables", "variable", job.Variables, captured.Variables},
 	} {
 		for variable, name := range source.references {
@@ -436,48 +434,18 @@ func (l *launcher) settle(jobRunID string, state workflow.JobRunState, failed wo
 				l.log.Error("reading attempt element failed; completion deferred", "attempt", jobRunID, "reason", l.maskRuntimeError(jobRunID, err))
 				return false
 			}
-			element := actionElement(attempt.Spec.Element, *action)
+			subject, err := subjectOf(l.lifetime, l.engine, attempt.Spec)
+			if err != nil {
+				l.log.Error("reading attempt element failed; completion deferred", "attempt", jobRunID, "reason", l.maskRuntimeError(jobRunID, err))
+				return false
+			}
+			element := actionElement(subject, *action)
 			result.Element = &element
 		}
 	}
 	result.Failure = failed
 	if detail != "" {
 		result.Detail = l.maskRuntimeDiagnostic(jobRunID, detail)
-	}
-	if state == workflow.JobRunSucceeded {
-		attempt, err := l.engine.GetJobRun(l.lifetime, jobRunID)
-		if err != nil {
-			l.log.Error("reading attempt for output failed; completion deferred", "attempt", jobRunID, "reason", l.maskRuntimeError(jobRunID, err))
-			return false
-		}
-		if attempt.Status.State.IsTerminal() {
-			return true
-		}
-
-		definition, err := l.engine.GetRunWorkflow(l.lifetime, attempt.Spec.RunID)
-		if err != nil {
-			l.log.Error("reading output producer failed; completion deferred", "attempt", jobRunID, "reason", err)
-			return false
-		}
-		producer := jobSetsOutput(definition.Spec, attempt.Spec.StepName, attempt.Spec.JobName)
-		if slices.Contains(attempt.Spec.Job.Access.ObjectsWrite(producer), objects.Output) {
-			if err := l.objects.Freeze(l.lifetime, "output/"+jobRunID); err != nil {
-				l.log.Error("closing attempt output failed; completion deferred", "attempt", jobRunID, "reason", err)
-				return false
-			}
-			files, err := l.objects.List(l.lifetime, "output/"+jobRunID, objects.ListOptions{Limit: 1})
-			if err != nil {
-				l.log.Error("reading closed attempt output failed; completion deferred", "attempt", jobRunID, "reason", err)
-				return false
-			}
-			if len(files.Items) > 0 {
-				result.OutputKey = "input/output/" + jobRunID
-				if err := l.objects.Snapshot(l.lifetime, "output/"+jobRunID, result.OutputKey); err != nil && !errors.Is(err, objects.ErrConflict) {
-					l.log.Error("preserving attempt output failed; completion deferred", "attempt", jobRunID, "reason", err)
-					return false
-				}
-			}
-		}
 	}
 	switch err := l.engine.EndJobRun(l.lifetime, jobRunID, state, result); {
 	case err == nil:
@@ -557,8 +525,8 @@ func kindOf(failure runner.Failure) workflow.FailureKind {
 // injection. Architecture is detected inside the container because an ordos project
 // can launch on different architectures. Images need a shell and curl or wget.
 // Download failures appear on container stderr before the worker API is usable.
-// BusyBox wget cannot accept a CA file. Keep those images usable with an
-// unverified download and a warning; ordosw still verifies its API calls.
+// BusyBox wget cannot accept a CA file. Verify the download against the
+// digest supplied through the launch environment before executing it.
 func entrypoint(ignoreCertificate, trustedCA bool) []string {
 	curlVerify, wgetDownload := "", `wget -q -O "$worker" "$ORDOS_SERVER/api/v1/workers/$arch"`
 	switch {
@@ -571,8 +539,11 @@ func entrypoint(ignoreCertificate, trustedCA bool) []string {
 			`if wget --help 2>&1 | grep -q -- '--ca-certificate'; then`,
 			`  wget -q --ca-certificate="$ca" -O "$worker" "$ORDOS_SERVER/api/v1/workers/$arch"`,
 			`else`,
-			`  echo "warning: this image's wget cannot verify the generated certificate; downloading $worker without verification" >&2`,
+			`  echo "warning: this image's wget cannot verify the generated certificate; checking the worker digest instead" >&2`,
 			`  wget -q --no-check-certificate -O "$worker" "$ORDOS_SERVER/api/v1/workers/$arch"`,
+			`  case "$arch" in amd64) expected="$ORDOS_WORKER_SHA256_AMD64" ;; arm64) expected="$ORDOS_WORKER_SHA256_ARM64" ;; *) expected="" ;; esac`,
+			`  actual=$(sha256sum < "$worker") || { echo "cannot check worker digest" >&2; exit 1; }`,
+			`  [ -n "$expected" ] && [ "${actual%% *}" = "$expected" ] || { echo "worker digest mismatch" >&2; exit 1; }`,
 			`fi`,
 		}, "\n  ")
 	}
@@ -613,8 +584,7 @@ func entrypoint(ignoreCertificate, trustedCA bool) []string {
 }
 
 // registries resolves the configured image-pull credentials for a launch.
-// An installation without any pulls anonymously, as it did before credentials
-// could be configured.
+// Without credentials the runtime pulls images anonymously.
 //
 // The returned passwords are credentials: they reach the driver and its
 // masking, never a log, an error or a container specification.

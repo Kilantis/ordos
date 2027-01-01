@@ -29,12 +29,12 @@ type elementCallers struct{}
 func (elementCallers) Identify(_ context.Context, token, origin string) (access.Caller, error) {
 	switch token {
 	case "test-operator":
-		return access.Caller{ID: "operator", Roles: []access.Role{access.RoleOperator}, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{ID: "operator", Roles: access.Everywhere(access.RoleOperator), Proof: access.ByServiceToken, Origin: origin}, nil
 	case "test-viewer":
-		return access.Caller{ID: "viewer", Roles: []access.Role{access.RoleViewer}, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{ID: "viewer", Roles: access.Everywhere(access.RoleViewer), Proof: access.ByServiceToken, Origin: origin}, nil
 	case "test-approver":
 		granted := append(access.RoleViewer.Permissions(), access.ElementsEntriesApprove)
-		return access.Caller{ID: "lea", Permissions: granted, Proof: access.ByServiceToken, Origin: origin}, nil
+		return access.Caller{ID: "lea", Grants: []access.Grant{{Permissions: granted}}, Proof: access.ByServiceToken, Origin: origin}, nil
 	}
 	return access.Caller{}, api.Refuse(api.Forbidden, "invalid fixture credential")
 }
@@ -224,14 +224,19 @@ func TestEntries_JobsAndPeopleFollowTheirGrants(t *testing.T) {
 	call(t, s, "test-viewer", http.MethodPut, element+"/entries/note", map[string]any{"title": "note"}, http.StatusForbidden)
 	call(t, s, "test-approver", http.MethodPut, element+"/entries/business-acceptance", map[string]any{"state": "done"}, http.StatusForbidden)
 	call(t, s, "test-approver", http.MethodDelete, element+"/entries/business-acceptance", nil, http.StatusForbidden)
-	call(t, s, "test-approver", http.MethodPost, element+"/entries/mr-acme-client:approve", nil, http.StatusConflict)
-	refused := decode[api.EntryView](t, call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:refuse", map[string]string{"comment": "Dates use the US format"}, http.StatusOK))
+	call(t, s, "test-approver", http.MethodPost, element+"/entries/mr-acme-client:approve", map[string]string{"expectedVersion": changed.Version}, http.StatusConflict)
+	call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:approve", map[string]string{"expectedVersion": "stale"}, http.StatusConflict)
+	refused := decode[api.EntryView](t, call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:refuse", map[string]string{"expectedVersion": listed.Entries[1].Version, "comment": "Dates use the US format"}, http.StatusOK))
 	if refused.State != "failed" || refused.Detail != "Dates use the US format" || refused.UpdatedBy.ID != "lea" {
 		t.Fatalf("refused = %+v", refused)
 	}
-	call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:approve", nil, http.StatusConflict)
-	call(t, s, developerToken, http.MethodPut, jobs(developer)+"/entries/business-acceptance", map[string]any{"state": "open", "detail": "fix delivered"}, http.StatusOK)
-	approved := decode[api.EntryView](t, call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:approve", map[string]string{}, http.StatusOK))
+	call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:approve", map[string]string{"expectedVersion": refused.Version}, http.StatusConflict)
+	reopened := decode[api.EntryView](t, call(t, s, developerToken, http.MethodPut, jobs(developer)+"/entries/business-acceptance", map[string]any{"state": "open", "detail": "fix delivered"}, http.StatusOK))
+	if reopened.Version == "" {
+		t.Fatal("missing entry version")
+	}
+	call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:refuse", map[string]string{"expectedVersion": refused.Version}, http.StatusConflict)
+	approved := decode[api.EntryView](t, call(t, s, "test-approver", http.MethodPost, element+"/entries/business-acceptance:approve", map[string]string{"expectedVersion": reopened.Version}, http.StatusOK))
 	if approved.State != "done" || approved.Detail != "" {
 		t.Fatalf("approved = %+v, want the detail cleared without a comment", approved)
 	}
@@ -281,5 +286,17 @@ func TestElementRuns_NameTheTriggerOfEarlierHookRuns(t *testing.T) {
 	}](t, call(t, s, "test-viewer", http.MethodGet, "/api/v1/elements/intent/acme-5/runs", nil, http.StatusOK))
 	if origin := runs.Runs[0].Origin; origin["kind"] != "hook" || origin["endpoint"] != "intent" || origin["trigger"] != "code" {
 		t.Fatalf("origin = %v", origin)
+	}
+}
+
+func TestStandardAPIAttributesEntryToCallingJob(t *testing.T) {
+	s, draft := rolesServer(t, []access.Assignment{{Role: access.RoleUser}}, nil)
+	publishAs(t, s, "operator", draft, http.StatusOK)
+	run := startRun(t, s, "nightly", "one")
+	job := startAttempt(t, s, run, "work", 1, "import", objects.Access{})
+	const path = "/api/v1/elements/ticket/one/entries/note"
+	entry := decode[api.EntryView](t, call(t, s, job.token, http.MethodPut, path, map[string]string{"title": "Imported"}, http.StatusOK))
+	if want := elements.RunAuthor(run.ID, "nightly", "import"); entry.UpdatedBy != want {
+		t.Fatalf("author=%+v, want %+v", entry.UpdatedBy, want)
 	}
 }

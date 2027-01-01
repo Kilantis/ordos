@@ -5,8 +5,8 @@ import (
 	"unicode/utf8"
 )
 
-// MaxVariableBytes bounds a variable's UTF-8 value.
-const MaxVariableBytes = 64 << 10
+// MaxParameterBytes bounds a parameter's UTF-8 value.
+const MaxParameterBytes = 64 << 10
 
 const maxCredentialNameBytes = 200
 const maxSecretBytes = 64 << 10
@@ -19,9 +19,9 @@ func validCredentialName(name string) bool {
 	return name != "" && len(name) <= maxCredentialNameBytes && strings.TrimSpace(name) == name && !strings.ContainsRune(name, 0) && utf8.ValidString(name)
 }
 
-func CheckVariable(name, value string) error {
-	if CheckVariableName(name) != nil || len(value) > MaxVariableBytes || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
-		return ErrInvalidVariable
+func CheckParameter(name, value string) error {
+	if CheckParameterName(name) != nil || len(value) > MaxParameterBytes || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
+		return ErrInvalidParameter
 	}
 	return nil
 }
@@ -45,9 +45,9 @@ func CheckRegistry(host, username, password string) error {
 	return nil
 }
 
-func CheckVariableName(name string) error {
+func CheckParameterName(name string) error {
 	if !validCredentialName(name) {
-		return ErrInvalidVariable
+		return ErrInvalidParameter
 	}
 	return nil
 }

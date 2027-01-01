@@ -12,8 +12,8 @@ that write workflows.
 
 | Skill | Use |
 |---|---|
-| [ordos-job](ordos-job/SKILL.md) | Working inside a job with `ordosw`: context, objects, outputs and resource scopes. |
-| [memory](memory/SKILL.md) | Keeping working notes across jobs, runs and elements with `ordosw memory`. |
+| [ordos-job](ordos-job/SKILL.md) | Working inside a job with `ordosw`: context, files, inputs, outputs and access. |
+| [memory](memory/SKILL.md) | Keeping working notes across jobs and runs with `ordosw memory`. |
 | [workflow-design](workflow-design/SKILL.md) | Designing and writing workflows, triggers, jobs and prompts with a person. |
 
 ## Skills for software work
@@ -37,22 +37,12 @@ working on ordos, and workflows can give them to agents that change software.
 
 ## Publish skills to an ordos project
 
-Publish skills as shared assets, which jobs can read with the default object
-access or an explicit `assets` read scope:
+Put the skills under `assets/skills/` in a
+[project folder](../docs/formats.md#project-folders) and publish it with
+[`ordos apply`](../docs/operations.md#apply-a-project-folder). A workflow,
+a step or a job can mount the skills from the version used by the run:
 
-```sh
-ordos assets sync ./skills --prefix skills/
+```yaml
+files:
+  .agents/skills/: {resource: skills/}
 ```
-
-Add `--replace` to delete published keys under the prefix that are absent
-from the directory. A job copies the published skills into its workdir:
-
-```sh
-ordosw objects get assets/skills/ .agents/skills -r
-```
-
-To version skills with a workflow instead, put them under `assets/skills/` in a
-definitions folder and deploy it with `ordos deploy`. Jobs that declare the
-`workflow` object scope read them at `workflow/assets/skills/`. See
-[Publish assets](../docs/operations.md#publish-assets) and
-[Definitions folders](../docs/formats.md#definitions-folders).

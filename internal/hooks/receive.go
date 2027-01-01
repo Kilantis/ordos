@@ -19,13 +19,13 @@ type Request struct {
 	Roles []string
 }
 
-// Received records a webhook request and the result of each trigger.
+// Received records a webhook request or entry change and each trigger result.
 // Authentication headers are excluded, but the original body is retained for
 // diagnosing invalid payloads and trigger failures.
 type Received struct {
 	// ID identifies this call independently of its body and configuration.
 	ID string
-	// Endpoint is the configured path that matched Path.
+	// Endpoint is the configured webhook path or the trigger definition ID for entries.
 	Endpoint string
 	Path     string
 	At       time.Time
@@ -33,7 +33,7 @@ type Received struct {
 	// and authentication headers removed.
 	Headers map[string]string
 	Body    []byte
-	// Fault describes a body parsing error. Invalid bodies are still recorded.
+	// Fault records a body parsing error or the reason an entries call was refused.
 	Fault string
 	// Triggered follows trigger-name order and is empty if body parsing failed.
 	Triggered []Triggered

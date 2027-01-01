@@ -11,7 +11,6 @@ import {
 import { Menu } from "../../../design-system/src/components/Menu";
 import { Button } from "../../../design-system/src/components/Button";
 import { Picker } from "../../../design-system/src/components/Picker";
-import { removeUnreferencedJobs } from "./workflow-draft";
 import { fromWorkflow, workflowSpec } from "./workflow-contract";
 
 import { type TriggerDefinitions } from "./hook-triggers";
@@ -98,13 +97,11 @@ export function Workflows({
   // Workflows created on this page and not saved yet.
   const [local, setLocal] = useState<Record<string, WorkflowDraft>>({});
   const [unsaved, setUnsaved] = useState(false);
-  // The step shown in place of the diagram, which the trail shows and Back
-  // closes; a step beside the diagram closes with its panel.
+  // Only a full-page step needs a breadcrumb and a Back action.
   const [step, setStep] = useState<{ label: string; close: () => void }>();
   // The open workflow's YAML needs correction: merges wait.
   const [held, setHeld] = useState(false);
   const [removal, setRemoval] = useState<string>();
-  // The workflow the copy dialog copies.
   const [copying, setCopying] = useState<string>();
   const [changing, setChanging] = useState(false);
   const [notice, setNotice] = useState<{
@@ -128,7 +125,8 @@ export function Workflows({
   const editing = useDraftEditing({
     upstream,
     dirty: unsaved,
-    hold: held,
+    // Keep the revision the user saw when opening the dialog.
+    hold: held || removal !== undefined || copying !== undefined,
     editor,
   });
   // The draft view shows the server state the edits build on.
@@ -245,7 +243,6 @@ export function Workflows({
   // Without a published baseline, keep existing IDs fixed and omit change badges.
   const current = (editable ?? view.shown)!;
   const before = view.published ?? current;
-  const canChange = !readOnly && !!can("save-definitions-draft");
   // The number of the published version shown, when known.
   const shownNumber =
     typeof view.choice === "number" ? view.choice : view.version?.version;
@@ -355,8 +352,7 @@ export function Workflows({
       });
     }
   }
-  // Write a removal or restoration, merged with what others saved since;
-  // `at` is the page that reports it.
+  // Merge the change with concurrent edits and show the result on page `at`.
   async function change(
     contents: (definitions: Definitions) => Definitions,
     done: string,
@@ -404,7 +400,7 @@ export function Workflows({
       text.restored(titleOf(id)),
     );
   }
-  // Copy a workflow of the draft under a new ID, then open the copy.
+  // Open the copy only after saving it to the draft.
   async function duplicate(source: string, id: string): Promise<void> {
     const copied = await change(
       (definitions) =>
@@ -517,9 +513,9 @@ export function Workflows({
             workflows={entries}
             open={(id) => void go({ workflow: id })}
             create={readOnly ? undefined : createWorkflow}
-            remove={canChange ? requestRemoval : undefined}
-            restore={canChange ? restore : undefined}
-            duplicate={canChange ? setCopying : undefined}
+            remove={!readOnly ? requestRemoval : undefined}
+            restore={!readOnly ? restore : undefined}
+            duplicate={!readOnly ? setCopying : undefined}
             busy={changing}
           />
         ) : opened?.draft !== undefined ? (
@@ -527,6 +523,7 @@ export function Workflows({
             value={{
               prompts: shown.prompts ?? {},
               context: piecesOf(shown.context),
+              variables: shown.variables ?? {},
             }}
           >
             <Project
@@ -591,15 +588,15 @@ export function Workflows({
                 );
               }}
               requestRemoval={
-                canChange && inDraft
+                !readOnly && inDraft
                   ? () => requestRemoval(workflow)
                   : undefined
               }
               duplicate={
-                canChange && inDraft ? () => setCopying(workflow) : undefined
+                !readOnly && inDraft ? () => setCopying(workflow) : undefined
               }
               restore={
-                canChange && removedHere ? () => restore(workflow) : undefined
+                !readOnly && removedHere ? () => restore(workflow) : undefined
               }
               busy={changing}
             />
@@ -620,8 +617,7 @@ export function Workflows({
   );
 }
 
-// The definitions with the edited workflow, saved under its name: `original`
-// is the ID it was opened with.
+// A rename replaces the original workflow in the draft.
 function withWorkflow(
   definitions: Definitions,
   original: string,
@@ -638,8 +634,7 @@ function withWorkflow(
   return { ...definitions, workflows };
 }
 
-// The named workflows as the editor writes them back, so that opening and
-// saving a workflow is no change for the merge.
+// Normalize the selected workflows so the merge ignores formatting changes.
 function editorForm(definitions: Definitions, ids: string[]): Definitions {
   const workflows = { ...definitions.workflows };
   for (const id of ids) {
@@ -656,8 +651,7 @@ function editorForm(definitions: Definitions, ids: string[]): Definitions {
   return { ...definitions, workflows };
 }
 
-// The step shown in a workflow whose steps may have moved: the step of the
-// same name, else the same place while it exists.
+// Follow the selected step by name, falling back to its previous position.
 function followStep(
   at: number | undefined,
   before: WorkflowDraft,
@@ -670,7 +664,6 @@ function followStep(
   return at < after.steps.length ? at : undefined;
 }
 
-// The name of a new step that no step of the workflow uses.
 function nextStepName(draft: WorkflowDraft): string {
   const names = new Set(draft.steps.map((step) => step.name));
   let index = 1;
@@ -755,17 +748,13 @@ function Project({
     setBaseline(JSON.stringify(initial));
   }, [initial, readOnly]);
 
-  // A draft's workflow opens editable; a published version's reads only.
-  const mode = readOnly ? "view" : "edit";
   const [yamlOpen, setYamlOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sourceBuffers, setSourceBuffers] = useState<
     Record<string, { text: string; error: string }>
   >({});
   const sourceDirty = Object.keys(sourceBuffers).length > 0;
-  const canEdit = mode === "edit" && !sourceDirty && !saving;
-  // The YAML shown is that of the view: the step whose panel is open, the job
-  // chosen, the prompts or the triggers, otherwise the whole workflow.
+  const canEdit = !readOnly && !sourceDirty && !saving;
   const selection = yamlSelection(
     draft,
     view,
@@ -779,17 +768,15 @@ function Project({
 
   const [notice, setNotice] = useState("");
   const dirty = JSON.stringify(draft) !== baseline;
-  // Why the ID typed for a workflow never published cannot be saved; shown
-  // once typed, or after an attempt to save without one.
+  // Delay the missing ID warning until the first save attempt.
   const idTrouble = fixed
     ? undefined
-    : idProblem(draft.workflow, taken(draft.workflow));
+    : idProblem("workflow", draft.workflow, taken(draft.workflow));
   const [triedSaving, setTriedSaving] = useState(false);
   const title = draft.name?.trim() || draft.workflow || text.newWorkflow;
   function cancel(): void {
     const stored = JSON.parse(baseline) as WorkflowDraft;
     setDraft(stored);
-    setBaseline(JSON.stringify(stored));
     setSourceBuffers({});
     setOpenStep(followStep(openStepRef.current, draftRef.current, stored));
     setNotice(text.changesDiscarded);
@@ -828,7 +815,7 @@ function Project({
       // A message about the previous contents no longer applies.
       setNotice("");
     } catch {
-      // Contents the editor cannot read stay unshown; saving still merges.
+      // Keep the current form if decoding fails. Saving still merges edits.
     }
   }
   useLayoutEffect(() => {
@@ -862,13 +849,11 @@ function Project({
     },
   });
 
-  // A change from the forms: a job no step uses any more leaves the workflow.
   function change(what: Partial<WorkflowDraft>): boolean {
     if (!canEdit) return false;
-    setDraft((old) => removeUnreferencedJobs(old, { ...old, ...what }));
+    setDraft((old) => ({ ...old, ...what }));
     return true;
   }
-  // A change from the step panel or the jobs, written as it is.
   function replace(next: WorkflowDraft): void {
     if (!canEdit) return;
     setOpenStep(followStep(openStepRef.current, draftRef.current, next));
@@ -903,8 +888,7 @@ function Project({
     try {
       const outcome = await save(sent);
       if ("saved" in outcome) {
-        // The workflow as stored: with the changes of others a merge
-        // brought, and in the server's form, such as 45m0s for 45m.
+        // Show merged edits and server formatting, such as 45m0s for 45m.
         const name = sent.workflow || original;
         const stored = outcome.saved.definitions.workflows;
         let shown = sent;
@@ -987,15 +971,17 @@ function Project({
       }}
     >
       <ReadOnlyContext.Provider
-        value={sourceDirty || saving || mode === "view"}
+        value={!canEdit}
       >
         {leaveGuard}
         <PageActions>
           <div className="wl-head">
-            <h2>{title}</h2>
-            {draft.workflow && title !== draft.workflow && (
-              <DefinitionId id={draft.workflow} />
-            )}
+            <div className="wl-head__title">
+              <h2>{title}</h2>
+              {draft.workflow && title !== draft.workflow && (
+                <DefinitionId id={draft.workflow} />
+              )}
+            </div>
             {state && <ChangeBadge change={state} />}
             {readOnly && state === "removed" && (
               <span className="wl-head__state">{readOnly}</span>
@@ -1018,7 +1004,7 @@ function Project({
                           {
                             key: "duplicate-workflow",
                             label: text.duplicate,
-                            disabled: busy || saving,
+                            disabled: busy || saving || dirty || sourceDirty,
                             onSelect: duplicate,
                           },
                         ]
@@ -1029,7 +1015,7 @@ function Project({
                             key: "remove-workflow",
                             label: text.removeWorkflow,
                             danger: true,
-                            disabled: busy || saving,
+                            disabled: busy || saving || dirty || sourceDirty,
                             onSelect: requestRemoval,
                           },
                         ]
@@ -1121,6 +1107,7 @@ function Project({
                   if (next.workflow !== draft.workflow) {
                     if (fixed) throw new Error(idFixedText());
                     const problem = idProblem(
+                      "workflow",
                       next.workflow,
                       taken(next.workflow),
                     );
@@ -1140,7 +1127,7 @@ function Project({
                 dirty={() => {}}
                 editable={
                   !saving &&
-                  mode === "edit" &&
+                  !readOnly &&
                   (canEdit || !!sourceBuffers[sourceKey])
                 }
               />
@@ -1246,7 +1233,7 @@ function Project({
   );
 }
 
-// The part of a workflow its YAML shows for a view, and its title.
+// Show YAML for the current selection, defaulting to the whole workflow.
 function yamlSelection(
   draft: WorkflowDraft,
   view: WorkflowView,
@@ -1570,15 +1557,12 @@ function Directory({
   );
 }
 
-// The name of a workflow of `definitions`; empty when it has none.
 function nameIn(definitions: Definitions, id: string): string {
   return Object.hasOwn(definitions.workflows, id)
     ? (definitions.workflows[id].name ?? "")
     : "";
 }
 
-// Ask for the ID of a copy of `source`: one that no workflow of the draft
-// uses, following the rule for new identifiers.
 function CopyDialog({
   source,
   title,
@@ -1601,7 +1585,7 @@ function CopyDialog({
   const [id, setId] = useState(() =>
     source === undefined ? "" : copyId(source, taken),
   );
-  const problem = idProblem(id, taken(id));
+  const problem = idProblem("workflow", id, taken(id));
   return (
     <Dialog
       open={source !== undefined}
@@ -1660,7 +1644,6 @@ const messages = defineMessages({
     triggers: "Triggers",
     unsaved: "Unsaved changes",
     cancel: "Cancel",
-    save: "Save to draft",
     draftSaved:
       "Draft saved on the server. Published definitions are unchanged.",
     saveFailed: "Unable to save the draft.",
@@ -1669,7 +1652,6 @@ const messages = defineMessages({
     nameColumn: "Name",
     descriptionColumn: "Description",
     actions: "Workflow actions",
-    unnamedJob: "Unnamed job",
     unnamedStep: "Unnamed step",
     configuration: "Workflow configuration",
     jobs: "Jobs",
@@ -1700,20 +1682,13 @@ const messages = defineMessages({
     firstStep: "First step",
     removeTrigger: (n: number) => `Remove trigger ${n}`,
     addTrigger: "Add incoming trigger",
-    noTriggers: "No triggers are configured yet — add one in Triggers.",
-    directoryIntro: "Open a workflow to edit it, or start a new one.",
+    noTriggers: "Add an endpoint in the Endpoints tab before adding a trigger.",
     search: "Search workflows",
     searchPlaceholder: "Search workflows…",
     open: (name: string) => `Open workflow ${name}`,
     noDescription: "No description.",
     noWorkflow: "No workflow is defined yet.",
     noMatch: "No workflow matches this search.",
-    readOnlyIntro: (version?: number) =>
-      `${
-        version === undefined
-          ? "Current published version"
-          : `Version ${version}`
-      }, read only. To change it, create a draft with New draft.`,
     readOnlyState: (version?: number) =>
       `${
         version === undefined
@@ -1750,9 +1725,9 @@ const messages = defineMessages({
     copyTitle: (name: string) => `Duplicate ${name}`,
     copyId: "Identifier of the copy",
     copyIdHint:
-      "Lowercase letters, digits and hyphens, starting with a letter. The copy is added to the draft as a new workflow; nothing is published.",
+      "Lowercase letters, digits and hyphens, in parts separated by /. The copy is added to the draft as a new workflow; nothing is published.",
     copySubscribed:
-      "The copy keeps the trigger subscriptions: once published, it starts on the same events as the original.",
+      "The copy keeps the trigger subscriptions. Once published, it starts on the same events as the original.",
     copied: (id: string) =>
       `Copy ${id} added to the draft. It is published with the draft.`,
   },
@@ -1770,7 +1745,6 @@ const messages = defineMessages({
     triggers: "Déclencheurs",
     unsaved: "Modifications non enregistrées",
     cancel: "Annuler",
-    save: "Enregistrer dans le brouillon",
     draftSaved:
       "Brouillon enregistré sur le serveur. Les définitions publiées sont inchangées.",
     saveFailed: "Impossible d'enregistrer le brouillon.",
@@ -1779,7 +1753,6 @@ const messages = defineMessages({
     nameColumn: "Nom",
     descriptionColumn: "Description",
     actions: "Actions du workflow",
-    unnamedJob: "Job sans nom",
     unnamedStep: "Étape sans nom",
     configuration: "Configuration du workflow",
     jobs: "Jobs",
@@ -1811,21 +1784,13 @@ const messages = defineMessages({
     removeTrigger: (n) => `Retirer le déclencheur ${n}`,
     addTrigger: "Ajouter un déclencheur entrant",
     noTriggers:
-      "Aucun déclencheur n'est encore configuré — ajoutez-en un dans Déclencheurs.",
-    directoryIntro:
-      "Ouvrez un workflow pour le modifier, ou créez-en un nouveau.",
+      "Ajoutez un endpoint dans l’onglet Endpoints avant d’ajouter un déclencheur.",
     search: "Rechercher des workflows",
     searchPlaceholder: "Rechercher des workflows…",
     open: (name) => `Ouvrir le workflow ${name}`,
     noDescription: "Aucune description.",
     noWorkflow: "Aucun workflow n'est encore défini.",
     noMatch: "Aucun workflow ne correspond à cette recherche.",
-    readOnlyIntro: (version) =>
-      `${
-        version === undefined
-          ? "Version publiée actuelle"
-          : `Version ${version}`
-      }, en lecture seule. Pour la modifier, créez un brouillon avec « Nouveau brouillon ».`,
     readOnlyState: (version) =>
       `${
         version === undefined
@@ -1862,7 +1827,7 @@ const messages = defineMessages({
     copyTitle: (name) => `Dupliquer ${name}`,
     copyId: "Identifiant de la copie",
     copyIdHint:
-      "Lettres minuscules, chiffres et tirets, en commençant par une lettre. La copie est ajoutée au brouillon comme nouveau workflow ; rien n'est publié.",
+      "Lettres minuscules, chiffres et tirets, en parties séparées par /. La copie est ajoutée au brouillon comme nouveau workflow ; rien n'est publié.",
     copySubscribed:
       "La copie garde les abonnements aux déclencheurs : une fois publiée, elle démarrera sur les mêmes événements que l'original.",
     copied: (id) =>

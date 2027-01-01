@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { Link } from "@tanstack/react-router";
+import { ElementRunLink } from "./element-runs";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../design-system/src/components/Button";
 import { Dialog } from "../../../design-system/src/components/Dialog";
@@ -141,7 +141,6 @@ function Section({
   );
 }
 
-// One look per situation: settled, awaiting someone here, or watched by ordos.
 function tone(
   entry: Entry,
 ): "done" | "failed" | "cancelled" | "person" | "watch" | "info" | "open" {
@@ -232,7 +231,7 @@ function EntryRow({
   const can = useAllowed();
   const names = useWorkflowNames();
   const [showHistory, setShowHistory] = useState(false);
-  const [refusing, setRefusing] = useState(false);
+  const [refusing, setRefusing] = useState<Entry>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const look = tone(entry);
@@ -244,7 +243,7 @@ function EntryRow({
   async function approve(): Promise<void> {
     setBusy(true);
     setError("");
-    const answer = await decideEntry(element, entry.key, "approve", "");
+    const answer = await decideEntry(element, entry, "approve", "");
     setBusy(false);
     if (!answer.ok) setError(errorMessage(answer.error));
     else await refresh();
@@ -301,7 +300,7 @@ function EntryRow({
             <Button
               variant="outline"
               disabled={busy}
-              onClick={() => setRefusing(true)}
+              onClick={() => setRefusing(entry)}
             >
               {text.refuse}
             </Button>
@@ -312,16 +311,12 @@ function EntryRow({
         )}
         <span className="elt__by" title={formatDateTime(entry.updatedAt)}>
           {entry.updatedBy.kind === "run" && entry.updatedBy.run ? (
-            <Link
-              to="/runs/$run"
-              params={{ run: entry.updatedBy.run }}
-              search={{}}
-            >
+            <ElementRunLink id={entry.updatedBy.run}>
               {workflowTitle(
                 entry.updatedBy.workflow ?? entry.updatedBy.run,
                 names,
               )}
-            </Link>
+            </ElementRunLink>
           ) : (
             authorName(entry.updatedBy, names, text.ordos)
           )}
@@ -341,9 +336,9 @@ function EntryRow({
       {refusing && (
         <RefuseDialog
           element={element}
-          entry={entry}
+          entry={refusing}
           onDone={async (changed) => {
-            setRefusing(false);
+            setRefusing(undefined);
             if (changed) await refresh();
           }}
         />
@@ -438,7 +433,7 @@ function RefuseDialog({
     setError("");
     const answer = await decideEntry(
       element,
-      entry.key,
+      entry,
       "refuse",
       comment.trim(),
     );
@@ -452,6 +447,7 @@ function RefuseDialog({
   return (
     <Dialog
       open
+      beforeClose={() => !busy}
       title={text.refuseTitle(entry.title)}
       description={text.refuseHelp}
       onClose={() => {
@@ -502,7 +498,7 @@ const messages = defineMessages({
   en: {
     loading: "Loading…",
     other: "Other",
-    empty: "No entry yet. Workflows add them as the work goes.",
+    empty: "No entries yet. Workflows add entries as they run.",
     closedNote:
       "This element is closed: open entries no longer count as awaiting a person.",
     settled: (settled: number, total: number) =>
@@ -529,7 +525,7 @@ const messages = defineMessages({
     historyOf: (title: string) => `History of ${title}`,
     cancel: "Cancel",
     ordos: "ordos",
-    noHistory: "No recorded change.",
+    noHistory: "No changes recorded.",
     approved: (comment?: string) =>
       comment ? `approved — “${comment}”` : "approved",
     refusedChange: (comment?: string) =>
@@ -558,7 +554,7 @@ const messages = defineMessages({
       ({ person: "A person", ordos: "ordos" })[actor] ?? actor,
     refuseTitle: (title: string) => `Refuse “${title}”`,
     refuseHelp:
-      "The entry becomes refused. The reason appears beside it and in its history.",
+      "The entry will be marked as refused. The reason appears beside it and in its history.",
     reason: "Reason (optional)",
   },
   fr: {

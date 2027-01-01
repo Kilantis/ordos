@@ -45,7 +45,7 @@ func elementWorkflow(grants objects.Access, subscriptions ...api.TriggerSubscrip
 }
 
 // publishElements publishes the definitions an element page relies on and
-// returns the response status.
+// returns the response body.
 func publishElements(t *testing.T, s *server, declared map[string]definitions.ElementDeclaration, triggers map[string]definitions.EndpointDeclaration) []byte {
 	t.Helper()
 	draft := createDraft(t, s)
@@ -62,7 +62,7 @@ func publishElements(t *testing.T, s *server, declared map[string]definitions.El
 	return call(t, s, "test-operator", http.MethodPost, request, nil, publishStatus(declared, triggers))
 }
 
-// publishStatus is OK unless the definitions name what they do not declare.
+// publishStatus expects a bad request for an undeclared element type or section.
 func publishStatus(declared map[string]definitions.ElementDeclaration, triggers map[string]definitions.EndpointDeclaration) int {
 	for _, trigger := range triggers["entries"].Triggers {
 		declaration, known := declared[trigger.ElementType]
@@ -270,11 +270,11 @@ func TestEntriesTriggers_ChangedFiltersWithWhen(t *testing.T) {
 	execution, token := elementJob(t, s, "development", "acme-23")
 	entry := "/api/v1/jobRuns/" + execution + "/entries/business-acceptance"
 	call(t, s, token, http.MethodPut, entry, map[string]any{"title": "Business acceptance", "section": "acceptance", "state": "open", "who": "person"}, http.StatusOK)
-	call(t, s, token, http.MethodPut, entry, map[string]any{"detail": "Ready for review"}, http.StatusOK)
+	ready := decode[api.EntryView](t, call(t, s, token, http.MethodPut, entry, map[string]any{"detail": "Ready for review"}, http.StatusOK))
 	if runs := runsOf(t, s, "merge", "acme-23"); len(runs) != 0 {
 		t.Fatalf("a job's write passed the when expression: %d runs", len(runs))
 	}
-	call(t, s, "test-approver", http.MethodPost, "/api/v1/elements/intent/acme-23/entries/business-acceptance:refuse", map[string]string{"comment": "Dates use the US format"}, http.StatusOK)
+	call(t, s, "test-approver", http.MethodPost, "/api/v1/elements/intent/acme-23/entries/business-acceptance:refuse", map[string]string{"expectedVersion": ready.Version, "comment": "Dates use the US format"}, http.StatusOK)
 	runs := runsOf(t, s, "merge", "acme-23")
 	if len(runs) != 1 {
 		t.Fatalf("merge runs = %d, want one for the refusal", len(runs))
@@ -336,8 +336,8 @@ func TestEntriesTriggers_RefusedCallsAreNotRetried(t *testing.T) {
 	}
 }
 
-// A published entry declaration reaches an element at its run, from the
-// project, and fires the triggers watching it like any new entry.
+// Starting a run creates the declared entries on its element. These
+// creations fire the same triggers as entries added by a job.
 func TestElementDeclarations_DeclaredEntriesReachTheRunsElement(t *testing.T) {
 	s := elementServer(t)
 	declared := intentDeclaration("merge-requests", "acceptance")

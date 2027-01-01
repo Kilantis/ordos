@@ -1,9 +1,11 @@
 package access
 
 import (
-	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var ErrNoBinding = errors.New("IAM binding does not exist")
@@ -11,12 +13,21 @@ var ErrNoBinding = errors.New("IAM binding does not exist")
 // ServicePrincipalPrefix begins a service-account principal, e.g. "sa:ci-bot".
 const ServicePrincipalPrefix = "sa:"
 
-// Binding is a local or federated principal’s role assignment.
+// WorkflowPrincipalPrefix begins the principals of jobs: "wf:build" holds the
+// roles of every job of the workflow build, "wf:build:test" those of one job.
+const WorkflowPrincipalPrefix = "wf:"
+
+// TrialPrincipalPrefix identifies temporary job principals of the form
+// "trial:<run>:<job>". A trial uses them when the draft's roles differ
+// from the published roles.
+const TrialPrincipalPrefix = "trial:"
+
+// Binding lists the roles assigned to a principal.
 type Binding struct {
-	ETag      string `json:"-"`
-	Principal string `json:"principal"`
-	Kind      string `json:"kind"`
-	Roles     []Role `json:"roles"`
+	ETag      string
+	Principal string
+	Kind      string
+	Roles     []Assignment
 }
 
 // Binding kinds, derived from the principal's prefix for display grouping.
@@ -24,15 +35,24 @@ const (
 	BindingUser       = "user"
 	BindingService    = "service"
 	BindingFederation = "federation"
+	BindingWorkflow   = "workflow"
+	BindingTrial      = "trial"
 )
 
-// bindingEncoding is unpadded base64url, matching the token encoding
-// convention used elsewhere for opaque identifiers.
-var bindingEncoding = base64.RawURLEncoding
+// AccountPrincipal names a local account of the kind.
+func AccountPrincipal(kind, id string) string {
+	if kind == BindingService {
+		return ServicePrincipalPrefix + id
+	}
+	return id
+}
 
-// BindingID returns the opaque binding identifier for a principal.
-func BindingID(principal string) string {
-	return bindingEncoding.EncodeToString([]byte(principal))
+// Principal names the caller as a role assignment does.
+func (c Caller) Principal() string {
+	if c.Proof == ByServiceToken {
+		return AccountPrincipal(BindingService, c.ID)
+	}
+	return c.ID
 }
 
 // KindOfPrincipal derives a binding's display kind from its principal prefix.
@@ -42,7 +62,55 @@ func KindOfPrincipal(principal string) string {
 		return BindingFederation
 	case strings.HasPrefix(principal, ServicePrincipalPrefix):
 		return BindingService
+	case strings.HasPrefix(principal, WorkflowPrincipalPrefix):
+		return BindingWorkflow
+	case strings.HasPrefix(principal, TrialPrincipalPrefix):
+		return BindingTrial
 	default:
 		return BindingUser
 	}
+}
+
+// WorkflowPrincipal names the jobs of a workflow, or one of them.
+func WorkflowPrincipal(workflow, job string) string {
+	if job == "" {
+		return WorkflowPrincipalPrefix + workflow
+	}
+	return WorkflowPrincipalPrefix + workflow + ":" + job
+}
+
+// ParseWorkflowPrincipal reads what WorkflowPrincipal writes; job is empty for
+// a whole workflow.
+func ParseWorkflowPrincipal(principal string) (workflow, job string, err error) {
+	rest, found := strings.CutPrefix(principal, WorkflowPrincipalPrefix)
+	workflow, job, oneJob := strings.Cut(rest, ":")
+	if !found || workflow == "" || oneJob && (job == "" || strings.Contains(job, ":")) || len(principal) > maxPrincipal || !utf8.ValidString(principal) || strings.ContainsFunc(principal, unicode.IsControl) {
+		return "", "", fmt.Errorf("%w: want wf:<workflow> or wf:<workflow>:<job>", ErrInvalidPrincipal)
+	}
+	return workflow, job, nil
+}
+
+// TrialPrincipal identifies a trial job. An empty job returns the prefix
+// shared by all jobs in the trial.
+func TrialPrincipal(run, job string) string { return TrialPrincipalPrefix + run + ":" + job }
+
+// TrialRoles lists each trial job's roles, including those inherited from its workflow.
+type TrialRoles struct {
+	Run, Workflow string
+	Jobs          map[string][]Assignment
+	// Own indicates that the trial roles differ from the published roles.
+	Own bool
+}
+
+const maxPrincipal = 2048
+
+// RoleChange is what a publication changes in the roles of one workflow or job.
+type RoleChange struct {
+	Principal string       `json:"principal"`
+	Workflow  string       `json:"workflow"`
+	Job       string       `json:"job,omitempty" doc:"Omitted for the roles every job of the workflow has."`
+	Add       []Assignment `json:"add"`
+	Remove    []Assignment `json:"remove"`
+	// Refused says why the caller may not make the change.
+	Refused string `json:"refused,omitempty" doc:"Why the caller may not make this change. Publication would refuse it for the same reason."`
 }

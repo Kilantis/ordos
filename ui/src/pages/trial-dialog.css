@@ -1,0 +1,32 @@
+.trial-mocks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.trial-mocks h3,
+.trial-mocks p {
+  margin: 0;
+}
+.trial-mocks h3 {
+  font-size: var(--text-md);
+}
+.trial-mocks p {
+  color: var(--sienna-muted);
+  font-size: var(--text-sm);
+}
+.trial-mock {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--sienna-line);
+  border-radius: var(--radius-md);
+}
+.trial-mock__command {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.trial-mock__command > .ds-field {
+  flex: 1;
+  min-width: 0;
+}

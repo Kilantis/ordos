@@ -102,37 +102,38 @@ test("ordos serves the interface, and a person signs in and reads a run", async 
   ).toBe(1);
 }, 60000);
 
-test("an address the interface routes is answered with the document", async () => {
+test("a direct request for a client route returns the application HTML", async () => {
   const answer = await page.request.get(`${served}/statistics`);
-  expect(
-    answer.status(),
-    "what ordos answers for a page of the interface",
-  ).toBe(200);
-  expect(
-    (await answer.text()).includes('<div id="root">'),
-    "whether it is the document the interface is drawn into",
-  ).toBe(true);
+  expect(answer.status()).toBe(200);
+  expect(await answer.text()).toContain('<div id="root">');
 });
 
-test("assets upload and download through the browser", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ordos-browser-asset-"));
+test("narrow call details explain when no workflow was triggered", async () => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${served}/received`);
+  await page.getByRole("button", { name: /forge.*No run/ }).first().click();
+  await page.getByText("No workflows triggered.", { exact: true }).waitFor();
+});
+
+test("files upload and download through the browser", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ordos-browser-file-"));
   try {
-    const assetKey = `browser-upload-${Date.now()}.txt`;
-    const file = join(directory, assetKey);
+    const key = `browser-upload-${Date.now()}.txt`;
+    const file = join(directory, key);
     writeFileSync(file, "Browser upload preserves café and 🎉.");
 
-    await page.goto(`${served}/files?scope=assets`);
+    await page.goto(`${served}/files`);
     await page
       .getByRole("button", { name: "Upload file", exact: true })
       .click();
     const upload = page.getByRole("form", { name: "Upload file" });
     await upload.getByLabel("Choose file", { exact: true }).setInputFiles(file);
     await upload.getByRole("button", { name: "Upload", exact: true }).click();
-    await page.getByRole("row", { name: new RegExp(assetKey) }).waitFor();
+    await page.getByRole("row", { name: new RegExp(key) }).waitFor();
     await page.reload();
     const downloaded = page.waitForEvent("download");
     await page
-      .getByRole("button", { name: `Actions for ${assetKey}`, exact: true })
+      .getByRole("button", { name: `Actions for ${key}`, exact: true })
       .click();
     await page.getByRole("menuitem", { name: "Download", exact: true }).click();
     const download = await downloaded;
@@ -140,15 +141,15 @@ test("assets upload and download through the browser", async () => {
     expect(path).not.toBeNull();
     expect(readFileSync(path!)).toEqual(readFileSync(file));
     await page
-      .getByRole("button", { name: `Actions for ${assetKey}`, exact: true })
+      .getByRole("button", { name: `Actions for ${key}`, exact: true })
       .click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Delete object", exact: true })
+      .getByRole("button", { name: "Delete", exact: true })
       .click();
     await expect
-      .poll(() => page.getByRole("button", { name: assetKey }).count())
+      .poll(() => page.getByRole("button", { name: key }).count())
       .toBe(0);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -167,7 +168,7 @@ test("pages fit narrow and wide viewports in both themes", async () => {
         "/",
         "/runs",
         "/workflows?workflow=review",
-        "/files?scope=assets",
+        "/files",
         "/statistics",
         "/administration",
       ]) {
@@ -226,40 +227,36 @@ test("pages fit narrow and wide viewports in both themes", async () => {
 
 test("memories can be edited, searched and excluded in the native interface", async () => {
   const stamp = Date.now();
-  const title = `Network policy ${stamp}`;
+  const key = `browser-network-${stamp}`;
   await page.goto(`${served}/memories/new`);
-  await page.getByLabel("Memory key").fill(`browser-network-${stamp}`);
-  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByRole("textbox", { name: "Key" }).fill(key);
   await page
-    .getByRole("textbox", { name: "Memory content" })
+    .getByRole("textbox", { name: "Summary" })
+    .fill("Which traffic the firewall lets out");
+  await page
+    .getByRole("textbox", { name: "Content" })
     .fill(
       "# Network policy\n\nThe firewall blocks external traffic unless the destination is permitted.",
     );
-  await page.getByRole("button", { name: "Save memory" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.waitForURL(/\/memories\/(?!new$)[^/]+$/);
   const memoryURL = page.url();
   await page
-    .getByRole("heading", { name: title, exact: true })
+    .getByRole("heading", { name: key, exact: true })
     .first()
     .waitFor();
-  await page.getByRole("button", { name: "Edit memory" }).click();
-  const editor = page.getByRole("textbox", { name: "Memory content" });
-  await page.waitForFunction(() => {
-    const field = document.querySelector<HTMLTextAreaElement>(
-      'textarea[aria-label="Memory content"]',
-    );
-    return Boolean(field?.value.includes("firewall"));
-  });
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Content" });
   await editor.fill(
     "# Network policy\n\nThe firewall blocks external traffic unless the destination is permitted. Use the outbound proxy.",
   );
-  await page.getByRole("button", { name: "Save memory" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await editor.waitFor({ state: "detached" });
-  await page.goto(`${served}/memories?q=external%20traffic&mode=hybrid`);
+  await page.goto(`${served}/memories?q=external%20traffic`);
   // First use loads the bundled model; an explicit retry follows any startup refusal.
   await page.waitForFunction(
     async () => {
-      const answer = await fetch("/api/v1/indexes/memories");
+      const answer = await fetch("/api/v1/searchIndex");
       if (!answer.ok) return false;
       const status = await answer.json();
       return (
@@ -274,27 +271,26 @@ test("memories can be edited, searched and excluded in the native interface", as
   );
   await page.reload();
   await page
-    .getByRole("region", { name: "Search results" })
-    .getByRole("link", { name: title, exact: true })
-    .waitFor();
-  await page.getByRole("link", { name: "Read revision" }).first().click();
-  await page.getByRole("region", { name: "Memory content" }).waitFor();
+    .getByRole("region", { name: "Memories" })
+    .getByRole("link", { name: key, exact: true })
+    .click();
+  await page.getByRole("region", { name: "Content" }).waitFor();
   await page.goto(memoryURL);
   await page
-    .getByRole("button", { name: "Memory actions", exact: true })
+    .getByRole("button", { name: "Entry actions", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "Exclude", exact: true }).click();
   await page
     .getByRole("status")
-    .filter({ hasText: "Memory updated." })
+    .filter({ hasText: `${key} is hidden from job contexts` })
     .waitFor();
   await page
-    .getByRole("button", { name: "Memory actions", exact: true })
+    .getByRole("button", { name: "Entry actions", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "Include", exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.goto(`${served}/memories?state=excluded`);
-  await page.getByRole("link", { name: title, exact: true }).waitFor();
+  await page.getByRole("link", { name: key, exact: true }).waitFor();
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     expect(
@@ -313,7 +309,7 @@ test("memories can be edited, searched and excluded in the native interface", as
   }
 }, 120000);
 
-test("a browser whose session has ended is sent to the way in", async () => {
+test("a revoked browser session redirects to sign-in", async () => {
   await page.goto(`${served}/runs`);
   await page
     .getByRole("main")

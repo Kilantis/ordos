@@ -26,7 +26,7 @@ func (p *workloadPort) IssueIdentityToken(ctx context.Context, job access.Job, a
 	if attempt.Status.State != workflow.JobRunRunning && attempt.Status.State != workflow.JobRunInterrupting {
 		return "", time.Time{}, api.Refuse(api.Forbidden, "identity tokens require a running job")
 	}
-	return p.Vault.IssueIdentityToken(ctx, p.issuer, job, audience, now)
+	return p.Vault.IssueIdentityToken(ctx, p.issuer, jobIdentity(attempt), audience, now)
 }
 
 func (p *workloadPort) JWKS(ctx context.Context) (jose.JSONWebKeySet, error) {

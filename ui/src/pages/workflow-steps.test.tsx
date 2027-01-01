@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { JobsPanel } from "./workflow-jobs";
 import { StepPanel } from "./workflow-step-panel";
 import { StepBoard } from "./workflow-steps";
+import { fromWorkflow } from "./workflow-contract";
 import { blank, emptyJob, emptyStep } from "./workflow-draft";
 import type { WorkflowDraft } from "./workflow-draft";
 
@@ -141,7 +142,7 @@ test("an unavailable destination workflow still allows its transition to be edit
   expect(write.mock.calls[0][0].transitions[0].destinationStep).toBeUndefined();
 });
 
-test("deleting a step lists and removes what leads to it", () => {
+test("deleting a step lists and removes its incoming transitions and triggers", () => {
   const draft = workflow();
   const write = panel(draft, 2);
   fireEvent.click(screen.getByRole("button", { name: "Delete the step" }));
@@ -196,7 +197,7 @@ test("deleting a job takes it out of every step", () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Delete the job" }));
   const dialog = screen.getByRole("dialog", { name: "Delete job report?" });
-  expect(dialog.textContent).toContain("It is removed from the steps build.");
+  expect(dialog.textContent).toContain("This also removes the job from build.");
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Delete the job" }),
   );
@@ -224,4 +225,72 @@ test("read-only step panels keep job navigation available", () => {
   expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true);
   fireEvent.click(job);
   expect(openJob).toHaveBeenCalledWith("compile", 1);
+});
+
+test("steps and jobs state what they do", () => {
+  const draft = workflow();
+  const write = panel(draft, 0);
+  const field = screen.getByRole("textbox", {
+    name: /^Description/,
+  }) as HTMLTextAreaElement;
+  expect(field.required).toBe(true);
+  expect(screen.getByText(/Publication requires it/)).toBeTruthy();
+  fireEvent.change(field, { target: { value: "Checks the sources." } });
+  const next: WorkflowDraft = write.mock.calls[0][0];
+  expect(next.steps[0].description).toBe("Checks the sources.");
+
+  cleanup();
+  render(
+    <StepBoard draft={next} hooks={{}} canEdit openStep={() => {}} openJob={() => {}} />,
+  );
+  expect(screen.getByText("Checks the sources.")).toBeTruthy();
+
+  cleanup();
+  render(
+    <JobsPanel
+      draft={draft}
+      editable
+      write={write}
+      selected="lint"
+      select={() => {}}
+      notify={() => {}}
+    />,
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: /^Description/ }), {
+    target: { value: "Runs the linter." },
+  });
+  const described: WorkflowDraft = write.mock.lastCall![0];
+  expect(described.steps[0].jobs[0].description).toBe("Runs the linter.");
+});
+
+test("unfinished duplicate file paths in defaults do not crash the job editor", () => {
+  const draft = workflow();
+  draft.defaults = { ...emptyJob(""), files: [{ key: "", value: "a" }, { key: "", value: "b" }] };
+  render(
+    <JobsPanel draft={draft} editable write={vi.fn()} selected="lint" select={vi.fn()} notify={vi.fn()} />,
+  );
+  expect(screen.getByRole("region", { name: "Job lint" })).toBeDefined();
+});
+
+test("renaming a step and back leaves the draft as it was", () => {
+  const start = fromWorkflow({
+    steps: [
+      { name: "plan", jobs: ["write"] },
+      { name: "build", jobs: ["compile"] },
+    ],
+    jobs: {
+      write: { commands: [{ run: "a" }] },
+      compile: { commands: [{ run: "b" }] },
+    },
+  } as never);
+  let draft = start;
+  for (const name of ["planned", "plan"]) {
+    const write = panel(draft, 0);
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: name },
+    });
+    draft = write.mock.lastCall![0];
+    cleanup();
+  }
+  expect(JSON.stringify(draft)).toBe(JSON.stringify(start));
 });

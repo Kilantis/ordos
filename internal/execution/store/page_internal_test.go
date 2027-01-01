@@ -31,7 +31,7 @@ func TestReadLivePage_ArchiveCleanupPreservesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := store.Log("attempt")
-	if err := log.Add(t.Context(), protocol.Batch{Attempt: 1, Number: 1, Records: []protocol.Record{{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "retained"}}}); err != nil {
+	if _, err := log.Add(t.Context(), protocol.Batch{Attempt: 1, Number: 1, Records: []protocol.Record{{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "retained"}}}); err != nil {
 		t.Fatal(err)
 	}
 	err = database.Read(t.Context(), func(tx *sql.Tx) error {

@@ -15,9 +15,9 @@ import (
 var ErrBatchOrder = errors.New("log batches must arrive in sequence")
 
 // BindRun associates an attempt with the run's shared retention budget. Rebinding
-// an open attempt updates the run policy; a closed attempt never changes it.
-// An attempt cannot change runs. Existing live
-// batches initialize offsets. Previously archived content remains untouched.
+// an open attempt updates the policy. Rebinding a closed attempt leaves it
+// unchanged. An attempt cannot change runs. The first binding uses existing
+// live batches to initialize offsets and skips archived logs.
 func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes int64) error {
 	if executionID == "" || runID == "" || maxBytes <= 0 {
 		return errors.New("log retention requires execution, run and positive byte limit")
@@ -34,7 +34,7 @@ func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes
 		if current.Valid && current.String != runID {
 			return errors.New("execution log is already bound to another run")
 		}
-		if current.Valid && (closed || archived) {
+		if archived || (closed && current.Valid) {
 			return nil
 		}
 		var previousLimit int64
@@ -52,50 +52,47 @@ func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes
 		if _, err := tx.ExecContext(ctx, "INSERT INTO "+s.runPolicy+" (run_id, max_bytes) VALUES (?, ?) ON CONFLICT(run_id) DO UPDATE SET max_bytes = excluded.max_bytes", runID, maxBytes); err != nil {
 			return err
 		}
-		if archived {
-			return nil
-		}
 		return s.Log(executionID).trimRun(ctx, tx, runID, maxBytes)
 	})
 }
 
-func (l *Log) addBound(ctx context.Context, tx *sql.Tx, batch protocol.Batch, encoded string) (bool, error) {
+func (l *Log) addBound(ctx context.Context, tx *sql.Tx, batch protocol.Batch, encoded string) (bound, added bool, err error) {
 	var runID sql.NullString
 	var last int
 	var closed bool
-	err := tx.QueryRowContext(ctx, "SELECT run_id, last_batch, log_closed OR log_archived FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&runID, &last, &closed)
+	err = tx.QueryRowContext(ctx, "SELECT run_id, last_batch, log_closed OR log_archived FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&runID, &last, &closed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !runID.Valid {
-		return false, nil
+		return false, false, nil
 	}
 	if batch.Number > 0 && batch.Number <= last {
-		return true, nil
+		return true, false, nil
 	}
 	if closed {
-		return true, execution.ErrLogClosed
+		return true, false, execution.ErrLogClosed
 	}
 	if batch.Number != last+1 {
-		return true, fmt.Errorf("batch %d, expected %d: %w", batch.Number, last+1, ErrBatchOrder)
+		return true, false, fmt.Errorf("batch %d, expected %d: %w", batch.Number, last+1, ErrBatchOrder)
 	}
 	if len(batch.Records) == 0 {
-		return true, errors.New("log batch must contain records")
+		return true, false, errors.New("log batch must contain records")
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO "+l.logBatches+" (job_run, number, records, bytes) VALUES (?, ?, ?, ?)", l.jobRun, batch.Number, encoded, encodedBatchBytes(encoded, len(batch.Records))); err != nil {
-		return true, err
+		return true, false, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE "+l.progress+" SET last_batch = ?, next_record = next_record + ? WHERE job_run = ?", batch.Number, len(batch.Records), l.jobRun); err != nil {
-		return true, err
+		return true, false, err
 	}
 	var maximum int64
 	if err := tx.QueryRowContext(ctx, "SELECT max_bytes FROM "+l.runPolicy+" WHERE run_id = ?", runID.String).Scan(&maximum); err != nil {
-		return true, err
+		return true, false, err
 	}
-	return true, l.trimRun(ctx, tx, runID.String, maximum)
+	return true, true, l.trimRun(ctx, tx, runID.String, maximum)
 }
 
 // Compact nonempty JSON arrays occupy one byte more than their JSONL records.
@@ -151,7 +148,17 @@ func (l *Log) trimRun(ctx context.Context, tx *sql.Tx, runID string, maximum int
 // Close prevents new batches without publishing an archive. Retention may still
 // remove old records while other attempts of the run continue producing logs.
 func (l *Log) Close(ctx context.Context) error {
+	return l.CloseWith(ctx, nil)
+}
+
+// CloseWith closes related streams in the transaction that stops new batches.
+func (l *Log) CloseWith(ctx context.Context, closeStreams func(context.Context, *sql.Tx, string) error) error {
 	return l.database.Write(ctx, func(tx *sql.Tx) error {
+		if closeStreams != nil {
+			if err := closeStreams(ctx, tx, l.jobRun); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO "+l.progress+" (job_run, log_closed) VALUES (?, 1) ON CONFLICT(job_run) DO UPDATE SET log_closed = 1", l.jobRun)
 		if err != nil {
 			return err
@@ -163,13 +170,18 @@ func (l *Log) Close(ctx context.Context) error {
 
 func (l *Log) IsClosed(ctx context.Context) (bool, error) {
 	var closed bool
-	err := l.database.Read(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT log_closed FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&closed)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
+	err := l.database.Read(ctx, func(tx *sql.Tx) (err error) {
+		closed, err = l.IsClosedTx(ctx, tx)
 		return err
 	})
+	return closed, err
+}
+
+func (l *Log) IsClosedTx(ctx context.Context, tx *sql.Tx) (closed bool, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT log_closed FROM "+l.progress+" WHERE job_run = ?", l.jobRun).Scan(&closed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	return closed, err
 }
 

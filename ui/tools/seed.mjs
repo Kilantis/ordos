@@ -40,7 +40,8 @@ async function request(method, path, body) {
   return read;
 }
 
-const job = (commands, more = {}) => ({
+const job = (description, commands, more = {}) => ({
+  description,
   image,
   commands: commands.map((command) =>
     typeof command === "string" ? { run: command } : command,
@@ -48,11 +49,9 @@ const job = (commands, more = {}) => ({
   ...more,
 });
 
-// Assets are ordinary objects under ordinary path keys, so the seed publishes
-// one file per key rather than packing an archive.
-async function publishAsset(key, text) {
+async function writeFile(key, text) {
   const encoded = Buffer.from(key, "utf8").toString("base64url");
-  const url = `${address}/api/v1/assets/objects/${encoded}?allowMissing=true&force=true`;
+  const url = `${address}/api/v1/files/${encoded}`;
   const answer = await fetch(url, {
     method: "PUT",
     headers: {
@@ -60,31 +59,43 @@ async function publishAsset(key, text) {
       Cookie: cookie,
       "X-CSRF-Token": csrf,
       "Content-Type": "application/octet-stream",
+      "If-None-Match": "*",
     },
     body: text,
   });
-  if (!answer.ok)
+  // A server seeded before already has the file.
+  if (!answer.ok && answer.status !== 412)
     throw new Error(
-      `PUT /assets/objects/${key}: ${answer.status} ${await answer.text()}`,
+      `PUT /files/${key}: ${answer.status} ${await answer.text()}`,
     );
 }
 
 const workflows = {
   review: {
+    description: "Reads a change, analyses it and writes a report.",
     concurrencyGroup: "review",
     triggers: [{ endpoint: "forge", trigger: "opened" }],
     steps: [
       {
         name: "triage",
+        description: "Decides whether the change needs an analysis.",
         jobs: ["read"],
         transitions: [{ on: "analyse", step: "analyse" }],
       },
-      { name: "analyse", jobs: ["style", "tests"] },
-      { name: "report", jobs: ["write"] },
+      {
+        name: "analyse",
+        description: "Checks the style and the tests.",
+        jobs: ["style", "tests"],
+      },
+      {
+        name: "report",
+        description: "Writes up the findings.",
+        jobs: ["write"],
+      },
     ],
     jobs: {
-      read: job([
-        "ordosw objects get assets/house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
+      read: job("Reads the change and the house rules.", [
+        "ordosw files get house-rules/REVIEW.md ./REVIEW.md && cat REVIEW.md",
         {
           agent: "cat",
           input: "stdin",
@@ -97,12 +108,14 @@ const workflows = {
           prompt: "# What to write\n\nOne paragraph, no more.\n",
         },
         '"$HOME"/.bin/ordosw output action analyse',
-      ], { access: { write: { objects: ["output"] } } }),
-      style: job([
+      ], { access: { write: { output: true } } }),
+      style: job("Looks for style problems.", [
         'echo "no style to speak of"',
+        "ordosw output add findings --data-json '{\"style\": \"ok\"}'",
         '"$HOME"/.bin/ordosw tokens --model claude-opus-5 --input 24000 --output 3100 --cached-input 18000 --count cache-write=2400',
       ]),
       tests: job(
+        "Runs the tests.",
         [
           'echo "the tests are green"',
           'test -n "$MODEL_KEY"',
@@ -110,27 +123,47 @@ const workflows = {
         ],
         { env: { MODEL_KEY: { secret: "model-key" } } },
       ),
-      write: job(['echo "written up"']),
+      write: job("Writes the report.", ['echo "written up"']),
     },
   },
   release: {
+    description: "Builds a tagged version and publishes it.",
     triggers: [{ endpoint: "forge", trigger: "tagged" }],
     steps: [
-      { name: "build", jobs: ["compile"] },
-      { name: "publish", jobs: ["push"] },
+      {
+        name: "build",
+        description: "Builds the version.",
+        jobs: ["compile"],
+      },
+      {
+        name: "publish",
+        description: "Publishes the version.",
+        jobs: ["push"],
+      },
     ],
     jobs: {
-      compile: job(['echo "built"']),
+      compile: job("Compiles the sources.", ['echo "built"']),
       // A worker crash exercises technical retries; a command exit does not.
-      push: job(['echo "pushing"', 'kill -ABRT "$(pidof ordosw)"']),
+      push: job("Pushes the result.", [
+        'echo "pushing"',
+        'kill -ABRT "$(pidof ordosw)"',
+      ], { access: { read: { knowledge: [] }, write: { entries: true } } }),
     },
   },
   ingest: {
+    description: "Reads the feed.",
     image: "busybox:latest",
     env: { LEVEL: "workflow", PROJECT: "test" },
     prompts: { feed: "Read the feed using the shared instructions." },
-    steps: [{ name: "read", env: { LEVEL: "step" }, jobs: ["fetch"] }],
-    jobs: { fetch: job([
+    steps: [
+      {
+        name: "read",
+        description: "Reads the feed once.",
+        env: { LEVEL: "step" },
+        jobs: ["fetch"],
+      },
+    ],
+    jobs: { fetch: job("Reads the feed with the shared instructions.", [
       'echo "read the feed"',
       'test "$LEVEL" = step && test "$PROJECT" = test && test "$LOCAL" = job',
       { agent: "cat", input: "stdin", prompt: { prompt: "feed" } },
@@ -209,11 +242,11 @@ await request("POST", "/auth/login", { id: operator, password }).then(
   },
 );
 
-await publishAsset(
+await writeFile(
   "house-rules/REVIEW.md",
   "# House rules\n\nRead the change before saying anything about it.\n",
 );
-await publishAsset(
+await writeFile(
   "house-rules/CHECKLIST.md",
   "- tests\n- style\n- documentation\n",
 );

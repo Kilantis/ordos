@@ -54,7 +54,7 @@ func TestLabelsFor_ReservedLabelsOverrideConfig(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := labelsFor(c.declared, jobLabel, "build", projectLabel, testProjectID); !maps.Equal(got, c.want) {
+			if got := labelsFor(c.declared, "build", testProjectID); !maps.Equal(got, c.want) {
 				t.Errorf("configured labels %v produced %v, want %v", c.declared, got, c.want)
 			}
 		})

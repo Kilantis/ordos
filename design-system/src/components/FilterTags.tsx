@@ -15,7 +15,7 @@ export interface FilterTagField {
   // Fixed choices for this field; omitted for a free-text value.
   options?: { value: string; label: string }[];
   placeholder?: string;
-  // The field a colon-less entry commits to, if any.
+  // Use this field for text entered without a prefix.
   default?: boolean;
 }
 
@@ -107,7 +107,7 @@ function TagSearch({
               fields.find((field) => field.key === error.field)?.label ?? error.field,
             );
   const listId = useId();
-  const defaultField = fields.find((one) => one.default);
+  const defaultField = fields.find((field) => field.default);
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [active, setActive] = useState(-1);
@@ -128,8 +128,7 @@ function TagSearch({
 
   const at = value.indexOf(":");
   const typedField = at >= 0 ? value.slice(0, at) : "";
-  const activeField = fields.find((one) => one.key === typedField);
-  const field = showAll ? undefined : activeField;
+  const field = showAll ? undefined : fields.find((field) => field.key === typedField);
   const query = showAll
     ? ""
     : (field ? value.slice(at + 1) : value).trim().toLowerCase();
@@ -165,11 +164,12 @@ function TagSearch({
               one.key.toLowerCase().includes(query),
           )
           .map((one) => ({
-            key: one.key,
+            key: `field:${one.key}`,
             label: one.label,
             next: true,
             choose: () => {
               setValue(`${one.key}:`);
+              setError(undefined);
               setShowAll(false);
               setActive(-1);
               input.current?.focus();
@@ -179,7 +179,7 @@ function TagSearch({
     choices.push({
       key: "search",
       label: text.searchValue(value.trim()),
-      choose: () => commit(value),
+      choose: () => commit(`${defaultField.key}:${value}`),
       next: false,
     });
 
@@ -445,7 +445,7 @@ const messages = defineMessages({
     typeFilter: (field: string | undefined) =>
       `Type a filter as field:value, for example ${field}:value.`,
     unknownField: (field: string) => `"${field}" is not a filter field.`,
-    typeValue: (field: string) => `Type a value after ${field}:.`,
+    typeValue: (field: string) => `Enter a value after “${field}:”.`,
     unknownValue: (value: string, field: string) =>
       `"${value}" is not a value for ${field}.`,
     removeFilter: (field: string, value: string) =>
@@ -468,7 +468,7 @@ const messages = defineMessages({
     typeFilter: (field) =>
       `Saisissez un filtre sous la forme champ:valeur, par exemple ${field}:valeur.`,
     unknownField: (field) => `« ${field} » n'est pas un champ de filtre.`,
-    typeValue: (field) => `Saisissez une valeur après ${field}:.`,
+    typeValue: (field) => `Saisissez une valeur après « ${field}: ».`,
     unknownValue: (value, field) =>
       `« ${value} » n'est pas une valeur valide pour « ${field} ».`,
     removeFilter: (field, value) => `Retirer le filtre ${field}:${value}`,

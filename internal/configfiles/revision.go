@@ -11,7 +11,7 @@ import (
 
 // Revision fingerprints the selected configuration, including credential update
 // times because secret values are never read back. The caller must prevent
-// concurrent writes while reading the revision and applying a conditional sync.
+// concurrent writes while reading the revision and applying a conditional change.
 func Revision(ctx context.Context, store Store, subjects []string) (string, error) {
 	documents := map[string][]byte{}
 	if len(subjects) > 0 {

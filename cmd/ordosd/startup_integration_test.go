@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
 	"code.kilantis.com/ordos/internal/db"
+	"code.kilantis.com/ordos/internal/objects"
+	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/settings"
 )
 
@@ -105,5 +108,73 @@ func TestStartupRejectsMissingOrInvalidConfigurationBeforeWritingData(t *testing
 	}
 	if _, err := os.Stat("data"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("invalid configuration created data: %v", err)
+	}
+}
+
+func TestStartupRejectsNewDatabaseWithExistingBlobs(t *testing.T) {
+	dir, config := startupFixture(t)
+	ctx := t.Context()
+	log := slog.New(slog.DiscardHandler)
+	s, err := open(ctx, dir, config, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := objects.Address{Namespace: objects.Files, Key: "notes"}
+	_, err = s.objects.Put(ctx, address, objects.Object{}, strings.NewReader("keep"), 4, objectstore.PutOptions{})
+	s.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := config
+	other.Database.Path = filepath.Join(dir, "empty.db")
+	for range 2 {
+		wrong, err := open(ctx, dir, other, log)
+		if err == nil {
+			// A sweep with the wrong catalog would reclaim the original file.
+			wrong.objectCleanupOnce(ctx)
+			wrong.close()
+			t.Error("opened a new database against existing blobs")
+		} else if !strings.Contains(err.Error(), "existing blobs") {
+			t.Fatal(err)
+		}
+	}
+	// Restore both parts into a separate directory, then run normal cleanup.
+	recovery := t.TempDir()
+	dataDir := filepath.Join(recovery, "data")
+	if err := os.CopyFS(dataDir, os.DirFS(config.DataDirectory)); err != nil {
+		t.Fatal(err)
+	}
+	config.DataDirectory = dataDir
+	config.Database.Path = filepath.Join(dataDir, "ordos.db")
+	config.Store.Disk.Path = filepath.Join(dataDir, "store")
+	restored, err := open(ctx, recovery, config, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.close()
+	restored.objectCleanupOnce(ctx)
+	body, _, err := restored.objects.Open(ctx, address, "", objects.Range{Length: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	data, err := io.ReadAll(body)
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("restored file %q: %v", data, err)
+	}
+}
+
+func TestRecoveryRefusesMissingDatabase(t *testing.T) {
+	dir, config := startupFixture(t)
+	path := config.Database.Path
+	if err := os.Rename(path, path+".backup"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"recover-admin", "admin", "--config", filepath.Join(dir, "config.yaml")}); err == nil {
+		t.Error("recovery succeeded with a missing database")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery created a database: %v", err)
 	}
 }

@@ -69,7 +69,7 @@ func TestLogs_IdentityAndArchivePagination(t *testing.T) {
 		if err := runs.CreateJobRuns(t.Context(), []workflow.JobRun[definitions.Job]{attempt}); err != nil {
 			t.Fatal(err)
 		}
-		if err := logs.Log(id).Add(t.Context(), protocol.Batch{Attempt: 1, Number: 1, Records: []protocol.Record{
+		if _, err := logs.Log(id).Add(t.Context(), protocol.Batch{Attempt: 1, Number: 1, Records: []protocol.Record{
 			{Type: protocol.OutputRecord, Stream: protocol.Out, Text: id},
 			{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "tail"},
 		}}); err != nil {

@@ -15,9 +15,10 @@ import { IconButton } from "../../../design-system/src/components/IconButton";
 import { Close, Plus } from "../../../design-system/src/components/icons";
 import { Checkbox, Text } from "../parts/field";
 import { DefaultsEditor } from "./workflow-defaults";
+import { DescriptionField } from "./description-field";
 import type { TriggerDefinitions } from "./hook-triggers";
 import {
-  canInheritOutput,
+  declaredJobs,
   emptyJob,
   jobsByName,
   nextJobName,
@@ -32,21 +33,6 @@ import type {
 import { entriesByStep } from "./workflow-steps";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./workflow-step-panel.css";
-
-// The workflow with each job taken out of a step kept among its declarations,
-// so that it stays available to other steps and in the job list.
-function keepJobs(previous: WorkflowDraft, next: WorkflowDraft): WorkflowDraft {
-  const jobDefinitions = { ...(next.jobDefinitions ?? {}) };
-  for (const [name, job] of jobsByName(previous))
-    if (!Object.hasOwn(jobDefinitions, name))
-      Object.defineProperty(jobDefinitions, name, {
-        value: job,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  return { ...next, jobDefinitions };
-}
 
 const newJob = "\u0000new";
 const toEnd = "\u0000end";
@@ -67,7 +53,7 @@ export function StepPanel({
   editable: boolean;
   // Replace the workflow; jobs leaving a step stay declared.
   write: (next: WorkflowDraft) => void;
-  // The other workflows of the definitions, with the names of their steps.
+  // Step names by workflow ID, excluding the current workflow.
   workflows: Record<string, string[]>;
   hooks: TriggerDefinitions;
   openJob: (name: string, at: number) => void;
@@ -90,7 +76,7 @@ export function StepPanel({
   const next = draft.steps[at + 1];
 
   function update(patch: Partial<WorkflowDraft>): void {
-    write(keepJobs(draft, { ...draft, ...patch }));
+    write({ ...draft, jobDefinitions: declaredJobs(draft), ...patch });
   }
   function updateStep(patch: Partial<StepDraft>): void {
     const steps = [...draft.steps];
@@ -209,6 +195,12 @@ export function StepPanel({
           set={rename}
           hint={text.nameHint}
         />
+        <DescriptionField
+          value={step.description}
+          set={
+            editable ? (description) => updateStep({ description }) : undefined
+          }
+        />
         <Text
           label={text.timeout}
           width="short"
@@ -320,7 +312,6 @@ export function StepPanel({
           <DefaultsEditor
             expanded
             value={step.defaults}
-            canOutput={canInheritOutput(step)}
             inherited={draft.defaults?.access}
             inheritedTags={draft.defaults?.runnerTags}
             inheritedCompute={draft.defaults?.compute}
@@ -570,7 +561,7 @@ const messages = defineMessages({
     nameHint: "Letters, digits and hyphens, beginning with a letter.",
     timeout: "Time limit",
     timeoutHint:
-      "For the whole step, retries included: 30m, 2h. Empty adds none.",
+      "Applies to the whole step, including retries. Enter a duration such as 30m or 2h, or leave blank for no step limit.",
     place: (at: number, count: number) => `Step ${at} of ${count}`,
     earlier: "← Earlier",
     later: "Later →",
@@ -579,7 +570,7 @@ const messages = defineMessages({
     beforeHint: "must succeed before the others start",
     parallel: "In parallel",
     after: "After",
-    afterHint: "once all the others have succeeded; gives the step's result",
+    afterHint: "runs after all other jobs succeed and sets the step's result",
     none: "None",
     newJob: "New job",
     addJob: "Add a job…",
@@ -591,7 +582,7 @@ const messages = defineMessages({
     action: "If the result is",
     actionPlaceholder: "result",
     thenHint:
-      "Match a result to a destination. The loop limit counts the extra passes allowed; leave it empty to allow none.",
+      "Choose a destination for each result. The loop limit sets the number of extra passes. Leave it blank to allow none.",
     loopPlaceholder: "loop",
     goTo: "Go to",
     endOfRun: "End of the run",
@@ -606,7 +597,7 @@ const messages = defineMessages({
     emitsPlaceholder: (on: string) => `event given: ${on}`,
     continueRun: "Continue this run afterwards",
     continueRunHint:
-      "Start the other workflow, then go on to this workflow's next step; otherwise this run ends.",
+      "Continue to the next step after starting the other workflow. Leave unchecked to end this run instead.",
     unnamedAction: "Unnamed action",
     otherwise: "otherwise",
     always: "always",

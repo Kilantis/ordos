@@ -1,4 +1,4 @@
-/* The changes of a configuration sync, each with its checkbox. */
+/* The changes that configuration files make, each with its checkbox. */
 .configuration-changes {
   display: grid;
   gap: var(--sienna-space-1);
@@ -25,11 +25,13 @@
   color: var(--sienna-red);
 }
 .configuration-changes__missing p,
+.configuration-changes__used p,
 .configuration-changes__rest {
   margin: var(--sienna-space-2) 0 0;
   color: var(--sienna-muted);
 }
-.configuration-changes__missing ul {
+.configuration-changes__missing ul,
+.configuration-changes__used ul {
   margin: var(--sienna-space-1) 0 0;
   padding-left: var(--sienna-space-4);
 }

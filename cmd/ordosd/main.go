@@ -24,21 +24,27 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 	authstore "code.kilantis.com/ordos/internal/access/store"
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
+	conversationstore "code.kilantis.com/ordos/internal/conversations/store"
 	"code.kilantis.com/ordos/internal/corpus"
+	corpusstore "code.kilantis.com/ordos/internal/corpus/store"
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/definitions"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 	"code.kilantis.com/ordos/internal/hooks"
-	knowledgestore "code.kilantis.com/ordos/internal/knowledge/store"
-	memorystore "code.kilantis.com/ordos/internal/memories/store"
+	"code.kilantis.com/ordos/internal/layers"
+	"code.kilantis.com/ordos/internal/lifecycle"
 	objectcache "code.kilantis.com/ordos/internal/objects/cache"
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
+	"code.kilantis.com/ordos/internal/outputs"
 	"code.kilantis.com/ordos/internal/pages"
 	"code.kilantis.com/ordos/internal/reporting"
 	repositoryhooks "code.kilantis.com/ordos/internal/repository/hooks"
@@ -128,16 +134,14 @@ func run(args []string) error {
 	if err := prepareFiles(config); err != nil {
 		return err
 	}
+	// A disconnected log collector must produce a write error, not stop the server.
+	signal.Ignore(syscall.SIGPIPE)
 	server, err := open(ctx, dir, config, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		return err
 	}
 	defer server.close()
-	accounts, err := authstore.New(server.database, "ordos_")
-	if err != nil {
-		return err
-	}
-	if err := accounts.InitializeAdministrator(ctx, config.InitialAdmin, config.InitialPassword); err != nil {
+	if err := server.identities.InitializeAdministrator(ctx, config.InitialAdmin, config.InitialPassword); err != nil {
 		return err
 	}
 	// Publish the reserved definition before serving so its identifier is
@@ -157,20 +161,28 @@ type server struct {
 	settings settings.Settings
 	log      *slog.Logger
 
-	database        *db.Database
-	knowledge       *knowledgestore.Store
-	memories        *memorystore.Store
-	objects         *objectstore.Store
-	knowledgeEngine *corpus.Engine
-	memoryEngine    *corpus.Engine
-	// embedder holds the embedding model both engines share, closed last.
-	embedder         io.Closer
+	database *db.Database
+	activity *activity.Store
+	audit    *audit.Store
+	// stdout receives the log records and the audit records the settings send
+	// there. It must accept concurrent writes.
+	stdout io.Writer
+	corpus *corpusstore.Store
+	// searchEngine embeds the entries. It is nil in a build without a model.
+	searchEngine  *corpus.Engine
+	objects       *objectstore.Store
+	outputs       *outputs.Store
+	conversations *conversationstore.Store
+	layers        *layers.Store
+	// items finds what the lifecycle rules match.
+	items            *lifecycle.Items
 	executions       *executionstore.Store
 	definitionsStore *definitionsstore.Store
 	elementRecords   *elementstore.Store
 	store            *blobstore.Store
 	cache            *objectcache.Cache
 	runner           runner.Runner
+	identities       *authstore.Store
 	vault            *authstore.Vault
 	runtimeSettings  *runtimeSettings
 	// tls is the zero value when https is disabled.
@@ -188,6 +200,9 @@ type server struct {
 	workflows *workflowstore.Store[definitions.Job]
 	checker   *checker
 
+	// archives serializes the publication of log archives with their removal.
+	archives sync.Mutex
+
 	// rounds coalesces requests to run the scheduler before its next tick.
 	rounds chan struct{}
 
@@ -199,10 +214,6 @@ type server struct {
 
 const workflowTablePrefix = "ordos_"
 
-// Knowledge and memories use separate tables. Only knowledge entries have
-// external source identities.
-const knowledgeTablePrefix = "ordos_knowledge_"
-const memoryTablePrefix = "ordos_memories_"
 const executionTablePrefix = "ordos_"
 
 func workflowSchema() (string, fs.FS, error) {
@@ -216,8 +227,6 @@ func executionSchema() (string, fs.FS, error) {
 func definitionsSchema() (string, fs.FS, error)    { return definitionsstore.Schema(workflowTablePrefix) }
 func authenticationSchema() (string, fs.FS, error) { return authstore.Schema("ordos_") }
 func configurationSchema() (string, fs.FS, error)  { return configurationstore.Schema("ordos_") }
-func knowledgeSchema() (string, fs.FS, error)      { return knowledgestore.Schema(knowledgeTablePrefix) }
-func memoriesSchema() (string, fs.FS, error)       { return memorystore.Schema(memoryTablePrefix) }
 func objectsSchema() (string, fs.FS, error)        { return objectstore.Schema() }
 func selftestSchema() (string, fs.FS, error)       { return selfteststore.Schema("ordos_") }
 
@@ -225,7 +234,7 @@ func selftestSchema() (string, fs.FS, error)       { return selfteststore.Schema
 // closes opened connections on failure; callers close a successful result.
 func open(ctx context.Context, dir string, config settings.Settings, log *slog.Logger) (*server, error) {
 	lifetime, stopLifetime := context.WithCancel(ctx)
-	s := &server{dir: dir, settings: config, log: log, rounds: make(chan struct{}, 1), stopLifetime: stopLifetime}
+	s := &server{dir: dir, settings: config, log: log, stdout: os.Stdout, rounds: make(chan struct{}, 1), stopLifetime: stopLifetime}
 	// Public startup passes the process working directory.
 	config.Database.Path = under(dir, config.Database.Path)
 	database, err := db.Open(ctx, config.Database)
@@ -243,6 +252,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		s.close()
 		return nil, err
 	}
+	s.identities = identities
 	settingsStore, err := configurationstore.New(database, "ordos_")
 	if err != nil {
 		s.close()
@@ -255,16 +265,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	}
 	s.runtimeSettings = &runtimeSettings{store: settingsStore, server: s}
 	s.runtimeSettings.current.Store(&operational)
-	s.knowledge, err = knowledgestore.New(database, knowledgeTablePrefix, operational.KnowledgeLimits.StorageLimits())
-	if err != nil {
-		s.close()
-		return nil, err
-	}
-	s.memories, err = memorystore.New(database, memoryTablePrefix, operational.MemoryLimits.StorageLimits())
-	if err != nil {
-		s.close()
-		return nil, err
-	}
+	s.audit = audit.New(database, func() audit.Settings { return s.runtimeSettings.current.Load().Audit }, s.stdout)
 	s.vault, err = authstore.NewVault(database, "ordos_", config.MasterKey)
 	if err != nil {
 		s.close()
@@ -289,7 +290,19 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		return nil, err
 	}
 	s.store = store
-	s.objects = objectstore.New(database, store.Files())
+	initialized, err := identities.Initialized(ctx)
+	if err == nil && !initialized {
+		err = objectstore.CheckNewCatalog(ctx, store.Files())
+	}
+	if err != nil {
+		s.close()
+		return nil, fmt.Errorf("checking project storage: %w", err)
+	}
+	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
+	if err != nil {
+		s.close()
+		return nil, err
+	}
 	s.cache = objectcache.New(store.Files())
 	if config.TLS.Enabled {
 		hostnames, err := certificateHostnames(config.APIURL, config.WorkerURL())
@@ -336,6 +349,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 
 	files := store.Files()
 	s.launcher = &launcher{
+		workerDigests:     workers.digests(),
 		lifetime:          lifetime,
 		runner:            runtime,
 		signer:            signer,
@@ -346,7 +360,6 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		configuration:     s.operational,
 		vault:             s.vault,
 		files:             files,
-		objects:           s.objects,
 		server:            config.WorkerURL(),
 		ignoreCertificate: config.IgnoreCertificate,
 		trustedCA:         string(s.tls.CA),
@@ -363,6 +376,8 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	s.engine = workflow.New[definitions.Job](s.launcher, workflowStore, operational.WorkflowConfig())
 	s.launcher.engine = s.engine
 	s.workflows = workflowStore
+	s.openContext(files)
+	s.launcher.conversations = s.conversations
 	reportStore, err := selfteststore.New(database, "ordos_")
 	if err != nil {
 		s.close()
@@ -378,8 +393,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	s.definitionsStore.SetDraftAssets(draftAssets{objects: s.objects})
 	workflowStore.SetDefinitionsVersionReader(s.definitionsStore.CurrentVersionTx)
 	s.vault.SetSecretDeleteCheck(s.checkSecretDelete)
-	s.vault.SetVariableDeleteCheck(s.checkVariableDelete)
-	s.vault.SetVariableCreateCheck(s.checkVariableCreate)
+	s.vault.SetParameterDeleteCheck(s.checkParameterDelete)
 	workflowStore.SetDefinitionsValidator(func(ctx context.Context, tx *sql.Tx) error {
 		snapshot, err := s.definitionsStore.SnapshotTx(ctx, tx)
 		if err != nil {
@@ -395,13 +409,9 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		}
 		return nil
 	})
-	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)
-	if err != nil {
-		s.close()
-		return nil, err
-	}
 	s.elementRecords.SetTriggers(s.entriesTriggersTx)
 	s.elementRecords.SetDeclaredEntries(s.declaredEntriesTx)
+	workflowStore.SetRunCapture(s.captureRunTx)
 	workflowStore.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
 		captured, err := settingsStore.GetTx(ctx, tx)
 		if err != nil {
@@ -437,10 +447,16 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Workload:            &workloadPort{Vault: s.vault, server: s, issuer: config.APIURL},
 		Settings:            s.runtimeSettings,
 		Corpus:              &corpusPort{server: s},
-		Objects:             &objectsPort{server: s},
+		Files:               &filesPort{server: s},
+		Layers:              s.layers,
+		Activity:            s.activity,
+		Audit:               s.audit,
+		Conversations:       &conversationsPort{Store: s.conversations, server: s},
+		Lifecycle:           s.items,
 		Cache:               &cachePort{server: s},
 		Secrets:             s.vault,
-		Variables:           s.vault,
+		Parameters:          s.vault,
+		CredentialUses:      s,
 		Registries:          s.vault,
 		SigningKeys:         &signingKeysPort{Vault: s.vault, signer: signer},
 		WorkloadKeys:        s.vault,
@@ -448,6 +464,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Engine:              &enginePort{server: s},
 		WorkflowDefinitions: &workflowDefinitionsPort{server: s},
 		DefinitionsDrafts:   &definitionsPort{server: s},
+		Trials:              &trialsPort{server: s},
 		Project:             &projectPort{server: s},
 		Logs:                &logsPort{server: s},
 		TriggerCalls:        &triggerCallsPort{receiver: s.receiver},
@@ -464,7 +481,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		Workers:             workers,
 		MaxArtifactBytes:    operational.MaxArtifactBytes(),
 		ArtifactLimit:       s.artifactLimit,
-		ObjectMetadataLimit: s.objectMetadataLimit,
+		FileLabelsLimit:     s.fileLabelsLimit,
 		Log:                 log,
 	})
 	if err != nil {
@@ -480,7 +497,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 		return nil, fmt.Errorf("serving the operator interface: %w", err)
 	}
 	s.api.Mount("/", interfacePages)
-	if err := s.startIndexes(lifetime); err != nil {
+	if err := s.startSearchEngine(lifetime); err != nil {
 		s.close()
 		return nil, err
 	}
@@ -490,19 +507,9 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 // close cancels background work, then closes the blob store and database connections.
 func (s *server) close() {
 	s.stopLifetime()
-	if s.memoryEngine != nil {
-		if err := s.memoryEngine.Close(); err != nil {
-			s.log.Error("closing memory engine failed", "reason", err)
-		}
-	}
-	if s.knowledgeEngine != nil {
-		if err := s.knowledgeEngine.Close(); err != nil {
-			s.log.Error("closing knowledge engine failed", "reason", err)
-		}
-	}
-	if s.embedder != nil {
-		if err := s.embedder.Close(); err != nil {
-			s.log.Error("closing the embedding model failed", "reason", err)
+	if s.searchEngine != nil {
+		if err := s.searchEngine.Close(); err != nil {
+			s.log.Error("closing the search engine failed", "reason", err)
 		}
 	}
 	if s.store != nil {

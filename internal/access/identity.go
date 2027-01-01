@@ -26,12 +26,12 @@ var (
 )
 
 type Identity struct {
-	ID       string `json:"id"`
-	PublicID string `json:"publicId,omitempty"`
-	Name     string `json:"name"`
-	Enabled  bool   `json:"enabled"`
-	Kind     string `json:"kind"`
-	Roles    []Role `json:"roles"`
+	ID       string       `json:"id"`
+	PublicID string       `json:"publicId,omitempty"`
+	Name     string       `json:"name"`
+	Enabled  bool         `json:"enabled"`
+	Kind     string       `json:"kind"`
+	Roles    []Assignment `json:"roles"`
 }
 
 type IdentityPatch struct {
@@ -40,7 +40,7 @@ type IdentityPatch struct {
 }
 
 func CheckIdentityID(id string) error {
-	if strings.ContainsAny(id, `/\`) || id == "." || id == ".." || strings.HasPrefix(id, ServicePrincipalPrefix) || strings.HasPrefix(id, FederationPrincipalPrefix) {
+	if strings.ContainsAny(id, `/\`) || id == "." || id == ".." || KindOfPrincipal(id) != BindingUser {
 		return fmt.Errorf("%w: id must be a single path segment without a reserved principal prefix", ErrInvalidIdentity)
 	}
 	if strings.TrimSpace(id) != id || id == "" || len(id) > 200 || !utf8.ValidString(id) || strings.ContainsFunc(id, unicode.IsControl) {

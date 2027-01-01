@@ -5,7 +5,10 @@ import { runParent, useRunNavigationSearch } from "../shell/run-navigation";
 import { Menu } from "../../../design-system/src/components/Menu";
 import { Button } from "../../../design-system/src/components/Button";
 import { UsageDetails } from "../parts/usage";
+import { RunConversations } from "./conversations";
+import { RunInputs, RunOutputs, RunScratch } from "./run-inputs";
 import { RunResources } from "./run-resources";
+import { TrialFacts } from "./trial-facts";
 import { useTrail } from "../shell/actions";
 import { useTitle } from "../shell/heading";
 import { useId, useState } from "react";
@@ -20,8 +23,8 @@ import {
   run as oneRun,
   stopRun,
 } from "../api/api";
-import type { ApiResult, Event, Run } from "../api/api";
-import type { JobSummary, StepExecution } from "../api/run-summary";
+import type { ApiResult, Run } from "../api/api";
+import type { AttemptedJob, StepExecution } from "../api/run-summary";
 import {
   summarizeSteps,
   executionSequence,
@@ -32,6 +35,7 @@ import {
   formatCosts,
   formatDateTime,
   formatDuration,
+  formatArms,
   formatElement,
   elapsedSeconds,
 } from "../format";
@@ -46,7 +50,6 @@ import { useAllowed } from "../shell/permissions";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./run.css";
 
-// Run details combine the run, its attempts, events and workflow definition.
 export function RunPage({
   run,
   showResources = false,
@@ -101,7 +104,7 @@ function RunDetails({
   preview: boolean;
 }): ReactElement {
   const text = useMessages(messages);
-  const can = useAllowed();
+  const can = useAllowed(run.trial !== undefined);
   const canPauseOrResume = can(run.state === "paused" ? "resume-run" : "pause-run");
   const cache = useQueryClient();
   const [actionError, setActionError] = useState("");
@@ -144,8 +147,8 @@ function RunDetails({
   const navigate = useNavigate();
   const runSearch = useRunNavigationSearch();
   const { search } = useLocation();
-  const tab =
-    search.tab === "resources" || showResources ? "resources" : "overview";
+  const resources = can("list-run-activity");
+  const tab = resources && (search.tab === "resources" || showResources) ? "resources" : "overview";
   function setTab(next: "overview" | "resources") {
     void navigate({
       to: "/runs/$run",
@@ -193,7 +196,7 @@ function RunDetails({
                   {
                     key: "pause",
                     label: run.state === "paused" ? text.resume : text.pause,
-                    disabled: !unfinished || busy,
+                    disabled: busy,
                     onSelect: () =>
                       void performAction(() =>
                         run.state === "paused"
@@ -208,7 +211,7 @@ function RunDetails({
               <Button
                 variant="danger"
                 type="button"
-                disabled={!unfinished || busy}
+                disabled={busy}
                 onClick={() => {
                   if (window.confirm(text.stopConfirm))
                     void performAction(() => stopRun(run.id));
@@ -292,7 +295,14 @@ function RunDetails({
             <dt>{text.backtracks}</dt>
             <dd>{backtracks}</dd>
           </div>
+          {run.arms && (
+            <div className="run-facts__arms">
+              <dt>{text.arms}</dt>
+              <dd>{formatArms(run.arms)}</dd>
+            </div>
+          )}
         </dl>
+        {run.trial && <TrialFacts run={run} trial={run.trial} />}
         {run.result && failureSummary(run.result) && (
           <section className="run-failure" aria-label={text.runError}>
             <strong>{text.error}</strong>
@@ -362,7 +372,7 @@ function RunDetails({
           onChange={(key) => setTab(key as "overview" | "resources")}
           tabs={[
             { key: "overview", label: text.overview },
-            { key: "resources", label: text.resources },
+            ...(resources ? [{ key: "resources", label: text.resources }] : []),
           ]}
         />
       )}
@@ -459,21 +469,20 @@ function RunDetails({
                   </Note>
                 )}
               </section>
-              {(run.events ?? []).length > 0 && (
-                <section className="run-inputs" aria-label={text.inputEvents}>
-                  <h2>{text.inputEvents}</h2>
-                  <div className="files">
-                    {run.events!.map((event) => (
-                      <InputEvent key={event.number} event={event} />
-                    ))}
-                  </div>
-                </section>
-              )}
+              <RunInputs run={run.id} active={unfinished} />
+              <RunOutputs run={run.id} active={unfinished} />
+              <RunScratch run={run.id} active={unfinished} />
+              <RunConversations
+                run={run.id}
+                elementType={run.trial ? "trial" : run.element.type}
+                active={unfinished}
+              />
             </>
           )}
           {!preview && tab === "resources" && (
             <>
               <RunResources
+                trial={!!run.trial}
                 run={run.id}
                 job={selectedJob}
                 stepEntry={selectedEntry}
@@ -565,38 +574,37 @@ function ExecutionDiagram({
               <Pill state={one.state} />
             </button>
             <div className="execution-diagram__jobs">
-              {one.jobs.map((job) =>
-                selectJob ? (
-                  <button
-                    type="button"
-                    key={job.declared.name}
-                    aria-pressed={selectedJob === job.last?.id}
-                    disabled={!job.last}
-                    onClick={() => job.last && selectJob(job.last.id)}
-                  >
+              {one.jobs.map((job) => {
+                const content = (
+                  <>
                     <span>{job.declared.name}</span>
                     <span
                       className={`execution-job-state execution-job-state--${stateColor(job.state)}`}
                       title={stateName(job.state)}
                       aria-label={stateName(job.state)}
                     />
+                  </>
+                );
+                return selectJob ? (
+                  <button
+                    type="button"
+                    key={job.declared.name}
+                    aria-pressed={selectedJob === job.last.id}
+                    onClick={() => selectJob(job.last.id)}
+                  >
+                    {content}
                   </button>
                 ) : (
                   <Link
                     key={job.declared.name}
                     to="/runs/$run/attempts/$attempt"
                     search={true}
-                    params={{ run, attempt: job.last!.id }}
+                    params={{ run, attempt: job.last.id }}
                   >
-                    <span>{job.declared.name}</span>
-                    <span
-                      className={`execution-job-state execution-job-state--${stateColor(job.state)}`}
-                      title={stateName(job.state)}
-                      aria-label={stateName(job.state)}
-                    />
+                    {content}
                   </Link>
-                ),
-              )}
+                );
+              })}
             </div>
           </section>
         </div>
@@ -605,16 +613,16 @@ function ExecutionDiagram({
   );
 }
 
-function JobRow({ run, job }: { run: string; job: JobSummary }): ReactElement {
+function JobRow({ run, job }: { run: string; job: AttemptedJob }): ReactElement {
   const text = useMessages(messages);
-  const elapsed = elapsedSeconds(job.last?.startedAt, job.last?.endedAt);
+  const elapsed = elapsedSeconds(job.last.startedAt, job.last.endedAt);
   const content = (
     <>
       <span>
         <span className="job__n">{job.declared.name}</span>{" "}
       </span>
       <span>
-        <Pill state={job.state} detail={failureSummary(job.last?.result)} />
+        <Pill state={job.state} detail={failureSummary(job.last.result)} />
       </span>
       <span className="job__metrics">
         <span className="job__i">
@@ -630,9 +638,6 @@ function JobRow({ run, job }: { run: string; job: JobSummary }): ReactElement {
       </span>
     </>
   );
-  if (job.last === undefined) {
-    return <span className="job">{content}</span>;
-  }
   return (
     <div>
       <Link
@@ -671,16 +676,6 @@ function JobRow({ run, job }: { run: string; job: JobSummary }): ReactElement {
   );
 }
 
-function InputEvent({ event }: { event: Event }): ReactElement {
-  return (
-    <div className="file" title={event.content ?? ""}>
-      <span className="file__s w">{event.number}</span>
-      <span className="file__p">{event.name}</span>
-      <span className="file__v">{event.source.kind}</span>
-    </div>
-  );
-}
-
 function RunBackLink({ className = "run-back" }: { className?: string }) {
   const text = useMessages(messages);
   const { search } = useLocation();
@@ -712,6 +707,7 @@ const messages = defineMessages({
     duration: "Duration",
     cost: "Cost",
     backtracks: "Backtracks",
+    arms: "Experiments",
     runError: "Run error",
     error: "Error",
     usageDetails: "Usage details",
@@ -725,7 +721,6 @@ const messages = defineMessages({
     noJobs: "No jobs started in this step.",
     noStep: "No step has started.",
     loadingExecution: "Loading execution…",
-    inputEvents: "Input events",
     relatedExecution: "Related execution",
     transitionSources: "Transition sources",
     executionSequence: "Execution sequence",
@@ -756,6 +751,7 @@ const messages = defineMessages({
     duration: "Durée",
     cost: "Coût",
     backtracks: "Retours en arrière",
+    arms: "Expériences",
     runError: "Erreur du run",
     error: "Erreur",
     usageDetails: "Détails de consommation",
@@ -769,7 +765,6 @@ const messages = defineMessages({
     noJobs: "Aucun job n'a démarré dans cette étape.",
     noStep: "Aucune étape n'a démarré.",
     loadingExecution: "Chargement de l'exécution…",
-    inputEvents: "Événements d'entrée",
     relatedExecution: "Exécution associée",
     transitionSources: "Sources de transition",
     executionSequence: "Séquence d'exécution",
@@ -782,6 +777,8 @@ const messages = defineMessages({
         ? "Retour à la synthèse"
         : path === "/elements"
           ? "Retour aux éléments"
-          : "Retour aux runs",
+          : path === "/trials"
+            ? "Retour aux essais"
+            : "Retour aux runs",
   },
 });

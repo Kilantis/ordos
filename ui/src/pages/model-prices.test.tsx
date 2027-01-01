@@ -41,6 +41,7 @@ function page(write = true) {
       items: [
         {
           model: "provider/model",
+          etag: "original",
           currency: "USD",
           prices: { input: "0.000001", output: "12.340000", cache: "0" },
         },
@@ -86,6 +87,7 @@ test("editing preserves decimal strings and unrelated categories", async () => {
     ),
   );
   const call = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
+  expect(new Headers(call[1]?.headers).get("If-Match")).toBe('"original"');
   expect(JSON.parse(String(call[1]?.body))).toEqual({
     model: "provider/model",
     currency: "USD",
@@ -133,6 +135,7 @@ test("standard token categories are offered without pricing blank entries as fre
     ),
   );
   const call = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
+  expect(new Headers(call[1]?.headers).get("If-Match")).toBe('"original"');
   expect(JSON.parse(String(call[1]?.body))).toEqual({
     model: "provider/model",
     currency: "EUR",
@@ -142,5 +145,34 @@ test("standard token categories are offered without pricing blank entries as fre
       "cached-input": "0",
       cache: "0",
     },
+  });
+});
+
+test("creation is conditional without requiring permission to read individual models", async () => {
+  const fetch = page();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Add model price" }),
+  );
+  fireEvent.change(screen.getByLabelText("Model"), {
+    target: { value: "new" },
+  });
+  fireEvent.change(screen.getByLabelText("Rate 1"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save model price" }));
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(new Headers(call?.[1]?.headers).get("If-None-Match")).toBe("*");
+  });
+});
+
+test("deletion requires the tariff shown in the confirmation", async () => {
+  const fetch = page();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Actions for provider/model" }),
+  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete model price" }));
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([, init]) => init?.method === "DELETE");
+    expect(new Headers(call?.[1]?.headers).get("If-Match")).toBe('"original"');
   });
 });

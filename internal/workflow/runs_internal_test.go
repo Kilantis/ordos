@@ -607,6 +607,11 @@ func TestStopStep_PartialSuccess(t *testing.T) {
 	if lines := f.history(t, run.ID, HistoryStepStopped); len(lines) != 1 || lines[0].Step != "compile" {
 		t.Errorf("history after partial step stop = %v, want one compile step-stopped entry", lines)
 	}
+	f.runtime.stopping, f.runtime.refuseStop = nil, nil
+	f.round(t)
+	if lines := f.history(t, run.ID, HistoryStepStopped); len(lines) != 1 {
+		t.Errorf("history after recovery = %v, want one step-stopped entry", lines)
+	}
 }
 
 // Once cancellation is persisted, another scheduler resumes that same ending.
@@ -680,5 +685,17 @@ func TestCancelRun_StartupDuringStop(t *testing.T) {
 	}
 	if len(f.runtime.stopped) != 1 {
 		t.Fatalf("stop calls = %d, want 1", len(f.runtime.stopped))
+	}
+}
+
+func TestCancelWorkflowRuns_EmptyIDPreservesAllRuns(t *testing.T) {
+	f := newProject(Config{MaxConcurrentJobs: 1})
+	f.declare(t, "build", oneStep("compile", "one"))
+	run := f.start(t, "build", "example")
+	if err := f.engine.CancelWorkflowRuns(t.Context(), ""); err == nil {
+		t.Error("missing workflow accepted")
+	}
+	if got := f.run(t, run.ID).Status.State; got != RunQueued {
+		t.Errorf("unrelated run became %s", got)
 	}
 }

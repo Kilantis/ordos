@@ -39,14 +39,14 @@ type Job struct {
 
 // Confidential returns the values a runtime diagnostic must not disclose:
 // the job's environment, which carries its token, and registry passwords.
-func (j Job) Confidential() map[string]string {
-	values := make(map[string]string, len(j.Environment)+len(j.Registries))
-	for name, value := range j.Environment {
-		values[name] = value
+func (j Job) Confidential() []string {
+	values := make([]string, 0, len(j.Environment)+len(j.Registries))
+	for _, value := range j.Environment {
+		values = append(values, value)
 	}
 	for _, registry := range j.Registries {
 		if registry.Password != "" {
-			values["registry:"+registry.Host] = registry.Password
+			values = append(values, registry.Password)
 		}
 	}
 	return values

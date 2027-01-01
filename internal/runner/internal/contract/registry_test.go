@@ -3,6 +3,7 @@ package contract
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -92,15 +93,11 @@ func TestConfidential_MasksRegistryPasswords(t *testing.T) {
 		Environment: map[string]string{"ORDOS_TOKEN": "job-token"},
 		Registries:  []Registry{{Host: "registry.example", Username: "team", Password: "registry-password"}},
 	}
-	masked := MaskError(errorString("pulling image: unauthorized for team using registry-password and job-token"), job.Confidential())
+	masked := MaskError(errors.New("pulling image: unauthorized for team using registry-password and job-token"), job.Confidential())
 	if strings.Contains(masked.Error(), "registry-password") || strings.Contains(masked.Error(), "job-token") {
 		t.Fatalf("diagnostic still discloses a credential: %s", masked)
 	}
 }
-
-type errorString string
-
-func (e errorString) Error() string { return string(e) }
 
 func TestCredentialForExplicitHubAliases(t *testing.T) {
 	hosts := []string{"docker.io", "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com"}

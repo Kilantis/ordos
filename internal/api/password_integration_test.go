@@ -6,16 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"code.kilantis.com/ordos/internal/access"
 )
 
 func TestChangeOwnPassword(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "alice", Kind: "user", Roles: []access.Role{}}, "old password for alice", true); err != nil {
-		t.Fatal(err)
-	}
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: access.Everywhere()}, "old password for alice")
 	response := authRequest(t, server, http.MethodPost, "/auth/login", `{"id":"alice","password":"old password for alice"}`, map[string]string{"Origin": testOrigin})
 	if response.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", response.Code, response.Body)
@@ -55,11 +52,9 @@ func TestChangeOwnPassword(t *testing.T) {
 
 func TestSetPasswordPreservesRoles(t *testing.T) {
 	server, identities := authenticationAPI(t)
-	roles := []access.Role{access.RoleViewer}
-	if err := identities.SaveIdentity(t.Context(), access.Identity{ID: "alice", Kind: "user", Roles: roles}, "old password for alice", true); err != nil {
-		t.Fatal(err)
-	}
-	login, err := identities.Login(t.Context(), "alice", "old password for alice", time.Now())
+	roles := access.Everywhere(access.RoleViewer)
+	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: roles}, "old password for alice")
+	login, err := identities.Login(t.Context(), "alice", "old password for alice", testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +62,7 @@ func TestSetPasswordPreservesRoles(t *testing.T) {
 	if response := authRequest(t, server, http.MethodGet, "/auth/me", "", sessionHeaders); response.Code != http.StatusOK {
 		t.Fatalf("initial session: %d %s", response.Code, response.Body)
 	}
-	response := authRequest(t, server, http.MethodPatch, "/iam/users/alice", `{"roles":[],"password":"new password for alice"}`, operatorHeaders())
+	response := authRequest(t, server, http.MethodPatch, "/iam/users/alice", `{"password":"new password for alice"}`, operatorHeaders())
 	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("password accepted by PATCH: %d %s", response.Code, response.Body)
 	}
@@ -76,14 +71,14 @@ func TestSetPasswordPreservesRoles(t *testing.T) {
 		t.Fatalf("set password: %d %s", response.Code, response.Body)
 	}
 	accounts, err := identities.ListIdentities(t.Context(), "user", "alice", "", 10)
-	if err != nil || len(accounts) != 1 || len(accounts[0].Roles) != 1 || accounts[0].Roles[0] != access.RoleViewer {
+	if err != nil || len(accounts) != 1 || len(accounts[0].Roles) != 1 || accounts[0].Roles[0] != roles[0] {
 		t.Fatalf("roles changed: %+v %v", accounts, err)
 	}
 	response = authRequest(t, server, http.MethodGet, "/auth/me", "", map[string]string{"Cookie": "__Host-ordos-session=" + login.Token, "Origin": testOrigin})
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("old session accepted: %d", response.Code)
 	}
-	if _, err := identities.Login(t.Context(), "alice", "new password for alice", time.Now()); err != nil {
+	if _, err := identities.Login(t.Context(), "alice", "new password for alice", testTime); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -95,7 +90,7 @@ func TestPasswordPermissionIsSeparate(t *testing.T) {
 			server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, permissions: []access.Permission{permission}})
 			path, method, body := "/iam/users/missing:resetPassword", http.MethodPost, `{"password":"new password for alice"}`
 			if permission == access.IAMUsersResetPassword {
-				path, method, body = "/iam/users/missing", http.MethodPatch, `{"roles":[]}`
+				path, method, body = "/iam/users/missing", http.MethodPatch, `{"name":"Alice"}`
 			}
 			response := authRequest(t, server, method, path, body, operatorHeaders())
 			if response.Code != http.StatusForbidden {

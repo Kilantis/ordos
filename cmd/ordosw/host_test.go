@@ -8,7 +8,6 @@ import (
 	"flag"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +34,9 @@ type call struct {
 	// contentType and body preserve the transmitted representation.
 	contentType string
 	body        string
+	// ifMatch and ifNoneMatch are the version the request requires.
+	ifMatch     string
+	ifNoneMatch string
 }
 
 func (f *project) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -53,6 +55,8 @@ func (f *project) RoundTrip(request *http.Request) (*http.Response, error) {
 		token:       request.Header.Get("Authorization"),
 		contentType: request.Header.Get("Content-Type"),
 		body:        body,
+		ifMatch:     request.Header.Get("If-Match"),
+		ifNoneMatch: request.Header.Get("If-None-Match"),
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, recorded)
@@ -79,32 +83,6 @@ func jsonResponse(status int, body string) *http.Response {
 		Body:          io.NopCloser(strings.NewReader(body)),
 		ContentLength: int64(len(body)),
 	}
-}
-
-// metaResponse fakes an objects/input HEAD response: headers only, no body,
-// matching internal/api/objects.go's objectMetaOutput (ETag/Content-Length/
-// X-Object-Size/X-Object-Kind/X-Object-Mode/Cache-Control).
-func metaResponse(status int, etag, kind string, size int64, mode uint32) *http.Response {
-	header := http.Header{
-		"Content-Length": {strconv.FormatInt(size, 10)},
-		"X-Object-Size":  {strconv.FormatInt(size, 10)},
-		"X-Object-Kind":  {kind},
-		"X-Object-Mode":  {strconv.FormatUint(uint64(mode), 10)},
-		"Cache-Control":  {"no-store"},
-	}
-	if etag != "" {
-		header.Set("ETag", strconv.Quote(etag))
-	}
-	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(""))}
-}
-
-// contentResponse fakes an objects/input GET response: the same headers as
-// metaResponse plus a body, matching binaryContentResponses' shape.
-func contentResponse(status int, etag, kind, body string, mode uint32) *http.Response {
-	response := metaResponse(status, etag, kind, int64(len(body)), mode)
-	response.Header.Set("Content-Type", "application/octet-stream")
-	response.Body = io.NopCloser(strings.NewReader(body))
-	return response
 }
 
 // serving returns a worker client and its recording transport.
@@ -168,7 +146,7 @@ func TestReadEnvironment_MissingScheme(t *testing.T) {
 }
 
 func TestReadEnvironment_InvalidBaseURL(t *testing.T) {
-	for _, server := range []string{"https://", "https://ordos.example?query=value", "https://ordos.example#fragment", "https://[invalid"} {
+	for _, server := range []string{"https://user:password@project.example", "https://ordos.example#", "https://", "https://ordos.example?query=value", "https://ordos.example#fragment", "https://[invalid"} {
 		values := map[string]string{serverVariable: server, tokenVariable: "t", executionVariable: "e-1"}
 		if _, err := readEnvironment(func(name string) string { return values[name] }); err == nil {
 			t.Errorf("accepted invalid base URL %q", server)
@@ -440,5 +418,24 @@ func TestSendAction_InvalidUTF8(t *testing.T) {
 	}
 	if len(server.calls()) != 0 {
 		t.Errorf("made %d requests with invalid UTF-8, want none", len(server.calls()))
+	}
+}
+
+func TestHostRefusesCredentialRedirect(t *testing.T) {
+	client, err := newHost(environment{server: "https://project.example", execution: "one", refreshToken: "dummy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &project{answer: func(request call) *http.Response {
+		if request.path == "/other" {
+			return jsonResponse(403, "unexpected")
+		}
+		r := jsonResponse(http.StatusTemporaryRedirect, "")
+		r.Header.Set("Location", "https://elsewhere.example/other")
+		return r
+	}}
+	client.client.Transport = transport
+	if _, err := client.accessToken(t.Context()); !errors.Is(err, worker.ErrPermanentRejection) || len(transport.calls()) != 1 {
+		t.Errorf("renewal issued %d requests: %v", len(transport.calls()), err)
 	}
 }

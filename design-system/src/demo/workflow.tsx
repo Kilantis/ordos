@@ -19,10 +19,16 @@ export interface WorkflowDemoProps {
  *  fields, collapsible steps and an explicit unsaved-changes state. */
 export function WorkflowDemo({ onActions }: WorkflowDemoProps): ReactElement {
   const [tab, setTab] = useState("general");
-  const [trigger, setTrigger] = useState("schedule");
-  const [schedule, setSchedule] = useState("daily");
-  const [timeout, setTimeoutValue] = useState("30");
-  const [dirty, setDirty] = useState(false);
+  const [saved, setSaved] = useState({
+    trigger: "schedule",
+    schedule: "daily",
+    timeout: "30",
+    steps: ["script", "script", "approval"],
+  });
+  const [draft, setDraft] = useState(saved);
+  const { trigger, schedule, timeout, steps } = draft;
+  const dirty = trigger !== saved.trigger || schedule !== saved.schedule ||
+    timeout !== saved.timeout || steps.some((step, i) => step !== saved.steps[i]);
 
   const invalid =
     Number(timeout) < 1 || Number(timeout) > 1440 || !/^\d+$/.test(timeout);
@@ -30,18 +36,18 @@ export function WorkflowDemo({ onActions }: WorkflowDemoProps): ReactElement {
   useEffect(() => {
     onActions(
       <>
-        <Button onClick={() => setDirty(false)}>Cancel</Button>
+        <Button onClick={() => setDraft(saved)}>Cancel</Button>
         <Button
           variant="primary"
           disabled={invalid}
-          onClick={() => setDirty(false)}
+          onClick={() => setSaved(draft)}
         >
           Save workflow
         </Button>
       </>,
     );
     return () => onActions(null);
-  }, [onActions, invalid]);
+  }, [onActions, invalid, draft, saved]);
 
   return (
     <>
@@ -68,10 +74,7 @@ export function WorkflowDemo({ onActions }: WorkflowDemoProps): ReactElement {
                 <Picker
                   {...control}
                   value={trigger}
-                  onValueChange={(value) => {
-                    setTrigger(value);
-                    setDirty(true);
-                  }}
+                  onValueChange={(trigger) => setDraft({ ...draft, trigger })}
                   options={[
                     { value: "schedule", label: "On a schedule" },
                     { value: "manual", label: "Manually" },
@@ -88,10 +91,7 @@ export function WorkflowDemo({ onActions }: WorkflowDemoProps): ReactElement {
                   <Picker
                     {...control}
                     value={schedule}
-                    onValueChange={(value) => {
-                      setSchedule(value);
-                      setDirty(true);
-                    }}
+                    onValueChange={(schedule) => setDraft({ ...draft, schedule })}
                     options={[
                       { value: "hourly", label: "Every hour" },
                       { value: "daily", label: "Every day" },
@@ -117,10 +117,7 @@ export function WorkflowDemo({ onActions }: WorkflowDemoProps): ReactElement {
                   {...control}
                   unit="min"
                   value={timeout}
-                  onValueChange={(value) => {
-                    setTimeoutValue(value);
-                    setDirty(true);
-                  }}
+                  onValueChange={(timeout) => setDraft({ ...draft, timeout })}
                 />
               )}
             </Field>
@@ -138,8 +135,11 @@ export function WorkflowDemo({ onActions }: WorkflowDemoProps): ReactElement {
                     {(control) => (
                       <Picker
                         {...control}
-                        value={index === 2 ? "approval" : "script"}
-                        onValueChange={() => setDirty(true)}
+                        value={steps[index]}
+                        onValueChange={(kind) => setDraft({
+                          ...draft,
+                          steps: steps.map((step, i) => i === index ? kind : step),
+                        })}
                         options={[
                           { value: "script", label: "Script" },
                           { value: "approval", label: "Human approval" },

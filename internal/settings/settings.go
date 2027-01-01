@@ -5,8 +5,10 @@ package settings
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
@@ -28,6 +30,7 @@ const (
 // Backend names identify separate configuration sections with explicit selection.
 const (
 	SQLite = "sqlite"
+	Squo   = "squo"
 	Disk   = "disk"
 	S3     = "s3"
 )
@@ -36,8 +39,6 @@ const (
 // backend-specific options and connectivity when opened.
 type Settings struct {
 	DataDirectory   string
-	Knowledge       Index
-	Memory          Index
 	Embedding       Embedding
 	SecretsFile     string
 	InitialAdmin    string
@@ -58,7 +59,7 @@ type Settings struct {
 	ProjectID string
 	// MasterKey encrypts managed credentials stored in the database.
 	MasterKey []byte
-	// Database contains SQLite settings; db supplies backend-specific defaults.
+	// Database selects the database engine; db supplies defaults and opens it.
 	Database db.Settings
 	// Store combines backend configuration with S3 credentials from the secrets
 	// file. The backend validates required connection fields when opened.
@@ -100,10 +101,8 @@ type Driver struct {
 	Section []byte
 }
 
-// Read loads config.yaml and secrets.yaml under dir before any services
-// are opened. It returns validation faults from both files together. An I/O
-// error stops reading immediately and identifies the unavailable file; both
-// files are required; examples/ contains examples for manual setup.
+// Read loads config.yaml and secrets.yaml from dir and reports validation
+// faults from both files together. ReadFile follows the secrets-file setting.
 func Read(dir string) (Settings, error) {
 	config, err := os.ReadFile(filepath.Join(dir, configFile))
 	if err != nil {
@@ -133,7 +132,7 @@ func ReadFile(filename string) (Settings, error) {
 		}
 		return Settings{}, fmt.Errorf("reading secrets: %w", err)
 	}
-	result, err := read(config, secrets)
+	result, err := withSecrets(parsed, faults, secrets)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -146,8 +145,19 @@ func ReadFile(filename string) (Settings, error) {
 // read combines configuration and secrets after validating both documents.
 func read(config, secrets []byte) (Settings, error) {
 	settings, faults := readConfig(config)
+	return withSecrets(settings, faults, secrets)
+}
+
+func withSecrets(settings Settings, faults []Fault, secrets []byte) (Settings, error) {
 	credentials, more := readSecrets(secrets)
 	faults = append(faults, more...)
+	if settings.Database.Engine == Squo {
+		for _, name := range slices.Sorted(maps.Keys(credentials.databaseOptions)) {
+			if _, duplicate := settings.Database.Options[name]; duplicate {
+				faults = append(faults, Fault{File: secretsFile, Field: at("database.squo", name), Want: "an option defined in one file", Got: "also set in config.yaml"})
+			}
+		}
+	}
 	if len(faults) > 0 {
 		return Settings{}, &Refusal{Faults: faults}
 	}
@@ -155,6 +165,10 @@ func read(config, secrets []byte) (Settings, error) {
 	if settings.Store.S3 != nil {
 		settings.Store.S3.AccessKey = credentials.accessKey
 		settings.Store.S3.SecretKey = credentials.secretKey
+	}
+	if settings.Database.Engine == Squo && len(credentials.databaseOptions) > 0 {
+		maps.Copy(credentials.databaseOptions, settings.Database.Options)
+		settings.Database.Options = credentials.databaseOptions
 	}
 	settings.MasterKey = credentials.masterKey
 	settings.InitialPassword = credentials.initialPassword

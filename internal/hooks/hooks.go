@@ -6,9 +6,10 @@
 // recorded, and authentication headers are excluded from calls and expressions.
 // Validated requests are recorded after trigger processing, including failures.
 //
-// Deterministic request names prevent duplicate runs for identical deliveries.
-// The name includes the path, retained headers, body, and trigger definition.
-// The Runs port persists that identity with the admission itself.
+// The engine stores a delivery key with each admitted run to prevent duplicates.
+// By default the key depends on the request path, retained headers, original
+// body, trigger and subscription. A trigger can instead select a sender's key,
+// scoped to the endpoint path, trigger name and subscribing workflow.
 //
 // Expressions propagate missing fields as nil. A nil When result is a nonmatch;
 // a nil Identifier result is an error. Other result type errors are also recorded
@@ -44,7 +45,7 @@ func (r *Receiver) ListReceived(ctx context.Context, q ReceivedQuery) (Page[Rece
 	return page, nil
 }
 
-// GetReceived returns the complete original request for one call.
+// GetReceived returns one call, including its original body and retained headers.
 func (r *Receiver) GetReceived(ctx context.Context, id string) (Received, error) {
 	return r.store.GetReceived(ctx, id)
 }

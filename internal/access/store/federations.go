@@ -59,6 +59,7 @@ func scanFederation(row rowScanner) (access.Federation, error) {
 	f.Enabled = enabled != 0
 	f.Created = time.Unix(0, created).UTC()
 	f.Updated = time.Unix(0, updated).UTC()
+	f.ETag = access.ChangeTag(f.Updated)
 	if err := json.Unmarshal([]byte(audiences), &f.Audiences); err != nil {
 		return access.Federation{}, err
 	}
@@ -90,7 +91,8 @@ func (s *Store) getFederationTx(ctx context.Context, tx *sql.Tx, id string) (acc
 	return f, err
 }
 
-// PutFederation creates or replaces a federation. Editing attributes
+// PutFederation requires create permission for new IDs. A given ETag
+// requires the stored version to match. Editing attributes
 // refuses (access.ErrAttributeOrphaned) if it would drop an attribute name
 // an existing grant still requires. The caller must hold every permission
 // granted through this federation, checked in the mutation transaction.
@@ -112,6 +114,9 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 	if err := access.CheckDiscoveryURL(f.DiscoveryURL); err != nil {
 		return err
 	}
+	if err := access.CheckFederationCA(f.CABundle); err != nil {
+		return err
+	}
 	if err := access.CheckAudiences(f.Audiences); err != nil {
 		return err
 	}
@@ -126,7 +131,7 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC().UnixNano()
+
 	enabled := 0
 	if f.Enabled {
 		enabled = 1
@@ -136,7 +141,24 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 		if err != nil && !errors.Is(err, access.ErrNoFederation) {
 			return err
 		}
+		now := time.Now().UnixNano()
+		if !create && f.ETag != "" {
+			if err != nil {
+				return err
+			}
+			if existing.ETag != f.ETag {
+				return access.ErrFederationChanged
+			}
+		}
+		if err != nil && !create {
+			if err := caller.Allow(access.FederationsCreate, access.Condition{}); err != nil {
+				return err
+			}
+		}
 		if err == nil {
+			if now <= existing.Updated.UnixNano() {
+				now = existing.Updated.UnixNano() + 1
+			}
 			if create {
 				return access.ErrFederationExists
 			}
@@ -154,12 +176,12 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 				}
 			}
 			if len(dropped) > 0 {
-				orphaned, err := s.grantsReferencingAttributes(ctx, tx, f.ID, dropped)
+				orphaned, err := s.principalsRequiring(ctx, tx, f.ID, dropped)
 				if err != nil {
 					return err
 				}
 				if len(orphaned) > 0 {
-					return fmt.Errorf("%w: grants %s", access.ErrAttributeOrphaned, strings.Join(orphaned, ", "))
+					return fmt.Errorf("%w: %s", access.ErrAttributeOrphaned, strings.Join(orphaned, ", "))
 				}
 			}
 		}
@@ -187,52 +209,52 @@ func (s *Store) saveFederation(ctx context.Context, f access.Federation, create 
 // assignments and custom-role permissions in the transaction that saves trust,
 // so another writer cannot add privileges between this check and the update.
 func (s *Store) checkFederationCeilingTx(ctx context.Context, tx *sql.Tx, id string, caller access.Caller) error {
-	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT role.value FROM "+s.federationGrants+" AS grant, json_each(grant.roles) AS role WHERE grant.federation_id=?", id)
+	bindings, err := s.federationBindingsTx(ctx, tx, id)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var roles []access.Role
-	for rows.Next() {
-		var role access.Role
-		if err := rows.Scan(&role); err != nil {
+	for _, binding := range bindings {
+		grants, err := s.resolveGrantsTx(ctx, tx, binding.Roles)
+		if err != nil {
 			return err
 		}
-		roles = append(roles, role)
+		for _, grant := range grants {
+			if err := access.CheckCeiling(caller, grant.Permissions, grant.Condition); err != nil {
+				return err
+			}
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	permissions, err := s.resolvePermissionsTx(ctx, tx, roles)
-	if err != nil {
-		return err
-	}
-	return access.CheckCeiling(caller, permissions)
+	return nil
 }
 
-func (s *Store) grantsReferencingAttributes(ctx context.Context, tx *sql.Tx, federationID string, attributes map[string]struct{}) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,attribute FROM "+s.federationGrants+" WHERE federation_id=?", federationID)
+// federationPrefix begins every principal of the federation.
+func federationPrefix(id string) string {
+	return access.FederationPrincipalPrefix + id + ":"
+}
+
+// federationBindingsTx reads the bindings of the federation's principals.
+func (s *Store) federationBindingsTx(ctx context.Context, tx *sql.Tx, id string) ([]access.Binding, error) {
+	prefix := federationPrefix(id)
+	return s.bindingsTx(ctx, tx, "substr(principal,1,length(?))=?", prefix, prefix)
+}
+
+// principalsRequiring lists the principals that require one of the attributes.
+func (s *Store) principalsRequiring(ctx context.Context, tx *sql.Tx, federationID string, attributes map[string]struct{}) ([]string, error) {
+	bindings, err := s.federationBindingsTx(ctx, tx, federationID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var orphaned []string
-	for rows.Next() {
-		var id, attribute string
-		if err := rows.Scan(&id, &attribute); err != nil {
+	var principals []string
+	for _, binding := range bindings {
+		_, attribute, _, err := access.ParseFederationPrincipal(binding.Principal)
+		if err != nil {
 			return nil, err
 		}
-		if attribute == access.SubjectAttribute {
-			continue
-		}
-		if _, dropped := attributes[attribute]; dropped {
-			orphaned = append(orphaned, id)
+		if _, required := attributes[attribute]; required {
+			principals = append(principals, binding.Principal)
 		}
 	}
-	return orphaned, rows.Err()
+	return principals, nil
 }
 
 func nullable(s string) any {
@@ -255,50 +277,15 @@ func (s *Store) DeleteFederation(ctx context.Context, id string) error {
 		if count == 0 {
 			return access.ErrNoFederation
 		}
-		return nil
+		prefix := federationPrefix(id)
+		_, err = tx.ExecContext(ctx, "DELETE FROM "+s.bindings+" WHERE substr(principal,1,length(?))=?", prefix, prefix)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	s.invalidateFederationCache(id)
 	return nil
-}
-
-func scanGrant(row rowScanner) (access.FederationGrant, error) {
-	var g access.FederationGrant
-	var roles string
-	var created int64
-	if err := row.Scan(&g.ID, &g.FederationID, &g.Attribute, &g.Value, &roles, &created, &g.CreatedBy); err != nil {
-		return access.FederationGrant{}, err
-	}
-	g.Created = time.Unix(0, created).UTC()
-	if err := json.Unmarshal([]byte(roles), &g.Roles); err != nil {
-		return access.FederationGrant{}, err
-	}
-	return g, nil
-}
-
-func (s *Store) ListGrants(ctx context.Context, federationID, after string, limit int) ([]access.FederationGrant, error) {
-	if limit < 1 || limit > 200 {
-		return nil, fmt.Errorf("limit must be between 1 and 200")
-	}
-	out := []access.FederationGrant{}
-	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT id,federation_id,attribute,value,roles,created,created_by FROM "+s.federationGrants+" WHERE federation_id=? AND id>? ORDER BY id LIMIT ?", federationID, after, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			g, err := scanGrant(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, g)
-		}
-		return rows.Err()
-	})
-	return out, err
 }
 
 // checkGrantAttribute rejects an attribute the federation does not declare.

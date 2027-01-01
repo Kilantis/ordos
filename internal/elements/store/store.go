@@ -1,6 +1,5 @@
-// Package store persists element records, their status history, entries and
-// entry history in SQLite, with the entry changes entries trigger definitions
-// must receive.
+// Package store keeps element records, entries and their histories in SQLite.
+// It queues trigger calls in the same transaction as the entry change.
 package store
 
 import (
@@ -49,7 +48,7 @@ type Store struct {
 }
 
 type tables struct {
-	elements, statuses, entries, changes, calls string
+	elements, statuses, entries, changes, calls, arms string
 }
 
 // New uses a database migrated with Schema(prefix).
@@ -60,8 +59,15 @@ func New(database *db.Database, prefix string) (*Store, error) {
 	return &Store{database: database, tables: tables{
 		elements: prefix + "elements", statuses: prefix + "element_statuses",
 		entries: prefix + "element_entries", changes: prefix + "element_entry_changes",
-		calls: prefix + "element_trigger_calls",
+		calls: prefix + "element_trigger_calls", arms: prefix + "element_arms",
 	}}, nil
+}
+
+// StatusCondition is the SQL condition that the element an expression names, as
+// type/id, has the status bound to it. An element without a record is open.
+func (s *Store) StatusCondition(element string) string {
+	return "coalesce((SELECT status FROM " + s.tables.elements + " WHERE type=substr(" + element + ",1,instr(" + element + ",'/')-1)" +
+		" AND id=substr(" + element + ",instr(" + element + ",'/')+1)),'open')=?"
 }
 
 // SetTriggers supplies the entries triggers each entry change evaluates.
@@ -84,17 +90,53 @@ type RunStart struct {
 	At            time.Time
 	// Reopens is false when the run's workflow declares reopens: false.
 	Reopens bool
+	// Declared replaces the entries declared for elements of the type.
+	Declared []DeclaredEntry
 }
 
-// OpenForRunTx creates the record of a run's element, open, or reopens a
-// closed element unless the run's workflow declares otherwise, then gives it
-// the declared entries it never had. It runs in the transaction that creates
-// the run.
+// OpenForRunTx opens a new element or reopens a closed one if requested.
+// It adds any new declared entries in the transaction that creates the run.
 func (s *Store) OpenForRunTx(ctx context.Context, tx *sql.Tx, start RunStart) error {
 	if err := s.openRecordTx(ctx, tx, start); err != nil {
 		return err
 	}
-	return s.receiveDeclaredTx(ctx, tx, start.Type, start.ID, start.At)
+	declared := start.Declared
+	if declared == nil && s.declared != nil {
+		var err error
+		if declared, err = s.declared(ctx, tx, start.Type); err != nil {
+			return err
+		}
+	}
+	return s.receiveDeclaredTx(ctx, tx, start, declared)
+}
+
+// CloseTx closes an element that is open.
+func (s *Store) CloseTx(ctx context.Context, tx *sql.Tx, typ, id string, author elements.Author, at time.Time) error {
+	current, err := s.get(ctx, tx, typ, id)
+	if err != nil || current.Status == elements.Closed {
+		return err
+	}
+	_, err = s.setStatusTx(ctx, tx, typ, id, elements.Closed, author, "", at)
+	return err
+}
+
+// RemoveTx deletes an element with its entries and their history. Its runs must
+// be gone.
+func (s *Store) RemoveTx(ctx context.Context, tx *sql.Tx, typ, id string) error {
+	t := s.tables
+	for _, statement := range []string{
+		"DELETE FROM " + t.calls + " WHERE type=? AND element_id=?",
+		"DELETE FROM " + t.changes + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.entries + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.statuses + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.arms + " WHERE type=? AND id=?",
+		"DELETE FROM " + t.elements + " WHERE type=? AND id=?",
+	} {
+		if _, err := tx.ExecContext(ctx, statement, typ, id); err != nil {
+			return fmt.Errorf("deleting element %s/%s: %w", typ, id, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) openRecordTx(ctx context.Context, tx *sql.Tx, start RunStart) error {
@@ -166,7 +208,11 @@ func (s *Store) get(ctx context.Context, tx *sql.Tx, typ, id string) (elements.R
 	if record.CreatedAt, err = parseTime(created); err != nil {
 		return record, err
 	}
-	return record, json.Unmarshal([]byte(author), &record.StatusBy)
+	if err := json.Unmarshal([]byte(author), &record.StatusBy); err != nil {
+		return record, err
+	}
+	record.Arms, err = s.ArmsTx(ctx, tx, typ, id)
+	return record, err
 }
 
 // SetStatus opens or closes an element. Setting its current status changes
@@ -175,32 +221,31 @@ func (s *Store) SetStatus(ctx context.Context, typ, id string, status elements.S
 	if err := elements.CheckNote("note", note); err != nil {
 		return elements.Record{}, err
 	}
+	var record elements.Record
+	err := s.database.Write(ctx, func(tx *sql.Tx) (err error) {
+		if record, err = s.get(ctx, tx, typ, id); err != nil || record.Status == status {
+			return err
+		}
+		record, err = s.setStatusTx(ctx, tx, typ, id, status, author, note, at)
+		return err
+	})
+	return record, err
+}
+
+func (s *Store) setStatusTx(ctx context.Context, tx *sql.Tx, typ, id string, status elements.Status, author elements.Author, note string, at time.Time) (elements.Record, error) {
 	encoded, err := json.Marshal(author)
 	if err != nil {
 		return elements.Record{}, err
 	}
-	var record elements.Record
-	err = s.database.Write(ctx, func(tx *sql.Tx) error {
-		current, err := s.get(ctx, tx, typ, id)
-		if err != nil {
-			return err
-		}
-		if current.Status == status {
-			record = current
-			return nil
-		}
-		when := formatTime(at)
-		if _, err := tx.ExecContext(ctx, "UPDATE "+s.tables.elements+" SET status = ?, status_changed_at = ?, status_author = ?, status_note = ? WHERE type = ? AND id = ?",
-			string(status), when, string(encoded), note, typ, id); err != nil {
-			return fmt.Errorf("changing the status of element %s/%s: %w", typ, id, err)
-		}
-		if err := s.recordStatus(ctx, tx, typ, id, when, status, string(encoded), note); err != nil {
-			return err
-		}
-		record, err = s.get(ctx, tx, typ, id)
-		return err
-	})
-	return record, err
+	when := formatTime(at)
+	if _, err := tx.ExecContext(ctx, "UPDATE "+s.tables.elements+" SET status = ?, status_changed_at = ?, status_author = ?, status_note = ? WHERE type = ? AND id = ?",
+		string(status), when, string(encoded), note, typ, id); err != nil {
+		return elements.Record{}, fmt.Errorf("changing the status of element %s/%s: %w", typ, id, err)
+	}
+	if err := s.recordStatus(ctx, tx, typ, id, when, status, string(encoded), note); err != nil {
+		return elements.Record{}, err
+	}
+	return s.get(ctx, tx, typ, id)
 }
 
 // Describe sets an element's title, its link, or both; nil leaves a field
@@ -236,6 +281,37 @@ func (s *Store) Describe(ctx context.Context, typ, id string, title, link *strin
 		return nil
 	})
 	return record, err
+}
+
+// ArmsTx returns the arm of each experiment the element drew.
+func (s *Store) ArmsTx(ctx context.Context, tx *sql.Tx, typ, id string) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT experiment, arm FROM "+s.tables.arms+" WHERE type = ? AND id = ?", typ, id)
+	if err != nil {
+		return nil, fmt.Errorf("reading the arms of element %s/%s: %w", typ, id, err)
+	}
+	defer rows.Close()
+	arms := make(map[string]string)
+	for rows.Next() {
+		var experiment, arm string
+		if err := rows.Scan(&experiment, &arm); err != nil {
+			return nil, err
+		}
+		arms[experiment] = arm
+	}
+	return arms, rows.Err()
+}
+
+// KeepArmsTx records the arms the element drew, replacing those of the same
+// experiments.
+func (s *Store) KeepArmsTx(ctx context.Context, tx *sql.Tx, typ, id string, arms map[string]string) error {
+	for experiment, arm := range arms {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO "+s.tables.arms+" (type, id, experiment, arm) VALUES (?, ?, ?, ?)"+
+			" ON CONFLICT (type, id, experiment) DO UPDATE SET arm = excluded.arm WHERE arm <> excluded.arm",
+			typ, id, experiment, arm); err != nil {
+			return fmt.Errorf("recording an arm of element %s/%s: %w", typ, id, err)
+		}
+	}
+	return nil
 }
 
 // Statuses returns an element's status changes, newest first.

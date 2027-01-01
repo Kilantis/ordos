@@ -15,16 +15,17 @@ func (s *Server) mountUserAPI() {
 	group := huma.NewGroup(s.api, userRoutes)
 	group.UseMiddleware(operatorGuard(s.opts))
 	group.UseSimpleModifier(s.operatorSecurity)
-	s.mountKnowledge(group, false)
-	s.mountMemories(group, false)
-	s.mountObjects(group, false)
-	// runs.activity.* spans objects, knowledge entries and memories, so it is mounted
-	// beside both rather than inside either.
+	s.mountEntries(group)
+	s.mountFiles(group, fileFamilies)
+	s.mountRunInputs(group)
 	s.mountRunsActivity(group)
 	s.mountSettings(group)
+	s.mountAudit(group)
+	s.mountConversations(group)
 	s.mountWorkflowDefinitions(group)
 	s.mountDefinitionsTriggers(group)
 	s.mountDefinitions(group)
+	s.mountTrials(group)
 	s.mountTriggerCalls(group)
 	s.mountUsage(group)
 	s.mountReporting(group)
@@ -32,8 +33,8 @@ func (s *Server) mountUserAPI() {
 	s.mountModels(group)
 	s.mountConfigurationFiles(group)
 	s.mountExecutions(group)
-	if s.opts.Variables != nil {
-		s.mountVariables(group)
+	if s.opts.Parameters != nil {
+		s.mountParameters(group)
 	}
 
 	mount(group, access.RunsCreate, huma.Operation{
@@ -232,22 +233,28 @@ func (s *Server) mountWorkerAPI() {
 		op.Security = []map[string][]string{{"jobToken": {}}}
 	})
 
-	s.mountKnowledge(group, true)
-	s.mountMemories(group, true)
-	s.mountObjects(group, true)
+	s.mountContext(group)
+	s.mountFiles(group, contextFileFamilies)
+	s.mountJobInputs(group)
+	s.mountJobElements(group)
 	s.mountCache(group)
-	s.mountWorkerSecrets(group)
-	s.mountWorkerVariables(group)
+	s.mountJobValues(group)
 	s.mountWorkerUsage(group)
+	s.mountWorkerConversations(group)
 	s.mountWorkerElements(group)
 	if s.opts.Workload != nil {
 		s.mountIdentityToken(group)
 	}
 	huma.Register(group, huma.Operation{
 		OperationID: "read-job-context", Summary: "Read the captured job context",
-		Description: "Return the run identity, languages captured at run creation and knowledge entry grants. This response grants no knowledge entry access.",
+		Description: "Return the run, its element and workflow, the languages captured when it was created and what the job may use.",
 		Method:      http.MethodGet, Path: "/{jobRun}/context", Errors: refusals,
 	}, s.readJobContext)
+	huma.Register(group, huma.Operation{
+		OperationID: "read-job-brief", Summary: "Read the job's agent brief",
+		Description: "Return the brief prepended to each agent prompt. It describes the project, workflow, step, job, element, inputs and available resources.",
+		Method:      http.MethodGet, Path: "/{jobRun}/brief", Errors: refusals,
+	}, s.readJobBrief)
 
 	huma.Register(group, huma.Operation{
 		OperationID: "read-manifest",
@@ -255,8 +262,22 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Return commands, artifact declarations, secret files and values to redact. Runtime-local project paths are chosen by the worker rather than the manifest.",
 		Method:      http.MethodGet,
 		Path:        "/{jobRun}/manifest",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 	}, s.readManifest)
+	huma.Register(group, huma.Operation{
+		OperationID: "read-job-resources",
+		Summary:     "Read the resources a job declares",
+		Description: "Return an archive of the resources referenced by the job's files declaration, using the run's definitions version.",
+		Method:      http.MethodGet,
+		Path:        "/{jobRun}/manifest/resources",
+		Metadata:    auditedAs(unaudited),
+		Errors:      refusals,
+		Responses: map[string]*huma.Response{"200": {
+			Description: "A gzip-compressed tar archive.",
+			Content:     map[string]*huma.MediaType{"application/gzip": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
+		}},
+	}, s.readResources)
 
 	huma.Register(group, huma.Operation{
 		OperationID: "send-records",
@@ -264,6 +285,7 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Accept a numbered batch of log records. Retries retain the original batch number so duplicate submissions identify the same stored batch.",
 		Method:      http.MethodPost,
 		Path:        "/{jobRun}/records",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 	}, s.receiveRecords)
 
@@ -283,6 +305,7 @@ func (s *Server) mountWorkerAPI() {
 		Description: "Submit either command exit status or an execution fault, never both. Container exit status alone does not report the commands' result.",
 		Method:      http.MethodPost,
 		Path:        "/{jobRun}/outcome",
+		Metadata:    auditedAs(unaudited),
 		Errors:      refusals,
 	}, s.receiveOutcome)
 }
@@ -298,3 +321,10 @@ var refusals = []int{
 	http.StatusConflict,
 	http.StatusTooManyRequests,
 }
+
+// conditionalRefusals adds the 412 of a write that can name a version, or
+// refuse to replace anything.
+var conditionalRefusals = append([]int{http.StatusPreconditionFailed}, refusals...)
+
+// versionedRefusals adds the 428 of a write that must name the version it read.
+var versionedRefusals = append([]int{http.StatusPreconditionRequired}, conditionalRefusals...)

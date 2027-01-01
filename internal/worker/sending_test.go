@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
@@ -59,12 +62,23 @@ func TestBatch_SequentialNumbersAndAttempt(t *testing.T) {
 	}
 }
 
-// retryingHost rejects initial requests and records attempts and accepted batches.
+// retryingHost records each attempt and rejects the first few.
 type retryingHost struct {
+	noResources
 	mu          sync.Mutex
 	rejectCount int
 	requests    []protocol.Batch
-	accepted    []protocol.Batch
+}
+
+// noResources stands for a job that declares none and has no agent.
+type noResources struct{}
+
+func (noResources) Converse(context.Context, conversations.Batch) error { return nil }
+
+func (noResources) ReportUsage(context.Context, protocol.UsageReport) error { return nil }
+
+func (noResources) Resources(context.Context) (io.ReadCloser, error) {
+	return nil, errors.New("this job declares no resource")
 }
 
 func (h *retryingHost) ReportOutcome(context.Context, protocol.Outcome) error { return nil }
@@ -76,7 +90,6 @@ func (h *retryingHost) Log(ctx context.Context, batch protocol.Batch) error {
 	if len(h.requests) <= h.rejectCount {
 		return errors.New("temporary delivery failure")
 	}
-	h.accepted = append(h.accepted, batch)
 	return nil
 }
 
@@ -95,30 +108,16 @@ func TestBatch_RetryPreservesBatch(t *testing.T) {
 	}
 	first := host.requests[0]
 	for _, batch := range host.requests[:3] {
-		if batch.Number != first.Number {
-			t.Errorf("original batch number = %d, retry number = %d",
-				first.Number, batch.Number)
-		}
-		if !slices.EqualFunc(batch.Records, first.Records, sameRecord) {
-			t.Errorf("batch %d retry records differ from original: retry count %d, original count %d",
-				batch.Number, len(batch.Records), len(first.Records))
+		if !reflect.DeepEqual(batch, first) {
+			t.Errorf("retried batch = %+v, want %+v", batch, first)
 		}
 	}
-}
-
-// sameRecord compares record identity and content, including timestamps and duration.
-func sameRecord(a, b protocol.Record) bool {
-	if (a.DurationMillis == nil) != (b.DurationMillis == nil) || a.DurationMillis != nil && *a.DurationMillis != *b.DurationMillis {
-		return false
-	}
-	return a.Type == b.Type && a.Command == b.Command && a.Stream == b.Stream && a.Text == b.Text &&
-		a.Attempt == b.Attempt && a.Started.Equal(b.Started) && a.At.Equal(b.At) &&
-		slices.Equal(a.Commands, b.Commands)
 }
 
 // cancelFirstLogHost blocks the first batch until cancellation, then accepts calls made
 // with a live context to exercise final delivery after shutdown.
 type cancelFirstLogHost struct {
+	noResources
 	requestStarted chan struct{}
 
 	mu           sync.Mutex
@@ -237,11 +236,11 @@ func TestBatch_ShutdownBacklogUsesBoundedBatches(t *testing.T) {
 			}
 		}
 	}
-	if want := shutdownLines / 100; biggest > want {
+	if want := maxBatchRecords; biggest > want {
 		t.Errorf("shutdown backlog of %d lines produced a batch of %d records, want at most %d",
 			shutdownLines, biggest, want)
 	}
-	if want := shutdownLines / 1000; len(batches) < want {
+	if want := shutdownLines / maxBatchRecords; len(batches) < want {
 		t.Errorf("batches = %d for %d shutdown lines, want at least %d", len(batches), shutdownLines, want)
 	}
 	if lines != shutdownLines {
@@ -285,10 +284,10 @@ func TestBatch_HostOutagePreservesLog(t *testing.T) {
 
 // backoffHost records request times and rejects enough requests to measure backoff.
 type backoffHost struct {
-	mu             sync.Mutex
-	requestTimes   []time.Time
-	sampleCount    int
-	sampleComplete chan struct{}
+	noResources
+	mu           sync.Mutex
+	requestTimes []time.Time
+	sampleCount  int
 }
 
 // Log recovers after the measured requests so the worker can complete shutdown.
@@ -296,11 +295,7 @@ func (h *backoffHost) Log(context.Context, protocol.Batch) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.requestTimes = append(h.requestTimes, time.Now())
-	switch {
-	case len(h.requestTimes) < h.sampleCount:
-		return errors.New("dial tcp: connect: connection refused")
-	case len(h.requestTimes) == h.sampleCount:
-		close(h.sampleComplete)
+	if len(h.requestTimes) <= h.sampleCount {
 		return errors.New("dial tcp: connect: connection refused")
 	}
 	return nil
@@ -328,7 +323,7 @@ const measuredRequests = 4
 
 func TestBatch_ExponentialBackoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		host := &backoffHost{sampleCount: measuredRequests, sampleComplete: make(chan struct{})}
+		host := &backoffHost{sampleCount: measuredRequests}
 		recorder := newRecorder(t.Context(), job{Job: protocol.Job{Attempt: 1, MaxRetryDelay: time.Second}}, host)
 		recorder.addRecord(protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "one"})
 		recorder.flush()
@@ -385,6 +380,7 @@ const linesOnEachStream = 4000
 
 // delayedHost delays acknowledgements to expose overlapping requests and their order.
 type delayedHost struct {
+	noResources
 	// delay leaves a window for another request to overlap the first.
 	delay time.Duration
 
@@ -566,4 +562,74 @@ func TestBatch_FlushesBeforeNextCommand(t *testing.T) {
 		}
 	}
 	t.Error("delivered batches lack first-command statistics")
+}
+
+func TestTranscript_SurvivesAnOutageAndGivesUpAfterALongOne(t *testing.T) {
+	for name, test := range map[string]struct{ outage, takes time.Duration }{
+		"restart": {30 * time.Second, 30 * time.Second},
+		"broken":  {time.Hour, deliveryPatience},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var errs bytes.Buffer
+				started := time.Now()
+				host := &testHost{conversationFailure: func() error {
+					if time.Since(started) < test.outage {
+						return errors.New("unavailable")
+					}
+					return nil
+				}}
+				w := newRecorder(t.Context(), job{IO: IO{Errs: &errs}, MaxRetryDelay: time.Second}, host)
+				transcript := w.newTranscript(0)
+				transcript.add(conversations.Message{Role: conversations.Agent, Text: "Done"})
+				w.endOnStatus(0)
+				if took := time.Since(started); took < test.takes || took > test.takes+time.Second {
+					t.Errorf("delivery took %s", took)
+				}
+				delivered := len(host.conversation) == 1 && len(host.conversation[0].Messages) == 1
+				if givenUp := strings.Contains(errs.String(), "no longer collected"); delivered == givenUp || givenUp != (name == "broken") {
+					t.Errorf("delivered %t, stderr %q", delivered, errs.String())
+				}
+				if transcript.pending() || commandStatus(t, host) != 0 {
+					t.Error("the job did not end")
+				}
+			})
+		})
+	}
+}
+
+func TestReportTokens_SurvivesAnOutageAndGivesUpAfterALongOne(t *testing.T) {
+	for name, test := range map[string]struct {
+		outage, stopAfter, takes time.Duration
+		failures                 int
+	}{
+		"restart": {outage: 30 * time.Second, takes: 30 * time.Second},
+		"broken":  {outage: time.Hour, takes: deliveryPatience, failures: 2},
+		"stopped": {outage: time.Hour, stopAfter: 10 * time.Second, takes: 10*time.Second + deliveryTimeout, failures: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				if test.stopAfter > 0 {
+					time.AfterFunc(test.stopAfter, stop)
+				}
+				started := time.Now()
+				host := &testHost{usageFailure: func() error {
+					if time.Since(started) < test.outage {
+						return errors.New("unavailable")
+					}
+					return nil
+				}}
+				w := newRecorder(ctx, job{MaxRetryDelay: time.Second}, host)
+				failures := w.reportTokens([]protocol.TokenUsage{{Model: "big"}, {Model: "small"}})
+				if len(failures) != test.failures {
+					t.Errorf("failures = %v, want %d", failures, test.failures)
+				}
+				if took := time.Since(started); took < test.takes || took > test.takes+time.Second {
+					t.Errorf("reporting took %s, want %s", took, test.takes)
+				}
+			})
+		})
+	}
 }

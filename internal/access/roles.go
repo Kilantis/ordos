@@ -1,6 +1,8 @@
 package access
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,30 +14,39 @@ import (
 // Errors returned by custom role management. Callers translate them into API
 // responses the same way as the other access errors.
 var (
-	ErrNoRole      = errors.New("role does not exist")
-	ErrBuiltinRole = errors.New("builtin roles cannot be created, replaced or deleted")
-	ErrRoleInUse   = errors.New("role is still referenced by an identity or IAM binding")
-	ErrInvalidRole = errors.New("invalid role")
+	ErrRoleConflict = errors.New("role changed since it was read")
+	ErrRoleExists   = errors.New("role already exists")
+	ErrNoRole       = errors.New("role does not exist")
+	ErrBuiltinRole  = errors.New("builtin roles cannot be created, replaced or deleted")
+	ErrRoleInUse    = errors.New("role is still referenced by an identity or IAM binding")
+	ErrInvalidRole  = errors.New("invalid role")
 )
 
-// RoleDescriptor describes one role, builtin or custom, for GET /roles and
-// GET /roles/{name}.
+// RoleDescriptor is the detail returned by GET /iam/roles/{name}.
 type RoleDescriptor struct {
 	Name        string       `json:"name"`
 	Builtin     bool         `json:"builtin"`
 	Permissions []Permission `json:"permissions"`
 }
 
-// PermissionDescriptor describes one catalog entry for GET /permissions.
+func (r RoleDescriptor) ETag() string {
+	raw, _ := json.Marshal(r)
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
+// PermissionDescriptor describes one catalog entry for GET /iam/permissions.
 type PermissionDescriptor struct {
-	Name        Permission `json:"name"`
-	Resource    string     `json:"resource"`
-	Verb        string     `json:"verb"`
-	Description string     `json:"description"`
+	Name        Permission       `json:"name"`
+	Resource    string           `json:"resource"`
+	Verb        string           `json:"verb"`
+	Description string           `json:"description"`
+	Conditions  []ConditionField `json:"conditions" doc:"What a role assignment can limit the permission to. An assignment limited to anything else does not grant it."`
 }
 
 // CustomRole defines permissions resolved from storage on each request.
 type CustomRole struct {
+	CreateOnly  bool         `json:"-"`
+	IfMatch     string       `json:"-"`
 	Name        string       `json:"name"`
 	Permissions []Permission `json:"permissions"`
 	Created     time.Time    `json:"created"`

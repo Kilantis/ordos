@@ -18,9 +18,8 @@ type Endpoint struct {
 	ID    string
 	Path  string
 	Proof Proof
-	// Triggers are named conditions, keyed by a stable name a workflow's
-	// subscription references. At least one trigger is required for an
-	// endpoint to do useful work. Evaluated in sorted-name order.
+	// Workflows subscribe by trigger name. Each endpoint must declare at
+	// least one trigger. Triggers run in name order.
 	Triggers map[string]Trigger
 }
 
@@ -64,13 +63,13 @@ const (
 // Trigger selects requests for its subscribing workflows.
 type Trigger struct {
 	// Description is optional text for people; requests never read it.
-	Description string `json:"description,omitempty" maxLength:"200" doc:"Short text saying what the trigger reacts to: at most 200 characters of UTF-8 without NUL. Omit for none."`
+	Description string `json:"description,omitempty" maxLength:"200" doc:"Optional description of what activates the trigger. Up to 200 UTF-8 characters, excluding NUL."`
 	// When is a boolean expression. Missing body fields evaluate to nil;
 	// a nil result does not match the request. An entries trigger may omit
 	// it.
-	When string `json:"when" doc:"Boolean expression selecting requests. For the entries source, optional: it reads the entry change as body and filters the changes the trigger's condition selects."`
+	When string `json:"when" doc:"Boolean expression that selects webhook requests. For entries, this optional filter reads the change as body after the on condition matches."`
 	// Identifier is an expression returning the work as <type>/<id>.
-	Identifier string `json:"identifier" doc:"Webhook: expression returning the element as type/id; empty for the entries source."`
+	Identifier string `json:"identifier" doc:"Expression that returns the element as type/id for webhooks. Leave empty for entries."`
 	// Event names the event to submit for workflow aggregation.
 	Event string `json:"event,omitempty"`
 	// Body optionally selects the JSON value sent to the run. Authentication
@@ -78,12 +77,12 @@ type Trigger struct {
 	Body string `json:"body,omitempty" doc:"Optional expression selecting the event body; omission forwards the original body."`
 	// DedupKey selects the sender's delivery identity independently of Body.
 	DedupKey string `json:"dedupKey,omitempty" doc:"Optional expression returning a nonempty delivery key string. Scoped to the endpoint path, trigger name and subscribing workflow. Renaming a trigger changes this identity; reordering does not. Omission deduplicates identical requests."`
-	// ElementType, Section, Entry and On select the entries a trigger of the
-	// entries source watches. Webhook triggers leave them empty.
+	// ElementType, Section and Entry select which entries to watch. On specifies
+	// which changes fire the trigger. Webhook triggers leave these fields empty.
 	ElementType string `json:"elementType,omitempty" doc:"Entries source: the element type whose entries the trigger watches."`
-	Section     string `json:"section,omitempty" doc:"Entries source: the section whose entries the trigger watches; exclusive of entry."`
-	Entry       string `json:"entry,omitempty" doc:"Entries source: the key of the one entry the trigger watches; exclusive of section."`
-	On          string `json:"on,omitempty" doc:"Entries source: all-done, when every selected entry with a state is done, failed or cancelled; any-failed, when one becomes failed; changed, at each creation, change, deletion, approval or refusal of a selected entry."`
+	Section     string `json:"section,omitempty" doc:"Watch every entry in this section. Specify either section or entry for the entries source."`
+	Entry       string `json:"entry,omitempty" doc:"Watch the entry with this key. Specify either section or entry for the entries source."`
+	On          string `json:"on,omitempty" doc:"For entries, all-done fires when all selected entries with a state reach a final state (done, failed or cancelled). At least one must have a state. Reopening and finishing an entry can fire it again. The any-failed condition fires when a selected entry enters the failed state. The changed condition fires on creation, update, deletion, approval or refusal."`
 }
 
 // Endpoints contains validated endpoints and compiled trigger expressions.

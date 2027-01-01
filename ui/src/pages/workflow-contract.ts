@@ -1,11 +1,13 @@
 import type { FileValue, WorkflowValue } from "../api/workflow-defaults";
-import { piecesOf, promptValue } from "../prompts/pieces";
+import { piecesOf, promptValue, type NamedPrompt } from "../prompts/pieces";
 import type { JobDefaults } from "../api/workflow-defaults";
 import { declaredDefaults } from "../api/workflow-defaults";
+import { declaredAssignment } from "../api/assignments";
 import { declaredCompute } from "../api/compute";
 import type { JobInstruction } from "./workflow-draft";
-import { blank, emptyJob, orderedJobs } from "./workflow-draft";
+import { blank, emptyJob, ordoswCommands, orderedJobs } from "./workflow-draft";
 import type {
+  Assignment,
   Definitions,
   EndpointDeclaration,
   WorkflowJob,
@@ -146,6 +148,11 @@ const optional = (
   key: string,
   value: string | undefined,
 ): Record<string, string> => (value ? { [key]: value } : {});
+// Preserve duplicates so the server can identify conflicting roles.
+const declaredRoles = (
+  roles: Assignment[] | undefined,
+): { roles?: Assignment[] } =>
+  roles?.length ? { roles: roles.map(declaredAssignment) } : {};
 function integer(value: string | undefined, fallback: number): number {
   if (!value) return fallback;
   if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
@@ -160,6 +167,7 @@ export function jobSpec(job: JobDraft): JobSpec {
       ? { prompt: promptValue(item.prompt) }
       : {}),
     ...(item.input !== undefined ? { input: item.input } : {}),
+    ...(item.tokens && item.input === "acp" ? { tokens: true } : {}),
   }));
   const mapping = <Value extends WorkflowValue | FileValue>(
     pairs: { key: string; value: Value }[],
@@ -179,6 +187,7 @@ export function jobSpec(job: JobDraft): JobSpec {
   };
   const compute = declaredCompute(job.compute);
   return {
+    ...optional("description", job.description),
     ...optional("image", job.image),
     ...optional("workdir", job.workdir),
     ...(job.runnerTags !== undefined
@@ -190,6 +199,7 @@ export function jobSpec(job: JobDraft): JobSpec {
     ...(Object.keys(job.access).length
       ? { access: structuredClone(job.access) }
       : {}),
+    ...declaredRoles(job.roles),
     ...(job.env.length ? { env: mapping(job.env) } : {}),
     ...(job.files.length ? { files: mapping(job.files) } : {}),
     ...(job.context?.length ? { context: promptValue(job.context) } : {}),
@@ -227,6 +237,7 @@ export function stepSpec(
   return {
     ...defaultsSpec(step.defaults),
     name: step.name,
+    ...optional("description", step.description),
     ...optional("timeout", step.timeout),
     ...(step.before
       ? {
@@ -268,6 +279,7 @@ export function workflowSpec(
     ...(draft.priority ? { priority: integer(draft.priority, 0) } : {}),
     ...optional("timeout", draft.timeout),
     ...defaultsSpec(draft.defaults),
+    ...declaredRoles(draft.roles),
     ...(draft.prompts ? { prompts: structuredClone(draft.prompts) } : {}),
     steps: draft.steps.map((_, at) => stepSpec(draft, at, allowIncomplete)),
     jobs: workflowJobs(draft),
@@ -338,12 +350,14 @@ export function fromJob(
           }
         : {}),
       ...(kind === "agent" && command.input !== undefined
-        ? { input: command.input as "stdin" | "env" }
+        ? { input: command.input as JobInstruction["input"] }
         : {}),
+      ...(command.tokens ? { tokens: true } : {}),
     };
   });
   return {
     ...emptyJob(name),
+    description: spec.description ?? "",
     sequence,
     image: spec.image ?? "",
     workdir: spec.workdir ?? "",
@@ -351,6 +365,7 @@ export function fromJob(
     compute: declaredCompute(spec.compute),
     timeout: spec.timeout ?? "",
     access: structuredClone(spec.access ?? {}),
+    roles: spec.roles?.length ? structuredClone(spec.roles) : undefined,
     env: Object.entries(spec.env ?? {}).map(([key, value]) => ({
       key,
       value,
@@ -359,12 +374,8 @@ export function fromJob(
       key,
       value,
     })),
-    ...(spec.context !== undefined
-      ? { context: piecesOf(spec.context) }
-      : {}),
-    ...(spec.inheritContext !== undefined
-      ? { inheritContext: spec.inheritContext }
-      : {}),
+    context: spec.context !== undefined ? piecesOf(spec.context) : undefined,
+    inheritContext: spec.inheritContext,
   };
 }
 export function fromStep(
@@ -384,6 +395,7 @@ export function fromStep(
   return {
     defaults: fromDefaults(spec),
     name: spec.name ?? "",
+    description: spec.description ?? "",
     timeout: spec.timeout ?? "",
     ...(spec.before !== undefined ? { before: resolve(spec.before) } : {}),
     jobs: (spec.jobs ?? []).map(resolve),
@@ -414,6 +426,7 @@ export function fromWorkflow(
     name: spec.name ?? "",
     description: spec.description ?? "",
     defaults: fromDefaults(spec),
+    roles: spec.roles?.length ? structuredClone(spec.roles) : undefined,
     prompts: spec.prompts ? structuredClone(spec.prompts) : undefined,
     jobDefinitions: Object.fromEntries(
       Object.entries(spec.jobs ?? {}).map(([name, job]) => [
@@ -452,24 +465,31 @@ export function fromWorkflow(
 
 // Check transport shape without rejecting incomplete drafts. Unknown keys must never disappear.
 type Shape = string | { [key: string]: Shape } | [Shape];
-const commandKinds = [
-  "run",
-  "agent",
-  "objects",
-  "input",
-  "output",
-  "knowledge",
-  "memory",
-  "secret",
-  "variable",
-] as const;
-const resources: Shape = {
+const commandKinds = ["run", "agent", ...ordoswCommands] as const;
+const sharedGrants = {
   cache: "boolean",
   entries: "boolean",
-  objects: ["string"],
-  memory: ["string"],
+  files: "boolean",
+  scratch: "boolean",
+  memory: "boolean",
   knowledge: ["string"],
+} satisfies Shape;
+const accessShape: Shape = {
+  read: {
+    ...sharedGrants,
+    input: "boolean",
+    secrets: ["string"],
+    variables: ["string"],
+    parameters: ["string"],
+  },
+  write: { ...sharedGrants, output: "boolean", element: "boolean" },
 };
+const rolesShape: Shape = [
+  {
+    role: "string",
+    condition: { prefix: "string", elementType: "string" },
+  },
+];
 const amountsShape: Shape = {
   cpu: "string",
   memory: "string",
@@ -484,32 +504,23 @@ const defaultsShape: Shape = {
   workdir: "string",
   runnerTags: ["string"],
   compute: computeShape,
-  access: {
-    read: { ...resources, secrets: ["string"], variables: ["string"] },
-    write: { ...resources, element: "boolean" },
-  },
+  access: accessShape,
   env: { "*": "value" },
   files: { "*": "file" },
   context: "prompt",
   inheritContext: "boolean",
 };
+const commandShape: Shape = {
+  ...Object.fromEntries(commandKinds.map((kind) => [kind, "string"])),
+  prompt: "prompt",
+  tokens: "boolean",
+};
 const jobShape: Shape = {
   ...defaultsShape,
-  image: "string",
-  runnerTags: ["string"],
-  commands: [
-    {
-      ...Object.fromEntries(commandKinds.map((kind) => [kind, "string"])),
-      prompt: "prompt",
-    },
-  ],
+  description: "string",
+  commands: [commandShape],
   timeout: "string",
-  access: {
-    read: { ...resources, secrets: ["string"], variables: ["string"] },
-    write: { ...resources, element: "boolean" },
-  },
-  env: { "*": "value" },
-  files: { "*": "file" },
+  roles: rolesShape,
 };
 const transitionShape: Shape = {
   end: "boolean",
@@ -523,6 +534,7 @@ const transitionShape: Shape = {
 const stepShape: Shape = {
   ...defaultsShape,
   name: "string",
+  description: "string",
   timeout: "string",
   jobs: ["string"],
   after: "string",
@@ -538,6 +550,7 @@ const workflowShape: Shape = {
   name: "string",
   description: "string",
   ...defaultsShape,
+  roles: rolesShape,
   triggers: [triggerShape],
   prompts: "map",
   maxConcurrentRuns: "number",
@@ -550,16 +563,27 @@ const workflowShape: Shape = {
   steps: [stepShape],
   jobs: { "*": jobShape },
 };
-// A prompt piece is text or {prompt: name}.
-function promptPiece(value: unknown): boolean {
-  if (typeof value === "string") return true;
+// Whether the value is a reference by one of the keys, such as {secret: name}.
+function named(value: unknown, keys: string[]): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return false;
   const entries = Object.entries(value);
   return (
     entries.length === 1 &&
-    entries[0][0] === "prompt" &&
+    keys.includes(entries[0][0]) &&
     typeof entries[0][1] === "string"
+  );
+}
+// A prompt piece is text, {prompt: name} or {prompt: {variable: name}}.
+export function promptPiece(value: unknown): value is string | NamedPrompt {
+  return (
+    typeof value === "string" ||
+    named(value, ["prompt"]) ||
+    (typeof value === "object" &&
+      value !== null &&
+      "prompt" in value &&
+      Object.keys(value).length === 1 &&
+      named(value.prompt, ["variable"]))
   );
 }
 function shape(value: unknown, schema: Shape, path: string): void {
@@ -571,22 +595,19 @@ function shape(value: unknown, schema: Shape, path: string): void {
     throw new Error(messages[currentLanguage()].prompt(path));
   }
   if (schema === "file") {
-    if (promptPiece(value)) return;
-    schema = "value";
+    if (
+      promptPiece(value) ||
+      named(value, ["secret", "variable", "parameter", "resource"])
+    )
+      return;
+    throw new Error(messages[currentLanguage()].file(path));
   }
   if (schema === "value") {
-    if (typeof value === "string") return;
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      const entries = Object.entries(value);
-      if (entries.length === 1) {
-        const [key, name] = entries[0];
-        if (
-          (key === "secret" || key === "variable") &&
-          typeof name === "string"
-        )
-          return;
-      }
-    }
+    if (
+      typeof value === "string" ||
+      named(value, ["secret", "variable", "parameter"])
+    )
+      return;
     throw new Error(messages[currentLanguage()].value(path));
   }
   if (Array.isArray(schema)) {
@@ -609,6 +630,13 @@ function shape(value: unknown, schema: Shape, path: string): void {
       (t.step || t.workflow || t.continue || t.emits || t.loopLimit)
     )
       throw new Error(messages[currentLanguage()].end(path));
+    if (!t.workflow && (t.continue || t.emits))
+      throw new Error(messages[currentLanguage()].handover(path));
+  }
+  if (schema === commandShape) {
+    const command = value as NonNullable<WorkflowJob["commands"]>[number];
+    if (command.tokens && (command.agent === undefined || command.input !== "acp"))
+      throw new Error(messages[currentLanguage()].tokens);
   }
   for (const [key, v] of Object.entries(value)) {
     if (schema === "map") shape(v, "string", `${path}.${key}`);
@@ -680,11 +708,15 @@ const messages = defineMessages({
     duplicate: (key: string) => `Duplicate destination ${key}.`,
     namedAction: "Transitions require a named action.",
     conflicting: (job: string) => `Job ${job} has conflicting definitions.`,
+    tokens: "Token reporting requires an agent with ACP input.",
+    handover: (path: string) => `${path}: continue and emits require a destination workflow.`,
     commandKind: "Each command requires exactly one command kind.",
     value: (path: string) =>
-      `${path} must be a string, {secret: name} or {variable: name}.`,
+      `${path} must be a string, {secret: name}, {variable: name} or {parameter: name}.`,
+    file: (path: string) =>
+      `${path} must be text, {secret: name}, {variable: name}, {parameter: name}, {resource: path}, {prompt: name} or {prompt: {variable: name}}.`,
     prompt: (path: string) =>
-      `${path} must be text, {prompt: name} or a list of these.`,
+      `${path} must be text, {prompt: name}, {prompt: {variable: name}} or a list of these.`,
     list: (path: string) => `${path} must be a list.`,
     type: (path: string, type: string) => `${path} must be ${type}.`,
     object: (path: string) => `${path} must be an object.`,
@@ -698,12 +730,16 @@ const messages = defineMessages({
     namedAction: "Les transitions nécessitent une action nommée.",
     conflicting: (job) =>
       `Le job ${job} a des définitions contradictoires.`,
+    tokens: "Le suivi des tokens nécessite un agent avec une entrée ACP.",
+    handover: (path) => `${path} : continue et emits nécessitent un workflow de destination.`,
     commandKind:
       "Chaque commande nécessite exactement un type de commande.",
     value: (path) =>
-      `${path} doit être une chaîne, {secret: name} ou {variable: name}.`,
+      `${path} doit être une chaîne, {secret: name}, {variable: name} ou {parameter: name}.`,
+    file: (path) =>
+      `${path} doit être un texte, {secret: name}, {variable: name}, {parameter: name}, {resource: path}, {prompt: name} ou {prompt: {variable: name}}.`,
     prompt: (path) =>
-      `${path} doit être un texte, {prompt: name} ou une liste de ces éléments.`,
+      `${path} doit être un texte, {prompt: name}, {prompt: {variable: name}} ou une liste de ces éléments.`,
     list: (path) => `${path} doit être une liste.`,
     type: (path, type) => `${path} doit être de type ${type}.`,
     object: (path) => `${path} doit être un objet.`,

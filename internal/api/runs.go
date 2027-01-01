@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"code.kilantis.com/ordos/internal/audit"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -39,7 +40,7 @@ type runOutput struct {
 	Body Run
 }
 
-type runListInput struct {
+type RunListInput struct {
 	Q        string `query:"q" maxLength:"512" doc:"Literal case-insensitive substring of element type/ID, run ID or workflow ID. Element and run ID matches sort before workflow-only matches. Percent and underscore are literal characters."`
 	Sort     string `query:"sort" enum:"created,workflow,state,element" doc:"Sort runs by creation time, workflow ID, element type/ID or state. Omission keeps newest insertion order."`
 	Order    string `query:"order" enum:"asc,desc" doc:"Sort direction. Defaults to descending for created and ascending for workflow/state/element. Requires sort."`
@@ -96,11 +97,17 @@ func (s *Server) startRun(ctx context.Context, in *startRunInput) (*runOutput, e
 	if err != nil {
 		return nil, translateError(ctx, s.opts.Log, "start the run", err)
 	}
+	audit.Changed(ctx, "/runs/"+run.ID)
 	return &runOutput{Body: showRun(run)}, nil
 }
 
-// listRuns returns one page using a cursor bound to the requested filters.
-func (s *Server) listRuns(ctx context.Context, in *runListInput) (*runListOutput, error) {
+func (s *Server) listRuns(ctx context.Context, in *RunListInput) (*runListOutput, error) {
+	return s.listSelectedRuns(ctx, in, workflow.RunQuery{})
+}
+
+// listSelectedRuns returns one page of a selection using a cursor bound to the
+// requested filters.
+func (s *Server) listSelectedRuns(ctx context.Context, in *RunListInput, q workflow.RunQuery) (*runListOutput, error) {
 	if in.Sort == "" && in.Order != "" {
 		return nil, Refuse(InvalidArgument, "field order: requires sort")
 	}
@@ -110,7 +117,8 @@ func (s *Server) listRuns(ctx context.Context, in *runListInput) (*runListOutput
 	if !in.EndedFrom.IsZero() && !in.EndedTo.IsZero() && !in.EndedFrom.Before(in.EndedTo) {
 		return nil, Refuse(InvalidArgument, "fields endedFrom and endedTo: endedFrom must precede endedTo")
 	}
-	q := workflow.RunQuery{Text: in.Q, Sort: in.Sort, Order: in.Order, WorkflowID: in.Workflow, EndedFrom: in.EndedFrom, EndedTo: in.EndedTo, Limit: in.Limit, NewestFirst: true}
+	q.Text, q.Sort, q.Order, q.WorkflowID = in.Q, in.Sort, in.Order, in.Workflow
+	q.EndedFrom, q.EndedTo, q.Limit, q.NewestFirst = in.EndedFrom, in.EndedTo, in.Limit, true
 	if q.Sort != "" && q.Order == "" {
 		q.Order = "asc"
 		if q.Sort == "created" {
@@ -212,18 +220,15 @@ func (s *Server) resumeRun(ctx context.Context, in *runInput) (*emptyResponse, e
 	return &emptyResponse{}, nil
 }
 
-// forgetRunHistory deletes the run's object, knowledge and memory attribution.
+// forgetRunHistory deletes the run's activity.
 // It preserves the run and the resources themselves.
 func (s *Server) forgetRunHistory(ctx context.Context, in *runInput) (*emptyResponse, error) {
 	// Check that the run exists, even if it has no recorded activity.
 	if _, err := s.opts.Engine.GetRun(ctx, in.Run); err != nil {
 		return nil, translateError(ctx, s.opts.Log, "forget run history", err)
 	}
-	if err := s.opts.Objects.ForgetRun(ctx, in.Run); err != nil {
-		return nil, s.objectError(ctx, err)
-	}
-	if err := s.opts.Corpus.ForgetRunActivity(ctx, in.Run); err != nil {
-		return nil, s.knowledgeError(ctx, err, true)
+	if err := s.opts.Activity.Forget(ctx, in.Run); err != nil {
+		return nil, translateError(ctx, s.opts.Log, "forget run activity", err)
 	}
 	return &emptyResponse{}, nil
 }

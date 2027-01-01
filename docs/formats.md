@@ -5,14 +5,12 @@ The CLI sends them to a draft through the [operator API](operations.md).
 The server does not read these files at startup. YAML is a notation for the JSON
 document below.
 
-Each sync file contains `type` and `id`. Workflow files carry their complete
+Each document contains `type` and `id`. Workflow documents carry their complete
 settings under `workflow`, an ordered `steps` list, a `jobs` map and optional
-`prompts`, all at the document root. Trigger files use `definition`. A workflow
-file is self-contained; its step and job names refer to declarations in that file.
-In a [definitions folder](#definitions-folders), a definition can instead be split into
-fragments that are merged before saving.
-Individual CLI commands can omit `type` because the command selects it; an
-explicit type must match that command. A draft groups definitions by ID
+`prompts`, all at the document root. Trigger documents use `definition`. A
+[project folder](#project-folders) can split a workflow or a trigger into several
+documents, which are merged before saving. Step and job names refer to
+declarations of the same workflow. A draft groups definitions by ID
 under `definitions.workflows` and `definitions.triggers`. It may have unresolved
 references while editing. `check` reports integrity errors; `publish` requires
 all definitions and dependencies to be valid and publishes them atomically.
@@ -36,6 +34,7 @@ editable definition file, use the editor's YAML export.
   "id": "build",
   "workflow": {
     "name": "Build the program",
+    "description": "Builds the program after each push.",
     "concurrencyGroup": "code",
     "aggregate": true,
     "timeout": "2h",
@@ -46,6 +45,7 @@ editable definition file, use the editor's YAML export.
   "steps": [
     {
       "name": "compile",
+      "description": "Compiles the sources.",
       "timeout": "45m",
       "jobs": [
         "build"
@@ -54,16 +54,17 @@ editable definition file, use the editor's YAML export.
   ],
   "jobs": {
     "build": {
+      "description": "Compiles the sources and hands over the program.",
       "image": "golang",
       "commands": [
         {
-          "run": "ordosw objects get element/sources/ ./src --recursive"
+          "run": "ordosw files get sources/ ./src --recursive"
         },
         {
           "run": "(cd src && go build -o ../program ./cmd/program)"
         },
         {
-          "run": "ordosw output put ./program program"
+          "run": "ordosw output add program --file ./program"
         }
       ],
       "timeout": "30m",
@@ -72,15 +73,8 @@ editable definition file, use the editor's YAML export.
         "REGISTRY_TOKEN": {"secret": "registry-pull"}
       },
       "access": {
-        "read": {
-          "objects": [
-            "element"
-          ]
-        },
         "write": {
-          "objects": [
-            "output"
-          ]
+          "output": true
         }
       }
     }
@@ -97,7 +91,7 @@ addresses and the CLI refer to it. See [Identifiers and names](#identifiers-and-
 | Workflow setting | Meaning |
 |---|---|
 | `name` | Optional display name, shown instead of the ID. See [Identifiers and names](#identifiers-and-names). |
-| `description` | Optional short text saying what the workflow does, shown in the list of workflows: at most 200 characters of UTF-8 without NUL. |
+| `description` | What the workflow does, shown in the list of workflows; see [Descriptions](#descriptions). |
 | `concurrencyGroup` | Runs with the same group and element serialize. Omission uses the workflow ID. |
 | `maxConcurrentRuns` | Maximum active runs of this workflow, across all elements. Zero or omission means unlimited. |
 | `maxConcurrentGroupRuns` | Maximum active runs of this group, across workflows and elements. Zero or omission means unlimited. All workflows in the group must declare the same value. |
@@ -105,40 +99,54 @@ addresses and the CLI refer to it. See [Identifiers and names](#identifiers-and-
 | `priority` | Default run priority, used with dynamic `priorityInterval`. Defaults to zero. |
 | `timeout` | Run execution budget after leaving the queue; omission adds no workflow-specific limit. |
 | `triggers` | List of trigger subscriptions; see [Triggers](#triggers). |
+| `roles` | Roles of every job of the workflow on the API; see [Roles of a job](#roles-of-a-job). |
 | `reopens` | `false` keeps a closed element closed when a run of this workflow is created for it, as for a workflow learning after a merge. Omission reopens it; see [Element status](workflows.md#element-status). |
 
-At the document root, `steps` is the ordered list whose order supplies the default
-next step; publication requires it to be nonempty. `jobs` maps local names to job
+By default, steps run in the order listed in `steps`. Publication requires
+at least one step. `jobs` maps local names to job
 declarations, and `prompts` optionally maps names to prompts; see
 [Prompts and context](#prompts-and-context).
 
 | Step field | Meaning |
 |---|---|
 | `name` | Unique step name. |
+| `description` | What the step does; see [Descriptions](#descriptions). |
 | `before` | Optional local job name; must succeed before ordinary jobs start. |
-| `jobs` | Local job names eligible to run in parallel after before succeeds; may be empty. |
+| `jobs` | Jobs that can run in parallel once `before` succeeds. The list may be empty. |
 | `after` | Optional local job name, run only after all ordinary jobs succeed. |
 | `timeout` | Whole-step limit from entry; omission adds no limit. |
 | `transitions` | Rules overriding the default next step after success. |
 
 | Job field | Meaning |
 |---|---|
+| `description` | What the job does; see [Descriptions](#descriptions). |
 | `image` | Container image reference. Omission inherits the step, then workflow image. |
 | `workdir` | Absolute directory the job runs in, also its `HOME`; see [Working directory](#working-directory). |
 | `runnerTags` | Adapter-defined tags, each 1 to 64 lowercase letters, digits or hyphens; omission inherits, a list replaces, `[]` clears. |
 | `compute` | CPU, memory and disk `requests` and `limits`; see [Compute](#compute). |
 | `commands` | Nonempty ordered list of shell commands, agent commands or `ordosw` shortcuts. |
 | `timeout` | Job execution limit. Omission uses the project default, then its ceiling. |
-| `env` | Environment destinations, each holding literal text, `{variable: name}` or `{secret: name}`. |
-| `files` | File destinations with the same value syntax, or a prompt: `{prompt: name}` or a list of text and `{prompt: name}`. Secret files use `0600`; the others use `0644`. |
+| `env` | Environment destinations, each holding literal text, `{variable: name}`, `{parameter: name}` or `{secret: name}`. |
+| `files` | File destinations with the same value syntax, a prompt (`{prompt: name}`, `{prompt: {variable: name}}` or a list of these and text) or [resources](#resources-in-files) (`{resource: path}`). Secret files use `0600`, resources are read-only and the others use `0644`. |
 | `context` | Prompt every agent command of the job receives before its own; see [Prompts and context](#prompts-and-context). |
 | `inheritContext` | `false` starts the context from the job's own, without the inherited one. |
-| `access` | Read/write scope lists for objects, knowledge and memory, plus boolean cache and element grants. |
+| `access` | What the job reads and writes: files, inputs, outputs, scratch, memory, knowledge keys, secrets, variables, parameters, cache and its element. See [Resource access and job context](#resource-access-and-job-context). |
+| `roles` | Roles of the job on the API, in addition to those of its workflow; see [Roles of a job](#roles-of-a-job). |
 
-A value is a string or an object referencing exactly one secret or variable.
+Environment names must be nonempty and cannot contain `=` or NUL.
+An environment value is a string or an object referencing exactly one secret,
+variable or parameter.
 Reference names must be nonempty at publication; other object fields are rejected.
 Quote numeric or boolean literals in YAML, for example `RETRIES: "3"`. Explicit job limits cannot
-exceed ordos ceiling. Technical retries are configured on ordos, not on jobs.
+exceed the project limits. Configure retries at the project level.
+
+### Descriptions
+
+A workflow, each of its steps and each of its jobs have a `description`: what
+they do, in one to 200 characters of UTF-8 without NUL. A draft can be saved
+without them; check and publication refuse it. They serve the people who read
+the definitions and the agents that work in a run, which find them in their
+[brief](#agent-brief).
 
 ### Shared settings
 
@@ -153,12 +161,14 @@ A job reused in two steps receives each step's settings independently.
 - `env` and `files` merge by destination name or path. A child replaces the
   inherited entry, regardless of its source. An empty string is a literal
   replacement too; it does not remove the entry.
-- Each explicitly declared `access.read` or `access.write` list replaces the
-  inherited list for that resource. `[]` denies access; omission inherits.
-  Output permissions remain restricted to the step's output producer.
-- `access.read.cache`/`access.write.cache` and the element grants are booleans,
-  not lists, so there is no `[]` to deny an inherited grant: a `true` at any
-  enclosing layer (workflow, step or job) grants it.
+- A declared `knowledge`, `secrets`, `variables` or `parameters` list replaces
+  the inherited one. `[]` denies access; omission inherits.
+- Each knowledge list accepts at most 256 prefixes. A prefix must start a valid
+  key of at most 200 bytes. Use `"*"` to grant all keys.
+- For the reads of files, inputs, scratch and memory, the closest declared value
+  wins, `false` included.
+- The other booleans cannot deny an inherited grant: a `true` at any enclosing
+  layer (workflow, step or job) grants it.
 - Each declared `compute` amount replaces the inherited amount; the others are
   inherited. Project defaults fill the amounts still unset when the job starts.
 - `context` adds up: each layer's context comes after the inherited one, from
@@ -168,20 +178,23 @@ A job reused in two steps receives each step's settings independently.
 
 ```yaml
 workflow:
+  description: Reviews a change.
   image: project-agents:latest
   env:
     ORDOS_BOARD_URL: https://ordos-board:8443
 steps:
   - name: review
+    description: Reviews the change from each angle.
     access:
       read:
-        knowledge: [project, element]
+        knowledge: [docs/]
       write:
-        objects: [run]
+        scratch: true
     jobs: [security]
 
 jobs:
   security:
+    description: Looks for security issues.
     commands:
       - agent: claude -p
         input: stdin
@@ -208,17 +221,21 @@ optional extension such as `.md`. Names at the same level must produce distinct
 files: `rules` and `rules.md` cannot coexist. Text is UTF-8, at most 64 KiB,
 without NUL.
 
-Wherever a prompt goes, it is text, `{prompt: name}`, or a list of these,
-whose pieces are joined in order, separated by one blank line:
+A prompt can be literal text, `{prompt: name}`, `{prompt: {variable: name}}`
+or a list combining these forms. ordos joins list items in order with a blank
+line between them. A [definitions variable](#definitions-variables) can hold
+the prompt name so an [experiment](#experiments) can choose the prompt.
+You can use prompts in the following places.
 
 - an agent command's `prompt`;
 - `context`, on the project, a workflow, a step or a job;
-- a file of `files`, such as an agent's `AGENTS.md`.
+- a file declared in `files`, such as an agent's `AGENTS.md`.
 
-Every agent command receives the context it inherits before its own prompt.
-The context adds up from the project to the workflow, the step and the
-job, and `inheritContext: false` starts from a layer's own context; every
-agent of a job receives the same one. A file holding prompts follows the
+Every agent command receives the [brief](#agent-brief) of its job, the context it
+inherits, then its own prompt.
+All agents in a job share the same context. ordos combines the project,
+workflow, step and job contexts in that order. `inheritContext: false` discards
+the context inherited from earlier levels. A file holding prompts follows the
 inheritance of `files`: a step or job replaces it by declaring the same path.
 
 ```yaml
@@ -235,6 +252,7 @@ prompts:
 type: workflow
 id: coding
 workflow:
+  description: Codes an intent and proves the result.
   files:
     /project/.pi/agent/AGENTS.md:
       - {prompt: agents-shared}
@@ -244,9 +262,11 @@ prompts:
   cypress-proofs: {file: prompts/cypress-proofs.md}
 steps:
   - name: cypress
+    description: Runs the browser tests.
     context: [{prompt: cypress-proofs}]
     jobs: [run-tests]
   - name: publish
+    description: Publishes the proofs.
     inheritContext: false
     jobs: [publish]
 ```
@@ -257,6 +277,7 @@ type: workflow
 id: coding
 jobs:
   plan-test:
+    description: Writes the test plan.
     commands:
       - agent: pi -p
         input: stdin
@@ -266,10 +287,9 @@ jobs:
             Write the test plan of the intent.
 ```
 
-In a definitions folder, a prompt is written in place or as `{file: path}`, a
-file relative to the directory of the definition file declaring it, inside
-the folder and outside `assets/`; its text is read when the folder is
-deployed or imported. Validation reports unknown prompt references at their
+In a project folder, write the prompt inline or use `{file: path}`. The path is
+relative to the file that declares the prompt. It must stay inside the project
+folder and outside `assets/`. ordos reads the text during apply or import. Validation reports unknown prompt references at their
 declaration and rejects a joined prompt over 64 KiB. Publication resolves
 each job: its agents' prompts carry their context and named prompts as text,
 and its prompt files become text files.
@@ -279,20 +299,20 @@ See [the runnable shared-settings example](../examples/workflows/shared-settings
 ### Command shortcuts
 
 `run` executes shell text. `agent` executes shell text with its declared prompt.
-`objects`, `input`, `output`, `knowledge`, `memory`, `secret` and `variable` are shortcuts for
-`ordosw <name> <value>`, with the same shell quoting, variables and redirections:
+`files`, `scratch`, `resources`, `input`, `output`, `knowledge`, `memory`, `secret`,
+`variable` and `parameter` are shortcuts for `ordosw <name> <value>`, with the same shell quoting, variables and redirections:
 
 ```yaml
 commands:
-  - objects: get element/source/ source --recursive
-  - input: manifest > events.json
+  - files: get source/ source --recursive
+  - input: --last > event.json
   - secret: file gitlab-token token --mode 0400
   - run: ./source/build.sh
   - output: action ready --element intent --id 42 --body result.json
 ```
 
 Declare exactly one command per entry. On an `agent` entry, `input` retains its
-prompt-delivery meaning (`stdin` or `env`); alone, it invokes `ordosw input`.
+prompt-delivery meaning (`stdin`, `env` or `acp`); alone, it invokes `ordosw input`.
 `knowledge` and `memory` address the two stored-text resources.
 
 ### Command environment and shell
@@ -309,7 +329,8 @@ and these container variables when present:
 - `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_ALL`,
   `LC_CTYPE`, `TZ`, `TERM`.
 - `ORDOS_SERVER`, `ORDOS_EXECUTION`, `ORDOS_TOKEN`, `ORDOS_REFRESH_TOKEN`,
-  `ORDOS_CA_FILE`, `ORDOS_CA_PEM`, `ORDOS_INSECURE`, so commands can invoke `ordosw`.
+  `ORDOS_CA_FILE`, `ORDOS_CA_PEM`, `ORDOS_INSECURE`, so commands can invoke
+  `ordosw` and `ordos`.
 
 Other container variables are excluded. `ORDOS_PROMPT` is supplied only to
 the command that declares an environment prompt. Variables assigned without
@@ -335,60 +356,59 @@ commands:
   - run: echo "$ORDOS_WORKFLOW/$ORDOS_STEP/$ORDOS_JOB attempt $ORDOS_ATTEMPT for $ORDOS_ELEMENT_TYPE/$ORDOS_ELEMENT_ID"
 ```
 
-The assets published with the definitions are shared by every workflow of the
-version. A job reads those of its run's version at `workflow/assets/`, whatever
-is published later, once it declares the `workflow` scope:
+The names in this table are reserved. You cannot override them in `env` at the
+workflow, step or job level.
 
-```yaml
-jobs:
-  plan:
-    access:
-      read:
-        objects: [input, workflow]
-    commands:
-      - objects: get workflow/assets/skills/ .agents/skills -r
-```
-
-The shared assets, read at `assets/<key>`, are read as they are when the job
-reads them.
-
-The job variable names are reserved: `env` cannot declare them at any level,
-whether as literal text, a secret or a variable.
+All workflows in a published version share its assets. A job can mount them
+through [`files`](#resources-in-files) or read them on demand with
+`ordosw resources`. Both use the version captured when the run started.
 
 ### Resource access and job context
 
 ```yaml
 access:
   read:
-    objects: [project, element, run, input, assets]
-    knowledge: []
+    files: true
+    input: true
+    scratch: true
+    memory: true
+    knowledge: [guide, docs/]
     secrets: [gitlab-token]
     cache: true
   write:
-    objects: [run, output]
-    memory: [element]
+    files: true
+    output: true
+    scratch: true
+    memory: true
+    knowledge: [deliveries/]
     cache: true
 ```
 
-For each resource, an omitted `read` allows `project`, the current `element` and
-`run`. Objects also allow `input` and `assets`. An explicit list
-replaces these defaults; `[]` denies all reads. The current `workflow`, its
-storage shared by all its runs and versions, is never a default: declare it to
-read or write it. Writes always require an explicit list, including objects `output`.
-For example, `write.objects: [run]` allows run files but not action or attachment
-publication. Secrets are also denied by default: `read.secrets` lists configured
-secret names available on demand; an injection declaration grants its named secret.
+| Resource | Declared as | Omitted `read` | Omitted `write` |
+|---|---|---|---|
+| `files`, `scratch`, `memory` | `true` or `false` | All of it | None |
+| `input` | `true` or `false` | All of it | Not writable |
+| `output` | `true` | Not readable | None |
+| `knowledge` | Key prefixes, or `"*"` for all | All of it | None |
+| `secrets`, `variables`, `parameters` | Names | None | Not writable |
+| `cache` | `true` or `false` | None | None |
 
-Input and assets are read-only for workers. Output is
-write-only and cannot be granted to before or ordinary parallel jobs. There are
-no per-key rules or local-path mappings. Asset administration uses separate
-operator permissions. Knowledge and memory accept only `project`, `element`,
-`run` and `workflow`; writing a scope does not imply reading it.
+`false` or `[]` denies a read allowed by default. A write allowed in the shared
+settings stays allowed in the job; see [Shared settings](#shared-settings).
+Writing these resources does not imply reading them. `read.secrets` lists the
+secrets available on demand; an injection declaration grants its named secret.
 
-`access.read.cache`/`access.write.cache` grant the job-scoped build/tool cache. Unlike the
-other resources, cache is a single boolean, not a scope list: there is no
-project/element/run sub-scoping, and both directions default to denied. See
-[the build/tool cache](objects.md#buildtool-cache).
+`write.output` lets any job add [outputs](files.md#outputs). Only the step's
+output producer also sets the action with it. The files published with the
+definitions need no grant.
+
+When a job writes files or memory with `ordosw`, only its element sees the
+change. A write without the grant is recorded without changing anything. See
+[Files, inputs and outputs](files.md) and
+[Knowledge and memory](knowledge-and-memory.md#access).
+
+`access.read.cache`/`access.write.cache` grant access to the project's
+[build/tool cache](files.md#build-and-tool-cache).
 
 Three booleans grant access to the run's own element, and default to denied:
 `access.read.entries` reads its entries, `access.write.entries` writes and
@@ -406,17 +426,49 @@ access:
     element: true
 ```
 
-`ordosw context` prints server-captured identity, languages and access declarations.
-Languages are fixed at run creation. Neither editing local context nor listing
-elements grants access to another element or run. Read [objects](objects.md) for
-object commands and [knowledge and memory](operations.md#knowledge-and-memory) for search.
+`ordosw context` prints the identity, languages and context grants of the
+attempt. The names it can read include injected secrets, parameters and
+variables and the variables that select prompts. Values stay out of this
+response. Languages are fixed at run creation. Neither editing local context nor
+listing elements grants access to another element or run. Read
+[files, inputs and outputs](files.md) for file commands and
+[knowledge and memory](operations.md#knowledge-and-memory) for search.
+
+### Roles of a job
+
+`access` covers a job's own run and element. To act beyond them, such as editing
+the global memories or starting a run, a job needs roles, as people and service accounts
+do:
+
+```yaml
+workflow:
+  roles:
+    - role: viewer
+jobs:
+  consolidate:
+    description: Lists global billing notes.
+    image: my-agent-image
+    roles:
+      - role: user
+        condition: {prefix: docs/billing/}
+    commands:
+      - run: ordos memory list docs/billing/
+```
+
+- `workflow.roles` applies to every job of the workflow, and `jobs.<name>.roles`
+  to one job, which has both. Steps do not declare roles.
+- `role` names a built-in or custom role. `condition` limits it to a key
+  `prefix`, an `elementType` or both; see [Limit a role](security.md#limit-a-role).
+- Every job has the `ordos` command, already connected with the job's own token.
+  It has the commands people use, except those that sign in or manage connections.
+- Publishing assigns the roles with the rights of the publisher. See
+  [Job roles](security.md#job-roles).
 
 ### Prompts
 
 Besides the command shortcuts above, a command declares `run` or `agent`,
 containing the shell command to execute. An `agent` command also declares its prompt
-and how to receive it. Keeping these fields together preserves their association
-when commands are inserted or reordered, including in YAML.
+and how to receive it.
 
 ```yaml
 image: my-agent-image
@@ -438,8 +490,9 @@ commands:
 |---|---|
 | `run` | Shell command; mutually exclusive with `agent`. |
 | `agent` | Agent launch command; mutually exclusive with `run`. |
-| `input` | Required for an agent: `stdin` or `env`. Not allowed for `run`. |
-| `prompt` | Agent instructions: text, `{prompt: name}` or a list of these; see [Prompts and context](#prompts-and-context). Joined with the context, 1 to 64 KiB of UTF-8 without NUL. Not allowed for `run`. |
+| `input` | Required for an agent: `stdin`, `env` or `acp`. Not allowed for `run`. |
+| `tokens` | `true` counts the tokens that the agent sends over ACP. Requires `input: acp`. Off by default. |
+| `prompt` | Agent instructions: text, `{prompt: name}`, `{prompt: {variable: name}}` or a list of these; see [Prompts and context](#prompts-and-context). Joined with the context, 1 to 64 KiB of UTF-8 without NUL. Not allowed for `run`. |
 
 With `env`, the worker supplies `ORDOS_PROMPT` to that command alone. The unquoted
 `{{prompt}}` marker becomes the quoted shell argument `"$ORDOS_PROMPT"`; using
@@ -447,9 +500,15 @@ With `env`, the worker supplies `ORDOS_PROMPT` to that command alone. The unquot
 source. `ORDOS_PROMPT` is reserved and cannot also be declared in `env` or
 `secrets`.
 
-With `stdin`, the command reads the exact prompt bytes on standard input and
-receives EOF after them. For example, use `agent: agent-cli` when that program
+With `stdin`, the command reads the prompt on standard input and receives EOF
+after it. For example, use `agent: agent-cli` when that program
 accepts stdin. This mode does not accept the `{{prompt}}` marker.
+
+With `acp`, the command starts an agent that speaks the Agent Client Protocol on
+its standard streams. The worker sends it the prompt and ordos
+[keeps the conversation](conversations.md). With `tokens: true`, it also
+[counts the tokens](conversations.md#count-the-tokens). This mode does not accept
+the `{{prompt}}` marker either.
 
 A `run` command uses the job's standard input and receives no
 `ORDOS_PROMPT` variable. Validation runs on draft check and publication.
@@ -457,8 +516,9 @@ Active runs retain their captured commands and prompts after a definition is
 edited. The worker records the command in its log header, not the prompt itself;
 a command may still print what it was given.
 
-Instructions do not infer provider usage. The command or model adapter reports
-tokens and measurements through [the worker commands](reporting.md#report-consumption).
+Without `tokens: true`, ordos does not know what an agent consumed. A command
+reports it, like any other measurement, through
+[the worker commands](reporting.md#report-consumption).
 
 ### Transitions
 
@@ -491,20 +551,20 @@ one traversal. Failed steps do not follow transitions. See
 
 ### Input and output
 
-Commands retrieve input explicitly with `ordosw input manifest`, `ordosw input list`
-and `ordosw input get`. The manifest contains events and attachment references.
-Input remains fixed across steps and retries; there is no automatic extraction.
+Commands retrieve the [inputs](files.md#inputs) explicitly with `ordosw input` and
+`ordosw input get`: the events that started the run and what its finished steps
+produced. Retries read the same ones.
 
 Only `after`, or the sole ordinary job without `after`, controls the result.
-It calls `ordosw output action` and can upload attachments with `ordosw output put` while
-its output write permission is enabled. Files are isolated per producing
-attempt. A failed attempt's files are not substituted for a successful retry.
-A transition within the same workflow leaves input unchanged; a successor
-workflow receives the selected result and its published attachments.
+It calls `ordosw output action` while its output write permission is enabled.
+Every job with that permission can hand items to the later steps with
+`ordosw output add`. A failed attempt's items are discarded. A successor
+workflow receives the action and the items of the step it follows.
 
-Use `ordosw objects put` with run or element scope to share files between jobs.
-The workdir is ephemeral. Scope grants authorize access, not the existence or
-correctness of a file: verify required results explicitly in your commands.
+Use `ordosw scratch` to share files between the jobs of a run, and `ordosw files`
+to keep them for the element. The workdir is ephemeral. A grant does not prove
+that a file exists or is correct: verify required results explicitly in your
+commands.
 
 ## Triggers
 
@@ -524,7 +584,7 @@ trigger name. One matching trigger can start several workflows.
     "triggers": {
       "push": {
         "when": "body.object_kind == 'push'",
-        "identifier": "'repo/' + body.project.path",
+        "identifier": "'repo/' + last(split(body.project.path_with_namespace, '/'))",
         "event": "push"
       }
     }
@@ -609,7 +669,7 @@ delete the link in the same draft. Published definitions stay intact on failure.
 A trigger definition with `source: entries` starts workflows when the entries
 of elements change, instead of receiving webhooks. It declares no `path` or
 `proof`, and its triggers no `identifier`, `body`, `dedupKey` or `event`.
-Workflows subscribe to its triggers like to any other.
+Workflows subscribe by endpoint ID and trigger name, just as for webhooks.
 
 ```yaml
 type: trigger
@@ -645,10 +705,9 @@ field on a webhook trigger.
 
 ## Element declarations
 
-The project may declare, per element type, the counters the element page
-shows as tiles, the sections of its tracking, each by key, in display order,
-and the entries each element of the type receives. They are published and
-versioned with the other definitions.
+For each element type, you can configure counter tiles, tracking sections
+in display order and initial entries. ordos publishes and versions these
+settings with the workflow definitions.
 
 ```yaml
 # project.yaml
@@ -675,36 +734,36 @@ elements:
 | `entries.<key>` | An entry with this key, as `ordosw entries put` writes it: `title` (required), `section`, `state`, `who`, `link` and `detail`. Its section must be declared; at most 50 entries per type. |
 
 Element types, counter keys and section keys use lowercase letters, digits and
-single hyphens. Counter keys are limited to 64 bytes, matching usage reports;
-element type, section and entry keys to 120 bytes. A write naming an
+single hyphens. The type `trial` is reserved for [trials](workflows.md#trials). Counter keys are limited to 64 bytes, matching usage reports;
+element type, section and entry keys to 120 bytes in declarations.
+Use at most 20 characters for element types assigned to new runs. A write naming an
 undeclared section or counter, or reporting a counter in the other mode,
 succeeds with a warning: an entry outside the declared sections appears under
 Other, and moves to its section once declared;
 such a counter appears only in the element's statistics. See
 [Usage and statistics](reporting.md#elements).
 
-Each run gives its element, from ordos, the declared entries it never
-had: a new element receives them at its first run, an existing one at its
-next run after a publication declaring them. An element that had an entry
-with the key, even since deleted, does not receive it again, and a received
-entry changes like any other: a later change of its declaration does not
-alter it. A received entry fires the [entries triggers](workflows.md#entries-triggers)
-watching it as a created entry. If an element already has 1,000 entries, remaining
-declared entries wait until a later run with room for them.
+At the start of each run, ordos creates any declared entries whose keys
+the element has never had. Changing a declaration leaves existing entries
+untouched. Deleting an entry prevents ordos from recreating it.
 
-## Definitions folders
+Each new entry can fire [entries triggers](workflows.md#entries-triggers).
+If the element reaches 1,000 entries, ordos defers the remaining entries
+until a later run has room for them.
 
-A definitions folder contains workflow definitions, trigger definitions and the
-assets published with them. `ordos deploy` creates a draft from it (see
-[Operations](operations.md#deploy-a-definitions-folder)), the Workflows page imports
-it as an archive, and `ordos definitions export` and the Workflows page's **Export**
-write one. Files can be arranged freely:
+## Project folders
+
+A project folder contains definitions, assets and configuration.
+Use [`ordos apply`](operations.md#apply-a-project-folder) to apply the folder
+and `ordos export` to create one. The Workflows page can import definitions
+from an archive. Here is one possible layout.
 
 ```text
 intent-delivery/
 ├── README.md
 ├── assets/
 │   └── skills/review/SKILL.md
+├── configuration.yaml
 ├── intent-code/
 │   ├── workflow.yaml
 │   ├── steps.yaml
@@ -717,20 +776,28 @@ intent-delivery/
 
 | Path | Role |
 |---|---|
-| `assets/…` | An asset of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs read at `workflow/assets/skills/review/SKILL.md`. |
-| A `.yaml`, `.yml` or `.json` file with `type: variables` | Variables of the definitions; see [Definitions variables](#definitions-variables). |
-| A `.yaml`, `.yml` or `.json` file with `type: project` | Prompts, context and element declarations of the project; see [Prompts and context](#prompts-and-context) and [Element declarations](#element-declarations). |
-| Other `.yaml`, `.yml` or `.json` file | A definition fragment. It must state `type` and `id`; a file without them is an error naming it. |
+| A `.yaml`, `.yml` or `.json` file outside `assets/` | One or more documents. |
+| `assets/…` | A file of the definitions, whose key is its path below the top-level `assets/` directory: `assets/skills/review/SKILL.md` becomes `skills/review/SKILL.md`, which jobs receive with `{resource: skills/review/SKILL.md}` in [`files`](#resources-in-files). |
 | A name starting with `.` | Ignored, for files and directories, including inside `assets/`. |
 | A file a prompt names with `{file: path}` | The text of that prompt. |
 | Any other file | Ignored, such as READMEs, scripts and tests. |
 
-Symbolic links are refused. Fragments with the same `type` and `id` form one
-definition, so a complete definition file is also a valid fragment. A fragment
-can contain `workflow`, `steps`, `jobs` and `prompts`
-for a workflow, `definition` for a trigger. At least one fragment of a workflow
-declares `workflow`, even empty, and at least one fragment of a trigger declares
-`definition`. Duplicate object keys are rejected in both JSON and YAML files.
+Symbolic links are refused. A YAML file can hold several documents separated by
+`---`, without anchors or aliases. The `type` of a document tells what it
+declares, wherever the file is; a document without a known `type` is an error.
+
+| `type` | Declares |
+|---|---|
+| `workflow`, with `id` | A workflow: `workflow`, `steps`, `jobs` and `prompts` |
+| `trigger`, with `id` | A trigger: `definition` |
+| `variables` | [Variables and experiments of the definitions](#definitions-variables) |
+| `project` | [Prompts and context](#prompts-and-context) of the project, and [element declarations](#element-declarations) |
+| `parameters`, `secrets`, `registries`, `prices`, `execution`, `indexing`, `lifecycle`, `audit` | The [configuration](operations.md#configuration-documents) |
+
+Documents of the same `type` and `id` form one workflow or trigger. At least one
+document of a workflow declares `workflow`, even empty, and at least one of a
+trigger declares `definition`. `ordos patch` and `ordos delete` accept documents
+without them. Duplicate object keys are rejected in both JSON and YAML files.
 
 ```yaml
 # intent-code/workflow.yaml
@@ -741,6 +808,7 @@ workflow:
   description: Plans and codes an intent.
 steps:
   - name: plan
+    description: Plans the change.
     jobs: [plan]
 ```
 
@@ -750,68 +818,56 @@ type: workflow
 id: intent-code
 jobs:
   plan:
-    access:
-      read:
-        objects: [workflow]
+    description: Writes the plan with the shared skills.
+    files:
+      .agents/skills/: {resource: skills/}
     commands:
-      - objects: get workflow/assets/skills/ .agents/skills -r
       - run: ls .agents/skills
 ```
 
-The fragments of a definition are merged in the byte order of their paths in
+The documents of one object are merged in the byte order of their paths in
 the folder, so `intent-code/jobs/plan.yaml` comes before `intent-code/steps.yaml`
-and `intent-code/workflow.yaml`:
+and `intent-code/workflow.yaml`, then in their order in the file:
 
-| Value declared by several fragments | Result |
+| Value declared by several documents | Result |
 |---|---|
 | Object | Merged key by key, recursively. |
-| List | Concatenated in fragment order. This order sets the order of `steps` split across files. |
+| List | Concatenated in document order. This order sets the order of `steps` split across files. |
 | Text, number, boolean or `null` | Refused, even when the values are equal. The error names both files. |
 
 Each step, job and prompt name is declared once per workflow: a job in two
-fragments is refused rather than merged. The assembled definition is then
-saved like a single file, and `check` validates it as a whole. Errors name the
-files involved, for example
+documents is refused rather than merged. The assembled workflow is then
+checked as a whole. Errors name the files involved, for example
 `intent-code/jobs/plan.yaml: job "plan" is also declared in intent-code/jobs/code.yaml`.
 
-Variables files state `type: variables` and a `variables` object, without
-`id`. Several merge into one set; a name declared in two files is an error
-naming both, and every value is text, so quote numbers and booleans. A
-deployment or an import adds or replaces the folder's variables in the draft;
-with replace, it also removes the variables the folder does not declare.
+Documents of any other type merge into one set too: a variable, a prompt, an
+element type, a parameter or a setting declared twice is an error naming both
+places. The contexts of several `project` documents are concatenated. Variable
+values must be text: quote numbers and booleans, but leave the weights of
+experiment arms unquoted.
 
-Project files state `type: project`, without `id`, and a `prompts`
-object, a `context`, an `elements` object, or several of these;
-`type: prompts` is read the same way. Several merge in path order: a prompt
-name or an element type declared in two files is an error naming both, and
-their contexts are concatenated. A deployment or an import adds or replaces
-the folder's project prompts and element declarations like variables; a
-folder declaring a context replaces the draft's, and with replace, a folder
-declaring none removes it.
+[Applying or importing](operations.md#apply-a-project-folder) a folder creates or
+replaces the objects it declares and keeps the others, except when they are
+pruned. Its assets become those of the published version, which every workflow
+of the version shares. A job uses the assets of its run's version, whatever is
+published later. [`examples/definitions`](../examples/definitions) is a small
+complete folder.
 
-A deployment or an import puts the folder's assets into the draft's assets,
-creating or replacing files; with replace, it also removes the draft's assets
-the folder does not hold. A new draft starts with the assets of the version it
-copies, and publication makes the draft's assets those of the new version,
-which every workflow of the version shares. A job reads the assets of its
-run's version at `workflow/assets/`, whatever is published later. The shared
-assets, read at `assets/<key>`, change only through the Shared assets page and
-`ordos assets`.
-[`examples/definitions`](../examples/definitions) is a small complete folder.
-
-An export writes a published version or a draft as a definitions folder. Each
-workflow has a directory, `workflows/<id>/`: its settings and its prompts in
+An export gives each workflow a directory, `workflows/<id>/`, inside that of
+`team` for an ID such as `team/review`: its settings and its prompts in
 `workflow.yaml`, its steps in `steps.yaml`, each job in `jobs/<name>.yaml`,
 and the text of each prompt in `prompts/`, under its name, with `.md` when
 the name has no extension, declared as `{file: prompts/<file>}`. A job or
 prompt whose name cannot name such a file stays in `workflow.yaml`. Each
-trigger is a complete definition in `triggers/<id>.yaml`, the variables are
-in `variables.yaml`, the project prompts, context and element declarations
-in `project.yaml` with the prompt texts in `prompts/`, and the assets under
-`assets/`, symbolic links aside. Deploying or importing it gives back the same definitions and assets.
+trigger is in `triggers/<id>.yaml`, the variables and experiments are in
+`variables.yaml`, the project prompts, context and element declarations in
+`project.yaml` with the prompt texts in `prompts/`, and the assets under
+`assets/`, symbolic links aside. `ordos export` adds a file for each type of
+configuration. Applying the folder again sends any secret values or registry
+passwords supplied by the environment, files or `--env-file`.
 
-An archive of a definitions folder is a ZIP or gzip-compressed tar file. Its root
-is the definitions folder, unless all its files, dot-files aside, are in a single
+An archive of a project folder is a ZIP or gzip-compressed tar file. Its root
+is the project folder, unless all its files, dot-files aside, are in a single
 top-level directory other than `assets`: that directory is then the folder, as
 when a file manager compresses a folder. Paths in errors are relative to the
 folder.
@@ -819,15 +875,22 @@ folder.
 ## Identifiers and names
 
 A workflow or trigger definition is identified by its ID, the document's `id`
-and its key under `definitions.workflows` or `definitions.triggers`. A
-definition that the published definitions do not contain yet needs an ID of
-lowercase letters, digits and hyphens, beginning with a letter, such as
-`intent-code`; check and publication refuse another one on the field
-`workflows.<id>.id` or `triggers.<id>.id`. A published ID stays valid with the
-syntax it was published with: letters of either case, digits and hyphens for a
-workflow, also underscores for a trigger. Publishing a definition under another
-ID deletes the old definition and creates a new one: the runs, statistics and
-references of the old ID do not follow.
+and its key under `definitions.workflows` or `definitions.triggers`:
+
+- An ID uses lowercase letters, digits and single hyphens, such as
+  `intent-code`, in at most 200 bytes.
+- A workflow ID can have several parts separated by slashes, such as
+  `team/review`. Roles can be [limited to a
+  prefix](security.md#limit-a-role), for example `workflows/team/`. Only the
+  first part can be `jobs` or `prompts`, the directories of a workflow in a
+  project folder.
+- In the address of a request, write the slash as `%2F`:
+  `/definitions/workflows/team%2Freview`.
+
+Check and publication refuse another ID on the field `workflows.<id>.id` or
+`triggers.<id>.id`. Publishing a definition under another ID deletes the old
+definition and creates a new one: the runs, statistics and references of the
+old ID do not follow.
 
 `name` is an optional display name, under `workflow` for a workflow and under
 `definition` for a trigger. It is free text of at most 100 characters, without
@@ -857,10 +920,10 @@ Use `env` for environment variables and `files` for contents written before comm
 ```yaml
 env:
   LOG_LEVEL: debug
-  ORDOS_BOARD_URL: {variable: ordos-board-url}
+  ORDOS_BOARD_URL: {parameter: ordos-board-url}
   GITLAB_TOKEN: {secret: gitlab-token}
 files:
-  ~/.ssh/known_hosts: {variable: git-known-hosts}
+  ~/.ssh/known_hosts: {parameter: git-known-hosts}
   ~/.ssh/id_ed25519: {secret: git-key}
   ~/.gitconfig: |
     [user]
@@ -870,21 +933,47 @@ files:
 These maps are available at workflow, step and job levels. References use the
 values captured for the attempt. Literal text is part of the definition and its
 run snapshot; it is visible to readers of those definitions. Put credentials in
-secrets, not literal strings or project variables.
+secrets, not in literal text, variables or parameters.
 
 File injection does not also create an environment variable. `~/` uses the job's
 `HOME`; relative paths start at its working directory. No other expansion occurs.
 Parent directories are created with mode `0700`. Secret files use `0600`;
-variable and literal files use `0644`. Existing regular files are replaced.
+the others use `0644`. Existing regular files are replaced.
 Symbolic links in any path component and non-regular destinations are refused.
-Paths resolving to a destination already injected in this attempt are refused;
-secret files are written first. Contents are copied exactly, without adding a
+Resources are placed first. Another file can replace a
+resource. Among these other files, secrets are written first and duplicate
+destinations are refused. Contents are copied exactly, without adding a
 newline, and remain available for the rest of the job on Docker and Kubernetes.
 
-A failed write logs a warning with its path and cause, masks secret values, and
+For files other than resources, a failed write logs a warning with its path and cause, masks secret values, and
 continues to the next file and the commands. An existing file remains unchanged
 if replacement fails. Commands that require a file should check it normally.
-Do not include credential files in resources you upload.
+
+### Resources in files
+
+`{resource: path}` places files published with the definitions, those of the
+run's version:
+
+```yaml
+files:
+  ./compile: {resource: tools/bin/compile}
+  .agents/skills/: {resource: skills/}
+  ~/kit/: {resource: /}
+```
+
+| Resource | What is placed |
+|---|---|
+| A path, such as `tools/bin/compile` | That file, at the destination, which does not end with a slash. |
+| A prefix ending with a slash, such as `skills/` | Every file under the prefix, below the destination, without the prefix. |
+| `/` | Every resource. |
+
+- Resources are read-only. Their mode is `0444` plus the published execute bits.
+- A resource that cannot be placed fails the job before its commands, unlike the
+  other files.
+- Symbolic links are left out. Two different resources cannot share a destination.
+- Check and publication require at least one regular file for each path or prefix.
+- `ordosw resources` reads any resource [on demand](files.md#resources).
+- Do not include credentials in resources.
 
 ## Local job references
 
@@ -898,13 +987,13 @@ alongside used jobs. Incomplete references can be saved in a draft, but must be
 resolved before publication. A run captures the complete workflow revision, so
 later edits cannot change its jobs.
 
-Output authority is determined at each use: after, otherwise the sole ordinary
-job. Reusing a declaration never grants output rights to a before or parallel
-job. Permissions must be valid at every use.
+Any job with `access.write.output` can add items with `ordosw output add`.
+Whether it may also set the action depends on its place in each step. Only
+`after`, or the sole ordinary job when there is no `after`, may set it.
 
-In the form editor and step YAML, removing a job's last reference also
-removes that job declaration. Declarations already unused before the edit are
-kept. Whole-workflow YAML controls the map explicitly, including unused jobs.
+Removing a job from a step keeps its declaration, even if no other step uses
+it. This lets you move jobs between steps. To delete the job itself, use the
+Jobs tab or remove its declaration from `jobs` in the whole workflow YAML.
 
 The 16 MiB draft request limit also applies to the total resolved job declarations:
 reusing a job counts its contents once per use. This bounds snapshot size when a
@@ -919,42 +1008,45 @@ optional `--mode 0400` changes the file mode; the default is `0600`. Injection
 files always use `0600` and do not accept a mode option. Unlike startup injection,
 an explicit CLI write failure returns a nonzero status.
 
-## Project variables
+## Parameters
 
-Variables hold shared, non-secret text such as service URLs, CA certificates and
-SSH known hosts. Create them in **Project → Variables** or with `ordos variables`.
-Values are visible in the admin interface and are not masked in job logs.
+Use parameters for non-secret text that varies between installations, such as
+a service URL, a CA certificate or SSH known hosts. This lets you reuse the
+same definitions across projects. Create them in **Project → Parameters** or with
+`ordos parameters`. Values are visible in the admin interface and are not masked
+in job logs.
 
 ```yaml
 workflow:
   env:
-    ORDOS_BOARD_URL: {variable: ordos-board-url}
-    ORDOS_BOARD_CA_PEM: {variable: ordos-board-ca}
+    ORDOS_BOARD_URL: {parameter: ordos-board-url}
+    ORDOS_BOARD_CA_PEM: {parameter: ordos-board-ca}
   files:
-    ~/.ssh/known_hosts: {variable: git-known-hosts}
+    ~/.ssh/known_hosts: {parameter: git-known-hosts}
 ```
 
-Only referenced variables enter a job. A more specific workflow/step/job layer
-can replace an inherited source for the same environment name or file path.
+Only referenced parameters enter a job. A more specific workflow, step or job
+layer can replace an inherited source for the same environment name or file path.
 Each entry has one source. File paths and write failures follow the same rules
-as secret files, but variable files use `0644`.
+as secret files, but the files use `0644`.
 The parent directories, when created by the worker, remain private to its user.
 
-A job can also declare `access.read.variables: [name]` and retrieve that value
-with `ordosw variable get name`. Injected names are already authorized. Explicit
+A job can also declare `access.read.parameters: [name]` and retrieve that value
+with `ordosw parameter get name`. Injected names are already authorized. Explicit
 `[]` removes an inherited read list; it does not revoke values injected into
 the job. Use `--out PATH` to write a retrieved value to a file, with optional
-`--mode 0400`. The command shorthand is `variable: get name --out PATH`.
+`--mode 0400`. The command shorthand is `parameter: get name --out PATH`.
 
-Values are captured for each attempt. Editing a project variable changes later
+Values are captured for each attempt. Editing a parameter changes later
 attempts; manifest retries and on-demand reads within an existing attempt reuse
-its captured value. Deletion is refused while a published workflow or unfinished
-run references the variable.
+its captured value. Publishing refuses a reference to a parameter the project
+does not have. Deletion is refused while a published workflow or unfinished run
+references the parameter.
 
 ## Definitions variables
 
 Definitions variables are text values shared by all workflows. Each run uses
-the values of its published version. Declare them in a definitions folder as follows:
+the values of its published version. Declare them in a project folder as follows:
 
 ```yaml
 # variables.yaml
@@ -965,9 +1057,9 @@ variables:
     Check tests first.
 ```
 
-A job references them with `{variable: name}` in `env` and `files`, as it does
-project variables, and may read any of them with `ordosw variable get name`
-without `access.read.variables`:
+A job references them with `{variable: name}` in `env` and `files`. The command
+`ordosw variable get name` can read any variable the job references or lists
+in `access.read.variables`.
 
 ```yaml
 workflow:
@@ -977,12 +1069,82 @@ workflow:
     ~/review-guide.md: {variable: review-guide}
 ```
 
-Names and values follow the rules of project variables: names of 1 to 200
-bytes without surrounding whitespace, values of at most 65536 bytes of UTF-8
-text without NUL. A name cannot belong to both the definitions and the
-project: validation, publication and project-variable creation reject name
-collisions. Referencing a variable of the definitions
-requires no `variables.get` permission. Put credentials in secrets.
+A name has 1 to 200 bytes without surrounding whitespace, and a value at most
+65536 bytes of UTF-8 text without NUL. A [parameter](#parameters) of the same
+name is another value. Referencing a variable requires no other permission than
+editing the definitions. Put credentials in secrets.
+
+### Experiments
+
+An experiment compares two or more choices, its arms, on real work. Each
+element is given one arm, and the variables of the experiment have one value per
+arm:
+
+```yaml
+# variables.yaml
+type: variables
+experiments:
+  review-depth: {short: 80, long: 20}
+variables:
+  review-model:
+    experiment: review-depth
+    arms: {short: small-model, long: large-model}
+  review-prompt:
+    experiment: review-depth
+    arms: {short: review, long: review-in-depth}
+```
+
+Jobs use these variables like the others. To run different commands for each arm,
+check the variable in a shell condition.
+
+```yaml
+jobs:
+  review:
+    image: my-agent-image
+    env:
+      REVIEW_MODEL: {variable: review-model}
+    commands:
+      - agent: agent-cli --model "$REVIEW_MODEL"
+        input: stdin
+        prompt: {prompt: {variable: review-prompt}}
+```
+
+- `experiments` gives each arm a weight, a whole number from 0 to 1000000. At
+  least one is above 0. Experiments and arms are named with lowercase letters,
+  digits and single hyphens.
+- The first run of an element in a workflow that uses the experiment draws an
+  arm by weight. The element keeps it for all its runs, in every workflow, even
+  when the weights change.
+- An arm of weight 0 is no longer drawn; elements that have it keep it. An element
+  whose arm is removed draws again at its next run.
+- A variable belongs to one experiment and has a value for each of its arms.
+  Publishing refuses a variable that misses an arm, and an arm that names an
+  unknown prompt.
+- A run keeps the arms and values it started with. [Statistics](reporting.md#aggregate-queries)
+  compare the arms.
+- A [trial](workflows.md#trials) can be told which arm to run.
+
+### Agent brief
+
+The server writes a brief in English using Markdown. The worker puts it before
+the inherited context and instructions of every agent command, whatever its
+`input`. Agents can find the following information in the brief.
+
+- Project, element identifier and languages to use
+- Workflow ID, name and description, plus step and job descriptions
+- Names and origins of inputs the job can read
+- Available commands, role permissions and the conditions that limit them
+
+A prompt does not need to repeat them. The brief is not part of the 64 KiB
+allowed for the prompt. It omits the element title and input contents.
+Names are limited to 200 characters and each list to 20 items. Inputs with
+the same name and origin are grouped by their last occurrence. The brief
+keeps the last 20 groups.
+
+In a job, `ordosw brief` refreshes the brief with the current role assignments
+and permissions. The initial brief describes the permissions in effect when
+the worker fetched the manifest. `ordosw brief --workflow` lists every step and job of
+the run's workflow with its description and marks the current step and job.
 
 ### Validate a job result
 
@@ -1025,9 +1187,9 @@ workflow:
   workdir: /tmp
 ```
 
-Because `HOME` is the working directory, `ordosw objects put .` from it also
-publishes the worker, ordos CA and files injected under `~/`, secrets
-included. Publish named files or a subdirectory instead.
+Because `HOME` is the working directory, `ordosw files put . KEY -r` from it also
+sends the worker, ordos CA and files injected under `~/`, secrets
+included. Send named files or a subdirectory instead.
 
 ### Compute
 
@@ -1062,13 +1224,12 @@ above its limit and any amount above the project maximum. These rules apply to
 each executed job after the project defaults. The defaults and the maximum
 apply again when an attempt starts, so a later settings change affects new
 attempts of admitted runs: an amount above the maximum is lowered to it and a
-request above its limit is lowered to the limit, with a warning in ordos
-log.
+request above its limit is lowered to the limit, and ordos logs a warning.
 
 Kubernetes applies every amount; `disk` becomes `ephemeral-storage`. Docker
 applies the CPU and memory limits and uses the memory request as a soft
-reservation. It ignores the CPU request and both disk amounts, and ordos
-log names them when a job declares them.
+reservation. It ignores the CPU request and both disk amounts, and ordos logs
+which settings Docker ignored.
 
 ### Runner tags
 

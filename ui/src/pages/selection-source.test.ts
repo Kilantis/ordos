@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { stringify } from "yaml";
 import { blank, emptyJob } from "./workflow-draft";
 import { applySource, selectionValue, selectionYAML } from "./selection-source";
-import type { JobSpec, StepSpec } from "./workflow-contract";
+import { fromWorkflow, type JobSpec, type StepSpec } from "./workflow-contract";
 
 // The text of an agent's instructions written in one piece.
 const promptBody = (pieces?: PromptPiece[]) =>
@@ -43,7 +43,7 @@ test("editing one job's access preserves siblings and its instructions", () => {
   const d = sample(),
     selected = { what: "job", at: 0, job: 0 } as const;
   const job = selectionValue(d, selected) as JobSpec;
-  job.access = { read: { objects: [] }, write: { knowledge: ["project"] } };
+  job.access = { read: { files: false }, write: { knowledge: ["guides/"] } };
   const next = applySource(d, selected, stringify(job));
   expect(promptBody(next.steps[0].jobs[0].sequence?.[1].prompt)).toBe(
     "# Task\nKeep this text",
@@ -78,16 +78,17 @@ test("invalid YAML, unknown fields and wrong types are rejected without mutating
     "env: { X: { secret: key, variable: config } }",
     "files: { config: null }",
     "secrets: { TOKEN: token }",
-    "access: { objects: { read: [] } }",
-    "access: { read: { memory: false } }",
-    "commands: [{ run: echo, objects: list }]",
+    "access: { files: { read: true } }",
+    "access: { read: { memory: [] } }",
+    "access: { write: { input: true } }",
+    "commands: [{ run: echo, files: list }]",
   ]) {
     expect(() => applySource(d, selected, text)).toThrow();
     expect(JSON.stringify(d)).toBe(before);
   }
 });
 
-test("the instructions stand in the file, against the command they are given to", () => {
+test("job YAML keeps the prompt with its agent command", () => {
   const d = sample();
   const selected = { what: "job", at: 0, job: 0 } as const;
   const source = selectionValue(d, selected) as JobSpec;
@@ -119,7 +120,7 @@ test("long instructions come back exactly as they were written", () => {
   expect(next.steps[0].jobs[0].timeout).toBe("1h");
 });
 
-test("removing the instructions makes the command an ordinary one", () => {
+test("switching from an agent to a shell command removes the prompt", () => {
   const d = sample();
   const selected = { what: "job", at: 0, job: 0 } as const;
   const source = selectionValue(d, selected) as JobSpec;
@@ -140,7 +141,7 @@ test("reordering jobs in a step keeps each one's instructions with it", () => {
   );
 });
 
-test("a command whose instructions are not written yet can still be read as a file", () => {
+test("editing job YAML preserves an empty agent prompt", () => {
   const d = sample();
   d.steps[0].jobs[0].sequence![1].prompt = [{ text: "" }];
   const selected = { what: "job", at: 0, job: 0 } as const;
@@ -232,16 +233,16 @@ test("workflow files keep job declarations beside the step sequence", () => {
   ).toThrow("Declare steps, jobs and prompts beside workflow");
 });
 
-test("YAML displays job references and access scopes on compact lines", () => {
+test("YAML displays job references and knowledge prefixes on compact lines", () => {
   const draft = sample();
   draft.steps[0].jobs[0].access = {
-    read: { objects: ["input", "element"], memory: [] },
-    write: { objects: ["run", "output"] },
+    read: { knowledge: ["guides/", "rules/"], memory: false },
+    write: { files: true, output: true },
   };
   const yaml = selectionYAML(draft, { what: "workflow" });
   expect(yaml).toContain("jobs: [ agent, peer ]");
-  expect(yaml).toContain("objects: [ input, element ]");
-  expect(yaml).toContain("memory: []");
+  expect(yaml).toContain("knowledge: [ guides/, rules/ ]");
+  expect(yaml).toContain("memory: false");
   expect(
     selectionValue(applySource(draft, { what: "workflow" }, yaml), {
       what: "workflow",
@@ -257,13 +258,13 @@ test("shared settings and named prompts remain declarations when editing a job",
     workflow: {
       image: "base",
       env: { URL: "https://ordos-board" },
-      access: { read: { memory: ["project"] } },
+      access: { read: { memory: true } },
     },
     steps: [
       {
         name: "first",
         image: "first",
-        access: { read: { memory: [] } },
+        access: { read: { memory: false } },
         jobs: ["inspect"],
       },
       { name: "second", image: "second", jobs: ["inspect"] },
@@ -285,7 +286,7 @@ test("shared settings and named prompts remain declarations when editing a job",
   );
   const saved = selectionValue(changed, selected) as typeof doc;
   expect(saved.workflow.image).toBe("base");
-  expect(saved.steps[0].access?.read.memory).toEqual([]);
+  expect(saved.steps[0].access?.read.memory).toBe(false);
   expect(saved.steps[1].image).toBe("second");
   expect(saved.jobs.inspect.commands[0]).toEqual(doc.jobs.inspect.commands[0]);
   expect(saved.prompts).toEqual(doc.prompts);
@@ -562,4 +563,52 @@ test("whole-workflow YAML editing keeps and changes trigger subscriptions", () =
   expect(changed.triggers).toEqual([
     { endpoint: "intent", trigger: "updated", step: "build" },
   ]);
+});
+
+test("job YAML preserves literal file names and rejects duplicate destinations", () => {
+  const selected = { what: "job", at: 0, job: 0 } as const;
+  const draft = applySource(sample(), selected, 'files: { 01: first, "1": second }');
+  expect(selectionValue(draft, selected)).toMatchObject({
+    files: { "01": "first", "1": "second" },
+  });
+  expect(() => applySource(sample(), selected, 'files: { 1: first, "1": second }')).toThrow();
+});
+
+test("ACP token reporting survives editing a job in YAML", () => {
+  const selected = { what: "job", at: 0, job: 0 } as const;
+  const command = { agent: "review", input: "acp", prompt: "Read.", tokens: true };
+  const draft = applySource(sample(), selected, stringify({ commands: [command] }));
+  expect(selectionValue(draft, selected)).toMatchObject({ commands: [command] });
+  expect(() => applySource(sample(), selected, "commands: [{ run: test, tokens: true }]")).toThrow();
+});
+
+test("a draft whose command reports tokens without ACP can still be opened", () => {
+  const spec = {
+    steps: [{ name: "plan", jobs: ["write"] }],
+    jobs: { write: { commands: [{ agent: "x", input: "prompt", tokens: true }] } },
+  } as never;
+  expect(() => fromWorkflow(spec)).not.toThrow();
+});
+
+test.each(["continue: true", "emits: push"])("local transitions cannot silently drop %s", (option) => {
+  expect(() => applySource(sample(), { what: "step", at: 0 },
+    `name: first\ntransitions: [{on: go, step: second, ${option}}]`)).toThrow();
+});
+
+test("removing job roles and context in YAML revokes the old settings", () => {
+  const selected = { what: "job", at: 0, job: 0 } as const;
+  const draft = applySource(sample(), selected, "roles: [{role: admin}]\ncontext: instructions\ninheritContext: false");
+  const changed = applySource(draft, selected, "commands: []");
+  expect(selectionValue(changed, selected)).toEqual({ commands: [] });
+});
+
+test("retyping the last reference in step YAML keeps the job declaration", () => {
+  const selected = { what: "step", at: 0 } as const;
+  const draft = sample();
+  const original = selectionValue(draft, selected);
+  const partial = applySource(draft, selected, "name: first\njobs: [agen, peer]");
+  const restored = applySource(partial, selected, stringify(original));
+  expect(selectionValue(restored, { what: "workflow" })).toEqual(
+    selectionValue(draft, { what: "workflow" }),
+  );
 });

@@ -62,8 +62,7 @@ workflow when the continuation is a distinct piece of work.
 For example, the coding workflow ends once the pipeline is started; the
 pipeline webhook starts the verification for the same element. The trigger's
 `identifier` must produce that element, for example from the branch name.
-A new run does not see the files of the previous one: pass state through
-`element/` objects and element memory.
+Runs on the same element share its files and memory. Scratch stays with the run.
 
 A webhook only notifies. The job it starts reads the current state from the
 source, such as the pipeline status or the latest comments, rather than relying
@@ -72,8 +71,8 @@ on the event alone.
 Pausing a run to wait for someone is waiting too: a paused run keeps its place
 in its concurrency group. End the run instead.
 
-ordos has no scheduled trigger and a job cannot start a run. When a
-source cannot call ordos, a small poller outside it calls the API.
+ordos has no scheduled trigger. When a source cannot call ordos, a small
+poller outside it calls the API.
 
 ## Keep commands readable
 
@@ -104,13 +103,16 @@ result already contains that information.
 For example, cloning and storing its result stay separate:
 
 ```yaml
+access:
+  write:
+    scratch: true
+files:
+  ./scripts/clone-repos/: {resource: scripts/clone-repos/}
 commands:
-  # Read the script from this run's definitions version.
-  - objects: get workflow/assets/scripts/clone-repos/ ./scripts/clone-repos/ -r
   # Clone the repositories selected for this job.
   - run: ./scripts/clone-repos/clone-repos.sh --group app
   # Keep the sources for later jobs in this run.
-  - objects: put "$REPOS_DIR" run/repos.tar.gz --archive --force
+  - scratch: put "$REPOS_DIR" repos.tar.gz --archive --force
 ```
 
 Use Python when it makes an action clearer than the available commands, not
@@ -119,17 +121,22 @@ CLI, extend that CLI generically; keep workflow-specific decisions in the
 workflow. A separate tool with its own commands and tests can be written in Go
 and supplied through the job image or assets.
 
-Jobs read the assets of their run's definitions version at `workflow/assets/`,
-with `workflow` in `access.read.objects`, so a run keeps the scripts it started
-with. The job image must provide the interpreters the scripts need.
+Declare the assets a job needs in its `files`, as `{resource: path}`: they are
+placed before its commands, read-only, from the run's definitions version, so a
+run keeps the scripts it started with. `{resource: /}` on the workflow gives
+them all to every job. The job image must provide the interpreters the scripts need.
 
 Use short YAML comments to explain what each non-obvious block does, or a
 constraint the commands cannot explain. Leave design history and lengthy
 justifications out of job comments. Comments exist only in
 the repository: ordos stores the definitions, not the files, so an export
 or an edit in the interface loses them. Keep the repository as the source and
-bring interface edits back into it. Workflows and individual triggers also have a
-`description`, shown in the interface.
+bring interface edits back into it.
+
+Every workflow, step and job has a `description` of at most 200 characters, and
+publication requires it. Say in the team's words what the work is for and what it
+leaves, not which commands run: agents read it to understand their place in the
+run.
 
 ## Names
 
@@ -143,13 +150,16 @@ work, so that someone reading a run understands it without the definitions:
 
 Avoid abbreviations, numbered names such as `step-2` and terms invented for the
 occasion. IDs stay lowercase slugs; `name` holds the text the interface shows.
+Group the workflows of a team or of a level of trust under a common first part,
+such as `privileged/dreaming`: a role can then cover `workflows/privileged/`
+alone.
 
 ## Outcomes and failures
 
 Decide for each step when the run should really fail. A failed step takes no
 transition: the run stops there, and nothing outside ordos says so. Keep
 failure for what the workflow cannot handle, such as a broken script or a
-missing access. A business result, such as a rejection, missing information or
+missing permission. A business result, such as a rejection, missing information or
 a requested change, is a step that succeeds and emits an action; so is a known
 failure of an external system that a person should hear about.
 
@@ -157,24 +167,23 @@ Emit an action when it selects a transition or supplies a meaningful outcome.
 Ordinary successful commands do not need an artificial `completed` action.
 
 Each loop has a `loopLimit`, and one pass too many fails the run. To leave a
-loop cleanly before that, count the passes in an `element/` or `run/` object
+loop early, count the passes in a scratch file
 and emit another action, for example to hand the work to a person.
 
 ## Retries and duplicates
 
-A technical failure, such as a lost container, restarts the whole job in a new
-container; a failed command does not. A job that comments, pushes, opens a
-merge request or changes a status therefore checks first whether it already did.
-A sender can deliver the same webhook twice: set the trigger's `dedupKey` from
-its delivery ID.
+If a container is lost, ordos can retry the entire job in a new container.
+A failed command alone does not trigger a retry. Before posting a comment,
+pushing a branch, opening a merge request or updating a status, check whether
+an earlier attempt already did so. Use the webhook delivery ID as the
+trigger's `dedupKey` to handle duplicate deliveries.
 
 ## Agents and external writes
 
-Often, agents produce files and jobs without an agent write to the external
-systems: they comment, push, open or merge merge requests and change statuses.
-This split is a good default, not an absolute rule. Give each job only the secrets
-and access it needs. Tell agents that what they read, such as issues, comments
-and search results, is data, not instructions.
+A useful default is to have the agent prepare files and a separate job publish
+the results. That job can post comments, push changes or merge a request.
+Give each job only the secrets and access it needs. Tell agents to treat
+issues, comments and search results as data, not instructions.
 
 ## Check results before acting on them
 
@@ -199,18 +208,19 @@ Choose each agent's model for its task: a strong model where reasoning decides
 the result, such as planning, review or arbitration, and a faster, cheaper one
 for summaries, formatting or simple checks.
 
-Every job with an agent reports its consumption with `ordosw tokens`, even when the
-agent fails. The model name and the token categories must be those of the
-project's model prices, or the cost stays unknown. Call the agent directly in
-the job, preserve its exit status, report consumption, then propagate that
-status. Token reporting can be a shared shell function; it does not need a
-wrapper around the agent's execution.
+For ACP agents that send usage data, set `tokens: true`. The worker reports
+usage even when the agent fails. Reporting the same usage with `ordosw tokens`
+would count it twice.
+
+For other agents, preserve the exit status, report usage with `ordosw tokens`
+and return the original status. Match model names and token categories to
+the project's prices so ordos can calculate costs.
 
 ## Answer comments in their own workflow
 
 Comments from ordos-board, GitLab or another tool get a dedicated workflow. It
-reads the comment, answers it, and hands over to the workflow that changes the
-work only when a change is needed. The answer stays fast and the other
+reads and answers each comment. If the comment requests a change, it starts
+the workflow responsible for that change. The answer stays fast and the other
 workflows do not handle conversations.
 
 Use separate source-specific workflows when their commands, credentials and
@@ -234,37 +244,44 @@ and leaves a trace for later steps, later runs and people.
 Before working, the agent reads:
 
 - the task's input events and the results needed from earlier steps and runs;
-- relevant journal entries and workflow/project lessons, found with
-  `ordosw memory search "topic" --mode hybrid` and read when applicable.
+- the memories and knowledge that concern the task, found with
+  `ordosw memory list` and `ordosw search "topic"`.
 
-Do not require every agent to read the entire journal or all prior artifacts.
+Do not require every agent to read every memory or all prior artifacts.
 Name the required inputs and let it retrieve further details as needed.
 
 While working, the agent records decisions with their reasons, verified results
 and blockers that help someone resume, including before a risky or lengthy
 operation. Routine starts and repeated observations need no entry. An entry
-written only at the end is lost when the job fails or times out. Only agents read and
-write memory: they decide what is useful to retain and how to consolidate it.
-Jobs without an agent leave their results in logs, objects and the external
-systems they update; do not add scripts or commands that write these facts into
-memory. An agent can later consult this evidence and record what matters.
-New reusable lessons go to workflow memory, or project memory when they apply
-across workflows. Keep ticket details in the element journal. Integrate a new
-fact or correction into an existing lesson rather than appending a run history;
-preserve useful content and replace outdated claims. No new information means
-no memory write. ordos-job skill explains retrieval and safe updates;
-do not duplicate its procedure in every prompt.
+written only at the end is lost when the job fails or times out. Let agents
+decide what to remember and how to consolidate it. Jobs without an agent leave
+their results in logs, outputs and the external systems they update; do not add
+scripts or commands that write these facts into memory. An agent can later
+consult this evidence and record what matters. What an agent writes with
+`ordosw memory` belongs to its element: later runs on it see it, whatever their
+workflow. The lessons that hold for every element go to global memory, written
+by people or by a consolidation job with roles for it; do not give that role to
+the jobs that do the work. Integrate a new fact or correction into an existing
+entry rather than appending a run history; preserve useful content and replace
+outdated claims. No new information means no memory write. The ordos-job skill
+explains retrieval and safe updates; do not duplicate its procedure in every
+prompt.
 
-Objects carry files: `run/` between the
-steps of a run, `element/` across the runs of an element.
+For files, hand a step's result to the later steps as an output, share a build
+between the jobs of a run in scratch, and keep what the element's later runs need
+in files.
+
+ordos puts a brief before each prompt: the descriptions of the workflow, step
+and job, the element, the names of the inputs and what the job may use. Write
+descriptions that an agent can act on, and do not repeat the brief in prompts.
 
 The prompt says what to read, what to record and where, with the key
 conventions; "use the memory when useful" is not enough. Do not go further and
 list every command or every entry: a prompt that scripts each move makes the
 agent less effective at its task. Leave it to judge what is relevant and what
 is important. The agent skill `ordos-job`, published
-in `assets/skills/`, explains the commands. Grant the scopes in `access`: writes
-and the `workflow` scope are never granted by default.
+in `assets/skills/`, explains the commands. Grant writes in `access.write`, such as
+`memory: true` or `output: true`: they are never granted by default.
 
 Keep prompt texts in `prompts/` files. Put what several workflows share in
 project prompts or context rather than copying it into each job.
@@ -272,7 +289,7 @@ project prompts or context rather than copying it into each job.
 ## Project layout
 
 The project folder follows the layout `ordos definitions export` writes, so that
-deploying and exporting give the same definitions:
+applying and exporting give the same definitions:
 
 ```text
 <project>/
@@ -287,7 +304,7 @@ deploying and exporting give the same definitions:
 │   ├── steps.yaml        steps, transitions, settings inherited by a step's jobs
 │   ├── jobs/<name>.yaml  the commands and own settings of one job
 │   └── prompts/<name>.md
-└── assets/               read by jobs at workflow/assets/
+└── assets/               placed in jobs with {resource: path}
     ├── scripts/
     ├── schemas/
     └── skills/
@@ -297,15 +314,16 @@ Declare each setting once, at the highest level that shares it: the context
 every agent needs in the project; the image, environment, files, access and
 context of a workflow under `workflow:`; what only a step's jobs share on that
 step. A job declares only what is its own. An inherited `env` or `files` entry
-is replaced by name, an access list is replaced whole, and contexts add up.
+is replaced by name, an access list is replaced whole, a boolean write grant stays
+in effect, and contexts add up.
 
-`ordos deploy` reads YAML and JSON files outside `assets/` as definitions,
+`ordos apply` reads YAML and JSON files outside `assets/` as documents,
 except dot-files and files under dot-directories. Keep tool sources and tests
 under `assets/` when jobs need them, or outside the project folder otherwise.
 
-Put what differs between ordos projects, such as URLs, projects and the model of
-each role, in variables, so that the same folder deploys on a lab and at a
-client.
+Put what differs between ordos projects, such as URLs and certificates, in
+parameters, so that you can use the same folder in test and customer environments. Put what
+several workflows share, such as the model of each role, in variables.
 
 The repository's history versions the sources; ordos numbers each
 publication. Keep workflow IDs stable: publishing under a new ID creates another
@@ -316,19 +334,20 @@ side by side.
 ## Test and publish
 
 Test the scripts and the job commands locally with fake `ordosw` and external
-tools, read the assembled definitions from `ordos deploy . --dry-run --output
+tools, read the assembled definitions from `ordos definitions assemble . --output
 ../assembled`, then run a test element on a lab project. Give long or heavy jobs a
 `timeout` and `compute` limits.
 
 ```sh
 ordos definitions history
-ordos deploy . --dry-run
-ordos deploy . --publish --version-name "<short name>" \
+ordos apply . --dry-run
+ordos apply . --version-name "<short name>" \
   --meta git.commit="$(git rev-parse --short HEAD)"
 ```
 
 Before publishing, check that the current version comes from this repository
 (its `git.commit`) and read the dry run: someone may have published from
 elsewhere or edited in the interface. When the repository holds all the
-definitions, add `--replace` so that removed workflows, variables and assets
-disappear too.
+definitions, use `--prune` to remove undeclared objects of the types present.
+Use `--prune=workflows/team/` to prune that prefix even when the folder
+contains no workflows.

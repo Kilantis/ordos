@@ -20,9 +20,6 @@ const (
 	testResourceVersion = "1024"
 )
 
-// Bound asynchronous assertions with scheduling headroom under load.
-const statusTimeout = 30 * time.Second
-
 func TestReadPod_LifecycleStates(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -332,9 +329,9 @@ func TestOnePodWatch_FiltersByName(t *testing.T) {
 		t.Fatalf("WatchWithContext: %v", err)
 	}
 
-	got, want := awaitWatchOptions(t, pods.options), "metadata.name=ordos-follow-0f1e2d"
-	if got.FieldSelector != want {
-		t.Errorf("watch field selector = %q, want %q", got.FieldSelector, want)
+	got, want := awaitResult(t, pods.options, "watch options"), "metadata.name=ordos-follow-0f1e2d"
+	if got.FieldSelector != want || got.ResourceVersion != testResourceVersion {
+		t.Errorf("watch selector = %q, version = %q, want %q at %q", got.FieldSelector, got.ResourceVersion, want, testResourceVersion)
 	}
 }
 
@@ -537,21 +534,6 @@ func TestImageOf_KnownAndMissingContainer(t *testing.T) {
 		})
 	}
 }
-
-// awaitWatchOptions bounds receipt so a missing watch request fails locally.
-func awaitWatchOptions(t *testing.T, from <-chan metav1.ListOptions) metav1.ListOptions {
-	t.Helper()
-	select {
-	case got := <-from:
-		return got
-	case <-time.After(watchOptionsTimeout):
-		t.Fatal("timed out waiting for watch options")
-	}
-	return metav1.ListOptions{}
-}
-
-// Allow scheduling headroom when waiting for watch setup.
-const watchOptionsTimeout = 30 * time.Second
 
 // watched supplies queued events and optionally records the watch options.
 type watched struct {

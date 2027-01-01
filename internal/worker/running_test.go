@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/conversations"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
@@ -30,6 +31,14 @@ type testHost struct {
 	batches  []protocol.Batch
 	accepted []protocol.Batch
 	outcomes []protocol.Outcome
+	// Converse records accepted batches. ReportUsage records every attempt
+	// so tests can check retries after a lost response.
+	conversation        []conversations.Batch
+	conversationFailure func() error
+	usage               []protocol.UsageReport
+	usageFailure        func() error
+	// Resources returns these archives in order.
+	resources [][]byte
 	// batchesBeforeOutcome checks outcome ordering relative to log delivery.
 	batchesBeforeOutcome int
 	// Log returns logErr after failLogAfter successful calls.
@@ -39,6 +48,42 @@ type testHost struct {
 	outageDuration time.Duration
 	outageStarted  time.Time
 	recoveredAt    time.Time
+}
+
+func (h *testHost) Resources(context.Context) (io.ReadCloser, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.resources) == 0 {
+		return nil, errors.New("the archive is unavailable")
+	}
+	archive := h.resources[0]
+	h.resources = h.resources[1:]
+	return io.NopCloser(bytes.NewReader(archive)), nil
+}
+
+func (h *testHost) Converse(ctx context.Context, batch conversations.Batch) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.conversationFailure != nil {
+		if err := h.conversationFailure(); err != nil {
+			return err
+		}
+	}
+	h.conversation = append(h.conversation, batch)
+	return ctx.Err()
+}
+
+func (h *testHost) ReportUsage(ctx context.Context, report protocol.UsageReport) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.usage = append(h.usage, report)
+	if h.usageFailure != nil {
+		return h.usageFailure()
+	}
+	return nil
 }
 
 // ReportOutcome records the outcome and the number of preceding log requests.
@@ -432,13 +477,6 @@ func TestRun_SplitsLongUnterminatedLine(t *testing.T) {
 	}
 }
 
-// brokenStream simulates closed container stdout.
-type brokenStream struct{}
-
-func (brokenStream) Write([]byte) (int, error) {
-	return 0, errors.New("write /dev/stdout: broken pipe")
-}
-
 // Continue draining after a destination failure, otherwise a full pipe blocks
 // the command even though its log could still be delivered.
 func TestRun_BrokenOutputDoesNotBlockCommand(t *testing.T) {
@@ -446,7 +484,7 @@ func TestRun_BrokenOutputDoesNotBlockCommand(t *testing.T) {
 	outputBytes := 8 * protocol.MaxLineBytes
 	host := &testHost{}
 	job := testJob(fmt.Sprintf("head -c %d /dev/zero | tr '\\0' 'x'", outputBytes))
-	job.Out = brokenStream{}
+	job.Out = &countingBrokenStream{}
 
 	done := make(chan error, 1)
 	go func() { done <- runFixture(t.Context(), job, host) }()

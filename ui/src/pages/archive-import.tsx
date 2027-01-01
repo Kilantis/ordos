@@ -4,7 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../design-system/src/components/Button";
 import { Dialog } from "../../../design-system/src/components/Dialog";
 import { createDraft, getDraft, importDraftArchive } from "../api/api";
-import type { ApiError, DefinitionsDraft, DraftImport } from "../api/api";
+import type {
+  ApiError,
+  DefinitionChange,
+  DefinitionsDraft,
+  DraftImport,
+} from "../api/api";
 import {
   categoryMessage,
   draftChangedText,
@@ -30,37 +35,49 @@ type ImportResult =
 
 const definitionFile = /\.(ya?ml|json)$/i;
 
-// importLines describes each change an import made, one line per kind of change.
-export function importLines(result: DraftImport): string[] {
+const kinds = [
+  "workflows",
+  "triggers",
+  "variables",
+  "experiments",
+  "prompts",
+  "elements",
+  "context",
+  "resources",
+] as const;
+type Kind = (typeof kinds)[number];
+type Change = DefinitionChange["change"];
+
+// importLines describes what an import changed, one line per kind of object and
+// kind of change.
+export function importLines(changes: DefinitionChange[]): string[] {
   const text = messages[currentLanguage()];
   const lines: string[] = [];
-  for (const [kind, changes] of [
-    ["workflows", result.workflows],
-    ["triggers", result.triggers],
-    ["variables", result.variables],
-    ["prompts", result.prompts],
-    ["elements", result.elements],
-  ] as const) {
-    if (!changes) continue;
+  for (const kind of kinds)
     for (const change of [
       "created",
       "updated",
       "removed",
       "unchanged",
     ] as const) {
-      if (changes[change].length > 0)
-        lines.push(text.changed(kind, change, changes[change].join(", ")));
+      const names = changes
+        .filter(
+          (one) =>
+            one.change === change &&
+            (one.path === kind || one.path.startsWith(`${kind}/`)),
+        )
+        .map((one) => one.path.slice(kind.length + 1));
+      if (names.length > 0)
+        lines.push(
+          kind === "context"
+            ? text.context(change)
+            : text.changed(kind, change, names.join(", ")),
+        );
     }
-  }
-  if (result.context) lines.push(text.contextUpdated);
-  if (result.assets.length > 0)
-    lines.push(text.assetsUploaded(result.assets.join(", ")));
-  if (result.removedAssets?.length)
-    lines.push(text.assetsRemoved(result.removedAssets.join(", ")));
   return lines;
 }
 
-// A refusal because the draft changed names who changed it and when.
+// For draft conflicts, include the author and save time when available.
 function importError(error: ApiError, me?: string): ImportResult {
   const change = refusedRevision(error);
   return {
@@ -69,43 +86,34 @@ function importError(error: ApiError, me?: string): ImportResult {
         ? `${change ? `${draftChangedText(change, me)} ` : ""}${
             messages[currentLanguage()].draftChanged
           }`
-        : categoryMessage(error),
+        : error.code === "NOT_FOUND"
+          ? messages[currentLanguage()].draftGone
+          : categoryMessage(error),
     problems: violations(error),
   };
 }
 
 async function importArchive(
   file: File,
-  id: string,
+  shown: DefinitionsDraft,
   me?: string,
 ): Promise<ImportResult> {
   if (file.size > maxArchiveBytes)
     return { failure: messages[currentLanguage()].tooLarge, problems: [] };
-  const draft = await getDraft(id);
-  if (!draft.ok) return importError(draft.error, me);
-  if (!draft.value)
-    return { failure: messages[currentLanguage()].draftGone, problems: [] };
-  const imported = await importDraftArchive(
-    draft.value.id,
-    file,
-    draft.value.etag,
-  );
+  const imported = await importDraftArchive(shown.id, file, shown.etag);
   return imported.ok
     ? { imported: imported.value }
     : importError(imported.error, me);
 }
 
-// The draft name an import gives a new draft: the file name without its
-// extensions.
+// Name a new draft after a single imported file, without extensions.
 function draftName(files: File[]): string {
   const name = files[0]?.name.replace(/(\.[A-Za-z0-9]+)+$/, "") ?? "";
   return files.length === 1 ? name.slice(0, 100) : "";
 }
 
-// ArchiveImport imports a definitions folder archive into `draft`: its assets go
-// to the draft's assets, then its definitions are saved. Without `draft`, it
-// creates a draft from the current version, named after the file, and
-// `onDraft` shows it. Publication stays separate.
+// Import an archive or definition files into a draft without publishing.
+// If no draft is open, create one from the current version and notify onDraft.
 export function ArchiveImport({
   draft,
   onDraft,
@@ -120,7 +128,8 @@ export function ArchiveImport({
   disabled?: boolean;
   // Why the import is unavailable.
   reason?: string;
-  // Given, the import has no button of its own: calling it chooses the files.
+  // When supplied, the parent opens the file picker through this ref and
+  // ArchiveImport hides its own button.
   opener?: RefObject<(() => void) | null>;
 }) {
   const text = useMessages(messages);
@@ -141,17 +150,18 @@ export function ArchiveImport({
         setOutcome({ failure: text.mixed, problems: [] });
         return;
       }
-      let id = draft?.id;
-      if (id === undefined) {
-        const made = await createDraft({ name: draftName(files) });
-        if (!made.ok) {
-          setOutcome(importError(made.error, me));
+      let target = draft;
+      if (!target) {
+        const created = await createDraft({ name: draftName(files) });
+        if (!created.ok) {
+          setOutcome(importError(created.error, me));
           return;
         }
-        rememberDraft(cache, made.value);
-        id = made.value.id;
-        onDraft?.(id);
+        rememberDraft(cache, created.value);
+        target = created.value;
+        onDraft?.(target.id);
       }
+      const id = target.id;
       if (definitions) {
         try {
           const count = await importDefinitionFiles(files, id, cache, me);
@@ -165,30 +175,32 @@ export function ArchiveImport({
         }
         return;
       }
-      const result = await importArchive(files[0], id, me);
+      const result = await importArchive(files[0], target, me);
       if ("imported" in result) {
         // The page shows the imported draft as this tab's own change.
         const current = await getDraft(id);
         if (current.ok && current.value)
           rememberDraft(cache, current.value);
         else await cache.invalidateQueries({ queryKey: ["draft", id] });
-        void cache.invalidateQueries({ queryKey: ["objects"] });
         onImported?.();
+      } else {
+        void cache.invalidateQueries({ queryKey: ["draft", id] });
       }
+      void cache.invalidateQueries({ queryKey: ["files"] });
       setOutcome(result);
     } finally {
       setBusy(false);
     }
   }
   let lines: string[] = [];
-  let title = text.notImported;
+  let title = text.failed;
   let description: string | undefined;
   if (outcome) {
     if ("files" in outcome) {
       title = text.definitionsImported;
       description = text.filesImported(outcome.files);
     } else if ("imported" in outcome) {
-      lines = importLines(outcome.imported);
+      lines = importLines(outcome.imported.changes);
       title = text.imported;
       description = lines.length === 0 ? text.empty : text.saved;
     } else {
@@ -217,6 +229,7 @@ export function ArchiveImport({
       <input
         ref={input}
         hidden
+        disabled={disabled || busy}
         aria-label={text.archive}
         type="file"
         multiple
@@ -250,23 +263,18 @@ export function ArchiveImport({
   );
 }
 
-type Change = "created" | "updated" | "removed" | "unchanged";
-
 const messages = defineMessages({
   en: {
     changed: (
-      kind: "workflows" | "triggers" | "variables" | "prompts" | "elements",
+      kind: Exclude<Kind, "context">,
       change: Change,
       names: string,
     ) =>
-      `${{ workflows: "Workflows", triggers: "Endpoints", variables: "Variables", prompts: "Prompts", elements: "Element types" }[kind]} ${change}: ${names}`,
-    contextUpdated: "Project context updated.",
-    assetsUploaded: (names: string) => `Draft assets uploaded: ${names}`,
-    assetsRemoved: (names: string) => `Draft assets removed: ${names}`,
+      `${{ workflows: "Workflows", triggers: "Endpoints", variables: "Variables", experiments: "Experiments", prompts: "Prompts", elements: "Element types", resources: "Assets" }[kind]} ${change}: ${names}`,
+    context: (change: Change) => `Project context ${change}`,
     draftChanged:
-      "The draft changed during the import: import the archive again.",
+      "The draft changed. Review the current draft before importing again.",
     tooLarge: "The archive exceeds the 1 GiB import limit.",
-    notImported: "Archive not imported",
     imported: "Archive imported",
     empty: "The archive contains no definitions or assets.",
     saved:
@@ -277,16 +285,16 @@ const messages = defineMessages({
       "Project pack (.zip or .tar.gz) or definition files (.yaml, .json)",
     definitionsImported: "Definitions imported",
     filesImported: (count: number) =>
-      `${count} file${count === 1 ? "" : "s"} added to the draft. Publish the draft to apply them.`,
+      `${count} file${count === 1 ? "" : "s"} added to the draft. Publish the draft to apply ${count === 1 ? "it" : "them"}.`,
     mixed: "Choose one pack, or definition files only.",
-    failed: "Import failed.",
+    failed: "Import failed",
     close: "Close",
     draftGone: "The draft no longer exists: nothing was imported.",
   },
   fr: {
     changed: (kind, change, names) =>
-      kind === "variables"
-        ? `Variables ${
+      kind === "variables" || kind === "experiments"
+        ? `${kind === "variables" ? "Variables" : "Expériences"} ${
             {
               created: "créées",
               updated: "modifiées",
@@ -294,7 +302,7 @@ const messages = defineMessages({
               unchanged: "inchangées",
             }[change]
           } : ${names}`
-        : `${{ workflows: "Workflows", triggers: "Endpoints", prompts: "Prompts", elements: "Types d'éléments" }[kind]} ${
+        : `${{ workflows: "Workflows", triggers: "Endpoints", prompts: "Prompts", elements: "Types d'éléments", resources: "Assets" }[kind]} ${
             {
               created: "créés",
               updated: "modifiés",
@@ -302,14 +310,11 @@ const messages = defineMessages({
               unchanged: "inchangés",
             }[change]
           } : ${names}`,
-    contextUpdated: "Contexte du projet modifié.",
-    assetsUploaded: (names) =>
-      `Assets envoyés dans le brouillon : ${names}`,
-    assetsRemoved: (names) => `Assets retirés du brouillon : ${names}`,
+    context: (change) =>
+      `Contexte du projet ${{ created: "créé", updated: "modifié", removed: "supprimé", unchanged: "inchangé" }[change]}`,
     draftChanged:
-      "Le brouillon a changé pendant l'import : importez l'archive à nouveau.",
+      "Le brouillon a changé. Vérifiez son contenu avant de relancer l’import.",
     tooLarge: "L'archive dépasse la limite d'import de 1 Gio.",
-    notImported: "Archive non importée",
     imported: "Archive importée",
     empty: "L'archive ne contient ni définition ni asset.",
     saved:
@@ -320,10 +325,10 @@ const messages = defineMessages({
       "Pack d'ordos (.zip ou .tar.gz) ou fichiers de définitions (.yaml, .json)",
     definitionsImported: "Définitions importées",
     filesImported: (count) =>
-      `${count <= 1 ? `${count} fichier ajouté` : `${count} fichiers ajoutés`} au brouillon. Publiez le brouillon pour les appliquer.`,
+      `${count <= 1 ? `${count} fichier ajouté` : `${count} fichiers ajoutés`} au brouillon. Publiez le brouillon pour ${count <= 1 ? "l'" : "les "}appliquer.`,
     mixed:
       "Choisissez un seul pack, ou seulement des fichiers de définitions.",
-    failed: "L'import a échoué.",
+    failed: "L'import a échoué",
     close: "Fermer",
     draftGone: "Le brouillon n'existe plus : rien n'a été importé.",
   },

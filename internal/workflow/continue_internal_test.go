@@ -21,7 +21,7 @@ func TestTransition_SourceMayEndOrContinueWithoutWaitingForDestination(t *testin
 				t.Fatal(err)
 			}
 			f.round(t)
-			f.end(t, run.ID, "build", JobRunSucceeded, Result{Action: "ship", OutputContent: "build-result", OutputKey: "payload/build"})
+			f.end(t, run.ID, "build", JobRunSucceeded, Result{Action: "ship", OutputContent: "build-result"})
 			current := f.run(t, run.ID)
 			if !reflect.DeepEqual(current.Spec.Events, run.Spec.Events) {
 				t.Fatalf("source input changed: %+v", current.Spec.Events)
@@ -31,7 +31,7 @@ func TestTransition_SourceMayEndOrContinueWithoutWaitingForDestination(t *testin
 				t.Fatalf("destinations: %+v, %v", destinations, err)
 			}
 			destination := destinations.Items[0]
-			if destination.Status.State != RunQueued || len(destination.Spec.Events) != 1 || destination.Spec.Events[0].Content != "build-result" || destination.Spec.Events[0].Key != "payload/build" {
+			if destination.Status.State != RunQueued || len(destination.Spec.Events) != 1 || destination.Spec.Events[0].Content != "build-result" {
 				t.Fatalf("destination input or state: %+v", destination)
 			}
 			if continues {

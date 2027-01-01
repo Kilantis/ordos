@@ -1,9 +1,8 @@
 // Command ordosw runs inside a job container. With no arguments it fetches the
-// manifest, executes commands, uploads logs,
-// and reports the outcome. Jobs invoke context to read their run context, or
-// objects, input, output, knowledge, memory, elements, entries, cache,
-// secret and variable to exchange resources, or usage and tokens to report
-// measurements.
+// manifest, executes commands, uploads logs and reports the outcome. The job's
+// commands invoke it with a subcommand to read their context, exchange
+// resources with the server or report measurements. Invoked as ordos, it runs
+// the commands of the standard API with the roles of the job.
 //
 // A reported job failure still exits zero: a nonzero container exit signals a
 // worker failure and causes a retry, which would otherwise repeat failed job
@@ -31,7 +30,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"code.kilantis.com/ordos/internal/cliargs"
+	"code.kilantis.com/ordos/internal/corpus"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	files "code.kilantis.com/ordos/internal/objects/cli"
+	"code.kilantis.com/ordos/internal/ordoscli"
 	"code.kilantis.com/ordos/internal/worker"
 )
 
@@ -49,14 +52,39 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Println("ordosw " + version)
+		name := "ordosw"
+		if filepath.Base(os.Args[0]) == clientName {
+			name = clientName
+		}
+		fmt.Println(name, version)
 		return
 	}
 	// Forward container stop signals through the context to the current command.
 	// Execution reports final logs/outcomes using a context without cancellation.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if filepath.Base(os.Args[0]) == clientName {
+		os.Exit(runClient(ctx, os.Args[1:], os.Getenv, os.Stderr))
+	}
 	os.Exit(run(ctx, os.Args[1:], os.Getenv, os.Stderr))
+}
+
+// clientName is how a job calls this executable to use the standard API.
+const clientName = "ordos"
+
+// runClient runs an ordos command as the job.
+func runClient(ctx context.Context, args []string, env func(string) string, errs io.Writer) int {
+	config, err := readEnvironment(env)
+	if err != nil {
+		fmt.Fprintln(errs, err)
+		return failureExitCode
+	}
+	client, err := newHost(config)
+	if err != nil {
+		fmt.Fprintln(errs, err)
+		return failureExitCode
+	}
+	return ordoscli.Job{Server: client.server, Transport: client.client.Transport, Token: client.accessToken}.Main(ctx, version, args)
 }
 
 // run dispatches the command and returns its exit status.
@@ -79,26 +107,27 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	}
 	switch args[0] {
 	case "output":
-		if len(args) > 1 && args[1] == "action" {
-			return sendAction(ctx, client, args[2:], errs)
-		}
-		return runResources(ctx, client, args[0], args[1:], os.Stdout, errs)
+		return runOutput(ctx, client, args[1:], os.Stdout, errs)
+	case "input":
+		return runInput(ctx, client, args[1:], os.Stdout, errs)
 	case "secret":
 		return runSecret(ctx, client, args[1:], errs)
-	case "variable":
-		return runVariable(ctx, client, args[1:], os.Stdout, errs)
-	case "objects", "input":
-		return runResources(ctx, client, args[0], args[1:], os.Stdout, errs)
+	case "variable", "parameter":
+		return runValue(ctx, client, args[0], args[1:], os.Stdout, errs)
+	case "files", "scratch", "resources":
+		return runFiles(ctx, client, files.Target(args[0]), args[0], args[1:], os.Stdin, os.Stdout, errs)
 	case "cache":
 		return runCache(ctx, client, args[1:], os.Stdout, errs)
 	case "elements":
 		return runElements(ctx, client, args[1:], os.Stdout, errs)
 	case "entries":
 		return runEntries(ctx, client, args[1:], os.Stdout, errs)
-	case "knowledge":
-		return runKnowledge(ctx, client, args[1:], os.Stdin, os.Stdout, errs)
-	case "memory":
-		return runMemories(ctx, client, args[1:], os.Stdin, os.Stdout, errs)
+	case "memory", "knowledge":
+		return runCollection(ctx, client, corpus.Collection(args[0]), args[1:], os.Stdin, os.Stdout, errs)
+	case "search":
+		return runSearch(ctx, client, args[1:], os.Stdout, errs)
+	case "brief":
+		return showBrief(ctx, client, args[1:], os.Stdout, errs)
 	case "context":
 		return showContext(ctx, client, args[1:], os.Stdout, errs)
 	case "identity-token":
@@ -108,7 +137,7 @@ func run(ctx context.Context, args []string, env func(string) string, errs io.Wr
 	case "tokens":
 		return sendTokens(ctx, client, args[1:], errs)
 	}
-	fmt.Fprintf(errs, "unknown subcommand %q; use objects, input, output, cache, elements, entries, knowledge, memory, context, identity-token, secret, variable, validate, usage, tokens, or no arguments to run the job\n", args[0])
+	fmt.Fprintf(errs, "unknown subcommand %q; use brief, context, input, output, memory, knowledge, files, scratch, resources, search, cache, elements, entries, identity-token, secret, variable, parameter, validate, usage, tokens, or no arguments to run the job\n", args[0])
 	return failureExitCode
 }
 
@@ -126,7 +155,12 @@ func runJob(ctx context.Context, client *host, errs io.Writer) int {
 	// Pass real stream files. A non-file stdin reader makes os/exec start a copy
 	// goroutine that can delay command completion until the copy finishes.
 	streams := worker.IO{In: os.Stdin, Out: os.Stdout, Errs: os.Stderr}
-	putSelfOnPath(errs)
+	restorePath, err := putSelfOnPath()
+	if err != nil {
+		fmt.Fprintln(errs, err)
+		return failureExitCode
+	}
+	defer restorePath()
 	if err := worker.Run(ctx, job, streams, client); err != nil {
 		// Manifest validation failures occur before any outcome is reported.
 		fmt.Fprintln(errs, err)
@@ -136,25 +170,37 @@ func runJob(ctx context.Context, client *host, errs io.Writer) int {
 	return 0
 }
 
-// putSelfOnPath prepends this executable's directory so job shells can invoke
-// ordosw subcommands, even when the worker was downloaded outside PATH.
-// Prepending also overrides older workers included in the image. os.Executable
-// handles alternate installation locations without coupling execution to ordos.
-// Failures are logged but do not abort the job: commands not invoking ordosw can
-// still run, and retrying the container would not fix its PATH setup.
-func putSelfOnPath(errs io.Writer) {
+// Use a private directory so an existing ordos beside the worker cannot
+// select another client or connection. Leave the image's files untouched.
+func putSelfOnPath() (func(), error) {
 	self, err := os.Executable()
 	if err != nil {
-		fmt.Fprintf(errs, "locating worker executable for PATH: %v\n", err)
-		return
+		return nil, fmt.Errorf("locating worker executable: %w", err)
 	}
-	path := filepath.Dir(self)
-	if existing := os.Getenv("PATH"); existing != "" {
-		path += string(os.PathListSeparator) + existing
+	dir, err := os.MkdirTemp(filepath.Dir(self), ".ordos-bin-")
+	if err != nil {
+		return nil, fmt.Errorf("creating job command directory: %w", err)
+	}
+	alias := filepath.Join(dir, clientName)
+	previous := os.Getenv("PATH")
+	restore := func() {
+		_ = os.Setenv("PATH", previous)
+		_ = os.Remove(alias)
+		_ = os.Remove(dir)
+	}
+	if err := os.Symlink(self, alias); err != nil {
+		restore()
+		return nil, fmt.Errorf("making the ordos command available: %w", err)
+	}
+	path := dir + string(os.PathListSeparator) + filepath.Dir(self)
+	if previous != "" {
+		path += string(os.PathListSeparator) + previous
 	}
 	if err := os.Setenv("PATH", path); err != nil {
-		fmt.Fprintf(errs, "updating PATH to include the worker directory: %v\n", err)
+		restore()
+		return nil, fmt.Errorf("updating PATH for job commands: %w", err)
 	}
+	return restore, nil
 }
 
 // sendAction reports an action, optional element ID and body. The workflow
@@ -232,7 +278,7 @@ func fetchManifest(ctx context.Context, to *host) (protocol.Job, error) {
 
 // readFlags accepts flags before or after one positional argument, matching ordos.
 func readFlags(set *flag.FlagSet, args []string) (string, error) {
-	positional, err := parseFlags(set, args)
+	positional, err := cliargs.Parse(set, args)
 	if err != nil {
 		return "", err
 	}
@@ -293,9 +339,8 @@ func readEnvironment(env func(string) string) (environment, error) {
 		}
 	}
 	server, err := url.Parse(config.server)
-	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Host == "" || server.RawQuery != "" || server.ForceQuery || server.Fragment != "" {
-		return environment{}, fmt.Errorf("%s must be an HTTP or HTTPS base URL without a query or fragment, got %q",
-			serverVariable, config.server)
+	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Hostname() == "" || server.User != nil || strings.Contains(config.server, "#") || server.RawQuery != "" || server.ForceQuery || server.Fragment != "" {
+		return environment{}, fmt.Errorf("%s must be an HTTP or HTTPS base URL without credentials, query or fragment", serverVariable)
 	}
 	return config, nil
 }

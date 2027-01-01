@@ -64,6 +64,7 @@ func walk(ctx context.Context, content io.Reader, want compression, limits Limit
 	}
 	ending := &tail{source: stream}
 	members := tar.NewReader(ending)
+	remaining := limits.Bytes
 	seen, links := map[string]bool{}, map[string]bool{}
 	for count := 0; ; count++ {
 		header, err := members.Next()
@@ -80,6 +81,11 @@ func walk(ctx context.Context, content io.Reader, want compression, limits Limit
 		if err != nil {
 			return err
 		}
+		// Sparse files can expand beyond the size of the tar stream.
+		if header.Size > remaining {
+			return fmt.Errorf("archive content exceeds the byte limit: %w", ErrLimit)
+		}
+		remaining -= header.Size
 		if seen[name] {
 			return fmt.Errorf("archive holds %q twice", name)
 		}
@@ -111,15 +117,18 @@ func walk(ctx context.Context, content io.Reader, want compression, limits Limit
 // path of the tree root itself is ".".
 func memberPath(header *tar.Header) (string, error) {
 	name := header.Name
-	// Reject the absolute forms of every platform, not only the host's.
-	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, `\`) || (len(name) > 1 && name[1] == ':') {
-		return "", fmt.Errorf("archive path %q must be relative and separated by /", header.Name)
-	}
 	for strings.HasPrefix(name, "./") {
 		name = name[2:]
 	}
+	// Reject the absolute forms of every platform, not only the host's.
+	if header.Name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, `\`) || (len(name) > 1 && name[1] == ':') {
+		return "", fmt.Errorf("archive path %q must be relative and separated by /", header.Name)
+	}
 	if header.Typeflag == tar.TypeDir {
 		name = strings.TrimSuffix(name, "/")
+	}
+	if header.Typeflag != tar.TypeReg && header.Size != 0 {
+		return "", fmt.Errorf("archive entry %q carries content but is not a regular file", name)
 	}
 	if name == "" || name == "." {
 		if header.Typeflag != tar.TypeDir {
@@ -142,9 +151,6 @@ func memberPath(header *tar.Header) (string, error) {
 		return "", fmt.Errorf("archive entry %q is a hard link, which is not supported", name)
 	default:
 		return "", fmt.Errorf("archive entry %q has unsupported type %q", name, rune(header.Typeflag))
-	}
-	if header.Typeflag != tar.TypeReg && header.Size != 0 {
-		return "", fmt.Errorf("archive entry %q carries content but is not a regular file", name)
 	}
 	return name, nil
 }

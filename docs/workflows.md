@@ -50,11 +50,10 @@ Only the result producer with output write access may call `ordosw output action
 successor identifier and inline data. Its last accepted action and data become
 the step result on success; a failed job still fails the step.
 
-The producer can upload attachments with `ordosw output put`. Output write access
-requires an explicit `access.write.objects: [output]` grant, including for that producer. Failed attempts'
-attachments cannot become the successful retry's output. Commands retrieve
-incoming events with `ordosw input manifest` and select attachments with
-`ordosw input get`; no input/output directory mapping is needed.
+Any job with `access.write.output` can also hand items, with data and files, to
+the later steps with `ordosw output add`. Later steps use `ordosw input` to read actions and items from successful
+attempts. ordos discards the items of failed attempts. See
+[Inputs](files.md#inputs) and [Outputs](files.md#outputs).
 
 ## Starting runs and collecting events
 
@@ -69,17 +68,11 @@ bytes and IDs to 40. Manual requests and `ordosw output action --element/--id`
 must supply slugs. Element identifiers extracted from trigger requests are
 normalized to slugs; a trigger whose normalized type or ID is empty or too long
 starts no run. A stored run whose element does not follow this rule remains
-readable, its successors keep that element unless an action selects another,
-and knowledge, memory and object scopes still accept it.
+readable and its successors keep that element unless an action selects another.
 
-Events retain their name, arrival time, data and provenance. Jobs calling
-`ordosw input manifest` receive the event list and attached-file references.
-Trigger bodies are available as attachments; inline values remain in the manifest.
-All steps and retries share the same run inputs. Step results do not append
-events to this input. Commands download selected attachments through `ordosw input`
-when their object read scopes include `input`, which is the default.
-`ordosw input get --ignore-missing` skips an attachment the event does not carry
-instead of failing. See [run input](objects.md#run-input).
+Events retain their name, arrival time, data and provenance. They come first in
+what `ordosw input` prints, in every step and retry. The body of a received call
+is the file `payload` of its event. See [Inputs](files.md#inputs).
 
 ### Webhook processing
 
@@ -92,6 +85,7 @@ trigger.
 Sender proof is checked over raw bytes before parsing. Invalid proof returns
 403 without a trigger call. Bodies must be JSON objects or empty; an empty body
 becomes an empty object. Arrays, scalars, `null` and trailing values are rejected.
+Invalid Unicode is replaced with U+FFFD.
 See [sender authentication](security.md#webhook-senders).
 
 Triggers evaluate independently in trigger-name order:
@@ -156,7 +150,7 @@ have no automatic expiry.
 
 ### Element status
 
-An element receives its record, open, when its first run is created. A run
+Creating the first run for an element opens its record. A run
 created for a closed element reopens it, unless its workflow declares
 `reopens: false`, as a workflow learning from a merge would. Runs of the
 server's own installation checks create no record.
@@ -166,12 +160,12 @@ A job closes or reopens its run's element with `ordosw elements close` or
 link with `ordosw elements set`. People close or reopen elements from the page
 or the [API](api.md#elements); title and link changes use the API. Each status
 change records its author (the run and job, a person, or ordos), time
-and note. Closing or opening an element in that
-status already records nothing. Closing stops no run and changes no entry;
-open entries of a closed element no longer count as awaiting a person.
+and note. Repeating the current status adds no history record. Closing an element
+leaves runs and entries unchanged. Its open entries no longer count as
+awaiting a person.
 
-Entries are the lines of an element's tracking: actions, awaited validations
-and information, each with a key, a title, an optional section, state
+Entries track tasks, approvals and notes for an element. Each entry has a
+key, a title, an optional section, a state
 (`open`, `done`, `failed`, `cancelled`) and the actor who must act on an open
 entry, `person` or `ordos`. A put creates an entry or changes only the fields
 it names, so a later job of another workflow can change a state alone; two
@@ -179,20 +173,17 @@ workflows writing the same key update the same entry. The project can
 [declare entries](formats.md#element-declarations) each element receives at a
 run. Jobs write entries with `ordosw entries`; people and tools write them through
 the [API](api.md#elements) or `ordos entries list|put|delete|history <type/id>`, and
-the element page shows them read-only. A person allowed to approve entries
-approves an open entry awaiting a person, which becomes done, or refuses it,
-which becomes failed, from the page or with `ordos entries approve|refuse`. Every
+the element page shows the current entries. With approval permission you can
+approve or refuse an open entry awaiting a person on that page or with
+`ordos entries approve|refuse`. Approval sets the state to `done`, refusal to `failed`. Every
 change and deletion stays in the entry's history with its author and time.
 
 ### Entries triggers
 
-A trigger definition of [source `entries`](formats.md#entries-triggers)
-receives the changes of entries like a webhook endpoint receives calls, from
-ordos itself. Each trigger selects the entries of one section, or one
-entry by key, of an element type. Each change of a selected entry, whatever
-the element's status, reaches the definition, and each of its triggers decides
-whether it starts its workflows: its condition `on`, then its optional `when`
-expression.
+A trigger with [`source: entries`](formats.md#entries-triggers) watches one
+entry by key or all entries in a section for a given element type. When a
+matching entry changes, ordos evaluates the trigger's `on` condition, then its
+optional `when` expression. This applies to both open and closed elements.
 
 | `on` | Fires when |
 |---|---|
@@ -311,27 +302,27 @@ transitions:
 ```
 
 The output job emits `skip` normally. The engine preserves its result and output
-files, records the transition, and ends the run at the current step. For a panel,
+files, records the transition, and ends the run at the current step. For a step with parallel jobs,
 this happens after all jobs and its `after` job have succeeded. `end: true` cannot
 be combined with a destination (`step` or `workflow`), `continue: true`, `emits`,
 or a nonzero `loopLimit`. `end: false` does not supply a destination.
 
-A local transition enters another step without changing the run's inputs.
-Ordinary progression also keeps them unchanged. A transition to another workflow
-creates a successor whose input contains the source result. By default, the
-source ends successfully without running its remaining steps. With
-`continue: true`, the source instead continues at its next declared step, without
-waiting for the successor. Repeating creation after a crash does not duplicate
-the successor. Capacity and concurrency groups still govern when it can start.
+After a local transition or ordinary progression, the next step sees the same
+events and what the finished steps produced. A transition to another workflow
+creates a successor run. By default, the source ends successfully without
+running its remaining steps. With `continue: true`, the source instead continues
+at its next declared step, without waiting for the successor. Repeating creation
+after a crash does not duplicate the successor. Capacity and concurrency groups
+still govern when it can start.
 
 The successor uses the current destination definition, its own priority and
 clock, and the element type or ID selected by the output action when supplied;
-`ordosw output action` refuses a resulting element that is not a slug. Otherwise it
-keeps the source element. It receives one event carrying source provenance and output
-content. `emits` names this event; omission uses the matched action.
-Local transitions do not accept `emits`.
-Other run-scoped files are not inherited; element and project resources can be shared
-across the chain.
+`ordosw output action` refuses a resulting element that is not a slug. Otherwise
+it keeps the source element. It receives one event carrying source provenance
+and output content. `emits` names this event; omission uses the matched action.
+Local transitions do not accept `emits`. The source step's output items and
+their files follow the event in the [inputs](files.md#inputs). Scratch files
+stay with the source run. Runs on the same element share its memory and files.
 
 `loopLimit` counts repetitions after the first traversal. Zero allows one
 traversal, with no repetition. A self-transition at zero therefore enters its
@@ -418,7 +409,7 @@ the stop keeps its own recorded outcome. A run ending already recorded before
 the stop takes precedence. Stopping an inactive step has no effect.
 
 The stop request and its grace survive a server restart; failed shutdown is
-retried before releasing the run’s capacity.
+retried before releasing the run's capacity.
 
 The runtime enforces grace in whole seconds, with a minimum of one second.
 Forced termination can lose buffered reports; failed cleanup can leave a
@@ -431,12 +422,62 @@ execution IDs with the same step inputs. Successful jobs are retained. An
 interruption does not consume a failure retry or increase retry backoff. Explicit
 run cancellation remains permanent.
 
-An ordinary pause drains active jobs first. Run and step budgets continue to
-apply during this drainage, then freeze after the last executing job finishes.
+An ordinary pause lets active jobs finish. Run and step timers keep running
+until the last active job finishes, then freeze.
 Resume preserves the remaining budgets. Nested run, workflow and project pauses
 share this accounting: clearing one pause does not clear the others. Recorded
 start dates stay unchanged. A forcibly interrupted job starts a fresh attempt
 with a fresh job timeout when resumed.
+
+## Trials
+
+A trial is a run of a draft. It checks a change before its publication: the whole
+workflow, one step or one job. Only the parts it runs must be valid, so the rest
+of the draft may be unfinished. People and service accounts start trials, never a
+job, a hook or another run. See [Try a draft](operations.md#try-a-draft) for the
+commands.
+
+What the jobs keep through ordos stays with the trial:
+
+| What a job does | In a trial |
+|---|---|
+| Read and write memory and files, update the element and its entries | On the trial's own element, `trial/<run>`. It starts empty, or with a copy of the memory and files the element has now. |
+| Use scratch files, inputs and outputs | As in any run, for this trial only. |
+| Read knowledge and the build cache | As in any run. |
+| Write knowledge | Recorded as `unretained`, without effect. |
+| Save an archive in the build cache | Accepted and dropped. |
+| Hand over to another workflow | Starts nothing: the trial ends, or goes on if the transition has `continue`. |
+| Use the standard API with its [roles](security.md#roles-of-a-trial), or reach another system | **Real.** Replace the command to avoid it. |
+
+The jobs are told the element you name, not the trial's own. They run the same
+images with the same secrets, parameters, variables and resources as the draft declares.
+
+A trial receives test events or inputs from a run of a published workflow.
+Another trial cannot supply them.
+
+- For the whole workflow, it receives the events that started that run.
+- For a step or a job, it also receives what the steps before it had produced.
+  For a job, this includes outputs from earlier phases of the selected visit.
+  By default, it takes the last visit of the run to the same step.
+
+With `copyContext`, the trial copies memory and files at launch. Replay selects
+historical inputs only.
+
+A replay is refused once the project's [lifecycle](configuration.md#lifecycle)
+deleted the outputs it needs. ordos keeps them while the trial runs.
+
+In an [experiment](formats.md#experiments), a trial takes the arm you name, or
+that of the element, or a drawn one. It leaves the element's arm unchanged and
+does not count in the comparison of the arms.
+
+A command can be replaced by a script for one trial. A job tried alone sets the
+action of its step, and the trial ends there: its transitions do not apply.
+
+Trials use project capacity. Standby pauses admission, and forced standby
+interrupts active jobs. Trials ignore the published workflow's pause and
+concurrency limits and take no slots from those limits. The default lists of
+runs and elements and the run and job statistics exclude trials. Usage and cost
+statistics include them.
 
 ## History and recovery
 

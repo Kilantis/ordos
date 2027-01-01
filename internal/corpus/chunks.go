@@ -9,20 +9,16 @@ import (
 
 var ErrModelInput = errors.New("text exceeds embedding model limits")
 
-func EmbeddingText(title, text string) string {
-	if title == "" {
-		return text
-	}
-	return title + "\n\n" + text
-}
+// EmbeddingText is what the model reads for a passage.
+func EmbeddingText(summary, text string) string { return summary + "\n\n" + text }
 
 // ChunkText keeps offsets in the original body and measures the same input
-// that Embed receives, including the trained prefix and the title.
-func ChunkText(ctx context.Context, model Embedder, limits ModelLimits, title, mediaType, text string) ([]Chunk, error) {
+// that Embed receives, including the trained prefix and the summary.
+func ChunkText(ctx context.Context, model Embedder, limits ModelLimits, summary, mediaType, text string) ([]Chunk, error) {
 	if limits.Tokens < 1 || limits.InputBytes < 1 || limits.Overlap < 0 {
 		return nil, errors.New("invalid model limits")
 	}
-	prefix := limits.PassagePrefix + EmbeddingText(title, "")
+	prefix := limits.PassagePrefix + EmbeddingText(summary, "")
 	if len(prefix) > limits.InputBytes {
 		return nil, ErrModelInput
 	}

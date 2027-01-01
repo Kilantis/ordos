@@ -27,24 +27,15 @@ export function RunPipeline({
 }) {
   const text = useMessages(messages);
   if (steps.length === 0) return <span className="run-pipeline-empty">—</span>;
+  const label = current
+    ? terminal
+      ? text.lastStep(current)
+      : text.currentStep(current)
+    : text.noStep;
   return (
-    <span
-      className="run-pipeline"
-      tabIndex={0}
-      aria-label={
-        current
-          ? terminal
-            ? text.lastStep(current)
-            : text.currentStep(current)
-          : text.noStep
-      }
-    >
+    <span className="run-pipeline" tabIndex={0} aria-label={label}>
       <span className="run-pipeline__hint" role="tooltip">
-        {current
-          ? terminal
-            ? text.lastStep(current)
-            : text.currentStep(current)
-          : text.noStep}
+        {label}
       </span>
       {steps.map((step) => (
         <span
@@ -65,7 +56,7 @@ const messages = defineMessages({
     currentStep: (step: string) => `Current step: ${step}`,
     noStep: "No step started",
     stepState: (step: string, state: string) => `${step}: ${state}`,
-    visits: (count: number) => `${count} visits`,
+    visits: (count: number) => (count === 1 ? "1 visit" : `${count} visits`),
   },
   fr: {
     lastStep: (step) => `Dernière étape : ${step}`,

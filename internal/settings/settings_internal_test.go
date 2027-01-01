@@ -56,7 +56,7 @@ func TestRead_InstallationSettings(t *testing.T) {
 	if !bytes.Equal(got.MasterKey, make([]byte, 32)) {
 		t.Fatal("master key was not decoded")
 	}
-	if got.Database != (db.Settings{Path: "data/ordos.db", Readers: 8, Wait: "5s"}) {
+	if !reflect.DeepEqual(got.Database, db.Settings{Path: "data/ordos.db", Readers: 8, Wait: "5s"}) {
 		t.Fatal(got.Database)
 	}
 	wantStore := blobstore.S3{Endpoint: "https://s3.example", Bucket: "ordos", Region: "eu-west-3", AccessKey: "an-access-key", SecretKey: "a-secret-key"}
@@ -77,10 +77,7 @@ func TestRead_CollectsFaultsFromBothFiles(t *testing.T) {
 		"secrets.yaml: field master-key: want a nonempty secret value, got nothing")
 }
 
-// httpsBase drops wholeConfig's explicit "https: false" and switches api-url
-// to https://, so tests of https itself start from a fixture where the
-// default (enabled) is internally consistent, rather than the shared
-// fixture's proxy-in-front scenario.
+// httpsBase pairs the default HTTPS listener with an HTTPS origin.
 func httpsBase(t *testing.T) string {
 	t.Helper()
 	const line = "https: false\n"
@@ -202,7 +199,7 @@ func TestReadSecrets_MasterKey(t *testing.T) {
 }
 
 func TestReadSecrets_ErrorsDoNotExposeValues(t *testing.T) {
-	for _, fragment := range []string{"master-key: private-value!", "master-key: [private-value]", "master-key: !!binary private-value", "store: {s3: {secret-key: [private-value]}}", "store: {s3: {secret-key: !!binary private-value}}", "master-key: \"private-value"} {
+	for _, fragment := range []string{"master-key: *private-value", "master-key: private-value!", "master-key: [private-value]", "master-key: !!binary private-value", "store: {s3: {secret-key: [private-value]}}", "store: {s3: {secret-key: !!binary private-value}}", "master-key: \"private-value"} {
 		_, faults := readSecrets([]byte(fragment))
 		if len(faults) == 0 {
 			t.Fatal("invalid secret accepted")
@@ -286,6 +283,21 @@ func TestReadConfig_DiskStore(t *testing.T) {
 	}
 }
 
+func TestRead_DatabaseEngineTakesCredentialsFromSecrets(t *testing.T) {
+	config := strings.Replace(wholeConfig, "  sqlite:\n    path: data/ordos.db\n", "  squo:\n    path: data/ordos\n    options: {bucket: ordos}\n", 1)
+	got, err := read([]byte(config), []byte(wholeSecrets+"database:\n  squo:\n    secret_key: hidden\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := db.Settings{Engine: "squo", Path: "data/ordos", Readers: 8, Wait: "5s", Options: map[string]string{"bucket": "ordos", "secret_key": "hidden"}}
+	if !reflect.DeepEqual(got.Database, want) {
+		t.Fatalf("database = %+v, want %+v", got.Database, want)
+	}
+	if _, faults := readConfig([]byte(strings.Replace(wholeConfig, "    wait: 5s", "    options: {bucket: ordos}", 1))); len(faults) != 1 {
+		t.Fatalf("SQLite accepted engine options: %v", faults)
+	}
+}
+
 func TestReadConfig_BackendSelection(t *testing.T) {
 	for _, test := range []struct{ text, field string }{
 		{string(storedIn(s3Config + "  disk: {}\n")), "store"},
@@ -335,4 +347,12 @@ func refused(t *testing.T, err error, want ...string) {
 		t.Fatalf("want refusal, got %v", err)
 	}
 	assertFaults(t, refusal.Faults, want...)
+}
+
+func TestDuplicateDatabaseCredential(t *testing.T) {
+	config := strings.Replace(wholeConfig, "  sqlite:\n", "  squo:\n    options: {token: public}\n", 1)
+	_, err := read([]byte(config), []byte(wholeSecrets+"database:\n  squo:\n    token: hidden\n"))
+	if err == nil || !strings.Contains(err.Error(), "database.squo.token") || strings.Contains(err.Error(), "hidden") {
+		t.Fatalf("duplicate credential: %v", err)
+	}
 }

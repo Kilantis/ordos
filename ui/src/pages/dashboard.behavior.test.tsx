@@ -266,3 +266,19 @@ test.each(["/", "/statistics?workflow=review"])(
     expect(screen.queryByText("Tokens")).toBeNull();
   },
 );
+
+test("dashboard links follow list and detail permissions independently", async () => {
+  permissions = ["statistics.runs.get", "runs.list"];
+  renderPage("/");
+  await within(await recentCard()).findByText(/old-issue/);
+  expect(screen.queryByRole("link", { name: /old-issue/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "View run" })).toBeNull();
+  expect(screen.getByRole("link", { name: "View all runs" })).toBeDefined();
+});
+
+test("statistics readers without runs.list see no run list link", async () => {
+  permissions = ["statistics.runs.get"];
+  renderPage("/");
+  await waitFor(() => expect(metricValue("Finished runs")).toBe("1"));
+  expect(screen.queryByRole("link", { name: "View all runs" })).toBeNull();
+});

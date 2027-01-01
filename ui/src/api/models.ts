@@ -1,20 +1,28 @@
 import { encodeBase64Url } from "./base64url";
 import { get, mutate } from "./http";
-import type { ModelPrice } from "./contract";
-export type { ModelPrice };
+import type {
+  ListedModelPrice,
+  ModelPrice,
+  PricesOutputBody,
+} from "./contract";
+export type { ListedModelPrice };
 
-// Encode model names as base64url path segments because names may contain "/".
+// Model names may contain slashes.
 const path = (model: string) => `/models/${encodeBase64Url(model)}`;
 
 export const models = (after?: string, limit = 50) =>
-  get<{ items: ModelPrice[]; next?: string }>("/models", {
-    query: { after, limit },
-  });
-export const model = (name: string) => get<ModelPrice>(path(name));
-export const saveModel = (body: ModelPrice, allowMissing: boolean) =>
+  get<PricesOutputBody>("/models", { query: { after, limit } });
+
+// Without the price it replaces, a save creates the model's price.
+export const saveModel = (body: ModelPrice, original?: ListedModelPrice) =>
   mutate<ModelPrice>("PUT", path(body.model), {
-    query: { allowMissing },
+    query: { allowMissing: !original },
+    createOnly: !original,
+    etag: original && JSON.stringify(original.etag),
     body,
   });
-export const deleteModel = (name: string) =>
-  mutate<void>("DELETE", path(name), { responseFormat: "none" });
+export const deleteModel = (price: ListedModelPrice) =>
+  mutate<void>("DELETE", path(price.model), {
+    etag: JSON.stringify(price.etag),
+    responseFormat: "none",
+  });

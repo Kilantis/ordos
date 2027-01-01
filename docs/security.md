@@ -1,9 +1,9 @@
 # Security and access
 
 ordos separates user sessions, service-account tokens, job tokens and webhook proofs. Roles
-control project actions; a job token authorizes one execution and its declared
-resources; a webhook proof authenticates a sender. These credentials are not
-interchangeable.
+control project actions; a job token authorizes one execution, its declared
+resources and the roles its definition declares; a webhook proof authenticates a
+sender. These credentials are not interchangeable.
 
 Jobs are trusted project code. They receive tool credentials directly, without
 a credential-holding proxy. Container isolation and resource validation do not
@@ -15,7 +15,7 @@ make hostile commands safe to run with secrets.
 |---|---|---|
 | People | A browser session or a CLI session approved from the browser | Their roles: `viewer`, `user`, `operator` or custom roles. You can grant only permissions you hold. See [Users and service accounts](#users-and-service-accounts). |
 | Machines | A service-account key, a token from a configured federation, or a hook endpoint's proof | A service account or federated identity has the roles bound to it. A webhook sender reaches only its hook endpoint. See [Incoming federation](#incoming-federation) and [Webhook senders](#webhook-senders). |
-| Jobs | A job token issued for one attempt | Only the routes under `/api/v1/jobRuns` for that execution, and the resources, secrets and variables its definition declares. See [Job tokens](#job-tokens). |
+| Jobs | A job token issued for one attempt | The routes under `/api/v1/jobRuns` for that execution, with the resources, secrets, parameters and variables its definition declares. The other routes only with [roles](#job-roles). See [Job tokens](#job-tokens). |
 
 Tools that jobs call, such as a tracker or a forge, authenticate the job with
 the credentials you give it as secrets. Their permissions are set in those
@@ -46,10 +46,11 @@ tool needs to trust it once, out of band, the same as any self-signed root.
 Job containers receive the generated public CA in `ORDOS_CA_PEM`. The startup
 script writes it to `ORDOS_CA_FILE` (default `$HOME/.ordos/ca.pem`) and exports the
 path for job commands. The path can be overridden in the container environment.
-The worker download uses this file with
-curl or a wget that supports custom CAs. With BusyBox wget, the download proceeds without certificate
-verification and prints a warning. This keeps BusyBox images usable, but the
-initial binary download is not protected against server impersonation.
+The startup script uses curl or a wget that supports custom CAs to verify
+the server certificate. With BusyBox wget, it warns that the certificate
+cannot be checked and uses `sha256sum` to verify the binary against a digest
+provided separately by the launcher. A missing or mismatched digest stops
+the job before the binary runs.
 `ordosw` still verifies its API calls using the PEM from its environment. The
 file remains in the container and can be modified by its user; modifying it
 does not change the CA already loaded by `ordosw`. Only the public certificate
@@ -108,10 +109,9 @@ local access to configuration, secrets and SQLite. Stop the server, set the
 recovery password as `initial-password`, then run
 `ordosd recover-admin USER --config FILE` from the installation's working directory.
 It creates or restores a user with the operator role and revokes their sessions.
-The identity API refuses deletion or demotion of the last human who can restore
-administrative access: create or update users, or create or update IAM bindings.
-Service accounts and permissions limited to deletion or session revocation do
-not satisfy this requirement.
+The last enabled user with `iam.bindings.update` cannot be deleted, disabled
+or stripped of that permission. An unrestricted custom role can provide it.
+Service accounts and federated identities do not count.
 
 Service accounts have the same roles as users and authenticate with Ed25519
 keys. A signed assertion proves possession for one token exchange; its audience
@@ -127,20 +127,22 @@ only the public key. To keep the private key off the server, create an Ed25519
 key pair locally, register its public PEM with
 `ordos service-account key register ACCOUNT --file FILE`, and write the
 credential file yourself with the key ID that command returns. Protect the
-credential file like a password.
+credential file like a password. Registration accepts one public PEM file of at most 4,096 bytes.
 Use `--credentials FILE` or `ORDOS_CREDENTIALS` with `ordos`; it obtains short-lived
 access tokens automatically. See [operations](operations.md).
 
 ### Roles and permissions
 
-Permissions are project-wide. They do not isolate individual workflows or
-elements, and multiple roles grant the union of their permissions.
+A role is a list of permissions. An assignment gives a role to a principal,
+everywhere or [within a limit](#limit-a-role). Permissions from all matching assignments combine. Workflows and their runs cannot be isolated from
+one another: a limit only applies to memory, knowledge, files, parameters,
+definition paths and conversations.
 
 | Role | Authority |
 |---|---|
-| `viewer` | Read runs, statistics, model prices, logs, stored resources, trigger calls, definitions, assets, knowledge and memory metadata/content (including excluded ones), element entries, runtime settings and roles. |
-| `user` | Viewer access, run creation, definition editing/publication, asset publication, memory publication, element and entry editing, entry approval, secret metadata/audit and secret references. |
-| `operator` | All supported permissions, including stop, pause, standby and resume. |
+| `viewer` | Read runs, statistics, model prices, logs, conversations, files, trigger calls, definitions, memory and knowledge (including excluded entries), element entries, runtime settings and roles. |
+| `user` | Viewer access, run creation, conversation upload, definition editing/publication, file, memory and knowledge writing, element and entry editing, entry approval, secret metadata and secret references. |
+| `operator` | All supported permissions, including stop, pause, standby, resume and the audit. |
 
 The `user` role can change executable workflow definitions and assets.
 It is therefore more powerful than permission to submit an existing workflow.
@@ -158,37 +160,29 @@ wildcard.
 | `elements.entries.list` | Read an element's entries and their history; granted to all built-in roles. |
 | `elements.entries.update`, `elements.entries.delete` | Create, change and delete entries; granted to user and operator. |
 | `elements.entries.approve` | Approve or refuse an open entry awaiting a person, without editing entries; granted to user and operator. A custom role holding viewer access and this permission lets someone validate entries without changing them. |
-| `runs.get` | A run's details, engine events, captured workflow, incoming events, and its job executions with their details and usage. |
+| `runs.get` | A run's details, engine events, captured workflow, inputs, outputs, and its job executions with their details and usage. |
 | `runs.create` | Start a run. |
 | `runs.stop`, `runs.pause`, `runs.resume` | Stop a run or its current step; pause a run; resume it. |
+| `trials.list`, `trials.get` | The [trials](workflows.md#trials) of drafts, and all a run shows for one of them, logs and activity included. `runs.get` does not open a trial. Granted to all built-in roles. |
+| `trials.activity.delete` | Delete a trial's recorded activity. Granted to operator. |
+| `trials.create`, `trials.stop` | Start a trial; stop, pause and resume it. Granted to user and operator. |
 | `definitions.get` | The published workflows and triggers, together or one by one. |
 | `definitions.drafts.list`, `definitions.drafts.get` | The list of drafts, and one draft by ID with its assets, its export and the tabs working on it. |
 | `definitions.versions.list/get` | Versions recorded by publications, and one version's definitions, assets and export; granted to all built-in roles. |
 | `definitions.drafts.create/update/delete` | Draft creation, every change to a draft and its discard. `update` covers saving and patching it, importing an archive, restoring a version, rebasing it on the current version, validating it, writing its assets and signalling that a tab works on it. |
 | `definitions.drafts.publish` | Atomic publication. |
 | `workflows.pause/resume/stop` | Pause a workflow, resume it, stop its runs. |
-| `assets.objects.list`, `assets.objects.get` | List shared asset objects by prefix, and read one's content and metadata. |
-| `assets.objects.update` | Publish or replace a shared asset object or its labels, and move one to a free key (moving also requires `assets.objects.delete`). |
-| `assets.objects.delete` | Delete a shared asset object. |
 | `runs.jobs.logs.get` | Job execution output. |
+| `conversations.list`, `conversations.get` | Read [agent conversations](conversations.md), including those from trials. Granted to all built-in roles. |
+| `conversations.create` | Upload a conversation; granted to user and operator. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
-| `project.knowledge.list/get/index.get/passages.get/revisions.get`, and the identical set for `elements.knowledge.*`, `runs.knowledge.*`, `workflows.knowledge.*`, and `memories` in place of `knowledge` | Knowledge/memory metadata, per-item indexing state, content/passage/revision reads, per scope and family; granted to all built-in roles. |
-| `knowledge.lookup`, `knowledge.search` (and `memories.` equivalents) | Resolve an opaque knowledge entry or memory ID to its address, and cross-scope search; granted to all built-in roles. |
-| `indexes.knowledge.get`, `indexes.memories.get` | Whole-system indexing status for each index. |
-| `project.memories.update` (and `elements.memories.update`, `runs.memories.update`, `workflows.memories.update`) | Create or replace a memory and update its metadata; granted to user and operator. Knowledge publication belongs to jobs. |
-| `project.knowledge.delete/exclude/include` (and `elements.*`, `runs.*`, `workflows.*`, `memories` equivalents) | Delete or exclude/include knowledge entries and memories; operator only. |
-| `knowledge.reindex`, `memories.reindex` | Rebuild the search index; operator only. |
-| `audits.knowledge.get`, `audits.memories.get` | Read the mutation journal; operator only. |
-| `project.objects.list/get/update/delete` | List project-scope stored objects; read one with its labels; create or replace one or its labels; delete one. Moving an object to a free key requires `update` and `delete`. |
-| `elements.objects.list/get/update/delete` | The same, for element-scope stored objects. |
-| `runs.objects.list/get/update/delete` | The same, for run-scope stored objects. |
-| `workflows.objects.list/get/update/delete` | The same, for a workflow's own stored objects, shared by its runs. Keys under `assets/` are refused there. |
-| `knowledge.search`, `memories.search`, `objects.search` | Search current resources across scopes, without requiring each scope's read permission. |
-| `knowledge.get`, `memories.get` | Read current content by resource ID across scopes. |
-| `objects.get` | Read an object by ID across scopes, with its metadata and its retained revisions. |
-| `knowledge.revisions.get`, `memories.revisions.get` | Read a retained revision by resource ID. Each permission is independent of current-read permissions. |
-| `runs.activity.get` | List the object, knowledge and memory changes a run performed, and read the object bytes and metadata or knowledge and memory content they observed. |
-| `runs.activity.delete` | Forget a run's recorded object, knowledge and memory attribution; operator only. |
+| `memories.list/get`, `knowledge.list/get`, `files.list/get`, `contexts.list/get` | List and read global memories, knowledge with its files, global files, and the memory and files elements changed. Searches and past revisions included. Granted to all built-in roles. |
+| `memories.update`, `knowledge.update`, `files.update`, `contexts.update` | Create and replace them, exclude and include entries, change a file's labels; granted to user and operator. |
+| `files.delete` | Delete a global file; granted to user and operator. Moving one to another key requires it with `files.update`. |
+| `memories.delete`, `knowledge.delete`, `contexts.delete` | Delete entries, files of a knowledge entry, and what an element changed; operator only. |
+| `index.get`, `index.rebuild` | Read the state of the search index, granted to all built-in roles; compute embeddings again, operator only. |
+| `runs.activity.get` | List the calls a run's jobs made to files, memory and knowledge, and read the contents they observed. |
+| `runs.activity.delete` | Forget the calls recorded for a run; operator only. |
 | `project.get` | Admission state, current execution counts, and the latest installation check report. |
 | `project.standby`, `project.resume`, `project.selftest` | Stop admitting work, resume admitting it, start an installation check. |
 | `iam.users.get`, `iam.serviceAccounts.get` | Read one account; for a service account, with its public keys. |
@@ -199,18 +193,19 @@ wildcard.
 | `iam.serviceAccounts.keys.create/delete` | Registering or generating keys, and revoking them. Separate from updating the account: a key lets its holder act as the account. |
 | `iam.bindings.list`, `iam.bindings.get` | Every role assignment, and those of one principal or one role. |
 | `iam.bindings.update` | Grant, revoke or replace role assignments. |
-| `variables.list`, `variables.get` | Non-secret value listing/previews and full value reads; reading also permits references in workflows. |
-| `variables.update`, `variables.delete` | Create/replace and delete variables. |
-| `secrets.list`, `audits.secrets.get` | Secret metadata and the secret mutation audit log. |
+| `parameters.list`, `parameters.get` | Non-secret value listing/previews and full value reads; reading also permits references in workflows. |
+| `parameters.update`, `parameters.delete` | Create/replace and delete parameters. |
+| `secrets.list` | Secret metadata. |
 | `secrets.update`, `secrets.delete`, `secrets.use` | Secret value replacement/deletion, and references in executable definitions. |
 | `signingKeys.list`, `workloadKeys.list` | Signing-key and workload-identity-key metadata, in their separate namespaces. |
 | `signingKeys.rotate/delete`, `workloadKeys.rotate/delete` | Hot rotation and retirement of signing keys and workload identity keys. |
-| `iam.roles.list` | List role names and whether each role is built in. All built-in roles have this permission. The assignment form uses it to offer role choices. |
+| `iam.roles.list` | List role names, whether each role is built in and what can limit it. All built-in roles have this permission. The assignment form uses it to offer role choices. |
 | `iam.roles.get` | Read one role and its permissions. All built-in roles have this permission. |
 | `iam.roles.update`, `iam.roles.delete` | Create/replace or delete a custom role. |
 | `federations.list/get` | Incoming federation configuration listing and detail. |
 | `federations.create/update/delete` | Incoming federation configuration administration. |
 | `settings.get/update` | Effective runtime settings and validated updates. |
+| `audit.list` | The [audit](#audit): who called the API and with what result. |
 | `models.list` | Current model tariff listing. |
 | `models.get` | One model's current tariff. |
 | `models.update`, `models.delete` | Replace or delete a model tariff; operator only. Historical consumption retains its accepted price. |
@@ -224,8 +219,11 @@ required permission in `internal/api/`.
 ### Roles and IAM
 
 Accounts may have several roles or none. IAM assignments use an existing user's
-login, `sa:<account>`, or an external principal described below. Bindings are
-the assignment API; account updates change name or enabled state, not roles.
+login, `sa:<account>`, a federated principal, `wf:<workflow>`,
+`wf:<workflow>:<job>` or a temporary [trial principal](#roles-of-a-trial)
+`trial:<run>:<job>`. The prefixes `sa:`, `fed:`, `wf:` and `trial:` are
+reserved. Publishing definitions assigns the [roles of jobs](#job-roles). Use
+bindings to change roles. Account updates change the name or enabled state.
 
 ```sh
 ordos role create release-approver --permission runs.get --permission runs.resume
@@ -234,9 +232,100 @@ ordos iam-binding create --principal sa:ci-bot --role viewer
 ordos permission list
 ```
 
+`ordos role create` refuses an existing name. Omit `--permission` to create
+an empty role for an [identity-authenticated hook](#identity-authenticated-hooks).
+`ordos role update NAME` replaces the entire permission list. Repeat
+`--permission` for each permission to keep, or use `--clear` to remove them all.
+To refuse a role or assignments that changed since you read them, pass the `etag`
+from `ordos role show NAME` or `ordos iam-binding show PRINCIPAL` with `--etag`.
+
 Permissions are resolved on each request. You can grant only permissions you
-hold. Builtin roles are read-only; a custom role cannot be deleted while it is
-assigned. Account and role changes cannot remove the last human administrator.
+hold, within your own limits. Built-in roles are read-only. You can delete a
+custom role once all its assignments have been removed.
+
+### Limit a role
+
+An assignment can limit its role to some keys or to one type of element:
+
+```sh
+ordos iam-binding add alice@example.com --role user --prefix docs/billing/
+ordos iam-binding add alice@example.com --role viewer --element-type intent
+ordos iam-binding add alice@example.com --role workflow-editor --prefix workflows/team/
+ordos iam-binding remove alice@example.com --role user --prefix docs/billing/
+```
+
+| Limit | Applies to |
+|---|---|
+| `prefix`: beginning of the key or path | `memories.*`, `knowledge.*`, `files.*`, `contexts.*` |
+| `prefix`: beginning of the name | `parameters.*` |
+| `prefix`: beginning of the [definition path](#definition-paths) | `definitions.drafts.create`, `.update`, `.delete`, `.publish`; `trials.create`, for the workflow it runs |
+| `elementType`: type of the element | `contexts.*`, `conversations.*` |
+
+- With both limits, a request must satisfy both. For example, a role with
+  `--prefix docs/ --element-type intent` applies only to keys starting with
+  `docs/` in the memory and files of intent elements.
+- Prefixes are literal and case-sensitive. Memory and knowledge keys use
+  lowercase slugs separated by slashes. File paths also allow spaces and
+  uppercase letters. Element types are lowercase slugs of up to 20 characters.
+- A limited role gives nothing outside those permissions: `user` limited to
+  `docs/` does not start runs. Assign another role for the rest.
+- A new limited assignment must grant at least one permission. If a
+  later change to a custom role leaves none, the assignment stays in place
+  and grants nothing until the role changes again. You can still remove it.
+- The files of a knowledge entry follow the key of the entry.
+- A list or a search must stay within the limit: request the prefix `docs/` or
+  a longer one. It is refused otherwise, and its results are never filtered
+  silently. The context overview (`GET /contexts`) can be limited by element
+  type. Its counts span all keys, so an assignment with a prefix never
+  grants access to the overview.
+- Renaming a global file requires `files.update` on both keys and
+  `files.delete` on the old key.
+- For each permission, one assignment must cover the requested resource or
+  list. Separate assignments can grant different prefixes. Adding a limited
+  assignment leaves existing unrestricted access intact.
+- Use `add` and `remove` to change one assignment. Repeat its exact limits
+  when removing it. `update` replaces all assignments for the principal.
+- `ordos permission list` shows what can limit each permission.
+
+### Definition paths
+
+Creating, editing, deleting and publishing drafts can be limited to some parts
+of the definitions. Each part has a path:
+
+| Path | Part |
+|---|---|
+| `workflows/<id>/` | A workflow, with its settings, steps, jobs and prompts |
+| `variables/<name>` | A variable |
+| `experiments/<name>` | An experiment, with the weights of its arms |
+| `prompts/<name>` | A project prompt |
+| `context` | The project context |
+| `triggers/<id>` | An endpoint and its triggers |
+| `elements/<type>` | An element declaration |
+| `resources/<key>` | A resource |
+
+The limit applies to what a change affects, not to what was edited:
+
+- A change affects each workflow that would run differently. Changing a project
+  prompt, the context, a variable, an experiment, an endpoint or a declared
+  resource affects the workflows that use it, even though their own definitions
+  do not change.
+- A changed part that no workflow uses affects its own path.
+- A role limited to `workflows/team/` can therefore edit a shared prompt only
+  when every workflow using it is under `workflows/team/`.
+- Publishing checks the whole draft, including what others changed in it.
+- Validating a draft lists the affected paths and marks those the caller may not
+  publish.
+
+Reading definitions has no limit by path. Someone who edits part of them also
+needs a role that reads definitions everywhere, such as `viewer`, and the
+permission `secrets.use` when any workflow of the draft uses a secret, and
+`parameters.get` on every parameter its workflows reference. To create the custom role of the example above:
+
+```sh
+ordos role create workflow-editor --permission definitions.drafts.create \
+  --permission definitions.drafts.update --permission definitions.drafts.delete \
+  --permission definitions.drafts.publish
+```
 
 ### Incoming federation
 
@@ -279,12 +368,16 @@ from every matching assignment are combined.
 ordos iam-binding create --principal 'fed:github-actions:subject:org/name:refs/heads/main' --role operator
 ```
 
-Concatenating claims without a separator they cannot contain can make two
-different identities render the same value (`{{a}}{{b}}` matches `x`+`yz` and
-`xy`+`z` alike); choosing the format is the operator's.
+When combining claims, choose a separator that cannot appear in either value.
+For example, `{{a}}{{b}}` produces `xyz` for both `x` + `yz` and `xy` + `z`.
 
 `ordos federation update` changes the issuer, audiences, display name or CA bundle.
-Use `--ca-bundle FILE` for a private CA. Discovery and key fetches verify TLS,
+The CLI and web editor reject stale updates. Reload the federation and review
+the latest settings before retrying. Use `--ca-bundle FILE` for a private CA.
+Supply only PEM certificates (up to 64 KiB). Anyone who can list federations
+can read the bundle.
+
+Discovery and key fetches verify TLS,
 reject redirects, and have bounded response sizes and timeouts. Cached keys expire
 after ten minutes; refreshes for unknown key IDs are throttled. Disabling a
 federation stops authentication on the next request.
@@ -316,7 +409,7 @@ key ID is refused. Revoke the old key after distributing a new credential.
 
 | Surface | Access |
 |---|---|
-| Operator API | Browser session, CLI access JWT or service-account access JWT and operation permission. |
+| Operator API | Browser session, CLI access JWT, service-account access JWT or the token of a running job, and operation permission. |
 | `/api/v1/jobRuns/…` | Job token bound to one execution; the token-renewal route uses its dedicated refresh credential. |
 | Configured `/api/v1/hooks/…` | Endpoint sender proof. |
 | Health, worker downloads, `/api/v1/ca`, `/api/v1/iam/serviceAccounts/{publicId}/jwks.json`, `/.well-known/openid-configuration`, `/.well-known/jwks.json` | Public. |
@@ -334,22 +427,21 @@ sessions require CSRF and origin checks for mutations, in addition to permission
 
 ## Job tokens
 
-A job token identifies its execution. The server resolves object, knowledge and
-memory permissions from the captured job definition and binds element/run
-scopes to server-owned identities. Tokens do not expose bucket credentials or
-private object addresses.
+A job token identifies its execution. The server resolves what the job may read
+and write from the captured job definition, and its element and run from the
+execution itself, never from the request. Tokens do not expose bucket credentials
+or storage addresses.
 
-Project resources are shared by this project's jobs, subject to their scope
-permissions. Object, knowledge and memory permissions are independent. Reads
-are enabled by default on the allowed scopes; writes require explicit scopes,
-including output for the selected producer. Explicit empty lists revoke defaults.
-Each project requires its own database and object storage.
+Reads of files, inputs, scratch, memory and knowledge are granted by default,
+and `false` or an empty list revokes them. Writes must be declared. Changes to
+memory and files through `ordosw` stay with the element. Knowledge is global. A
+job with [roles](#job-roles) can also use `ordos` to change global memory or
+files if its permissions allow it. Each project requires its own database and
+file storage.
 
-The build/tool cache under `/cache/{key}` uses a separate, flatter check:
-`access.read.cache`/`access.write.cache` are plain booleans, not scopes, and
-the server checks them directly against the job's captured attempt without
-resolving a namespace or consulting the object catalog. See
-[objects.md](objects.md#buildtool-cache).
+For requests to `/cache/{key}`, the server checks `access.read.cache` or
+`access.write.cache` on the job attempt without consulting the file catalog. See
+[Build and tool cache](files.md#build-and-tool-cache).
 
 Element grants are plain booleans too, and apply only to the element of the
 job's run, which the server takes from the captured attempt, never from the
@@ -360,16 +452,17 @@ the run, workflow and job as their author.
 
 Signature verification uses the configured algorithm; a token cannot select
 another verifier. Unknown or duplicate claims and noncanonical base64url data
-are rejected. Object keys are validated independently of authorization and
-never become local server paths. Assets and input are
-read-only for jobs. Asset management uses operator routes and permissions.
+are rejected. File keys are validated independently of authorization and
+never become local server paths. Inputs and the files published with the
+definitions are read-only for jobs.
 
 ### Route and execution confinement
 
-Job tokens are accepted only under `/api/v1/jobRuns`. They cannot create runs
-or call operator routes. Authorization checks the decoded, cleaned path and
-matches its execution ID to the token. An earlier attempt's token cannot name
-its successor.
+Under `/api/v1/jobRuns`, a job token reaches only its own execution, whatever its
+roles: the execution ID of the path must match the token. An earlier attempt's
+token cannot name its successor. The other routes check the permissions of the
+[job's roles](#job-roles). Without roles, a job cannot create runs or call
+operator routes.
 
 New resource transfers are refused with HTTP 403 once the persisted attempt
 has succeeded, failed or been cancelled, even if the JWT has not expired yet.
@@ -377,16 +470,59 @@ An upload may transfer bytes while the job is active, but publication rechecks
 the attempt in the catalog transaction. Unpublished bytes do not grant access
 to a resource.
 
-Manifest reads, final records and outcomes follow separate delivery rules.
-Only the result producer in the run’s captured definition can submit an action. Its successive accepted actions replace each other until
+The worker can still fetch its manifest, including masking secrets, until the
+log closes. Closing the log also stops token renewal.
+Only the result producer in the run's captured definition can submit an action. Its successive accepted actions replace each other until
 completion; an outcome or final result settlement closes further changes.
 Logs accept final batches until the stream closes after container exit.
 Previously accepted batch numbers can still be acknowledged after their records
 are pruned or archived; new numbers are refused once closed.
-See [execution logs](objects.md#execution-logs).
+See [Execution logs](logs.md).
 
 Neither token expiry nor completion revokes external credentials previously
 given to the job or terminates a leftover process.
+
+### Job roles
+
+Workflows and jobs can declare roles with optional conditions. These roles
+give jobs access to the same API as people and service accounts. Every job
+includes the `ordos` CLI. See [Roles of a job](formats.md#roles-of-a-job) for
+the declaration.
+
+- Publishing assigns the roles of a workflow to the principal `wf:<workflow>`
+  and those of a job to `wf:<workflow>:<job>`. A job has both.
+- Publishing needs `iam.bindings.update` only when it changes these assignments:
+  a role added or removed, another limit, a renamed or deleted job. The publisher
+  can assign only roles within their own permissions and limits. If any change
+  exceeds the publisher's authority, the entire publication fails.
+- `iam-binding list` shows these assignments. A change made there applies until
+  the next publication, which restores what the definitions declare.
+- The assignments apply at each request, to runs already started too.
+- A token works on these routes only while its job runs.
+- The run's activity records successful requests and permission refusals. See
+  [Run activity](files.md#run-activity).
+
+Anyone who can change what the job executes, its image or its input can use its
+roles. Give them to a separate job that runs commands you control, limited to
+the keys it needs, rather than to a job whose agent reads untrusted content.
+
+### Roles of a trial
+
+A [trial](workflows.md#trials) runs a draft with real secrets and roles. Someone
+with `trials.create` can replace commands and use the secrets available to the
+selected jobs, even without permission to edit the draft.
+
+- If the draft and published jobs have the same roles, trial jobs use
+  `wf:<workflow>:<job>`. Revocations take effect immediately. New assignments
+  to that identity cannot give the trial roles outside its draft.
+- Otherwise ordos assigns the draft's roles to `trial:<run>:<job>`. Each temporary
+  assignment requires `iam.bindings.update` and must fit within the launcher's
+  permissions and conditions. An empty set needs no assignment.
+- ordos removes temporary assignments when the trial ends. `iam-binding list`
+  shows them. An administrator can remove them early. Only a new trial can create
+  them.
+- The [identity token](#outgoing-job-identity) of a trial's job names the element
+  `trial/<run>`, so another system can tell it from a published workflow.
 
 ### Expiry
 
@@ -404,47 +540,54 @@ All access JWTs require expiration.
 `ordos signing-keys list` returns metadata only. Delete a retired key with
 `ordos signing-keys delete ID` after 15 minutes, the longest access-token lifetime.
 Earlier deletion requires `--force` and immediately invalidates tokens signed by
-that key. The active key cannot be deleted. Rotation and deletion are audited.
+that key. The active key cannot be deleted.
 
-## Project variables
+## Parameters
 
-Use **Project → Variables** or the CLI:
+Use **Project → Parameters** or the CLI:
 
 ```sh
-ordos variables put ordos-board-ca --file ordos-board-ca.pem
-ordos variables list
-ordos variables get ordos-board-ca
-ordos variables delete unused-variable
+ordos parameters put ordos-board-ca --file ordos-board-ca.pem
+ordos parameters list
+ordos parameters get ordos-board-ca
+ordos parameters delete unused-parameter
 ```
 
-`put --file -` reads stdin. `get` returns the name, value and modification date.
-The admin API exposes the same operations at `/api/v1/variables` and
-`/api/v1/variables/{name}`. List responses contain metadata; GET by name returns
-the full value.
+For parameters, secrets and registries, `put` creates the entry or replaces its
+value. With `--etag ETAG`, `put` and `delete` refuse an entry that changed since
+`list` printed this version.
 
-Project variables are non-secret UTF-8 text stored in cleartext. Administrators
-can inspect and edit the full value, including multiline content. `variables.get`
-grants value access and permits references in executable definitions;
-`variables.update` grants creation and replacement, and `variables.delete`
-grants deletion. Operators have all four permissions; users and viewers have
-`variables.list` and `variables.get` only. A worker receives only its
-injected variables, those named in `access.read.variables` and the variables
-of its run's definitions. Those are part of each published version: whoever
-can read the definitions can read them, and referencing them needs no
-`variables.get`.
+`put --file -` reads stdin. `get` returns the name, value and modification date.
+The admin API exposes the same operations at `/api/v1/parameters` and
+`/api/v1/parameters/{name}`. List responses include previews of up to 240
+characters. GET by name returns the full value.
+
+Parameters are non-secret UTF-8 text stored in cleartext. Administrators
+can inspect and edit the full value, including multiline content.
+`parameters.get` grants value access and permits references in executable
+definitions; `parameters.update` grants creation and replacement, and
+`parameters.delete` grants deletion. Operators have all four permissions; users
+and viewers have `parameters.list` and `parameters.get` only.
+
+A role can be [limited to a prefix](#limit-a-role) of the names: with `build-`,
+its holder lists `ordos parameters list --prefix build-`, edits these parameters
+and publishes definitions that reference them, and no other.
+
+A worker receives only the parameters its job injects and those named in
+`access.read.parameters`. The variables of the definitions are not parameters:
+anyone who can read the definitions can read them, and referencing them needs no
+`parameters.get`.
 
 Public does not mean safe to change: replacing a CA certificate or SSH known-hosts
 entry changes which server a job trusts. Keep write permission limited to the
 people who maintain that configuration. Private keys and tokens belong in Secrets.
-Variable values are not added to log masking. Their size is limited to 64 KiB.
+Values are not added to log masking. Their size is limited to 64 KiB.
 
 ## Named secrets
 
-`ordos secrets put KEY --file FILE` creates or replaces a UTF-8 value. `--file -`
-reads stdin; bytes, including trailing newlines, are preserved. Values are limited
-to 64 KiB. They never appear in management responses or audit entries.
-`ordos secrets list` returns keys and modification dates; `ordos secrets audit` returns
-actors, operations, keys and timestamps. Both commands support `--after` and
+`ordos secrets put KEY --file FILE` stores a UTF-8 value. `--file -` reads stdin; bytes, including trailing newlines, are preserved. Values are limited
+to 64 KiB. They never appear in management responses or in the audit.
+`ordos secrets list` returns keys and modification dates, with `--after` and
 `--limit` pagination. `ordos secrets delete KEY` refuses a secret still referenced
 by published definitions or an active run.
 
@@ -476,8 +619,7 @@ that registry's images are pulled anonymously afterwards.
 
 Credentials are resolved when a container is launched, not captured with the
 attempt: a replaced credential applies to the next launch, including a retry of
-an existing attempt. Passwords are encrypted like named secrets, and changes
-are recorded in the same audit trail.
+an existing attempt. Passwords are encrypted like named secrets.
 
 Both runtimes reuse an image already present on the host or node instead of
 pulling it again, so a credential change does not re-fetch an image a machine
@@ -493,18 +635,60 @@ Removing the last credential leaves an empty secret, which new pods do not
 reference. Keep the secret permissions until this cleanup has completed. Runtime
 diagnostics mask registry passwords as they mask job tokens.
 
-A referenced pull secret is **not** readable by the job it pulls. The kubelet
-reads it before the container starts; it is never mounted into the container,
-never placed in its environment, and the pod specification carries only its
-name. Jobs also run without a service account token, so a job cannot ask the
-cluster for the credential that fetched its own image.
+ordos refuses to modify a secret with a different project label.
 
-The credential is, however, an ordinary secret in that namespace: anyone with
-`get` on secrets there can read it, as can any other pod configured to mount
-it. Give ordos its own namespace when its registry credentials should not
+By default, the kubelet reads the pull secret before starting a job. The pod
+references the secret by name and receives no service account token. Review
+custom pod settings and runner tags carefully. They can grant access through
+mounted volumes or projected tokens. Anyone with permission to read secrets
+or create pods that mount them in that namespace can obtain the credentials.
+Give ordos its own namespace when its registry credentials should not
 be readable by the rest of the cluster. On Docker, the equivalent boundary is
 the daemon: the credential is sent with the pull request and is not exposed to
 containers. Restrict access to the daemon to trusted users.
+
+## Audit
+
+The audit records who called the API and with what result. Each record belongs
+to a class:
+
+| Class | Requests | Recorded by default |
+|---|---|---|
+| `writes` | Requests to make changes, including failed attempts, and successful sign-ins. | Yes |
+| `refusals` | Requests denied with HTTP 403 and unretained job writes. | Yes |
+| `reads` | Every other request. | No |
+
+A record has the caller written as in a role assignment, how it was
+authenticated, the operation, the path, the HTTP status and the time. The record
+of a job also has its run and job run; in a trial with its own roles, its caller
+is `trial:<run>:<job>`. When a request changes objects its path does not name,
+such as the run it starts or each secret of a configuration, the record lists
+their paths. The audit omits bodies and read queries. For writes it keeps
+declared query parameters such as `force` and `allowMissing`.
+
+```sh
+ordos audit list --class refusals
+ordos audit list --run RUN --text /memory/
+ordos audit list --principal alice@example.com --from 2026-12-01T00:00:00Z
+```
+
+Project → Audit shows the same records. Both require `audit.list`. Of the
+built-in roles, only `operator` has it.
+
+Choose the classes under Configuration → Audit settings, or in
+[`audit.yaml`](operations.md#configuration-documents). With `stdout: true`, the
+server also writes each record to its standard output, as `ORDOS-AUDIT ` followed
+by one line of JSON, for a log collector.
+
+The server uses the audit settings in effect when the request starts and saves
+the record after responding. Disabling the audit therefore leaves a record if
+writes were enabled. If the record cannot be kept, the server logs an error with
+the same facts, and the request stands. These requests are not recorded:
+
+- requests without a valid identity, and refused sign-ins;
+- session and token renewal, and the presence of people in a draft;
+- the protocol a worker uses to run its job. The run's activity shows what each
+  job read and changed.
 
 ## Webhook senders
 
@@ -515,6 +699,7 @@ returns 403 and stores no trigger call.
 |---|---|
 | `token` | Constant-time comparison of a header with the shared secret. |
 | `hmac` | Hexadecimal HMAC-SHA-256 of the body, with the configured header prefix. |
+| `identity` | A [machine identity](#identity-authenticated-hooks) with an allowed role. |
 | `none` | Any caller that reaches the endpoint may invoke its triggers. |
 
 Token/HMAC proofs require credentials. `none` rejects credentials, and token
@@ -538,12 +723,13 @@ Runtime stdout/stderr remain unmasked. Someone who can read Docker or Kubernetes
 logs may see the original output. ordos's masking applies to its records and local
 worker diagnostics, with the following limits:
 
-- Output is processed in chunks of at most 32 KiB. A secret split across chunks
-  or records can remain visible because neither fragment matches the full value.
+- For long lines the worker checks either side of each 32 KiB record boundary
+  for matches, up to the length of the longest secret. Extra whitespace beyond
+  that window or a value split across streams can still expose fragments.
 - Short values and common multiline text can mask unrelated output, including
   matches inside words.
 - Driver startup errors are masked before truncation. The server also masks
-  completion diagnostics using the attempt’s captured secrets and locally known
+  completion diagnostics using the attempt's captured secrets and locally known
   tokens. A backend that already returns a truncated or transformed secret can
   still prevent an exact match.
 - Encoded or deliberately transformed secrets are not detected automatically.
@@ -583,22 +769,21 @@ stay bound to their recorded server origin; the CLI does not follow redirects.
 
 ## Knowledge and memory content in the interface
 
-Knowledge and memory bodies, titles and references are untrusted. The interface renders
+Knowledge and memory texts, summaries and references are untrusted. The interface renders
 Markdown through React without raw HTML, scripts or automatic image requests.
 Provenance and reference links accept only absolute HTTP(S) URLs and open without
 an opener or referrer. Relative and other-scheme links remain text. The server
 does not fetch a source URL when an operator opens a knowledge entry.
 
-The interface hides the pages, controls and fields whose API operations the
-caller may not call. Each names the operations it calls; the contract gives the
-permission each operation requires, and `/auth/me` the caller's effective
-permissions. A page declares on its route what opening it requires; the
-navigation offers it and it opens only when that is allowed, otherwise it shows
-a refusal. The API independently authorizes every read and mutation. Memory edits
+The interface uses the API contract to determine which permissions each page,
+control or field needs. `/auth/me` lists permissions the caller holds on at
+least one resource. The interface hides inaccessible controls and pages.
+Opening a hidden page by URL shows an access denied message. A visible action
+can still be refused for a particular key or element type. The API independently authorizes every read and mutation. Memory edits
 send the ETag obtained from the server; a conflict never triggers an automatic
 retry with a newer ETag. Drafts stay in the current page, not browser storage.
 
-### Identity-authenticated hooks
+## Identity-authenticated hooks
 
 A hook endpoint can require a machine bearer identity and at least one allowed
 IAM role:
@@ -610,10 +795,11 @@ proof:
 ```
 
 ordos accepts a local service token or an identity from a configured federation.
-The sender's current IAM roles must include a listed role. Browser sessions,
-CLI credentials and worker protocol tokens are refused. A dedicated role may
-have no API permissions: the endpoint declaration grants access to that hook,
-not to arbitrary run creation. Shared-secret fields are invalid in this mode.
+The sender's current IAM roles must include a listed role, assigned without a
+limit. Browser sessions, CLI credentials and worker protocol tokens are
+refused. A dedicated role may have no API permissions: the endpoint declaration
+grants access to that hook, not to arbitrary run creation. Shared-secret fields
+are invalid in this mode.
 
 These are bearer credentials, not body signatures. TLS protects them in transit;
 anyone holding an unexpired token can act within its granted roles. Delivery
@@ -633,8 +819,8 @@ authors, and the gaps.
 An instruction hidden in an intent, comment or document pushes the agent to
 send code, data or credentials outside.
 
-- ordos gives each job only the secrets, variables and resource scopes it
-  declares. A job cannot read another job's undeclared secrets.
+- ordos gives each job only the secrets, parameters and variables it declares.
+  Its `access` and its roles determine what else it can reach.
 - ordos does not inspect or filter a job's network traffic. Restrict egress
   with the Docker network or Kubernetes network policies, and route model and
   search calls through a gateway you control if you need one.
@@ -647,7 +833,8 @@ send code, data or credentials outside.
 An agent uses a kernel or runtime flaw to leave its container.
 
 - Each job attempt runs in its own container, removed after its result is
-  saved. Compute limits bound CPU, memory and disk where declared.
+  saved. Both runtimes enforce CPU and memory limits. Only Kubernetes enforces
+  [disk limits](formats.md#compute).
 - On Kubernetes, job pods receive no service account token or service
   environment variables. Pod settings can add a security context, such as a
   non-root user and dropped capabilities, and a runtime class. See
@@ -662,8 +849,9 @@ An agent uses a kernel or runtime flaw to leave its container.
 From its job, an agent tries to reach other systems or get a pipeline to run
 its code.
 
-- A job token is accepted only under `/api/v1/jobRuns` for its own
-  execution. It cannot create runs, change definitions or call operator routes.
+- Without [roles](#job-roles), a job token reaches only its own execution. It
+  cannot create runs, change definitions or call operator routes. Roles open
+  the routes they permit, and the run's activity records these requests.
 - The accounts you give jobs decide what they can do in other tools. Give the
   workflows' forge account no right to merge protected branches or change
   pipeline settings, and keep pipeline secrets out of ordos.
@@ -681,7 +869,8 @@ other rights.
   New resource access is refused once it ends; final log and outcome delivery
   follows separate rules. See [Route and execution confinement](#route-and-execution-confinement).
 - Changing definitions requires operator API permissions, granted by the
-  `user` and `operator` roles; job tokens cannot do it. Each
+  `user` and `operator` roles. A job can do it only with a role that grants
+  them, and a publisher cannot give a job more than their own permissions. Each
   publication is a numbered definitions version, and a run keeps the version
   that started it. Review definitions changes like code before publishing.
 - Gaps: job tokens and renewal credentials are visible to whoever can inspect

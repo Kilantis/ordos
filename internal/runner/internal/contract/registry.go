@@ -68,8 +68,7 @@ func CredentialFor(registries []Registry, image string) (Registry, bool) {
 	return Registry{}, false
 }
 
-// dockerAuth is the credential encoding both the Docker daemon's pull header
-// and a Kubernetes dockerconfigjson secret use.
+// dockerAuth is one registry entry in a Kubernetes dockerconfigjson secret.
 type dockerAuth struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`

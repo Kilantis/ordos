@@ -1,9 +1,9 @@
 // Typed API calls. Wire types are generated from the server OpenAPI document.
 import type {
+  Assignment,
   Attempt,
   JobList,
   BindingView as Binding,
-  Caller,
   Component,
   Definitions,
   DefinitionsDraft,
@@ -14,6 +14,7 @@ import type {
   MergeResolution,
   DefinitionsVersion,
   DefinitionsVersionPage,
+  DraftCheck,
   DraftImport,
   DraftPresenceList,
   Element,
@@ -30,16 +31,17 @@ import type {
   Log,
   Login,
   Patch,
+  Principal,
   PermissionDescriptor,
   Record as LogRecord,
   Identity as Account,
   RegistryMetadata,
   Result,
-  RoleDescriptor,
+  RoleOutputBody as RoleDescriptor,
   RoleSummary,
   Run,
+  NewTrial,
   RunList,
-  SecretAudit,
   SecretMetadata,
   SelftestReport,
   ServiceKey,
@@ -63,12 +65,17 @@ import { clearCsrfToken, get, setCsrfToken, mutate } from "./http";
 export type { ApiError, FieldViolation, ApiResult } from "./http";
 import type { ApiError } from "./http";
 export type {
+  NewTrial,
+  RunTrial,
+  AffectedPath,
+  Assignment,
   Attempt,
   Attribute,
   BindingView as Binding,
   Component,
   ComputeAmounts,
   ComputeResources,
+  Condition,
   Definitions,
   DefinitionsDraft,
   DefinitionsVersion,
@@ -76,6 +83,8 @@ export type {
   DefinitionsVersionSummary,
   MergeConflict,
   MergeResolution,
+  DraftCheck,
+  DefinitionChange,
   DraftImport,
   DraftPresence,
   DraftPresenceTab,
@@ -92,7 +101,6 @@ export type {
   EventEntry,
   Identity as Account,
   PermissionDescriptor,
-  SecretAudit,
   SecretMetadata,
   SelftestReport,
   SelftestStage,
@@ -106,7 +114,8 @@ export type {
   Record as LogRecord,
   RegistryMetadata,
   Result,
-  RoleDescriptor,
+  RoleChange,
+  RoleOutputBody as RoleDescriptor,
   RoleSummary,
   Run,
   Settings,
@@ -158,6 +167,10 @@ export interface RunFilters {
   endedTo?: string;
   workflow?: string;
   element?: Element;
+  /** Lists trials instead of runs. */
+  trials?: boolean;
+  /** Restrict trials to this draft. */
+  draft?: string;
 }
 
 export interface StartRunInput {
@@ -189,7 +202,7 @@ export interface Identity {
   permissions?: string[];
   id: string;
   kind: string;
-  roles: string[];
+  roles: Assignment[];
 }
 
 export const windows = ["24 hours", "7 days", "30 days"];
@@ -253,8 +266,9 @@ export async function runPage(
   filters: RunFilters,
   page: PageRequest = {},
 ): Promise<ApiResult<RunList>> {
-  return get<RunList>("/runs", {
+  return get<RunList>(filters.trials ? "/trials" : "/runs", {
     query: {
+      draft: filters.trials ? filters.draft : undefined,
       q: filters.q,
       sort: filters.sort,
       order: filters.order,
@@ -337,10 +351,9 @@ export async function definitions(): Promise<ApiResult<Definitions>> {
   return get<Definitions>("/definitions");
 }
 
-// A draft without its definitions, as the list of drafts gives it.
+// Draft listings omit the definitions.
 export type DraftSummary = DefinitionsDraftSummary;
 
-// The drafts, each with its starting point.
 export async function listDrafts(): Promise<ApiResult<DraftSummary[]>> {
   const answer = await get<DefinitionsDraftList>("/definitions/drafts");
   return answer.ok ? { ok: true, value: answer.value.items } : answer;
@@ -359,8 +372,8 @@ export async function getDraft(
     : answer;
 }
 
-// A new draft holding the definitions and assets of version `from`, the
-// current one when omitted.
+// Start empty or copy the definitions and assets from a published version.
+// By default, copy the current version.
 export async function createDraft(
   start: { name?: string; from?: number; empty?: boolean } = {},
 ): Promise<ApiResult<DefinitionsDraft>> {
@@ -371,21 +384,21 @@ export async function createDraft(
   return mutate<DefinitionsDraft>("POST", "/definitions/drafts", { body });
 }
 
-// Carry the draft's changes over the current published version. Conflicts
-// refuse the update until `resolutions` settles each of them.
+type DraftSnapshot = Pick<DefinitionsDraft, "id" | "etag" | "assetsETag">;
+
+// Retry with a resolution for each conflict and the same draft snapshot.
 export async function rebaseDraft(
-  id: string,
-  etag: string,
+  { id, etag, assetsETag }: DraftSnapshot,
   resolutions?: MergeResolution[],
 ): Promise<ApiResult<DefinitionsDraft>> {
   return mutate<DefinitionsDraft>(
     "POST",
     `/definitions/drafts/${encodeURIComponent(id)}:rebase`,
-    { body: { etag, ...(resolutions ? { resolutions } : {}) } },
+    { body: { etag, assetsETag, resolutions } },
   );
 }
 
-// The conflicts an update refusal reports, if it reports any.
+// Extract merge conflicts from a failed update.
 export function updateConflicts(error: ApiError): MergeConflict[] {
   return (error.details ?? []).flatMap((detail) => {
     const list = (detail as { conflicts?: unknown }).conflicts;
@@ -407,22 +420,7 @@ export async function saveDraft(
   );
 }
 
-// restoreDraftVersion replaces the draft named by etag with the definitions
-// and assets of a published version, without publishing them.
-export async function restoreDraftVersion(
-  id: string,
-  version: number,
-  etag: string,
-): Promise<ApiResult<DefinitionsDraft>> {
-  return mutate<DefinitionsDraft>(
-    "POST",
-    `/definitions/drafts/${encodeURIComponent(id)}:restore`,
-    { body: { version, etag } },
-  );
-}
-
-// importDraftArchive uploads a definitions folder archive's assets, then saves its
-// definitions in the draft version named by etag, without publishing them.
+// Import definitions and assets together without publishing the draft.
 export async function importDraftArchive(
   id: string,
   archive: Blob,
@@ -435,28 +433,24 @@ export async function importDraftArchive(
   );
 }
 
-export async function checkDraft(id: string): Promise<ApiResult<void>> {
-  return mutate<void>(
+// Validate the draft and preview role changes without publishing.
+export async function checkDraft(id: string): Promise<ApiResult<DraftCheck>> {
+  return mutate<DraftCheck>(
     "POST",
     `/definitions/drafts/${encodeURIComponent(id)}:validate`,
-    {
-      responseFormat: "none",
-    },
   );
 }
 
-// publishDraft publishes the draft read with etag and records a definitions
-// version carrying its short name and the metadata, when there are any.
-// A draft that did not start from the current version is refused unless
-// `asIs` publishes its contents as they are.
+// Publish the reviewed draft and assets. If its base version is out of date,
+// the server requires a rebase unless the caller explicitly sets `asIs`.
 export async function publishDraft(
-  id: string,
-  etag: string,
+  { id, etag, assetsETag }: DraftSnapshot,
   metadata: Record<string, string> = {},
   asIs = false,
   name = "",
 ): Promise<ApiResult<void>> {
   const body = {
+    assetsETag,
     ...(name ? { name } : {}),
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
     ...(asIs ? { asIs: true } : {}),
@@ -466,7 +460,7 @@ export async function publishDraft(
     `/definitions/drafts/${encodeURIComponent(id)}:publish`,
     {
       query: { etag },
-      ...(Object.keys(body).length > 0 ? { body } : {}),
+      body,
       responseFormat: "none",
     },
   );
@@ -487,7 +481,7 @@ export function definitionsVersion(
   return get<DefinitionsVersion>(`/definitions/versions/${version}`);
 }
 
-// Signal that this tab works on a draft and what it shows.
+// Report which part of the draft this tab is editing.
 export function signalDraftPresence(
   draft: string,
   tab: string,
@@ -503,7 +497,7 @@ export function signalDraftPresence(
   );
 }
 
-// The tabs working on a draft, by identity, the caller's included.
+// List active tabs by identity, including the caller's tabs.
 export function draftPresence(
   draft: string,
 ): Promise<ApiResult<DraftPresenceList>> {
@@ -512,11 +506,14 @@ export function draftPresence(
   );
 }
 
-export async function discardDraft(id: string): Promise<ApiResult<void>> {
+export async function discardDraft(
+  { id, etag, assetsETag }: DraftSnapshot,
+): Promise<ApiResult<void>> {
   return mutate<void>(
     "DELETE",
     `/definitions/drafts/${encodeURIComponent(id)}`,
     {
+      query: { etag, assetsETag },
       responseFormat: "none",
     },
   );
@@ -635,8 +632,7 @@ export async function deleteAccount(
   });
 }
 
-// Role and permission catalogs: builtin roles plus any custom ones, and the
-// full permission list a role's permissions are picked from.
+// List built-in and custom roles.
 export async function roles(): Promise<ApiResult<RoleSummary[]>> {
   return get<RoleSummary[]>("/iam/roles");
 }
@@ -648,17 +644,20 @@ export async function role(name: string): Promise<ApiResult<RoleDescriptor>> {
 export async function putRole(
   name: string,
   permissions: string[],
-  allowMissing: boolean,
+  etag: string | undefined,
 ): Promise<ApiResult<void>> {
   return mutate<void>("PUT", `/iam/roles/${encodeURIComponent(name)}`, {
-    query: { allowMissing },
+    query: { allowMissing: etag === undefined },
+    createOnly: etag === undefined,
+    etag,
     responseFormat: "none",
     body: { permissions },
   });
 }
 
-export async function deleteRole(name: string): Promise<ApiResult<void>> {
+export async function deleteRole(name: string, etag?: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/iam/roles/${encodeURIComponent(name)}`, {
+    etag,
     responseFormat: "none",
   });
 }
@@ -678,19 +677,18 @@ export async function bindings(
   filters: BindingFilters = {},
   after?: string,
   limit = 50,
-): Promise<ApiResult<Binding[]>> {
-  const answer = await get<{ items: Binding[]; next?: string }>(
+): Promise<ApiResult<{ items: Binding[]; next?: string }>> {
+  return get<{ items: Binding[]; next?: string }>(
     "/iam/bindings",
     {
       query: { principal: filters.principal, role: filters.role, after, limit },
     },
   );
-  return answer.ok ? { ...answer, value: answer.value.items } : answer;
 }
 
 export function createBinding(
   principal: string,
-  roles: string[],
+  roles: Assignment[],
 ): Promise<ApiResult<void>> {
   return mutate<void>(
     "PUT",
@@ -706,7 +704,7 @@ export function createBinding(
 
 export function putBinding(
   principal: string,
-  roles: string[],
+  roles: Assignment[],
   etag: string,
 ): Promise<ApiResult<void>> {
   return mutate<void>(
@@ -720,11 +718,11 @@ export function putBinding(
   );
 }
 
-export function deleteBinding(principal: string): Promise<ApiResult<void>> {
+export function deleteBinding(principal: string, etag: string): Promise<ApiResult<void>> {
   return mutate<void>(
     "DELETE",
     `/iam/bindings/principals/${encodeURIComponent(principal)}`,
-    { responseFormat: "none" },
+    { etag, responseFormat: "none" },
   );
 }
 
@@ -737,8 +735,7 @@ export async function federations(
   return get<Federation[]>("/federations", { query: { after, limit, name } });
 }
 
-// Every federation, for a name lookup or a select — not a list view, so it
-// follows the cursor to the end rather than stopping at one server page.
+// Name lookups and selection menus need all pages of federations.
 export async function allFederations(): Promise<ApiResult<Federation[]>> {
   const result: Federation[] = [];
   let cursor: string | undefined;
@@ -764,8 +761,10 @@ export async function createFederation(
 export async function putFederation(
   id: string,
   body: FederationBody,
+  etag: string,
 ): Promise<ApiResult<Federation>> {
   return mutate<Federation>("PUT", `/federations/${encodeURIComponent(id)}`, {
+    etag,
     body,
   });
 }
@@ -887,16 +886,20 @@ export async function putSecret(
   key: string,
   value: string,
   allowMissing: boolean,
+  etag?: string,
 ): Promise<ApiResult<void>> {
   return mutate<void>("PUT", `/secrets/${encodeURIComponent(key)}`, {
     query: { allowMissing },
+    createOnly: allowMissing,
+    etag,
     body: { value },
     responseFormat: "none",
   });
 }
 
-export async function deleteSecret(key: string): Promise<ApiResult<void>> {
+export async function deleteSecret(key: string, etag: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/secrets/${encodeURIComponent(key)}`, {
+    etag,
     responseFormat: "none",
   });
 }
@@ -919,32 +922,21 @@ export async function putRegistry(
   username: string,
   password: string,
   allowMissing: boolean,
+  etag?: string,
 ): Promise<ApiResult<void>> {
   return mutate<void>("PUT", `/registries/${encodeURIComponent(host)}`, {
     query: { allowMissing },
+    createOnly: allowMissing,
+    etag,
     body: { username, password },
     responseFormat: "none",
   });
 }
 
-export async function deleteRegistry(host: string): Promise<ApiResult<void>> {
+export async function deleteRegistry(host: string, etag: string): Promise<ApiResult<void>> {
   return mutate<void>("DELETE", `/registries/${encodeURIComponent(host)}`, {
+    etag,
     responseFormat: "none",
-  });
-}
-
-export async function secretAudit(
-  after?: string,
-  limit = 50,
-  filters: {
-    resource?: string;
-    actor?: string;
-    operation?: string;
-    order?: "asc" | "desc";
-  } = {},
-): Promise<ApiResult<SecretAudit[]>> {
-  return get<SecretAudit[]>("/audits/secrets", {
-    query: { limit, after, ...filters },
   });
 }
 
@@ -964,9 +956,7 @@ export function elementPage(
 export async function elements(
   search?: string,
 ): Promise<ApiResult<ElementSummary[]>> {
-  const answer = await get<ElementPage>("/elements", {
-    query: { search: search === "" ? undefined : search, limit: pageSize },
-  });
+  const answer = await elementPage(search, { limit: pageSize });
   return answer.ok ? { ok: true, value: answer.value.items } : answer;
 }
 
@@ -988,17 +978,22 @@ export async function resumeRun(id: string): Promise<ApiResult<void>> {
   });
 }
 
+// An element typed as type/id. The server refuses a missing part.
+export function parseElement(text: string): Element {
+  const cut = text.indexOf("/");
+  return cut < 0
+    ? { type: text, id: "" }
+    : { type: text.slice(0, cut), id: text.slice(cut + 1) };
+}
+
+export function startTrial(trial: NewTrial): Promise<ApiResult<Run>> {
+  return mutate<Run>("POST", "/trials", { body: trial });
+}
+
 export async function startRun(
   starting: StartRunInput,
 ): Promise<ApiResult<Run>> {
-  const cut = starting.element.indexOf("/");
-  const element =
-    cut < 0
-      ? { type: starting.element, id: "" }
-      : {
-          type: starting.element.slice(0, cut),
-          id: starting.element.slice(cut + 1),
-        };
+  const element = parseElement(starting.element);
   return mutate<Run>("POST", "/runs", {
     body: {
       workflow: starting.workflow,
@@ -1037,8 +1032,8 @@ export function followLogs(
   run: string,
   id: string,
   from: number,
-  onRecords: (records: LogRecord[], closed: boolean) => void,
-  onError?: (error: import("./http").ApiError) => void,
+  onRecords: (records: LogRecord[], closed: boolean, removed: boolean) => void,
+  onError?: (error: ApiError) => void,
 ): () => void {
   let cursor = from;
   let stopped = false;
@@ -1050,13 +1045,11 @@ export function followLogs(
     if (stopped) return;
     if (answer.ok) {
       cursor = answer.value.next;
-      onRecords(
-        answer.value.records,
-        answer.value.closed && answer.value.records.length === 0,
-      );
-      if (answer.value.closed && answer.value.records.length === 0) return;
-    }
-    if (!answer.ok) {
+      const { records, closed, removed } = answer.value;
+      const finished = closed && records.length === 0;
+      onRecords(records, finished, removed);
+      if (finished) return;
+    } else {
       onError?.(answer.error);
       if (
         !["UNREACHABLE", "INTERNAL", "RATE_LIMITED"].includes(answer.error.code)
@@ -1088,7 +1081,7 @@ export async function resumeProject(): Promise<ApiResult<Status>> {
   return mutate<Status>("POST", "/project:resume");
 }
 
-// Starting a check answers while it runs; the page reads the report to follow it.
+// The self-test runs in the background. Poll selftest() for progress.
 export async function startSelftest(): Promise<ApiResult<SelftestReport>> {
   return mutate<SelftestReport>("POST", "/project:selftest");
 }
@@ -1179,11 +1172,42 @@ export async function statistics(
   };
 }
 
+// The runs and the usage of each arm of an experiment, over the interval or
+// the window. Without permission to read usage, `usage` is absent.
+export interface ArmStatistics {
+  runs: StateStatistic[];
+  usage?: UsageGroup[];
+}
+
+export async function armStatistics(
+  experiment: string,
+  window: string,
+  workflow?: string,
+  interval?: StatisticsInterval,
+  includeUsage = true,
+): Promise<ApiResult<ArmStatistics>> {
+  const filters = {
+    from: interval?.from ?? since(window),
+    to: interval?.to ?? new Date().toISOString(),
+    workflow,
+    groupBy: "arm",
+    experiment,
+  };
+  const [runs, usage] = await Promise.all([
+    stateStatistics("/statistics/runs", filters),
+    includeUsage ? usageStatistics(filters) : undefined,
+  ]);
+  if (!runs.ok) return runs;
+  if (usage && !usage.ok) return usage;
+  return { ok: true, value: { runs: runs.value, usage: usage?.value } };
+}
+
 interface StatisticsFilters {
   from: string;
   to: string;
   workflow?: string;
   groupBy?: string;
+  experiment?: string;
 }
 
 async function stateStatistics(
@@ -1226,7 +1250,7 @@ export async function signOut(): Promise<ApiResult<void>> {
   return result;
 }
 
-// Every session the account holds ends with the password, this one included.
+// Changing the password ends all sessions for this account, including this one.
 export async function changePassword(
   current: string,
   next: string,
@@ -1238,7 +1262,7 @@ export async function changePassword(
 }
 
 export async function identity(): Promise<ApiResult<Identity>> {
-  const answer = await get<Caller>("/auth/me");
+  const answer = await get<Principal>("/auth/me");
   if (!answer.ok) return answer;
   setCsrfToken(answer.value.csrf);
   return {

@@ -27,13 +27,17 @@ import {
   formatTokens,
 } from "../format";
 import { UsageDetails } from "../parts/usage";
+import { messages as accessMessages, type Granted } from "./job-access";
 import { RunResources } from "./run-resources";
+import { ordoswCommands } from "./workflow-draft";
 import { Tabs } from "../../../design-system/src/components/Tabs";
 import { Disclosure } from "../../../design-system/src/components/Disclosure";
 import { Note } from "../parts/note";
 import { Pill, stateName } from "../parts/pill";
 import { errorMessage } from "../api/errors";
+import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
+import { JobConversations, useJobConversations } from "./conversations";
 import { groupCommandLogs } from "./job-log";
 import type { CommandLog } from "./job-log";
 import {
@@ -93,7 +97,7 @@ function ExecutionDetails({
       one.job === execution.job,
   );
 
-  // Read the definition retained for this execution’s run.
+  // Read the definition retained for this execution's run.
   const workflowQuery = useApiQuery(
     ["run-workflow", execution.run],
     () => runWorkflow(execution.run),
@@ -116,11 +120,29 @@ function ExecutionDetails({
         }
       : undefined;
 
-  const [tab, setTab] = useState("logs");
+  const can = useAllowed(execution.trial);
+  const logs = can("read-run-job-log");
+  const resources = can("list-run-activity");
+  const [selected, setTab] = useState("logs");
+  const conversations = useJobConversations(
+    execution.id,
+    execution.trial ? "trial" : execution.element.type,
+    execution.endedAt === undefined,
+  );
   const hasUsage =
     !!execution.usage &&
     (execution.usage.lines.length > 0 ||
       Object.keys(execution.usage.counts).length > 0);
+  const tabs = [
+    ...(logs ? [{ key: "logs", label: "Logs" }] : []),
+    ...(conversations.items.length > 0
+      ? [{ key: "conversations", label: text.conversations }]
+      : []),
+    ...(resources ? [{ key: "resources", label: text.resources }] : []),
+    { key: "details", label: text.details },
+    ...(hasUsage ? [{ key: "usage", label: text.usage }] : []),
+  ];
+  const tab = tabs.some(({ key }) => key === selected) ? selected : "details";
   const elapsed = elapsedSeconds(execution.startedAt, execution.endedAt);
 
   useTrail(
@@ -165,6 +187,7 @@ function ExecutionDetails({
         </div>
       </div>
 
+      {job?.description && <p className="sub">{job.description}</p>}
       {hasUsage && execution.usage && (
         <div className="job-usage-total" aria-label={text.jobUsage}>
           <strong>{formatCosts(execution.usage.costs)}</strong>
@@ -179,32 +202,36 @@ function ExecutionDetails({
       {workflowQuery !== undefined && !workflowQuery.ok && (
         <Note error>{errorMessage(workflowQuery.error)}</Note>
       )}
+      {conversations.error && <Note error>{conversations.error}</Note>}
       <Tabs
         label={text.jobViews}
         active={tab}
         onChange={setTab}
-        tabs={[
-          { key: "logs", label: "Logs" },
-          { key: "resources", label: text.resources },
-          { key: "details", label: text.details },
-          ...(hasUsage ? [{ key: "usage", label: text.usage }] : []),
-        ]}
+        tabs={tabs}
       >
-        <div hidden={tab !== "logs"}>
-          <ExecutionLog
-            key={execution.id}
-            attempt={execution}
-            attempts={attempts}
-            open={(id) =>
-              void navigate({
-                to: "/runs/$run/attempts/$attempt",
-                search: true,
-                params: { run, attempt: id },
-              })
-            }
-          />
-        </div>
+        {logs && (
+          <div hidden={tab !== "logs"}>
+            <ExecutionLog
+              key={execution.id}
+              attempt={execution}
+              attempts={attempts}
+              open={(id) =>
+                void navigate({
+                  to: "/runs/$run/attempts/$attempt",
+                  search: true,
+                  params: { run, attempt: id },
+                })
+              }
+            />
+          </div>
 
+        )}
+        {tab === "conversations" && (
+          <JobConversations
+            items={conversations.items}
+            more={conversations.more}
+          />
+        )}
         {tab === "usage" && <UsageDetails usage={execution.usage} />}
         {tab === "details" && (
           <div className="job-settings">
@@ -271,6 +298,15 @@ function ExecutionDetails({
                               <span>
                                 <small>Secret</small> {value.secret}
                               </span>
+                            ) : "resource" in value ? (
+                              <span>
+                                <small>{text.resource}</small> {value.resource}
+                              </span>
+                            ) : "parameter" in value ? (
+                              <span>
+                                <small>{text.parameter}</small>{" "}
+                                {value.parameter}
+                              </span>
                             ) : (
                               <span>
                                 <small>Variable</small> {value.variable}
@@ -304,27 +340,15 @@ function ExecutionDetails({
               )}
             </section>
 
-            {job && (
-              <section
-                className="job-permissions"
-                aria-label={text.grantedAccess}
-              >
-                <h2>{text.grantedAccess}</h2>
-                <AccessSummary
-                  access={effectiveAccess(
-                    job,
-                    step?.after
-                      ? step.after === execution.job
-                      : step?.jobs?.length === 1 &&
-                          step.jobs[0] === execution.job,
-                  )}
-                />
-              </section>
-            )}
+            <section className="job-permissions" aria-label={text.grantedAccess}>
+              <h2>{text.grantedAccess}</h2>
+              <AccessSummary access={execution.access} />
+            </section>
           </div>
         )}
         {tab === "resources" && (
           <RunResources
+            trial={execution.trial}
             run={run}
             job={execution.id}
             active={execution.endedAt === undefined}
@@ -335,78 +359,61 @@ function ExecutionDetails({
   );
 }
 
-function effectiveAccess(
-  job: import("../api/api").WorkflowJob,
-  canOutput: boolean,
-) {
-  const scopes = ["project", "element", "run"];
+function AccessSummary({ access }: { access: Execution["access"] }) {
   const read = {
-    objects: job.access?.read?.objects ?? [...scopes, "input", "assets"],
-    memory: job.access?.read?.memory ?? scopes,
-    knowledge: job.access?.read?.knowledge ?? scopes,
-    secrets: [
-      ...new Set([
-        ...(job.access?.read?.secrets ?? []),
-        ...[
-          ...Object.values(job.env ?? {}),
-          ...Object.values(job.files ?? {}),
-        ].flatMap((value) =>
-          typeof value === "object" && "secret" in value ? [value.secret] : [],
-        ),
-      ]),
-    ],
-    variables: [
-      ...new Set([
-        ...(job.access?.read?.variables ?? []),
-        ...[
-          ...Object.values(job.env ?? {}),
-          ...Object.values(job.files ?? {}),
-        ].flatMap((value) =>
-          typeof value === "object" && "variable" in value
-            ? [value.variable]
-            : [],
-        ),
-      ]),
-    ],
+    files: access.read?.files ?? true,
+    memory: access.read?.memory ?? true,
+    scratch: access.read?.scratch ?? true,
+    input: access.read?.input ?? true,
+    knowledge: access.read?.knowledge ?? ["*"],
+    secrets: access.read?.secrets ?? [],
+    parameters: access.read?.parameters ?? [],
+    variables: access.read?.variables ?? [],
+    cache: access.read?.cache ?? false,
+    entries: access.read?.entries ?? false,
   };
   const write = {
-    objects: (job.access?.write?.objects ?? []).filter(
-      (scope) => scope !== "output" || canOutput,
-    ),
-    memory: job.access?.write?.memory ?? [],
-    knowledge: job.access?.write?.knowledge ?? [],
+    files: access.write?.files ?? false,
+    memory: access.write?.memory ?? false,
+    scratch: access.write?.scratch ?? false,
+    output: access.write?.output ?? false,
+    knowledge: access.write?.knowledge ?? [],
+    cache: access.write?.cache ?? false,
+    entries: access.write?.entries ?? false,
+    element: access.write?.element ?? false,
   };
-  return { read, write };
-}
-
-function AccessSummary({
-  access,
-}: {
-  access: ReturnType<typeof effectiveAccess>;
-}) {
   const text = useMessages(messages);
+  const accessText = useMessages(accessMessages);
   return (
     <div className="job-access-summary">
-      {Object.entries(access).map(([operation, resources]) => (
+      {Object.entries({ read, write }).map(([operation, resources]) => (
         <section key={operation}>
           <h3>{operation === "read" ? text.read : text.write}</h3>
           <dl>
-            {Object.entries(resources).map(([resource, scopes]) => (
-              <div key={resource}>
-                <dt>{text[resource as keyof typeof access.read]}</dt>
-                <dd>
-                  {scopes.length ? (
-                    scopes.map((scope) => (
-                      <span className="job-scope" key={scope}>
-                        {scope}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="sub">{text.none}</span>
-                  )}
-                </dd>
-              </div>
-            ))}
+            {Object.entries(resources).map(([resource, granted]) => {
+              const names =
+                typeof granted === "boolean"
+                  ? granted
+                    ? [text.allowed]
+                    : []
+                  : granted;
+              return (
+                <div key={resource}>
+                  <dt>{accessText.resource(resource as Granted)}</dt>
+                  <dd>
+                    {names.length ? (
+                      names.map((name) => (
+                        <span className="job-scope" key={name}>
+                          {name}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="sub">{text.none}</span>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         </section>
       ))}
@@ -430,6 +437,7 @@ export function ExecutionLog({
   const [error, setError] = useState("");
   const [records, setRecords] = useState<LogRecord[]>([]);
   const [closed, setClosed] = useState(true);
+  const [removed, setRemoved] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const logRef = useRef<HTMLDivElement>(null);
@@ -445,6 +453,7 @@ export function ExecutionLog({
         return;
       }
       setRecords(answer.value.records);
+      setRemoved(answer.value.removed);
       const complete = answer.value.closed && answer.value.records.length === 0;
       setClosed(complete);
       if (!complete) {
@@ -452,10 +461,13 @@ export function ExecutionLog({
           attempt.run,
           attempt.id,
           answer.value.next,
-          (more, done) => {
+          (more, done, deleted) => {
             if (stopped) return;
             setError("");
-            if (more.length > 0) setRecords((all) => [...all, ...more]);
+            if (deleted) {
+              setRemoved(true);
+              setRecords([]);
+            } else if (more.length > 0) setRecords((all) => [...all, ...more]);
             if (done) setClosed(true);
           },
           (error) => setError(errorMessage(error)),
@@ -474,7 +486,7 @@ export function ExecutionLog({
         records,
         attempt.commands?.map(commandText) ?? [],
         attempt.endedAt !== undefined || closed,
-      ),
+      ).filter((group) => group.state !== "Pending"),
     [records, attempt.commands, attempt.endedAt, closed, language],
   );
   const current = groups.find((group) => group.state === "Running")?.index;
@@ -570,91 +582,90 @@ export function ExecutionLog({
         }
         tabIndex={0}
       >
-        {groups
-          .filter((group) => group.state !== "Pending")
-          .map((group) => {
-            const command = attempt.commands?.[group.index];
-            const isOpen = expanded[group.index] ?? true;
-            return (
-              <section
-                className="command-log"
-                key={group.index}
-                data-current={group.index === current}
+        {groups.map((group) => {
+          const command = attempt.commands?.[group.index];
+          const isOpen = expanded[group.index] ?? true;
+          const firstOutputLine = group.line + group.text.split("\n").length;
+          return (
+            <section
+              className="command-log"
+              key={group.index}
+              data-current={group.index === current}
+            >
+              <button
+                type="button"
+                className="command-log__heading"
+                aria-label={`$ ${group.text} ${text.commandState(group.state)}`}
+                aria-expanded={isOpen}
+                aria-controls={`command-output-${group.index}`}
+                onClick={() =>
+                  setExpanded((values) => ({
+                    ...values,
+                    [group.index]: !isOpen,
+                  }))
+                }
               >
-                <button
-                  type="button"
-                  className="command-log__heading"
-                  aria-label={`$ ${group.text} ${text.commandState(group.state)}`}
-                  aria-expanded={isOpen}
-                  aria-controls={`command-output-${group.index}`}
-                  onClick={() =>
-                    setExpanded((values) => ({
-                      ...values,
-                      [group.index]: !isOpen,
-                    }))
-                  }
-                >
-                  <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
-                  <span className="log-line-number" aria-hidden="true">
-                    {group.line}
-                  </span>
-                  <code>$ {group.text}</code>
-                  <span className="command-log__state">
-                    {group.exitCode === undefined
-                      ? text.commandState(group.state)
-                      : text.exit(group.exitCode)}
-                    {group.durationMillis === undefined
-                      ? ""
-                      : ` · ${formatDuration(group.durationMillis / 1000)}`}
-                  </span>
-                </button>
-                {isOpen && (
-                  <div id={`command-output-${group.index}`}>
-                    {command?.agent !== undefined && (
-                      <div className="command-prompt">
-                        <Disclosure
-                          title={text.agentPrompt(
-                            command.input === "env"
-                              ? "ORDOS_PROMPT"
+                <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+                <span className="log-line-number" aria-hidden="true">
+                  {group.line}
+                </span>
+                <code>$ {group.text}</code>
+                <span className="command-log__state">
+                  {group.exitCode === undefined
+                    ? text.commandState(group.state)
+                    : text.exit(group.exitCode)}
+                  {group.durationMillis === undefined
+                    ? ""
+                    : ` · ${formatDuration(group.durationMillis / 1000)}`}
+                </span>
+              </button>
+              {isOpen && (
+                <div id={`command-output-${group.index}`}>
+                  {command?.agent !== undefined && (
+                    <div className="command-prompt">
+                      <Disclosure
+                        title={text.agentPrompt(
+                          command.input === "env"
+                            ? "ORDOS_PROMPT"
+                            : command.input === "acp"
+                              ? "Agent Client Protocol"
                               : text.standardInput,
-                          )}
+                        )}
+                      >
+                        <p className="sub">{text.afterBrief}</p>
+                        <pre>{promptText(command.prompt)}</pre>
+                      </Disclosure>
+                    </div>
+                  )}
+                  {group.output.length > 0 && (
+                    <pre className="watch__b">
+                      {group.output.map((record, at) => (
+                        <span
+                          key={at}
+                          className={
+                            record.stream === "stderr"
+                              ? "log-line e"
+                              : "log-line"
+                          }
                         >
-                          <pre>{promptText(command.prompt)}</pre>
-                        </Disclosure>
-                      </div>
-                    )}
-                    {(group.output.length > 0 || group.state === "Pending") && (
-                      <pre className="watch__b">
-                        {group.output.map((record, at) => (
                           <span
-                            key={at}
-                            className={
-                              record.stream === "stderr"
-                                ? "log-line e"
-                                : "log-line"
-                            }
+                            className="log-line-number"
+                            aria-hidden="true"
                           >
-                            <span
-                              className="log-line-number"
-                              aria-hidden="true"
-                            >
-                              {group.line + group.text.split("\n").length + at}
-                            </span>
-                            <span className="log-line-text">
-                              {record.text || " "}
-                            </span>
+                            {firstOutputLine + at}
                           </span>
-                        ))}
-                        {group.output.length === 0 && group.state === "Pending"
-                          ? text.notStarted
-                          : null}
-                      </pre>
-                    )}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+                          <span className="log-line-text">
+                            {record.text || " "}
+                          </span>
+                        </span>
+                      ))}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
         {loading ? (
           <p className="watch__empty">{text.reading}</p>
         ) : (
@@ -672,29 +683,23 @@ export function ExecutionLog({
       )}
       {!loading && error === "" && (
         <div className="watch__f">
-          {closed
-            ? records.length
-              ? text.closedWithRecords
-              : text.closed
-            : text.waiting}
+          {removed
+            ? text.logRemoved
+            : closed
+              ? records.length
+                ? text.closedWithRecords
+                : text.closed
+              : text.waiting}
         </div>
       )}
     </div>
   );
 }
 
-function commandText(command: Command): string {
+export function commandText(command: Command): string {
   if (command.agent !== undefined) return command.agent;
   if (command.run !== undefined) return command.run;
-  for (const kind of [
-    "objects",
-    "input",
-    "output",
-    "knowledge",
-    "memory",
-    "secret",
-    "variable",
-  ] as const) {
+  for (const kind of ordoswCommands) {
     if (command[kind] !== undefined) return `ordosw ${kind} ${command[kind]}`;
   }
   return "";
@@ -710,15 +715,18 @@ const messages = defineMessages({
       `${job} · attempt ${number} of step visit ${visit}`,
     jobUsage: "Job usage",
     jobViews: "Job views",
+    resource: "Resource",
+    parameter: "Parameter",
+    conversations: "Conversations",
     resources: "Resources",
     details: "Details",
     usage: "Usage",
     attemptDetails: "Attempt details",
     workdir: "Working directory",
-    imageWorkdir: "the image's",
+    imageWorkdir: "Image default",
     runnerTags: "Runner tags",
     compute: "Compute",
-    computeDefaults: "Project defaults fill amounts not shown.",
+    computeDefaults: "Unspecified amounts use the project defaults.",
     element: "Element",
     started: "Started",
     ended: "Ended",
@@ -731,15 +739,11 @@ const messages = defineMessages({
     jobTimeout: "Job timeout",
     projectDefault: "Project default",
     endedResult: "ended",
-    grantedAccess: "Granted access",
+    grantedAccess: "Context access",
     read: "Read",
     write: "Write",
-    objects: "Objects",
-    memory: "Memory",
-    knowledge: "Knowledge",
-    secrets: "Secrets",
-    variables: "Variables",
     none: "None",
+    allowed: "Allowed",
     output: "Output",
     live: "live",
     followOutput: "Follow output",
@@ -751,13 +755,14 @@ const messages = defineMessages({
     commandState: (state: CommandLog["state"]): string => state,
     exit: (code: number) => `Exit ${code}`,
     agentPrompt: (input: string) => `Agent prompt · ${input}`,
+    afterBrief: "ordos adds a job brief in English before this prompt.",
     standardInput: "standard input",
-    notStarted: "Not started.",
-    reading: "Reading this attempt’s log…",
+    reading: "Reading this attempt's log…",
     noRetainedOutput: "No retained log output.",
     noOutputYet: "No log output yet.",
     closedWithRecords: "Log closed. All retained records are displayed.",
     closed: "Log closed.",
+    logRemoved: "The project's lifecycle deleted this log.",
     waiting: "Waiting for more output…",
   },
   fr: {
@@ -768,6 +773,9 @@ const messages = defineMessages({
       `${job} · tentative ${number} du passage ${visit} dans l'étape`,
     jobUsage: "Consommation du job",
     jobViews: "Vues du job",
+    resource: "Ressource",
+    parameter: "Paramètre",
+    conversations: "Conversations",
     resources: "Ressources",
     details: "Détails",
     usage: "Consommation",
@@ -790,15 +798,11 @@ const messages = defineMessages({
     jobTimeout: "Délai d'expiration du job",
     projectDefault: "Valeur par défaut d'ordos",
     endedResult: "terminé",
-    grantedAccess: "Accès accordés",
+    grantedAccess: "Accès au contexte",
     read: "Lecture",
     write: "Écriture",
-    objects: "Objets",
-    memory: "Mémoire",
-    knowledge: "Connaissances",
-    secrets: "Secrets",
-    variables: "Variables",
     none: "Aucun",
+    allowed: "Autorisé",
     output: "Sortie",
     live: "en direct",
     followOutput: "Suivre la sortie",
@@ -815,14 +819,15 @@ const messages = defineMessages({
       })[state],
     exit: (code) => `Code de sortie ${code}`,
     agentPrompt: (input) => `Prompt de l'agent · ${input}`,
+    afterBrief: "ordos présente le job en anglais avant ce prompt.",
     standardInput: "entrée standard",
-    notStarted: "Non démarrée.",
     reading: "Lecture des logs de cette tentative…",
     noRetainedOutput: "Aucune sortie de log conservée.",
     noOutputYet: "Aucune sortie de log pour l'instant.",
     closedWithRecords:
       "Log fermé. Tous les enregistrements conservés sont affichés.",
     closed: "Log fermé.",
+    logRemoved: "Le cycle de vie du projet a supprimé ce log.",
     waiting: "En attente de sortie supplémentaire…",
   },
 });

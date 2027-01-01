@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,7 +43,15 @@ func (s *server) openElementTx(ctx context.Context, tx *sql.Tx, runID string) er
 		return err
 	}
 	start.Run, start.Reopens = runID, reopens
-	return s.elementRecords.OpenForRunTx(ctx, tx, start)
+	launch, onTrial := ctx.Value(trialLaunchKey{}).(trialLaunch)
+	if onTrial != (start.Type == workflow.TrialElementType) {
+		return errors.New("trial launch and run element disagree")
+	}
+	start.Declared = launch.entries
+	if err := s.elementRecords.OpenForRunTx(ctx, tx, start); err != nil || !onTrial {
+		return err
+	}
+	return s.prepareTrialTx(ctx, tx, runID, launch)
 }
 
 // storedTimeLayout is the layout of times in the workflow store.
@@ -79,18 +88,18 @@ func (p *elementsPort) Detail(ctx context.Context, typ, id string) (api.ElementD
 	for i := range summary.Active {
 		p.server.nameHookOrigin(ctx, summary.Active[i].ID, summary.Active[i].Origin)
 	}
-	detail := api.ElementDetail{ElementSummary: summary, StatusChangedAt: record.StatusChangedAt, StatusNote: record.StatusNote,
+	detail := api.ElementDetail{ElementSummary: summary, StatusChangedAt: record.StatusChangedAt, StatusNote: record.StatusNote, Arms: record.Arms,
 		Tokens: figures.Tokens, ComputeSeconds: figures.ComputeSeconds, Counters: []api.Counter{}}
 	by := record.StatusBy
 	detail.StatusBy = &by
 	if record.Status == elements.Closed {
 		detail.ClosedAt = record.StatusChangedAt
 	}
-	declarations, err := p.server.elementDeclarations(ctx)
+	declaration, err := p.server.elementDeclaration(ctx, typ, id)
 	if err != nil {
 		return api.ElementDetail{}, err
 	}
-	for _, counter := range declarations[typ].Counters {
+	for _, counter := range declaration.Counters {
 		shown := api.Counter{Key: counter.Key, Title: counter.Title, Mode: counter.Mode, Unit: counter.Unit}
 		values := figures.Counts
 		if counter.Mode == "last" {
@@ -100,6 +109,26 @@ func (p *elementsPort) Detail(ctx context.Context, typ, id string) (api.ElementD
 		detail.Counters = append(detail.Counters, shown)
 	}
 	return detail, nil
+}
+
+// A trial keeps its draft's sections and counters across publications.
+func (s *server) elementDeclaration(ctx context.Context, typ, id string) (definitions.ElementDeclaration, error) {
+	if typ != workflow.TrialElementType {
+		declared, err := s.elementDeclarations(ctx)
+		return declared[typ], err
+	}
+	var declaration definitions.ElementDeclaration
+	run, err := s.engine.GetRun(ctx, id)
+	if err != nil {
+		return declaration, err
+	}
+	if run.Spec.Trial == nil {
+		return declaration, elements.ErrNotFound
+	}
+	if data := run.Spec.Trial.Declaration; len(data) > 0 {
+		err = json.Unmarshal(data, &declaration)
+	}
+	return declaration, err
 }
 
 func (p *elementsPort) Describe(ctx context.Context, typ, id string, title, link *string) (api.ElementDetail, error) {
@@ -125,7 +154,7 @@ func (p *elementsPort) Entries(ctx context.Context, typ, id string) (api.EntryLi
 	if err != nil {
 		return api.EntryList{}, err
 	}
-	declarations, err := p.server.elementDeclarations(ctx)
+	declaration, err := p.server.elementDeclaration(ctx, typ, id)
 	if err != nil {
 		return api.EntryList{}, err
 	}
@@ -134,7 +163,7 @@ func (p *elementsPort) Entries(ctx context.Context, typ, id string) (api.EntryLi
 		return api.EntryList{}, err
 	}
 	list := api.EntryList{Sections: []api.EntrySection{}, Entries: make([]api.EntryView, 0, len(entries))}
-	for _, section := range declarations[typ].Sections {
+	for _, section := range declaration.Sections {
 		list.Sections = append(list.Sections, api.EntrySection{Key: section.Key, Title: section.Title, Watchers: watchers(triggers, func(t elements.Trigger) bool { return t.Section == section.Key })})
 	}
 	for _, entry := range entries {
@@ -144,14 +173,14 @@ func (p *elementsPort) Entries(ctx context.Context, typ, id string) (api.EntryLi
 }
 
 func entryView(entry elements.Entry, triggers []elements.Trigger) api.EntryView {
-	view := api.EntryView{Entry: entry, Watchers: watchers(triggers, func(t elements.Trigger) bool { return t.Entry != "" && t.Entry == entry.Key })}
+	view := api.EntryView{Entry: entry, Version: entry.Version(), Watchers: watchers(triggers, func(t elements.Trigger) bool { return t.Entry != "" && t.Entry == entry.Key })}
 	if len(view.Watchers) == 0 {
 		view.Watchers = nil
 	}
 	return view
 }
 
-// watchers describes the triggers selected chooses.
+// watchers lists the matching triggers and their subscribing workflows.
 func watchers(triggers []elements.Trigger, selected func(elements.Trigger) bool) []api.Watcher {
 	result := []api.Watcher{}
 	for _, trigger := range triggers {
@@ -178,11 +207,11 @@ func (p *elementsPort) PutEntry(ctx context.Context, typ, id, key string, write 
 		return api.EntryView{}, err
 	}
 	view := entryView(entry, triggers)
-	declarations, err := p.server.elementDeclarations(ctx)
+	declaration, err := p.server.elementDeclaration(ctx, typ, id)
 	if err != nil {
 		return api.EntryView{}, err
 	}
-	if entry.Section != "" && !declarations[typ].DeclaresSection(entry.Section) {
+	if entry.Section != "" && !declaration.DeclaresSection(entry.Section) {
 		view.Warnings = append(view.Warnings, fmt.Sprintf("element type %s declares no section %s; the entry appears under Other", typ, entry.Section))
 	}
 	return view, nil
@@ -196,8 +225,8 @@ func (p *elementsPort) DeleteEntry(ctx context.Context, typ, id, key string, aut
 	return nil
 }
 
-func (p *elementsPort) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment string, author elements.Author) (api.EntryView, error) {
-	entry, err := p.records().DecideEntry(ctx, typ, id, key, approve, comment, author, time.Now())
+func (p *elementsPort) DecideEntry(ctx context.Context, typ, id, key string, approve bool, comment, expectedVersion string, author elements.Author) (api.EntryView, error) {
+	entry, err := p.records().DecideEntry(ctx, typ, id, key, approve, comment, expectedVersion, author, time.Now())
 	if err != nil {
 		return api.EntryView{}, err
 	}
@@ -246,14 +275,14 @@ func (p *elementsPort) JobElement(ctx context.Context, executionID string) (api.
 	return api.JobElement{
 		Type: attempt.Spec.Element.Type, ID: attempt.Spec.Element.ID,
 		Author:       elements.RunAuthor(attempt.Spec.RunID, attempt.Spec.WorkflowID, attempt.Spec.JobName),
-		ReadEntries:  grants.Read.Entries || grants.Write.Entries,
+		ReadEntries:  grants.ReadsEntries(),
 		WriteEntries: grants.Write.Entries,
 		WriteElement: grants.Write.Element,
 	}, nil
 }
 
-// nameHookOrigin names the endpoint and trigger of a hook origin recorded
-// before run inputs named them, from the webhook call that admitted the run.
+// nameHookOrigin looks up the original webhook call when a run input
+// omits the endpoint and trigger names.
 func (s *server) nameHookOrigin(ctx context.Context, runID string, origin *reporting.RunOrigin) {
 	if origin == nil || origin.Kind != "hook" || origin.Call == "" || s.receiver == nil {
 		return
@@ -280,10 +309,8 @@ func (s *server) nameHookOrigin(ctx context.Context, runID string, origin *repor
 	}
 }
 
-// deliverElementEvents delivers the entry changes their trigger definitions
-// must receive, as webhook calls: each call is recorded with the result of
-// each trigger. A call is attempted again only after a transient failure, at
-// growing intervals, until maxCallAge after the change.
+// deliverElementEvents records each trigger result in the webhook call history.
+// If another delivery is in progress, entriesDue asks it to check again.
 func (s *server) deliverElementEvents(ctx context.Context) {
 	if s.elementRecords == nil || s.receiver == nil {
 		return
@@ -335,8 +362,8 @@ func retryDelay(attempts int) time.Duration {
 	return min(time.Minute<<min(attempts, 6), time.Hour)
 }
 
-// entriesEndpoints compiles the published entries trigger definitions, by
-// ID, or keeps the refusal of one that does not compile.
+// entriesEndpoints compiles each published entries endpoint independently
+// so a failure affects only calls to that endpoint.
 func (s *server) entriesEndpoints(ctx context.Context) (map[string]compiledEntries, error) {
 	var definitions []definitions.HookEndpoint
 	var subscriptions []definitionsstore.EntriesSubscription
@@ -369,8 +396,8 @@ type compiledEntries struct {
 	err      error
 }
 
-// deliverEntryCall delivers one call. A definition removed or failing to
-// compile since the change records the call with that fault.
+// deliverEntryCall records a fault if the trigger definition has been
+// removed or no longer compiles.
 func (s *server) deliverEntryCall(ctx context.Context, endpoints map[string]compiledEntries, call elementstore.TriggerCall) (retry bool, err error) {
 	received := hooks.EntriesCall{
 		ID: call.ID, Endpoint: call.Endpoint, Element: hooks.Element{Type: call.ElementType, ID: call.ElementID},

@@ -32,16 +32,14 @@ func (r *configReader) readDocument(text []byte, file, want string) (*yaml.Node,
 		// Comments and blank lines are an empty configuration, not invalid YAML.
 		return nil, true
 	case err != nil:
-		// Syntax errors identify locations and may repeat undefined anchor names,
-		// but do not include decoded secret values.
-		r.whole(file+" to contain valid YAML", err.Error())
+		r.syntaxError(file, err)
 		return nil, false
 	}
 	var second yaml.Node
 	switch err := documents.Decode(&second); {
 	case errors.Is(err, io.EOF):
 	case err != nil:
-		r.whole(file+" to contain valid YAML", err.Error())
+		r.syntaxError(file, err)
 		return nil, false
 	default:
 		r.whole(file+" to contain one document", fmt.Sprintf("a second document at line %d", second.Line))
@@ -59,6 +57,16 @@ func (r *configReader) readDocument(text []byte, file, want string) (*yaml.Node,
 		return nil, false
 	}
 	return node, true
+}
+
+// syntaxError reports the location of a YAML error. An unquoted secret that
+// starts with * reads as an anchor, whose name the error would repeat.
+func (r *configReader) syntaxError(file string, err error) {
+	detail := err.Error()
+	if r.file == secretsFile && strings.Contains(detail, "unknown anchor") {
+		detail = "an unknown anchor: quote a value that starts with *"
+	}
+	r.whole(file+" to contain valid YAML", detail)
 }
 
 // These YAML tags distinguish absent values from encoded binary secrets.
@@ -173,6 +181,18 @@ func (r *configReader) readText(node *yaml.Node, where, want string) string {
 		return ""
 	}
 	return node.Value
+}
+
+// readOptions reads a mapping of scalars whose names this package does not know.
+func (r *configReader) readOptions(node *yaml.Node, where string) map[string]string {
+	var options map[string]string
+	for _, option := range r.readEntries(node, where, "a mapping of engine options") {
+		if options == nil {
+			options = map[string]string{}
+		}
+		options[option.name] = r.readValue(option.value, option.where, false)
+	}
+	return options
 }
 
 // readNumber parses an integer, returning zero for absent or null fields.

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Document, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
 import { YamlSourceEditor } from "../parts/yaml-source";
-import { updateJob, removeUnreferencedJobs } from "./workflow-draft";
+import { updateJob, declaredJobs } from "./workflow-draft";
 import type { WorkflowDraft } from "./workflow-draft";
 import {
   checkShape,
@@ -29,8 +29,8 @@ export type FileSelection = (
   | { what: "after"; at: number }
 ) & { fields?: string[]; path?: string; label?: string };
 
-// The selection of a job in the step it is shown from, else in the first
-// step that uses it, else among the jobs no step uses.
+// Prefer the selected step, then the first step using this job. Jobs with
+// no references are still editable through their definitions.
 export function jobSelection(
   draft: WorkflowDraft,
   name: string,
@@ -122,9 +122,9 @@ export function applySource(
   text: string,
 ): WorkflowDraft {
   const errors = messages[currentLanguage()];
-  const document = parseDocument(text, { uniqueKeys: true });
+  const document = parseDocument(text, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw new Error(document.errors[0].message);
-  const value: unknown = document.toJS({ maxAliasCount: 50 });
+  let value: unknown = document.toJS({ maxAliasCount: 50 });
   if (selected.fields) {
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new Error(errors.sectionObject);
@@ -143,14 +143,7 @@ export function applySource(
     };
     selected.fields.forEach((key) => delete object[key]);
     Object.assign(object, value);
-    const merged = selected.path
-      ? { ...full, [selected.path]: object }
-      : object;
-    return applySource(
-      draft,
-      { ...selected, fields: undefined },
-      new Document(merged).toString(),
-    );
+    value = selected.path ? { ...full, [selected.path]: object } : object;
   }
   if (selected.what === "workflow") {
     if (!value || typeof value !== "object" || Array.isArray(value))
@@ -214,8 +207,11 @@ export function applySource(
   if (selected.what === "step") {
     const spec = value as StepSpec;
     steps[selected.at] = fromStep(spec, selected.at, draft);
-    return removeUnreferencedJobs(draft, {
+    // Each keystroke can produce valid YAML. A temporarily missing reference
+    // must not delete a job declared outside this step.
+    return {
       ...draft,
+      jobDefinitions: declaredJobs(draft),
       steps,
       triggers: draft.triggers.map((subscription) =>
         old.name !== "" && subscription.step === old.name
@@ -234,7 +230,7 @@ export function applySource(
           })),
         ...fromTransitions(spec),
       ],
-    });
+    };
   }
   const previous =
     selected.what === "after"

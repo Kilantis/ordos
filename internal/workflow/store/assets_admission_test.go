@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"testing"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
@@ -38,28 +39,30 @@ func TestStore_AdmissionCapturesAssetsWithoutRefreshingOnReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	name, schema, err := objectstore.Schema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Migrate(t.Context(), name, schema); err != nil {
-		t.Fatal(err)
+	for _, schema := range []func() (string, fs.FS, error){activity.Schema, objectstore.Schema} {
+		name, files, err := schema()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.Migrate(t.Context(), name, files); err != nil {
+			t.Fatal(err)
+		}
 	}
 	blobs, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { blobs.Close() })
-	catalog := objectstore.New(database, blobs.Files())
+	catalog := objectstore.New(database, blobs.Files(), activity.New(database))
 	repository, err := workflowstore.New[definitions.Job](database, "ordos_", workflow.QueuePolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	repository.SetRunInitializer(func(ctx context.Context, tx *sql.Tx, runID string) error {
-		return catalog.SnapshotTx(ctx, tx, "assets", "run/"+runID+"/assets")
+		return catalog.Snapshot(ctx, tx, "assets", "run/"+runID+"/assets")
 	})
 	address := objects.Address{Namespace: "assets", Key: "tools/compile"}
-	if _, err := catalog.Put(t.Context(), address, objects.Object{Mode: 0o755}, bytes.NewReader([]byte("old")), 3, objects.Condition{}); err != nil {
+	if _, err := catalog.Put(t.Context(), address, objects.Object{Mode: 0o755}, bytes.NewReader([]byte("old")), 3, objectstore.PutOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	spec := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "build", Jobs: []workflow.Job[definitions.Job]{{Name: "compile", Spec: definitions.Job{}}}}}}
@@ -77,7 +80,7 @@ func TestStore_AdmissionCapturesAssetsWithoutRefreshingOnReplay(t *testing.T) {
 	if _, err := repository.AdmitRun(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}
-	if err := catalog.Delete(t.Context(), address, objects.Condition{Force: true}); err != nil {
+	if err := catalog.Delete(t.Context(), address, objects.Condition{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repository.AdmitRun(t.Context(), request); err != nil {

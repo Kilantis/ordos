@@ -26,13 +26,15 @@ func (s *server) runArchiver(ctx context.Context, wake <-chan struct{}) <-chan s
 			case <-ticker.C:
 			}
 			s.archiveRunLogs(ctx)
+			s.archiveConversations(ctx)
 		}
 	}()
 	return done
 }
 
 // closeLog follows confirmed container completion. Rows remain available for
-// the run's retention budget until every attempt has stopped sending logs.
+// the run's retention budget until every attempt has stopped sending logs. The
+// conversations the attempt left open end with it.
 func (l *launcher) closeLog(executionID string) {
 	attempt, err := l.engine.GetJobRun(l.lifetime, executionID)
 	if err == nil {
@@ -43,7 +45,7 @@ func (l *launcher) closeLog(executionID string) {
 		err = l.executions.BindRun(l.lifetime, executionID, attempt.Spec.RunID, limit)
 	}
 	if err == nil {
-		err = l.executions.Log(executionID).Close(l.lifetime)
+		err = l.executions.Log(executionID).CloseWith(l.lifetime, l.conversations.CloseTx)
 	}
 	if err != nil {
 		l.log.Error("closing attempt log failed", "attempt", executionID, "reason", err)
@@ -74,13 +76,11 @@ func (s *server) archiveRunLogs(ctx context.Context) {
 	}
 }
 
-// archiveRun excludes check cleanup while an archive can still publish log
-// objects or progress rows. Cleanup retains the same lock until deletion ends.
+// archiveRun excludes the removal of runs while an archive can still publish log
+// objects or progress rows. Removal retains the same lock until it ends.
 func (s *server) archiveRun(ctx context.Context, runID string) error {
-	if s.checker != nil {
-		s.checker.archiveMu.Lock()
-		defer s.checker.archiveMu.Unlock()
-	}
+	s.archives.Lock()
+	defer s.archives.Unlock()
 	return s.launcher.archiveRun(ctx, runID)
 }
 

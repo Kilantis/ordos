@@ -14,7 +14,7 @@ import (
 
 // Config sets project-wide scheduling capacity and time limits.
 type Config struct {
-	// MaxConcurrentJobs limits concurrent jobs. Zero prevents all jobs from starting.
+	// MaxConcurrentJobs limits concurrent jobs outside the reserved slot.
 	MaxConcurrentJobs int
 	// StopGracePeriod is the time allowed for graceful shutdown before a job is killed.
 	StopGracePeriod Duration
@@ -75,7 +75,8 @@ type EngineStatus struct {
 	RunsQueued  int
 }
 
-// Pause prevents new work from starting. Running jobs are not interrupted.
+// Pause stops the scheduler from starting ordinary work. Running jobs and
+// workflows that use the reserved slot are unaffected.
 func (e *Engine[J]) Pause(ctx context.Context) error {
 	if err := e.store.SetPaused(ctx, true, e.now()); err != nil {
 		return fmt.Errorf("pausing the engine: %w", err)

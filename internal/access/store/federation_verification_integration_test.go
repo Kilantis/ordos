@@ -34,11 +34,11 @@ func TestFederationRejectsConfigurationChangedDuringDiscovery(t *testing.T) {
 			defer unblock()
 			federation := setupFederation(t, s, issuer, "https://ordos.example")
 			federation.DiscoveryURL = discovery.URL + "/.well-known/openid-configuration"
-			if err := s.PutFederation(t.Context(), federation, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+			if err := s.PutFederation(t.Context(), federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 				t.Fatal(err)
 			}
 			principal := access.EncodeFederationPrincipal(federation.ID, "team", "core")
-			if err := createBinding(s, t.Context(), principal, []access.Role{access.RoleViewer}, "root"); err != nil {
+			if err := createBinding(s, t.Context(), principal, access.Everywhere(access.RoleViewer), "root"); err != nil {
 				t.Fatal(err)
 			}
 			token := issuer.sign(t, baseClaims(issuer.url, "https://ordos.example", time.Now()))
@@ -77,12 +77,12 @@ func TestFederationRejectsConfigurationChangedDuringDiscovery(t *testing.T) {
 				}
 			}
 			if change != "delete" && change != "database-error" {
-				if err := s.PutFederation(t.Context(), federation, access.Caller{Roles: []access.Role{access.RoleOperator}}); err != nil {
+				if err := s.PutFederation(t.Context(), federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if change == "replace" {
-				if err := createBinding(s, t.Context(), principal, []access.Role{access.RoleOperator}, "root"); err != nil {
+				if err := createBinding(s, t.Context(), principal, access.Everywhere(access.RoleOperator), "root"); err != nil {
 					t.Fatal(err)
 				}
 			}

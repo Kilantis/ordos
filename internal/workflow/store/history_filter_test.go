@@ -18,6 +18,9 @@ func TestHistory_ProblemsBeforePagination(t *testing.T) {
 		{At: began, Kind: workflow.HistoryJobRunRetried},
 		{At: began, Kind: workflow.HistoryRunEnded, Detail: "succeeded"},
 		{At: began, Kind: workflow.HistoryRunPaused},
+		{At: began, Kind: workflow.HistoryStepStopped, StepEntry: 1},
+		{At: began, Kind: workflow.HistoryStepStopped, StepEntry: 1},
+		{At: began, Kind: workflow.HistoryStepStopped, StepEntry: 2},
 	}
 	for _, entry := range entries {
 		if err := store.AppendHistory(t.Context(), "one", entry); err != nil {
@@ -42,7 +45,7 @@ func TestHistory_ProblemsBeforePagination(t *testing.T) {
 		}
 		cursor = page.Next
 	}
-	want := []workflow.HistoryKind{workflow.HistoryJobRunEnded, workflow.HistoryJobRunRetried, workflow.HistoryRunPaused}
+	want := []workflow.HistoryKind{workflow.HistoryJobRunEnded, workflow.HistoryJobRunRetried, workflow.HistoryRunPaused, workflow.HistoryStepStopped, workflow.HistoryStepStopped}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("history = %v, want %v", got, want)
 	}

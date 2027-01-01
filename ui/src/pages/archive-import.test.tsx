@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { importDefinitionFiles } from "./definition-upload";
-import { ArchiveImport, importLines } from "./archive-import";
+import { ArchiveImport } from "./archive-import";
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
@@ -33,24 +33,15 @@ const summary = {
   id: "draft-1",
   revision: 5,
   etag: "5",
-  workflows: {
-    created: ["build"],
-    updated: [],
-    unchanged: ["old"],
-    removed: [],
-  },
-  triggers: {
-    created: [],
-    updated: ["source"],
-    unchanged: [],
-    removed: [],
-  },
-  variables: { created: [], updated: [], unchanged: [], removed: [] },
-  prompts: { created: [], updated: [], unchanged: [], removed: [] },
-  elements: { created: [], updated: [], unchanged: [], removed: [] },
-  context: false,
-  removedAssets: [],
-  assets: ["demo/v1/skills/SKILL.md", "demo/v1/schema.yaml"],
+  changes: [
+    { path: "workflows/build", change: "created" },
+    { path: "workflows/old", change: "unchanged" },
+    { path: "triggers/source", change: "updated" },
+    { path: "experiments/depth", change: "created" },
+    { path: "context", change: "updated" },
+    { path: "resources/demo/v1/skills/SKILL.md", change: "created" },
+    { path: "resources/demo/v1/schema.yaml", change: "created" },
+  ],
 };
 
 // setup imports into the draft shown, then answers the import with the
@@ -103,7 +94,7 @@ test("imports the archive into the draft shown and lists every change", async ()
   });
   expect(imports).toHaveLength(1);
   expect(imports[0].url.searchParams.get("etag")).toBe("4");
-  expect(imports[0].url.searchParams.has("replace")).toBe(false);
+  expect(imports[0].url.searchParams.has("prune")).toBe(false);
   expect(imports[0].body).toBe(archive);
   expect(
     within(dialog)
@@ -113,7 +104,9 @@ test("imports the archive into the draft shown and lists every change", async ()
     "Workflows created: build",
     "Workflows unchanged: old",
     "Endpoints updated: source",
-    "Draft assets uploaded: demo/v1/skills/SKILL.md, demo/v1/schema.yaml",
+    "Experiments created: depth",
+    "Project context updated",
+    "Assets created: demo/v1/skills/SKILL.md, demo/v1/schema.yaml",
   ]);
   expect(imported).toHaveBeenCalledOnce();
   const closing = within(dialog).getAllByRole("button", { name: "Close" });
@@ -150,7 +143,7 @@ test("shows each problem the server found and keeps the page unchanged", async (
   );
   choose(new File(["PK\x03\x04"], "project.zip"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Archive not imported",
+    name: "Import failed",
   });
   expect(
     within(dialog).getByText("Some request fields are invalid."),
@@ -166,7 +159,7 @@ test("shows each problem the server found and keeps the page unchanged", async (
   expect(imported).not.toHaveBeenCalled();
 });
 
-test("reports the assets uploaded before a failure", async () => {
+test("reports an invalid asset", async () => {
   setup(() =>
     Response.json(
       {
@@ -179,7 +172,7 @@ test("reports the assets uploaded before a failure", async () => {
               {
                 field: "assets",
                 description:
-                  "uploaded assets: demo/a.md; uploading demo/b.md failed; the draft was not changed",
+                  "invalid asset path demo/b.md",
               },
             ],
           },
@@ -190,10 +183,10 @@ test("reports the assets uploaded before a failure", async () => {
   );
   choose(new File(["PK\x03\x04"], "project.zip"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Archive not imported",
+    name: "Import failed",
   });
   expect(within(dialog).getByRole("listitem").textContent).toBe(
-    "assets: uploaded assets: demo/a.md; uploading demo/b.md failed; the draft was not changed",
+    "assets: invalid asset path demo/b.md",
   );
 });
 
@@ -202,28 +195,11 @@ test("refuses an archive over the size limit without uploading it", async () => 
   const archive = new File(["PK"], "huge.zip");
   Object.defineProperty(archive, "size", { value: 1024 * 1024 * 1024 + 1 });
   choose(archive);
-  await screen.findByRole("dialog", { name: "Archive not imported" });
+  await screen.findByRole("dialog", { name: "Import failed" });
   expect(
     screen.getByText("The archive exceeds the 1 GiB import limit."),
   ).toBeTruthy();
   expect(imports).toHaveLength(0);
-});
-
-test("lists only the kinds of change that occurred", () => {
-  expect(
-    importLines({
-      ...summary,
-      workflows: {
-        created: [],
-        updated: [],
-        unchanged: [],
-        removed: ["gone"],
-      },
-      triggers: { created: [], updated: [], unchanged: [], removed: [] },
-      assets: [],
-      removedAssets: [],
-    }),
-  ).toEqual(["Workflows removed: gone"]);
 });
 
 test("importing a definition file preserves project settings", async () => {
@@ -246,9 +222,9 @@ test("importing a definition file preserves project settings", async () => {
     }),
   );
   const file = new File([], "endpoint.yaml");
-  Object.defineProperty(file, "text", {
+  Object.defineProperty(file, "arrayBuffer", {
     value: async () =>
-      "type: trigger\nid: source\ndefinition:\n  path: /api/v1/hooks/source\n  proof: {type: none}\n  triggers: {}\n",
+      new TextEncoder().encode("type: trigger\nid: source\ndefinition:\n  path: /api/v1/hooks/source\n  proof: {type: none}\n  triggers: {}\n").buffer,
   });
   await importDefinitionFiles([file], draft.id, new QueryClient());
   expect(written).toMatchObject({
@@ -265,20 +241,16 @@ test("importing a definition file preserves project settings", async () => {
   });
 });
 
-test("import summaries include project prompts and context", () => {
-  expect(
-    importLines({
-      ...summary,
-      prompts: {
-        created: ["rules"],
-        updated: [],
-        removed: [],
-        unchanged: [],
-      },
-      context: true,
-    }),
-  ).toContain("Prompts created: rules");
-  expect(importLines({ ...summary, context: true })).toContain(
-    "Project context updated.",
+test("says that the draft changed since the page loaded", async () => {
+  const { imports, imported } = setup(() =>
+    Response.json(
+      { errorCode: "CONFLICT", message: "the draft changed" },
+      { status: 409 },
+    ),
   );
+  choose(new File(["PK"], "project.zip"));
+  const dialog = await screen.findByRole("dialog", { name: "Import failed" });
+  expect(within(dialog).getByText(/The draft changed\./)).toBeTruthy();
+  expect(imports[0].url.searchParams.get("etag")).toBe("4");
+  expect(imported).not.toHaveBeenCalled();
 });

@@ -36,7 +36,7 @@ test("a federation identifier is shown when its display name is unavailable", as
     "GET /api/v1/iam/bindings": [{
       principal: "fed:constructor:subject:org/project:main",
       kind: "federation",
-      roles: ["viewer"],
+      roles: [{ role: "viewer" }],
     }],
   });
   const client = draw();
@@ -53,8 +53,9 @@ interface Call {
 }
 
 const rolesFixture = [
-  { name: "operator", builtin: true, permissions: [] },
-  { name: "viewer", builtin: true, permissions: [] },
+  { name: "operator", builtin: true, conditions: ["prefix", "elementType"] },
+  { name: "publisher", builtin: false, conditions: [] },
+  { name: "viewer", builtin: true, conditions: ["prefix", "elementType"] },
 ];
 
 function server(routes: Record<string, unknown> = {}): Call[] {
@@ -108,7 +109,7 @@ test("roles on an existing binding are edited through /iam/bindings", async () =
         etag: '"ana-v1"',
         principal: "ana",
         kind: "user",
-        roles: ["viewer"],
+        roles: [{ role: "viewer" }],
         updated: "2026-01-01T00:00:00Z",
       },
     ],
@@ -127,8 +128,13 @@ test("roles on an existing binding are edited through /iam/bindings", async () =
 
   await drawer.findByRole("option", { name: "operator" });
   fireEvent.change(drawer.getByRole("combobox", { name: "Add another role" }), {
+    target: { value: "viewer" },
+  });
+  expect((save as HTMLButtonElement).disabled, "duplicate role").toBe(true);
+  fireEvent.change(drawer.getByRole("combobox", { name: "Add another role" }), {
     target: { value: "operator" },
   });
+  expect((save as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(save);
   await waitFor(() =>
     expect(screen.getAllByRole("status")[0].textContent).toContain(
@@ -141,9 +147,82 @@ test("roles on an existing binding are edited through /iam/bindings", async () =
       call.path === "/api/v1/iam/bindings/principals/ana",
   );
   expect(written?.body, "the roles ordos was given").toBe(
-    JSON.stringify({ roles: ["viewer", "operator"] }),
+    JSON.stringify({ roles: [{ role: "viewer" }, { role: "operator" }] }),
   );
   expect(written?.headers.get("If-Match")).toBe('"ana-v1"');
+  client.clear();
+});
+
+test("the roles of a trial are shown without being edited", async () => {
+  server({
+    "GET /api/v1/iam/bindings": [
+      {
+        etag: '"trial-v1"',
+        principal: "trial:run-1:write",
+        kind: "trial",
+        roles: [{ role: "viewer" }],
+        updated: "2026-01-01T00:00:00Z",
+      },
+    ],
+  });
+  const client = draw();
+  const name = await screen.findByText("Trial run-1 · write");
+  expect(screen.queryByRole("button", { name: /^Edit roles/ })).toBeNull();
+  fireEvent.click(name);
+  const drawer = within(await screen.findByRole("dialog"));
+  expect(drawer.getByText(/removed when the trial ends/)).toBeDefined();
+  expect(drawer.queryByRole("button", { name: "Save roles" })).toBeNull();
+  client.clear();
+});
+
+test("a role is limited to keys and element types, once per limit", async () => {
+  const calls = server({
+    "GET /api/v1/iam/bindings": [
+      {
+        etag: '"ana-v1"',
+        principal: "ana",
+        kind: "user",
+        roles: [
+          { role: "publisher" },
+          { role: "viewer", condition: { prefix: "docs/" } },
+        ],
+      },
+    ],
+  });
+  const client = draw();
+  await screen.findByText("viewer (keys starting with docs/)");
+  fireEvent.click(screen.getByRole("button", { name: "Edit roles of ana" }));
+  const drawer = within(
+    await screen.findByRole("dialog", { name: "Edit access" }),
+  );
+  await drawer.findByRole("option", { name: "operator" });
+  const add = drawer.getByRole("combobox", { name: "Add another role" });
+  expect(
+    within(add)
+      .getAllByRole("option")
+      .map((one) => (one as HTMLOptionElement).value),
+    "a role without limits is given once",
+  ).toEqual(["", "operator", "viewer"]);
+  expect(drawer.getAllByLabelText("Keys starting with")).toHaveLength(1);
+
+  fireEvent.change(add, { target: { value: "viewer" } });
+  const [, types] = drawer.getAllByLabelText("Element type");
+  fireEvent.change(types, { target: { value: "intent" } });
+  const [docs] = drawer.getAllByLabelText("Keys starting with");
+  fireEvent.change(docs, { target: { value: "" } });
+  const save = drawer.getByRole("button", { name: "Save roles" });
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(
+      JSON.parse(calls.find((call) => call.method === "PUT")?.body ?? "{}"),
+    ).toEqual({
+      roles: [
+        { role: "publisher" },
+        { role: "viewer" },
+        { role: "viewer", condition: { elementType: "intent" } },
+      ],
+    }),
+  );
   client.clear();
 });
 
@@ -166,7 +245,7 @@ test("a role assignment is added for an existing account", async () => {
       id: "new-binding",
       principal: "builder",
       kind: "user",
-      roles: ["viewer"],
+      roles: [{ role: "viewer" }],
       updated: "2026-01-01T00:00:00Z",
     },
   });
@@ -180,11 +259,13 @@ test("a role assignment is added for an existing account", async () => {
   fireEvent.change(drawer.getByLabelText("User identifier"), {
     target: { value: "builder" },
   });
+  const create = drawer.getByRole("button", { name: "Add role assignment" });
+  expect((create as HTMLButtonElement).disabled).toBe(true);
   await drawer.findByRole("option", { name: "viewer" });
   fireEvent.change(drawer.getByRole("combobox", { name: "Add role" }), {
     target: { value: "viewer" },
   });
-  fireEvent.click(drawer.getByRole("button", { name: "Add role assignment" }));
+  fireEvent.click(create);
 
   await waitFor(() =>
     expect(
@@ -201,7 +282,7 @@ test("a role assignment is added for an existing account", async () => {
       call.path.startsWith("/api/v1/iam/bindings/principals/"),
   );
   expect(JSON.parse(written!.body!)).toEqual({
-    roles: ["viewer"],
+    roles: [{ role: "viewer" }],
   });
   expect(written?.headers.get("If-None-Match")).toBe("*");
   client.clear();
@@ -251,6 +332,10 @@ test("a federated role assignment binds one declared attribute to one value", as
   fireEvent.change(drawer.getByLabelText("Value"), {
     target: { value: " org/name:main@host% " },
   });
+  await drawer.findByRole("option", { name: "viewer" });
+  fireEvent.change(drawer.getByRole("combobox", { name: "Add role" }), {
+    target: { value: "viewer" },
+  });
   fireEvent.click(drawer.getByRole("button", { name: "Add role assignment" }));
 
   await waitFor(() =>
@@ -279,14 +364,14 @@ test("the role assignment filters narrow the list by principal and role, and res
       id: "a-user-binding",
       principal: "ana",
       kind: "user",
-      roles: ["viewer"],
+      roles: [{ role: "viewer" }],
       updated: "2026-01-01T00:00:00Z",
     },
     {
       id: "a-builder-binding",
       principal: "sa:builder",
       kind: "service",
-      roles: ["operator"],
+      roles: [{ role: "operator" }],
       updated: "2026-01-01T00:00:00Z",
     },
   ];
@@ -304,7 +389,7 @@ test("the role assignment filters narrow the list by principal and role, and res
     const matched = all.filter(
       (one) =>
         (!principal || one.principal.includes(principal)) &&
-        (!role || one.roles.includes(role)),
+        (!role || one.roles.some((held) => held.role === role)),
     );
     return new Response(JSON.stringify({ items: matched }));
   });
@@ -335,7 +420,7 @@ test("the role assignment filters narrow the list by principal and role, and res
 test("a binding reader sees roles without mutation controls", async () => {
   server({
     "GET /api/v1/auth/me": { permissions: ["iam.bindings.list", "iam.roles.list"] },
-    "GET /api/v1/iam/bindings": [{ principal: "ana", kind: "user", roles: ["viewer"] }],
+    "GET /api/v1/iam/bindings": [{ principal: "ana", kind: "user", roles: [{ role: "viewer" }] }],
   });
   const client = draw();
   await screen.findByText("ana");
@@ -353,4 +438,53 @@ test("a binding reader sees roles without mutation controls", async () => {
   expect(details.queryByRole("button", { name: "Save roles" })).toBeNull();
   expect(details.queryByRole("combobox")).toBeNull();
   client.clear();
+});
+
+test.each([true, false])("link to a workflow when permitted (%s)", async (canRead) => {
+  server({
+    "GET /api/v1/auth/me": {
+      permissions: [
+        "iam.bindings.list",
+        "iam.bindings.update",
+        "iam.roles.list",
+        ...(canRead ? ["definitions.get"] : []),
+      ],
+    },
+    "GET /api/v1/iam/bindings": [
+      { principal: "wf:build", kind: "workflow", roles: [{ role: "viewer" }] },
+      { principal: "wf:build:run", kind: "workflow", roles: [{ role: "operator" }] },
+    ],
+  });
+  const client = draw();
+  expect(await screen.findByText("build · every job")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Edit roles of build · run" }),
+  );
+  const drawer = within(
+    await screen.findByRole("dialog", { name: "Edit access" }),
+  );
+  expect(
+    drawer.queryByRole("link", { name: "build · run" })?.getAttribute("href"),
+  ).toBe(canRead ? "/workflows?workflow=build" : undefined);
+  expect(drawer.getByText(/The next publication restores the roles/)).toBeTruthy();
+  client.clear();
+});
+
+test("removing an assignment checks the version shown in the list", async () => {
+  const calls = server({
+    "GET /api/v1/iam/bindings": [
+      { principal: "ana", kind: "user", roles: [{ role: "viewer" }], etag: '"ana-v1"' },
+    ],
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const client = draw();
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for ana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove role assignment" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "DELETE")
+      ?.headers.get("If-Match")).toBe('"ana-v1"'));
+  } finally {
+    confirm.mockRestore();
+    client.clear();
+  }
 });

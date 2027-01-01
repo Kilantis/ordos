@@ -46,9 +46,10 @@ export const Confirmation = () => {
 
 export const Panel = () => {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState("");
+  const [savedNote, setSavedNote] = useState("");
+  const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState(false);
-  const dirty = value !== "";
+  const dirty = note !== savedNote;
 
   function beforeClose(): boolean {
     if (!dirty) return true;
@@ -67,10 +68,20 @@ export const Panel = () => {
         onClose={() => setOpen(false)}
         footer={
           <>
-            <Button onClick={() => {
-              if (beforeClose()) setOpen(false);
-            }}>Cancel</Button>
-            <Button variant="primary" onClick={() => setOpen(false)}>
+            <Button
+              onClick={() => {
+                if (beforeClose()) setOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setSavedNote(note);
+                setOpen(false);
+              }}
+            >
               Save
             </Button>
           </>
@@ -80,8 +91,8 @@ export const Panel = () => {
           {(control) => (
             <input
               {...control}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
             />
           )}
         </Field>
@@ -96,7 +107,7 @@ export const Panel = () => {
         onCancel={() => setConfirm(false)}
         onConfirm={() => {
           setConfirm(false);
-          setValue("");
+          setNote(savedNote);
           setOpen(false);
         }}
       />
@@ -109,7 +120,7 @@ export const SidePreview = () => {
   return (
     <PreviewLayout>
       <div style={{ padding: 16 }}>
-        <p>The list keeps its width and its state; the preview pushes it.</p>
+        <p>The list narrows to make room for the preview.</p>
         <Button onClick={() => setOpen(true)}>Open the preview</Button>
       </div>
       {open && (
@@ -147,7 +158,7 @@ export const PlainDialog = () => {
           </Button>
         }
       >
-        Escape, the backdrop and the close button all take the same path out.
+        Press Escape, click outside the dialog or use the Close button.
       </Dialog>
     </>
   );

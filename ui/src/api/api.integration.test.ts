@@ -1,6 +1,7 @@
 import { getDefinitionsDraft, openDraft } from "../testing/drafts";
 import { expect, test } from "vitest";
 import {
+  type ApiResult,
   attempts,
   writeAccount,
   deleteAccount,
@@ -27,50 +28,50 @@ import {
 } from "./api";
 import { summarizeSteps, isRunTerminal } from "./run-summary";
 
-test("a narrowing keeps the runs it names", async () => {
+function expectSuccess<T>(
+  result: ApiResult<T>,
+): asserts result is Extract<ApiResult<T>, { ok: true }> {
+  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+}
+
+test("run filters select the requested state and workflow", async () => {
   const failed = await runs({ state: "failed" });
-  expect(failed.ok, "whether ordos answered").toBe(true);
-  if (!failed.ok) return;
+  expectSuccess(failed);
   expect(failed.value.length, "how many runs failed").toBeGreaterThan(0);
   for (const run of failed.value) {
     expect(run.state, `the state of ${run.id}`).toBe("failed");
   }
 
   const declared = await listWorkflows();
-  expect(declared.ok, "whether the workflows were answered").toBe(true);
-  if (!declared.ok) return;
+  expectSuccess(declared);
   expect(declared.value.length).toBeGreaterThan(0);
   const workflow = declared.value[0].id;
   const kept = await runs({ workflow });
-  expect(kept.ok, "whether the narrowed list was answered").toBe(true);
-  if (!kept.ok) return;
+  expectSuccess(kept);
   for (const run of kept.value) {
     expect(run.workflow.id, `the workflow of ${run.id}`).toBe(workflow);
   }
 });
 
-test("a run this project does not hold is refused rather than empty", async () => {
+test("an unknown run returns NOT_FOUND", async () => {
   const answer = await oneRun("nothingatallxxxxxxxxxxxxxx");
-  expect(answer.ok, "whether it was answered").toBe(false);
-  if (answer.ok) return;
-  expect(answer.error.code, "the code it was refused under").toBe("NOT_FOUND");
+  expect(answer).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 });
 
-test("a run's attempts lie over the chain its workflow declares", async () => {
+test("attempts map to the steps of the published workflow", async () => {
   const succeeded = await runs({ state: "succeeded" });
-  expect(succeeded.ok, "whether ordos answered").toBe(true);
-  if (!succeeded.ok) return;
+  expectSuccess(succeeded);
   expect(succeeded.value.length).toBeGreaterThan(0);
   const run = succeeded.value[0];
 
-  const [made, declared] = await Promise.all([
+  const [jobs, declared] = await Promise.all([
     attempts(run.id),
     workflowDefinition(run.workflow.id),
   ]);
-  expect(made.ok && declared.ok, "whether both were answered").toBe(true);
-  if (!made.ok || !declared.ok) return;
+  expectSuccess(jobs);
+  expectSuccess(declared);
 
-  const stages = summarizeSteps(declared.value.workflow, made.value);
+  const stages = summarizeSteps(declared.value.workflow, jobs.value);
   expect(stages.length, "how many steps the workflow declares").toBe(
     declared.value.workflow.steps.length,
   );
@@ -79,60 +80,54 @@ test("a run's attempts lie over the chain its workflow declares", async () => {
   for (const stage of reached) {
     expect(
       stage.entry,
-      `the step entry drawn for ${stage.step.name}`,
+      `entry number for ${stage.step.name}`,
     ).toBeGreaterThan(0);
   }
 });
 
-test("an attempt carries its commands and the log it wrote", async () => {
+test("an attempt has a closed log with its commands", async () => {
   const succeeded = await runs({ state: "succeeded" });
-  expect(succeeded.ok).toBe(true);
-  if (!succeeded.ok) return;
+  expectSuccess(succeeded);
   expect(succeeded.value.length).toBeGreaterThan(0);
-  const made = await attempts(succeeded.value[0].id);
-  expect(made.ok, "whether the attempts were answered").toBe(true);
-  if (!made.ok) return;
-  expect(made.value.length).toBeGreaterThan(0);
+  const jobs = await attempts(succeeded.value[0].id);
+  expectSuccess(jobs);
+  expect(jobs.value.length).toBeGreaterThan(0);
 
-  const one = made.value[0];
+  const one = jobs.value[0];
   const result = await execution(succeeded.value[0].id, one.id);
-  expect(result.ok, "whether the attempt was answered").toBe(true);
-  if (!result.ok) return;
-  expect(result.value.id, "the attempt answered").toBe(one.id);
+  expectSuccess(result);
+  expect(result.value.id, "returned attempt ID").toBe(one.id);
   expect(result.value.image, "the image it ran in").not.toBe("");
 
-  const wrote = await log(succeeded.value[0].id, one.id);
-  expect(wrote.ok, "whether the log was answered").toBe(true);
-  if (!wrote.ok) return;
-  expect(wrote.value.closed, "whether an ended attempt's log is closed").toBe(
+  const jobLog = await log(succeeded.value[0].id, one.id);
+  expectSuccess(jobLog);
+  expect(jobLog.value.closed, "whether an ended attempt's log is closed").toBe(
     true,
   );
-  const opened = wrote.value.records.find((record) => record.type === "job");
+  const opened = jobLog.value.records.find((record) => record.type === "job");
   expect(opened?.commands, "the commands the log opens with").toBeDefined();
 });
 
-test("a run's history is in order and names its attempts", async () => {
+test("history pagination preserves append order and rejects a changed filter", async () => {
   const failed = await runs({ state: "failed" });
-  expect(failed.ok).toBe(true);
-  if (!failed.ok) return;
+  expectSuccess(failed);
   expect(failed.value.length).toBeGreaterThan(0);
   const entries = await history(failed.value[0].id);
-  expect(entries.ok, "whether the history was answered").toBe(true);
-  if (!entries.ok) return;
+  expectSuccess(entries);
   expect(entries.value[0]?.kind, "what a run's history opens with").toBe(
     "run-created",
   );
   // Concurrent writes need not have ordered timestamps; the contract uses append order.
   const first = await historyPage(failed.value[0].id, false, { limit: 1 });
-  expect(first.ok).toBe(true);
-  if (!first.ok) return;
+  expectSuccess(first);
   expect(first.value.entries).toEqual(entries.value.slice(0, 1));
   expect(first.value.next).toBeDefined();
   const second = await historyPage(failed.value[0].id, false, {
     limit: 1,
     cursor: first.value.next,
   });
-  expect(second.ok && second.value.entries).toEqual(entries.value.slice(1, 2));
+  expectSuccess(second);
+  expect(second.value.entries).toEqual(entries.value.slice(1, 2));
   const changedFilter = await historyPage(failed.value[0].id, true, {
     cursor: first.value.next,
   });
@@ -142,10 +137,9 @@ test("a run's history is in order and names its attempts", async () => {
   });
 });
 
-test("ordos counts its elements and its runs itself", async () => {
+test("the server reports run counts by element and state", async () => {
   const result = await elements();
-  expect(result.ok, "whether the elements were answered").toBe(true);
-  if (!result.ok) return;
+  expectSuccess(result);
   expect(
     result.value.length,
     "how many elements it has run on",
@@ -158,36 +152,32 @@ test("ordos counts its elements and its runs itself", async () => {
   }
 
   const counts = await runCounts();
-  expect(counts.ok, "whether the counts were answered").toBe(true);
-  if (!counts.ok) return;
+  expectSuccess(counts);
   expect(counts.value.failed, "how many runs failed").toBeGreaterThan(0);
 });
 
-test("ordos says how it stands and what it runs on", async () => {
+test("project status reports database health and configured capacity", async () => {
   const result = await projectStatus();
-  expect(result.ok, "whether it answered").toBe(true);
-  if (!result.ok) return;
+  expectSuccess(result);
   expect(
     result.value.capacity,
-    "the most jobs it runs at once",
+    "concurrent job limit",
   ).toBeGreaterThan(0);
   expect(
     result.value.components.map((component) => component.name),
-    "what it runs on",
+    "health checks",
   ).toContain("db");
 
   const policy = await settings();
-  expect(policy.ok, "whether the settings were answered").toBe(true);
-  if (!policy.ok) return;
-  expect(policy.value.maxConcurrentJobs, "the capacity the settings say").toBe(
+  expectSuccess(policy);
+  expect(policy.value.maxConcurrentJobs, "configured capacity").toBe(
     result.value.capacity,
   );
 });
 
-test("a run started by hand is queued on the element it names", async () => {
+test("a manual run starts on the requested element", async () => {
   const declared = await listWorkflows();
-  expect(declared.ok, "whether the workflows were answered").toBe(true);
-  if (!declared.ok) return;
+  expectSuccess(declared);
   expect(declared.value.length).toBeGreaterThan(0);
   const workflow = declared.value[0].id;
 
@@ -195,8 +185,7 @@ test("a run started by hand is queued on the element it names", async () => {
     workflow,
     element: "check/started-by-hand",
   });
-  expect(started.ok, "whether ordos started it").toBe(true);
-  if (!started.ok) return;
+  expectSuccess(started);
   expect(started.value.workflow.id, "the workflow it runs").toBe(workflow);
   expect(started.value.element, "the element it acts on").toStrictEqual({
     type: "check",
@@ -207,111 +196,91 @@ test("a run started by hand is queued on the element it names", async () => {
   );
 
   const stopped = await stopRun(started.value.id);
-  expect(stopped.ok, "whether it was stopped").toBe(true);
+  expectSuccess(stopped);
 });
 
-test("starting a run is refused under the code that says which part", async () => {
+test("an unknown workflow or incomplete element returns INVALID_ARGUMENT", async () => {
   const missing = await startRun({
     workflow: "nothing-at-all",
     element: "check/one",
   });
-  expect(missing.ok, "whether an unknown workflow was refused").toBe(false);
-  if (!missing.ok) {
-    expect(missing.error.code, "the code for an unknown workflow").toBe(
-      "INVALID_ARGUMENT",
-    );
-  }
+  expect(missing).toMatchObject({
+    ok: false,
+    error: { code: "INVALID_ARGUMENT" },
+  });
 
   const declared = await listWorkflows();
-  expect(declared.ok, "whether the workflows were answered").toBe(true);
-  if (!declared.ok) return;
+  expectSuccess(declared);
   expect(declared.value.length).toBeGreaterThan(0);
-  const half = await startRun({
+  const incomplete = await startRun({
     workflow: declared.value[0].id,
     element: "one-word",
   });
-  expect(half.ok, "whether half an element was refused").toBe(false);
-  if (!half.ok) {
-    expect(half.error.code, "the code for half an element").toBe(
-      "INVALID_ARGUMENT",
-    );
-  }
+  expect(incomplete).toMatchObject({
+    ok: false,
+    error: { code: "INVALID_ARGUMENT" },
+  });
 });
 
-test("the shared draft is opened, checked, refused and thrown away", async () => {
+test("an invalid draft stays unpublished and only its current revision can be discarded", async () => {
   const result = await getDefinitionsDraft();
-  expect(result.ok, "whether ordos answered").toBe(true);
-  if (!result.ok) return;
+  expectSuccess(result);
   expect(result.value, "a draft left open by somebody else").toBeUndefined();
 
   const running = await definitions();
-  expect(running.ok, "whether the published definitions were answered").toBe(
-    true,
-  );
-  if (!running.ok) return;
+  expectSuccess(running);
 
   const open = await openDraft();
-  expect(open.ok, "whether the draft was opened").toBe(true);
-  if (!open.ok) return;
+  expectSuccess(open);
 
   expect(
     Object.keys(open.value.definitions.workflows).sort(),
     "what the draft opens with",
   ).toStrictEqual(Object.keys(running.value.workflows).sort());
 
-  // A definition ordos will not take is named field by field.
+  // Saving an incomplete draft is allowed. Publication requires valid definitions.
   const broken = await saveDraft(open.value.id, {
     ...open.value.definitions,
     workflows: { ...open.value.definitions.workflows, broken: { steps: [], jobs: {} } },
   }, open.value.etag);
-  expect(broken.ok, "whether a draft is written before it is checked").toBe(
-    true,
-  );
-  const error = await checkDraft(open.value.id);
-  expect(error.ok, "whether ordos would take it").toBe(false);
-  if (!error.ok) {
-    expect(error.error.code, "the code it was refused under").toBe(
-      "INVALID_ARGUMENT",
-    );
-  }
+  expectSuccess(broken);
+  expect(await checkDraft(open.value.id)).toMatchObject({
+    ok: false,
+    error: { code: "INVALID_ARGUMENT" },
+  });
 
-  // What is published stands until a draft is published, whatever the draft holds.
-  const still = await definitions();
-  expect(still.ok, "whether the published definitions were answered").toBe(true);
-  expect(
-    still.ok && Object.keys(still.value.workflows).includes("broken"),
-    "what runs",
-  ).toBe(false);
+  const published = await definitions();
+  expectSuccess(published);
+  expect(published.value.workflows).not.toHaveProperty("broken");
 
-  const gone = await discardDraft(open.value.id);
-  expect(gone.ok, "whether the draft was thrown away").toBe(true);
+  expect(await discardDraft(open.value)).toMatchObject({
+    ok: false,
+    error: { code: "CONFLICT" },
+  });
+  expectSuccess(await discardDraft(broken.value));
   const after = await getDefinitionsDraft();
-  expect(
-    after.ok && after.value,
-    "the draft after it was thrown away",
-  ).toBeUndefined();
+  expectSuccess(after);
+  expect(after.value).toBeUndefined();
 });
 
-test("a draft is published whole, and published back", async () => {
+test("publishing a second draft restores the original workflows", async () => {
   const running = await definitions();
-  expect(running.ok, "whether the published definitions were answered").toBe(
-    true,
-  );
-  if (!running.ok) return;
+  expectSuccess(running);
   const before = running.value;
 
   const open = await openDraft();
-  expect(open.ok, "whether the draft was opened").toBe(true);
-  if (!open.ok) return;
+  expectSuccess(open);
 
   const added = {
     ...before,
     workflows: {
       ...before.workflows,
       "read-back": {
-        steps: [{ name: "once", jobs: ["say"] }],
+        description: "Says it was read back.",
+        steps: [{ name: "once", description: "Says it.", jobs: ["say"] }],
         jobs: {
           say: {
+            description: "Prints one line.",
             image: "busybox:latest",
             commands: [{ run: "echo read-back" }],
           },
@@ -320,63 +289,39 @@ test("a draft is published whole, and published back", async () => {
     },
   };
   const savedAdded = await saveDraft(open.value.id, added, open.value.etag);
-  if (!savedAdded.ok) throw new Error(savedAdded.error.message);
-  expect(
-    savedAdded.ok,
-    "whether it was written",
-  ).toBe(true);
-  expect(
-    (await checkDraft(open.value.id)).ok,
-    "whether ordos would take it",
-  ).toBe(true);
-  expect(
-    (await publishDraft(open.value.id, savedAdded.value.etag)).ok,
-    "whether it was published",
-  ).toBe(true);
+  expectSuccess(savedAdded);
+  expectSuccess(await checkDraft(open.value.id));
+  expectSuccess(await publishDraft(savedAdded.value));
 
   const now = await definitions();
-  expect(
-    now.ok && Object.keys(now.value.workflows),
-    "what ordos runs",
-  ).toContain("read-back");
+  expectSuccess(now);
+  expect(now.value.workflows).toHaveProperty("read-back");
   const afterPublish = await getDefinitionsDraft();
   expect(afterPublish).toEqual({ ok: true, value: undefined });
 
   const again = await openDraft();
-  expect(again.ok, "whether a draft was opened to put it back").toBe(true);
-  if (!again.ok) return;
+  expectSuccess(again);
   const savedBefore = await saveDraft(again.value.id, before, again.value.etag);
-  if (!savedBefore.ok) throw new Error(savedBefore.error.message);
-  expect(
-    savedBefore.ok,
-    "whether it was written",
-  ).toBe(true);
-  expect(
-    (await publishDraft(again.value.id, savedBefore.value.etag)).ok,
-    "whether it was put back",
-  ).toBe(true);
+  expectSuccess(savedBefore);
+  expectSuccess(await publishDraft(savedBefore.value));
   const restored = await definitions();
-  expect(
-    restored.ok && Object.keys(restored.value.workflows).sort(),
-    "what ordos runs once it is put back",
-  ).toStrictEqual(Object.keys(before.workflows).sort());
+  expectSuccess(restored);
+  expect(Object.keys(restored.value.workflows).sort()).toStrictEqual(
+    Object.keys(before.workflows).sort(),
+  );
 });
 
 test("generated service credentials remain a downloadable JSON document", async () => {
   const id = "credential-download-test";
-  expect(
-    (await writeAccount("serviceAccounts", id, {}, true))
-      .ok,
-  ).toBe(true);
+  expectSuccess(await writeAccount("serviceAccounts", id, {}, true));
   try {
     const generated = await generateKey(id);
-    expect(generated.ok).toBe(true);
-    if (!generated.ok) return;
+    expectSuccess(generated);
     expect(typeof generated.value).toBe("string");
     const credentials = JSON.parse(generated.value);
     expect(credentials).toHaveProperty("privateKey");
     expect(credentials.privateKey).toContain("PRIVATE KEY");
   } finally {
-    expect((await deleteAccount("serviceAccounts", id)).ok).toBe(true);
+    expectSuccess(await deleteAccount("serviceAccounts", id));
   }
 });

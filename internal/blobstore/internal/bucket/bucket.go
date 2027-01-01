@@ -270,7 +270,9 @@ func storeRefusal(err error) error {
 		return fs.ErrNotExist
 	case isIdentifier(response.Code):
 		return fmt.Errorf("storage error: %s", response.Code)
-	case response.Code != "" || response.Message != "" || response.StatusCode != 0:
+	case response.StatusCode != 0:
+		return fmt.Errorf("storage request failed with HTTP status %d", response.StatusCode)
+	case response.Code != "" || response.Message != "":
 		// Untrusted response text may include addresses or credentials. Only
 		// bounded identifier-shaped codes are safe to repeat under this policy.
 		return errors.New("storage request failed")

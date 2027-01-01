@@ -8,9 +8,15 @@ ordos and the board connect only through their public APIs:
   the intent;
 - jobs call the board's API to read intents and report results.
 
-This page covers the ordos side. The board's [webhook](https://github.com/Kilantis/ordos-board/blob/main/docs/configuration.md#webhooks)
-and [outgoing federation](https://github.com/Kilantis/ordos-board/blob/main/docs/security.md#outgoing-federation)
-documentation covers the board side.
+Follow this page once to connect them. It uses the example
+[`examples/first-workflows/ordos-board/`](../examples/first-workflows/ordos-board/),
+which reads each new intent and asks what is missing from it. The board's
+documentation has the details of its
+[webhooks](https://github.com/Kilantis/ordos-board/blob/main/docs/configuration.md#webhooks)
+and of its [federation](https://github.com/Kilantis/ordos-board/blob/main/docs/security.md#outgoing-federation).
+
+These examples use `https://ordos.example.net:8444` as the ordos `api-url`
+and `https://ordos-board.example.net` as the board's `api-url`.
 
 ## Shared network
 
@@ -25,6 +31,67 @@ On that network, the board reaches ordos at `https://ordos:8444`, and jobs reach
 the board at `https://ordos-board:8443`. The Compose examples use these service
 names and ports. Keep the network name and `driver.docker.network` in ordos's
 `config.yaml` consistent. See [Installation and updates](distribution.md).
+
+## Jobs calling the board
+
+Each job signs in to the board with a token issued by ordos. You don't need
+to store a key. Create the parameters below before publishing the workflow.
+ordos checks that they exist at publication time.
+
+1. In the board, under **IAM → Identity federations**, add a federation:
+
+   | Field | Value |
+   |---|---|
+   | Identifier | `ordos` |
+   | Issuer | `https://ordos.example.net:8444` |
+   | Audiences | `https://ordos-board.example.net` |
+   | Identity template | `{{workflow}}` |
+   | Attribute | name `issuer`, value `{{iss}}` |
+   | CA bundle | ordos's root CA (`GET /api/v1/ca`), if it uses its generated certificate |
+
+   With this identity template, the board shows the workflow's name as the author
+   of its comments.
+
+2. Under **IAM → Role assignments**, add an assignment of kind **Federation**: the
+   federation `ordos`, the attribute `issuer`, the value
+   `https://ordos.example.net:8444` and the role **Integration**. This role reads
+   and writes intents and comments, and files proofs with their screenshots.
+
+3. In ordos, store the board's address, and its CA if it uses its generated
+   certificate:
+
+   ```sh
+   curl -k https://ordos-board.example.net/api/v1/ca >ordos-board-ca.pem
+   printf '%s' https://ordos-board.example.net | ordos parameters put ordos-board-url --file -
+   ordos parameters put ordos-board-ca --file ordos-board-ca.pem
+   ```
+
+The job asks for its token, then calls the board. The audience must be one of the
+federation's audiences:
+
+```yaml
+workflow:
+  env:
+    BOARD_URL: {parameter: ordos-board-url}
+    CURL_CA_BUNDLE: /work/board-ca.pem
+  files:
+    /work/board-ca.pem: {parameter: ordos-board-ca}
+jobs:
+  ask:
+    commands:
+      - run: |
+          curl -fsS -H "Authorization: Bearer $(ordosw identity-token --audience "$BOARD_URL")" \
+              "$BOARD_URL/api/v1/intents/ORD-42"
+```
+
+The parameter names are conventions; ordos gives them no special meaning. See
+[Outgoing job identity](security.md#outgoing-job-identity),
+[Parameters](formats.md#parameters) and
+[Environment and files](formats.md#environment-and-files).
+
+A tool that signs in with a key file can use a
+[service account of the board](https://github.com/Kilantis/ordos-board/blob/main/docs/ordos.md#1-create-a-service-account-for-ordos)
+instead. Store its file as a secret, and give it to the job with `files`.
 
 ## Board webhooks into ordos
 
@@ -41,8 +108,7 @@ federation and accepts it on hook endpoints whose proof is `identity`.
 
 2. Register the board as a federation. The issuer is the board's `api-url`.
    The audience is the ordos origin the board calls. If the board uses its
-   generated certificate, pass its root CA, available from the board at
-   `GET /api/v1/ca`.
+   generated certificate, pass its root CA with `--ca-bundle`.
 
    ```sh
    ordos federation create ordos-board \
@@ -54,15 +120,16 @@ federation and accepts it on hook endpoints whose proof is `identity`.
    ordos fetches the board's discovery document and keys from the issuer, so
    the board's `api-url` must be reachable from ordos.
 
-3. Grant the role to the board's signing account, the `sub` claim of its
-   tokens:
+3. Grant the role to the account the board signs with, `ordos-board` by default.
+   The board shows it under **Configuration → Signing key**.
 
    ```sh
-   ordos iam-binding create --principal 'fed:ordos-board:subject:ACCOUNT' --role ordos-board-hook
+   ordos iam-binding create --principal 'fed:ordos-board:subject:ordos-board' --role ordos-board-hook
    ```
 
 4. Declare a hook endpoint with an `identity` proof and publish it with your
-   workflows:
+   workflows, for example with `ordos apply examples/first-workflows/ordos-board`.
+   This is the endpoint of the example:
 
    ```yaml
    type: trigger
@@ -70,19 +137,29 @@ federation and accepts it on hook endpoints whose proof is `identity`.
    definition:
      name: ordos-board
      path: /api/v1/hooks/ordos-board
-     proof:
-       type: identity
-       roles: [ordos-board-hook]
+     proof: {type: identity, roles: [ordos-board-hook]}
      triggers:
-       intent-ready:
-         when: "body.intent != ''"
+       intent-created:
+         when: body.event == 'intent-created'
          identifier: "'intent/' + body.intent"
-         dedupKey: "headers['idempotency-key']"
+         dedupKey: headers['idempotency-key']
    ```
 
-5. In the board, create a webhook with the endpoint
-   `https://ordos.example.net:8444/api/v1/hooks/ordos-board`, the same audience,
-   `authentication: federation` and a body such as `{"intent": "{{intent.id}}"}`.
+5. Once the endpoint is published, add the webhook in the board, under
+   **Process → Webhooks**:
+
+   | Field | Value |
+   |---|---|
+   | Trigger | `intent.created` |
+   | Method | `POST` |
+   | Endpoint | `https://ordos.example.net:8444/api/v1/hooks/ordos-board` |
+   | Authentication | Federated token |
+   | API audience | `https://ordos.example.net:8444` |
+   | JSON body | `{"event": "intent-created", "intent": "{{intent.id}}"}` |
+
+   The trigger can also be a state of your process, such as `develop`, which
+   fires when an intent enters it, or another event such as `intent.comment`.
+   Name each `event` as you like: the body and `when` only have to agree.
 
 The board delivers webhooks with the system trust store of its host or
 container. With ordos's generated certificate, add ordos's root CA
@@ -102,31 +179,12 @@ Declare the counters, sections and entries the element page shows under
 `elements.intent` in the project definitions. See
 [Element declarations](formats.md#element-declarations).
 
-## Jobs calling the board
+## Troubleshooting
 
-Jobs use a board service account. In the board, create a service account with
-the `integration` role and generate its key file with
-`ordos-board service-account key generate`. In ordos, store the key file as a
-secret and the board's address and CA as project variables:
-
-```sh
-ordos secrets put ordos-board-credentials --file board-key.json
-printf '%s' https://ordos-board:8443 | ordos variables put ordos-board-url --file -
-ordos variables put ordos-board-ca --file ordos-board-ca.pem
-```
-
-Reference them in the workflow. The credentials path is your choice; point
-your job tools at it:
-
-```yaml
-workflow:
-  env:
-    ORDOS_BOARD_URL: {variable: ordos-board-url}
-    ORDOS_BOARD_CA_PEM: {variable: ordos-board-ca}
-  files:
-    ~/.ordos-board/credentials.json: {secret: ordos-board-credentials}
-```
-
-The variable and secret names are conventions; ordos gives them no special
-meaning. See [Project variables](formats.md#project-variables) and
-[Environment and files](formats.md#environment-and-files).
+| Symptom | Check |
+|---|---|
+| An event starts nothing | Check **Process → Deliveries** on the board. If no delivery appears, check that the webhook is enabled and listens for this event. |
+| A delivery ends with HTTP 401 or 403 | The webhook uses **Federated token**, its audience matches the federation in ordos, and the role is assigned to the board's signing account. |
+| A delivery succeeds but no run starts | **Received calls** in ordos: the body matches no trigger. |
+| A job gets HTTP 401 from the board | The issuer, the audience and the CA bundle of the federation `ordos` on the board. |
+| A job gets HTTP 403 from the board | The role assignment of the federation, and its role. |

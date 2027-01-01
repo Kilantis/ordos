@@ -1,11 +1,11 @@
 import type { ReactElement } from "react";
-import { objectsPage } from "../api/objects";
+import { filePage } from "../api/files";
 import type { ApiResult } from "../api/http";
 import { errorMessage } from "../api/errors";
 import { Note } from "../parts/note";
 import { useApiQuery } from "../shell/queries";
 import { useAllowed } from "../shell/permissions";
-import { assetsLocation, assetsListOperation } from "./definitions-tabs";
+import { assetFiles, assetsListOperation } from "./definitions-tabs";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
 type Target = { draft: string } | { version: number };
@@ -23,16 +23,16 @@ export async function readAssetStates(
   const states = new Map<string, AssetState>();
   let cursor: string | undefined;
   for (let page = 0; page < maxPages; page++) {
-    const answer = await objectsPage(
-      assetsLocation(target),
-      { sort: "size" },
+    const answer = await filePage(
+      assetFiles(target),
+      { orderBy: "size" },
       cursor,
       pageSize,
     );
     if (!answer.ok) return answer;
-    for (const object of answer.value.items)
-      states.set(object.key, { etag: object.etag, mode: object.mode });
-    cursor = answer.value.next;
+    for (const { key, etag, mode } of answer.value.items)
+      states.set(key, { etag, mode });
+    cursor = answer.value.nextPageToken;
     if (!cursor) break;
   }
   if (cursor)
@@ -58,13 +58,13 @@ export function AssetChanges({
     can(assetsListOperation(after)) === true &&
     (before === undefined || can(assetsListOperation(before)) === true);
   const earlier = useApiQuery(
-    ["objects", "states", before],
+    ["files", "states", before],
     () => readAssetStates(before!),
     () => false,
     !allowed || before === undefined,
   );
   const later = useApiQuery(
-    ["objects", "states", after],
+    ["files", "states", after],
     () => readAssetStates(after),
     () => false,
     !allowed,

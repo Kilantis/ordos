@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"code.kilantis.com/ordos/internal/access"
+	"code.kilantis.com/ordos/internal/audit"
 	"github.com/danielgtaylor/huma/v2"
 )
 
@@ -29,8 +31,9 @@ type federationIDInput struct {
 	ID string `path:"id"`
 }
 type putFederationInput struct {
-	ID   string `path:"id"`
-	Body federationBody
+	IfMatch string `header:"If-Match" doc:"Refuse to replace any other version of the federation."`
+	ID      string `path:"id"`
+	Body    federationBody
 }
 type createFederationInput struct {
 	Body federationBody
@@ -47,7 +50,10 @@ type federationBody struct {
 	Enabled      bool               `json:"enabled"`
 }
 type federationListOutput struct{ Body []access.Federation }
-type federationOutput struct{ Body access.Federation }
+type federationOutput struct {
+	ETag string `header:"ETag"`
+	Body access.Federation
+}
 
 func (s *Server) mountFederations() {
 	group := huma.NewGroup(s.api, userRoutes)
@@ -66,21 +72,32 @@ func (s *Server) mountFederations() {
 		if err := s.opts.Federations.CreateFederation(ctx, federation); err != nil {
 			return nil, s.federationsError(ctx, err)
 		}
+		audit.Changed(ctx, "/federations/"+federation.ID)
 		stored, err := s.opts.Federations.GetFederation(ctx, federation.ID)
-		return &federationOutput{Body: stored}, s.federationsError(ctx, err)
+		return &federationOutput{ETag: stored.ETag, Body: stored}, s.federationsError(ctx, err)
 	})
 	mount(group, access.FederationsGet, huma.Operation{OperationID: "read-federation", Method: http.MethodGet, Path: "/federations/{id}", Errors: refusals}, func(ctx context.Context, in *federationIDInput) (*federationOutput, error) {
 		item, err := s.opts.Federations.GetFederation(ctx, in.ID)
-		return &federationOutput{Body: item}, s.federationsError(ctx, err)
+		return &federationOutput{ETag: item.ETag, Body: item}, s.federationsError(ctx, err)
 	})
-	mount(group, access.FederationsUpdate, huma.Operation{OperationID: "update-federation", Method: http.MethodPut, Path: "/federations/{id}", MaxBodyBytes: 128 << 10, Errors: refusals}, func(ctx context.Context, in *putFederationInput) (*federationOutput, error) {
+	mount(group, access.FederationsUpdate, huma.Operation{OperationID: "update-federation", Method: http.MethodPut, Path: "/federations/{id}", MaxBodyBytes: 128 << 10, Errors: conditionalRefusals}, func(ctx context.Context, in *putFederationInput) (*federationOutput, error) {
 		caller, _ := CallerOf(ctx)
+		if in.Body.ID != "" && in.Body.ID != in.ID {
+			return nil, Refuse(InvalidArgument, "field id: must match the path")
+		}
 		federation := federationOf(in.ID, in.Body)
+		version, err := strongETag(in.IfMatch)
+		if err != nil {
+			return nil, err
+		}
+		if version != "" {
+			federation.ETag = strconv.Quote(version)
+		}
 		if err := s.opts.Federations.PutFederation(ctx, federation, caller); err != nil {
 			return nil, s.federationsError(ctx, err)
 		}
 		stored, err := s.opts.Federations.GetFederation(ctx, federation.ID)
-		return &federationOutput{Body: stored}, s.federationsError(ctx, err)
+		return &federationOutput{ETag: stored.ETag, Body: stored}, s.federationsError(ctx, err)
 	})
 	mount(group, access.FederationsDelete, huma.Operation{OperationID: "delete-federation", Method: http.MethodDelete, Path: "/federations/{id}", DefaultStatus: http.StatusNoContent, Errors: refusals}, func(ctx context.Context, in *federationIDInput) (*struct{}, error) {
 		return nil, s.federationsError(ctx, s.opts.Federations.DeleteFederation(ctx, in.ID))
@@ -109,7 +126,9 @@ func (s *Server) federationsError(ctx context.Context, err error) error {
 	case errors.Is(err, access.ErrNoFederation):
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrFederationExists):
-		return Refuse(Conflict, err.Error())
+		return Refuse(AlreadyExists, err.Error())
+	case errors.Is(err, access.ErrFederationChanged):
+		return refusePrecondition(RevisionConflict, err.Error())
 	case errors.Is(err, access.ErrAttributeOrphaned):
 		return Refuse(Conflict, err.Error())
 	case errors.Is(err, access.ErrInvalidFederation), errors.Is(err, access.ErrInvalidPrincipal):

@@ -3,6 +3,8 @@ package workflow
 import (
 	"fmt"
 	"strings"
+
+	"code.kilantis.com/ordos/internal/corpus/entrykey"
 )
 
 // Fault describes an invalid field, its expected value, and its actual value.
@@ -57,29 +59,29 @@ const (
 	maxElementIDBytes   = 40
 )
 
-// isElementPart accepts slugs within maxBytes: lowercase letters and digits,
-// with single hyphens between them (^[a-z0-9]+(-[a-z0-9]+)*$). Unlike workflow
-// identifiers, external element identifiers may start with digits: issue/482.
 func isElementPart(part string, maxBytes int) bool {
-	if part == "" || len(part) > maxBytes {
-		return false
-	}
-	previous := '-'
-	for _, char := range part {
-		switch {
-		case char >= 'a' && char <= 'z', char >= '0' && char <= '9':
-		case char == '-' && previous != '-':
-		default:
+	return len(part) <= maxBytes && entrykey.Slug(part)
+}
+
+// IDSyntax describes what IsID accepts.
+const IDSyntax = "lowercase letters, digits and single hyphens, in parts separated by slashes, at most 200 bytes, without a part named jobs or prompts after the first"
+
+// IsID reports whether id may identify a workflow: a path of slugs, such as
+// privileged/dreaming. A project folder keeps each workflow in the
+// directory of its ID, beside its jobs and prompts directories, so a nested
+// workflow takes neither name.
+func IsID(id string) bool {
+	_, nested, _ := strings.Cut(id, "/")
+	for part := range strings.SplitSeq(nested, "/") {
+		if part == "jobs" || part == "prompts" {
 			return false
 		}
-		previous = char
 	}
-	return previous != '-'
+	return entrykey.Valid(id)
 }
 
 // isIdentifier applies the identifier syntax documented in docs/formats.md:
-// letters, digits, and hyphens, starting with a letter. Identifiers contain
-// neither separator used to compose concurrency keys and fit in URL paths.
+// letters, digits, and hyphens, starting with a letter.
 func isIdentifier(name string) bool {
 	if name == "" {
 		return false

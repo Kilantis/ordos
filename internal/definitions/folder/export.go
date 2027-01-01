@@ -7,9 +7,11 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
+	"strconv"
 
 	"code.kilantis.com/ordos/internal/definitions"
+	"code.kilantis.com/ordos/internal/documents"
+	"code.kilantis.com/ordos/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
 
@@ -53,8 +55,8 @@ var promptFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9
 // A job or prompt whose name cannot name such a file stays in workflow.yaml.
 // Fields keep the order of body.
 func WorkflowDocuments(id string, body json.RawMessage) (map[string][]byte, error) {
-	if err := checkExportID(id); err != nil {
-		return nil, err
+	if !workflow.IsID(id) {
+		return nil, refuseExport()
 	}
 	var spec yaml.Node
 	if err := yaml.Unmarshal(body, &spec); err != nil {
@@ -118,7 +120,7 @@ func promptFiles(prompts *yaml.Node, directory string, files map[string][]byte) 
 	for entry := 0; entry+1 < len(prompts.Content); entry += 2 {
 		name, text := prompts.Content[entry], prompts.Content[entry+1]
 		file := PromptsDirectory + "/" + definitions.PromptFile(name.Value)
-		if _, taken := files[directory+file]; taken || !promptFileName.MatchString(name.Value) || Fragment(file) || text.Kind != yaml.ScalarNode {
+		if _, taken := files[directory+file]; taken || !promptFileName.MatchString(name.Value) || !documents.Plain(file) || text.Kind != yaml.ScalarNode {
 			declared.Content = append(declared.Content, name, text)
 			continue
 		}
@@ -138,9 +140,13 @@ func ProjectDocuments(prompts map[string]string, context json.RawMessage, declar
 	if len(prompts) == 0 && len(context) == 0 && len(declared) == 0 {
 		return files, nil
 	}
-	root := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar(ProjectKind)}}
+	root := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar("project")}}
 	if len(declared) > 0 {
-		root.Content = append(root.Content, scalar("elements"), elementsNode(declared))
+		elements, err := elementsNode(declared)
+		if err != nil {
+			return nil, err
+		}
+		root.Content = append(root.Content, scalar("elements"), elements)
 	}
 	if len(context) > 0 {
 		var value yaml.Node
@@ -165,53 +171,35 @@ func ProjectDocuments(prompts map[string]string, context json.RawMessage, declar
 	return files, nil
 }
 
-// elementsNode writes element declarations by type, their counters,
-// sections and entries as mappings in declaration order.
-func elementsNode(declared map[string]definitions.ElementDeclaration) *yaml.Node {
+// elementsNode writes element declarations by type, each counter, section and
+// entry on one line.
+func elementsNode(declared map[string]definitions.ElementDeclaration) (*yaml.Node, error) {
 	types := &yaml.Node{Kind: yaml.MappingNode}
 	for _, typ := range slices.Sorted(maps.Keys(declared)) {
-		declaration := declared[typ]
-		parts := &yaml.Node{Kind: yaml.MappingNode}
-		if len(declaration.Counters) > 0 {
-			counters := &yaml.Node{Kind: yaml.MappingNode}
-			for _, counter := range declaration.Counters {
-				fields := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{scalar("title"), scalar(counter.Title), scalar("mode"), scalar(counter.Mode)}}
-				if counter.Unit != "" {
-					fields.Content = append(fields.Content, scalar("unit"), scalar(counter.Unit))
-				}
-				counters.Content = append(counters.Content, scalar(counter.Key), fields)
-			}
-			parts.Content = append(parts.Content, scalar("counters"), counters)
+		encoded, err := Element(declared[typ])
+		if err != nil {
+			return nil, err
 		}
-		if len(declaration.Sections) > 0 {
-			sections := &yaml.Node{Kind: yaml.MappingNode}
-			for _, section := range declaration.Sections {
-				sections.Content = append(sections.Content, scalar(section.Key), &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{scalar("title"), scalar(section.Title)}})
-			}
-			parts.Content = append(parts.Content, scalar("sections"), sections)
+		var parts yaml.Node
+		if err := yaml.Unmarshal(encoded, &parts); err != nil {
+			return nil, err
 		}
-		if len(declaration.Entries) > 0 {
-			entries := &yaml.Node{Kind: yaml.MappingNode}
-			for _, entry := range declaration.Entries {
-				fields := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{scalar("title"), scalar(entry.Title)}}
-				for _, field := range [][2]string{{"section", entry.Section}, {"state", entry.State}, {"who", entry.Who}, {"link", entry.Link}, {"detail", entry.Detail}} {
-					if field[1] != "" {
-						fields.Content = append(fields.Content, scalar(field[0]), scalar(field[1]))
-					}
-				}
-				entries.Content = append(entries.Content, scalar(entry.Key), fields)
+		plain(&parts)
+		for part := 1; part < len(parts.Content[0].Content); part += 2 {
+			entries := parts.Content[0].Content[part].Content
+			for entry := 1; entry < len(entries); entry += 2 {
+				entries[entry].Style = yaml.FlowStyle
 			}
-			parts.Content = append(parts.Content, scalar("entries"), entries)
 		}
-		types.Content = append(types.Content, scalar(typ), parts)
+		types.Content = append(types.Content, scalar(typ), parts.Content[0])
 	}
-	return types
+	return types, nil
 }
 
 // TriggerDocument writes a trigger definition as one complete definition file.
 func TriggerDocument(id string, body json.RawMessage) ([]byte, error) {
-	if err := checkExportID(id); err != nil {
-		return nil, err
+	if !definitions.IsTriggerID(id) {
+		return nil, refuseExport()
 	}
 	var definition yaml.Node
 	if err := yaml.Unmarshal(body, &definition); err != nil {
@@ -226,14 +214,38 @@ func TriggerDocument(id string, body json.RawMessage) ([]byte, error) {
 	return encodeDocument(root)
 }
 
-// VariablesDocument writes the variables of definitions as one variables
-// file, sorted by name.
-func VariablesDocument(variables map[string]string) ([]byte, error) {
+// VariablesDocument writes the variables and the experiments of definitions as
+// one variables file, sorted by name.
+func VariablesDocument(variables map[string]definitions.Variable, experiments map[string]definitions.Experiment) ([]byte, error) {
+	root := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar("variables")}}
+	if len(experiments) > 0 {
+		declared := &yaml.Node{Kind: yaml.MappingNode}
+		for _, name := range slices.Sorted(maps.Keys(experiments)) {
+			weights := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
+			for _, arm := range slices.Sorted(maps.Keys(experiments[name])) {
+				weights.Content = append(weights.Content, scalar(arm), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(experiments[name][arm])})
+			}
+			declared.Content = append(declared.Content, scalar(name), weights)
+		}
+		root.Content = append(root.Content, scalar("experiments"), declared)
+	}
 	values := &yaml.Node{Kind: yaml.MappingNode}
 	for _, name := range slices.Sorted(maps.Keys(variables)) {
-		values.Content = append(values.Content, scalar(name), scalar(variables[name]))
+		variable := variables[name]
+		if variable.Arms == nil {
+			values.Content = append(values.Content, scalar(name), scalar(variable.Value))
+			continue
+		}
+		arms := &yaml.Node{Kind: yaml.MappingNode}
+		for _, arm := range slices.Sorted(maps.Keys(variable.Arms)) {
+			arms.Content = append(arms.Content, scalar(arm), scalar(variable.Arms[arm]))
+		}
+		values.Content = append(values.Content, scalar(name),
+			&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("experiment"), scalar(variable.Experiment), scalar("arms"), arms}})
 	}
-	root := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{scalar("type"), scalar(VariablesKind), scalar("variables"), values}}
+	if len(values.Content) > 0 {
+		root.Content = append(root.Content, scalar("variables"), values)
+	}
 	return encodeDocument(root)
 }
 
@@ -268,10 +280,8 @@ func plain(node *yaml.Node) {
 	}
 }
 
-// Draft identifiers may be invalid; they must not escape the export directory.
-func checkExportID(id string) error {
-	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\\x00") {
-		return &definitions.Refusal{Faults: []definitions.Fault{{Field: "id", Want: "an identifier without path separators, NUL, or dot segments", Got: "an unsafe export path"}}}
-	}
-	return nil
+// refuseExport refuses the invalid identifier of a draft definition: it could
+// leave the export directory or take the files of another definition.
+func refuseExport() error {
+	return &definitions.Refusal{Faults: []definitions.Fault{{Field: "id", Want: "a valid identifier, which names the exported files", Got: "an invalid identifier"}}}
 }

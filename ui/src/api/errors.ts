@@ -2,6 +2,7 @@ import {
   currentLanguage,
   defineMessages,
 } from "../../../design-system/src/i18n";
+import { conditionLabel } from "./assignments";
 import type { ApiError } from "./http";
 import { formatWhen } from "../format";
 
@@ -17,20 +18,12 @@ const codes = defineMessages({
     REVISION_CONFLICT:
       "The item changed. Read its current revision before trying again.",
     PRECONDITION_REQUIRED: "This operation requires the item's current ETag.",
-    KNOWLEDGE_ENTRY_EXISTS:
-      "A knowledge entry with this identity or source already exists.",
-    KNOWLEDGE_ENTRY_DELETED: "This knowledge entry is deleted.",
-    MEMORY_NOT_FOUND: "The memory was not found.",
-    MEMORY_EXISTS: "A memory with this identity already exists.",
-    MEMORY_DELETED: "This memory is deleted.",
-    KNOWLEDGE_ENTRY_NOT_FOUND: "The knowledge entry was not found.",
+    ALREADY_EXISTS: "This name, key or source is already used.",
     INDEX_UNAVAILABLE:
-      "Vector search is unavailable. Check the search index status.",
+      "Searching by meaning is unavailable. Check the search index.",
     CONFLICT: "The request conflicts with the current state.",
     RATE_LIMITED: "Too many requests. Please try again shortly.",
     INTERNAL: "The server could not complete the request.",
-    EDITOR_LIMIT:
-      "The editor supports entries up to 8 MiB. Read this entry by pages or edit it with the CLI.",
     CLIENT_ERROR: "The interface could not load this data.",
     METHOD_NOT_ALLOWED: "This operation is not supported.",
     UNREACHABLE: "The server could not be reached. Check your connection.",
@@ -47,20 +40,12 @@ const codes = defineMessages({
       "L'élément a changé. Relisez sa révision actuelle avant de réessayer.",
     PRECONDITION_REQUIRED:
       "Cette opération nécessite l'ETag actuel de l'élément.",
-    KNOWLEDGE_ENTRY_EXISTS:
-      "Une entrée de connaissance avec cette identité ou cette source existe déjà.",
-    KNOWLEDGE_ENTRY_DELETED: "Cette entrée de connaissance est supprimée.",
-    MEMORY_NOT_FOUND: "La mémoire est introuvable.",
-    MEMORY_EXISTS: "Une mémoire avec cette identité existe déjà.",
-    MEMORY_DELETED: "Cette mémoire est supprimée.",
-    KNOWLEDGE_ENTRY_NOT_FOUND: "L'entrée de connaissance est introuvable.",
+    ALREADY_EXISTS: "Ce nom, cette clé ou cette source est déjà utilisé.",
     INDEX_UNAVAILABLE:
-      "La recherche vectorielle est indisponible. Vérifiez l'état de l'index de recherche.",
+      "La recherche par sens est indisponible. Vérifiez l'index de recherche.",
     CONFLICT: "La requête est en conflit avec l'état actuel.",
     RATE_LIMITED: "Trop de requêtes. Réessayez dans un instant.",
     INTERNAL: "Le serveur n'a pas pu traiter la requête.",
-    EDITOR_LIMIT:
-      "L'éditeur accepte les entrées jusqu'à 8 Mio. Lisez cette entrée par pages ou modifiez-la avec la CLI.",
     CLIENT_ERROR: "L'interface n'a pas pu charger ces données.",
     METHOD_NOT_ALLOWED: "Cette opération n'est pas prise en charge.",
     UNREACHABLE: "Le serveur est injoignable. Vérifiez votre connexion.",
@@ -86,6 +71,8 @@ const messages = defineMessages({
           ? `${author} changed the draft${at}.`
           : `The draft changed${at}.`;
     },
+    limitedTo: (limits: string[]) =>
+      `Your roles allow this operation only on ${limits.join(" or ")}.`,
     keptLocally: "Your edits are kept on this page.",
   },
   fr: {
@@ -100,11 +87,16 @@ const messages = defineMessages({
           ? `${author} a modifié le brouillon${at}.`
           : `Le brouillon a été modifié${at}.`;
     },
+    limitedTo: (limits) =>
+      `Vos rôles n'autorisent cette opération que pour les ${limits.join(" ou les ")}.`,
     keptLocally: "Vos modifications sont conservées sur cette page.",
   },
 });
 
 export function errorMessage(error: ApiError): string {
+  const limits = permissionLimits(error);
+  if (limits.length > 0)
+    return messages[currentLanguage()].limitedTo(limits);
   const message = categoryMessage(error);
   const problems = violations(error);
   if (problems.length === 0) return message;
@@ -118,6 +110,15 @@ export function categoryMessage(error: ApiError): string {
     : messages[language].failed;
 }
 
+// Restrictions on the caller's permission for this operation.
+function permissionLimits(error: ApiError): string[] {
+  return (error.details ?? [])
+    .flatMap((detail) =>
+      detail.type === "permission_limits" ? (detail.limits ?? []) : [],
+    )
+    .map(conditionLabel);
+}
+
 // Keep full paths: two jobs can have errors on fields with the same name.
 export function violations(error: ApiError): string[] {
   return (error.details ?? [])
@@ -129,7 +130,7 @@ export function violations(error: ApiError): string[] {
     );
 }
 
-// The current revision a refused draft write met, as the server names it.
+// The server reports the current draft revision when a write conflicts.
 export interface DraftRevision {
   revision?: number;
   author?: string;

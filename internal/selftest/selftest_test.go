@@ -1,13 +1,13 @@
 package selftest_test
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/selftest"
-	"slices"
-	"strings"
 )
 
 var checked = time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
@@ -55,7 +55,7 @@ func TestReport_SettleKeepsTheBrokenStage(t *testing.T) {
 	}
 }
 
-// The check proves that two containers exchange a persisted object.
+// The check proves that two containers exchange a stored file.
 func TestDefinition_MovesAnArtifactBetweenTwoSteps(t *testing.T) {
 	definition := selftest.Definition("")
 	if len(definition.Steps) != 2 {
@@ -66,15 +66,15 @@ func TestDefinition_MovesAnArtifactBetweenTwoSteps(t *testing.T) {
 		t.Errorf("image without a configured one = %q, want %s", probe.Image, selftest.DefaultImage)
 	}
 
-	if !slices.Equal(probe.Access.ObjectsRead(), []objects.Scope{objects.Project}) || !slices.Equal(probe.Access.ObjectsWrite(false), []objects.Scope{objects.Run}) {
+	if !probe.Access.ReadsFiles() || !probe.Access.Write.Scratch || probe.Access.Write.Files {
 		t.Fatalf("probe permissions = %+v", probe.Access)
 	}
 	verify := definition.Steps[1].Jobs[0].Spec
-	if !slices.Equal(verify.Access.ObjectsRead(), []objects.Scope{objects.Run}) || len(verify.Access.ObjectsWrite(false)) != 0 {
+	if !verify.Access.ReadsScratch() || !reflect.DeepEqual(verify.Access.Write, objects.WriteAccess{}) {
 		t.Fatalf("verify permissions = %+v", verify.Access)
 	}
-	if !strings.Contains(*probe.Commands[0].Run, "ordosw objects put published/probe.txt run/selftest/probe.txt") || !strings.Contains(*verify.Commands[0].Run, "ordosw objects get run/selftest/probe.txt") {
-		t.Fatal("check must publish and retrieve the same stored object")
+	if !strings.Contains(*probe.Commands[0].Run, "ordosw scratch put published/probe.txt selftest/probe.txt") || !strings.Contains(*verify.Commands[0].Run, "ordosw scratch get selftest/probe.txt") {
+		t.Fatal("check must publish and retrieve the same stored file")
 	}
 }
 

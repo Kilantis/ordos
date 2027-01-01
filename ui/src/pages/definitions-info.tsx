@@ -15,8 +15,7 @@ import type { VersionParam } from "./definitions-versions";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./definitions-info.css";
 
-// What the draft or published version shown is: its name, where it started,
-// who wrote it and when, and the metadata of a version.
+// Show the draft’s history or the published version’s metadata.
 export function DefinitionsInfo({
   version,
 }: {
@@ -182,7 +181,7 @@ const messages = defineMessages({
     current: "current",
     published: "Published",
     author: "Published by",
-    migration: "recorded at the update to versions",
+    migration: "recorded during migration to versioned definitions",
     metadata: "Metadata",
     noMetadata: "None.",
     nothing: "Nothing is published yet.",

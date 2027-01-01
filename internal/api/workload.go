@@ -41,20 +41,16 @@ type jwksOutput struct {
 	}
 }
 
-// rawJWKS re-marshals a JSONWebKeySet through its own correct MarshalJSON so
-// jwksOutput carries the exact bytes go-jose would produce, without exposing
-// its Go struct shape to schema reflection.
+// rawJWKS encodes each key with go-jose so schema reflection never sees its Go fields.
 func rawJWKS(set jose.JSONWebKeySet) (jwksOutput, error) {
 	var out jwksOutput
+	out.Body.Keys = make([]json.RawMessage, 0, len(set.Keys))
 	for _, key := range set.Keys {
 		encoded, err := json.Marshal(key)
 		if err != nil {
 			return jwksOutput{}, err
 		}
 		out.Body.Keys = append(out.Body.Keys, encoded)
-	}
-	if out.Body.Keys == nil {
-		out.Body.Keys = []json.RawMessage{}
 	}
 	return out, nil
 }

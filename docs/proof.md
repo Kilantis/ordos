@@ -6,8 +6,8 @@ status, database rows, screenshots. Reviewers judge the result from it before
 reading the code, and testers see what was already checked.
 
 ordos has no proof feature of its own. A workflow produces proof with ordinary
-jobs and files it where people read it. The pattern below is the one the
-[factory example](../examples/factory/README.md) follows with ordos-board.
+jobs and files it where people read it. The pattern below files it on the
+intent in ordos-board.
 
 ## Principles
 
@@ -79,8 +79,8 @@ ordosw entries put proof --section proof --title "Proof: 3/3 scenario(s)" --stat
 
 See the [ordos-job skill](../skills/ordos-job/SKILL.md) for entry and
 counter commands inside a job. To keep proof files
-with the run in ordos too, upload them as run or element objects, or as the
-step's output. See [Objects](objects.md).
+in ordos too, keep them with the element's files, or add them to the run's
+outputs. See [Files, inputs and outputs](files.md).
 
 ## Next
 

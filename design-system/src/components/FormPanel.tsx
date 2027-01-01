@@ -23,17 +23,17 @@ export interface FormPanelProps {
   title: string;
   /** Called once a close path is allowed to proceed. */
   onClose: (reason: CloseReason) => void;
-  /** Guard for every close path: Escape, backdrop, and the close/back button.
+  /** Guard for Escape, backdrop presses and the close/back button.
    *  Return false, or resolve false, to keep the panel open. Route blockers
    *  belong in the application's router adapter, not here. */
   beforeClose?: (reason: CloseReason) => boolean | Promise<boolean>;
-  /** Shows the unsaved-changes marker. Use `beforeClose` to ask the question. */
+  /** Shows the unsaved changes indicator. Use `beforeClose` to confirm discards. */
   dirty?: boolean;
-  /** A save is in flight: the panel reports it and the close control waits. */
+  /** Blocks close requests and cancels pending ones while saving. */
   busy?: boolean;
   footer?: ReactNode;
   children: ReactNode;
-  /** The <dialog> element itself, for an application adapter that needs it. */
+  /** Calling close() on this element bypasses beforeClose. */
   dialogRef?: Ref<HTMLDialogElement>;
   labels?: Partial<FormPanelLabels>;
 }
@@ -72,7 +72,8 @@ export function FormPanel({
   const dialog = useModalDialog({
     open,
     onClose,
-    beforeClose: (reason) => !busy && (beforeClose?.(reason) ?? true),
+    busy,
+    beforeClose,
   });
   const mobile = useMediaQuery("(max-width: 640px)");
 

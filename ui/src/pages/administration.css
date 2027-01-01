@@ -38,16 +38,13 @@ small.admin-code { display:block; padding:4px 6px; margin:2px 0 0; line-height:1
 @media (max-width:720px) { .admin-card { padding:20px; } .page__h > .admin-preview { margin-left:0; } }
 @media(max-width:500px) { .admin-permissions li { gap:12px; } .admin-components > div { flex-wrap:wrap; gap:8px; } .admin-components dt { min-width:0; overflow-wrap:anywhere; } .admin-shortcuts strong { white-space:normal; } }
 
-/* Installation check: one line per link of the chain, with its verdict and any
-   diagnostic. The detail wraps onto its own line so a long message does not
-   push the verdict out of view. */
+/* Long diagnostics wrap below the stage name and result. */
 .check-stages { list-style:none; margin:0 0 16px; padding:0; display:flex; flex-direction:column; gap:8px; }
 .check-stages li { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .check-stages__k { font-size:var(--text-md); color:var(--tx-2); min-width:200px; }
 .check-stages__n { flex-basis:100%; font-size:var(--text-xs); color:var(--tx-3); }
 
-/* Identity and credentials: one card per section, each holding a plain table
-   of what ordos keeps, with the controls for a row on that row. */
+
 .admin-layout--one { grid-template-columns:minmax(0,1fr); gap:0; }
 .admin-layout--one > .admin-card { padding:0; }
 .admin-layout--one .admin-card__heading { padding:12px 16px; }
@@ -61,7 +58,7 @@ small.admin-code { display:block; padding:4px 6px; margin:2px 0 0; line-height:1
 .iam-table tbody td { color:var(--tx-3); }
 .iam-table th:last-child, .iam-table td:last-child { text-align:right; }
 .iam-table__a { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
-/* Row actions stay quiet until they are wanted. */
+
 .iam-table tbody tr:hover { background:var(--row-hover-bg); }
 .iam-table--clickable tbody tr { cursor:pointer; }
 
@@ -100,27 +97,20 @@ small.admin-code { display:block; padding:4px 6px; margin:2px 0 0; line-height:1
 }
 
 .iam-mobile-label { display:none; }
-.iam-audit__resource { font-family:var(--font-mono); font-size:var(--text-xs); }
-.iam-audit + .pager { margin-top:16px; }
 @media(max-width:700px) {
   .iam-mobile-label { display:inline; color:var(--tx-3); }
-  .iam-audit tbody tr { gap:5px; }
-  .iam-audit tbody th { margin-bottom:3px; }
-  .iam-audit .iam-mobile-label { font-size:var(--text-xs); }
 }
 
-/* The shared drawer (ui/src/parts/drawer.tsx) carries its own chrome now;
-   see ui/src/parts/drawer.css. */
 
 .administration > .page__h { margin:0; padding:12px 16px; }
-.admin-layout--one > .execution-settings { max-width:960px; padding:16px; }
-.execution-settings > .admin-card__heading { padding:0; }
-.execution-settings .admin-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
-.execution-settings .fld { margin:0; }
+.admin-layout--one > .settings-form { max-width:960px; padding:16px; }
+.settings-form > .admin-card__heading { padding:0; }
+.settings-form .admin-fields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
+.settings-form .fld { margin:0; }
 @media(max-width:720px) {
   .administration > .page__h { padding-inline:12px; }
-  .admin-layout--one > .execution-settings { padding:12px; }
-  .execution-settings .admin-fields { grid-template-columns:minmax(0,1fr); gap:20px; }
+  .admin-layout--one > .settings-form { padding:12px; }
+  .settings-form .admin-fields { grid-template-columns:minmax(0,1fr); gap:20px; }
 }
 
-.execution-settings .admin-card__heading p { margin-bottom:0; }
+.settings-form .admin-card__heading p { margin-bottom:0; }

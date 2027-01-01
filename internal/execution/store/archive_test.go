@@ -16,6 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
+	executionstore "code.kilantis.com/ordos/internal/execution/store"
 )
 
 // Concurrent uploads can finish in either order. Neither may replace the log
@@ -24,7 +25,7 @@ func TestArchive_ConcurrentUploadAfterCleanupPreservesRecords(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ordos.db")
 	first := openLog(t, openTestDatabase(t, path), "attempt-one")
 	second := openLog(t, openTestDatabase(t, path), "attempt-one")
-	if err := first.Add(t.Context(), logBatch(1, 1, "original output")); err != nil {
+	if _, err := first.Add(t.Context(), logBatch(1, 1, "original output")); err != nil {
 		t.Fatal(err)
 	}
 	store := &archiveSink{started: make(chan struct{}), release: make(chan struct{}, 1)}
@@ -38,10 +39,10 @@ func TestArchive_ConcurrentUploadAfterCleanupPreservesRecords(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("first archive upload did not start")
 	}
-	if err := second.Add(ctx, logBatch(1, 2, "late output")); !errors.Is(err, execution.ErrLogClosed) {
+	if _, err := second.Add(ctx, logBatch(1, 2, "late output")); !errors.Is(err, execution.ErrLogClosed) {
 		t.Fatalf("late batch = %v, want ErrLogClosed", err)
 	}
-	if err := second.Add(ctx, logBatch(1, 1, "retry")); err != nil {
+	if _, err := second.Add(ctx, logBatch(1, 1, "retry")); err != nil {
 		t.Fatalf("duplicate before cleanup: %v", err)
 	}
 	if err := execution.Archive(ctx, second, store); err != nil {
@@ -66,7 +67,7 @@ func TestArchive_ConcurrentUploadAfterCleanupPreservesRecords(t *testing.T) {
 	if len(store.uploads) != 2 {
 		t.Fatal("completed archive was uploaded again")
 	}
-	if err := first.Add(ctx, logBatch(1, 1, "retry after cleanup")); !errors.Is(err, execution.ErrLogClosed) {
+	if _, err := first.Add(ctx, logBatch(1, 1, "retry after cleanup")); !errors.Is(err, execution.ErrLogClosed) {
 		t.Fatalf("batch after cleanup = %v, want ErrLogClosed", err)
 	}
 }
@@ -117,7 +118,7 @@ func TestArchive_FailedUploadRetainsFrozenLogAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ordos.db")
 	database := openTestDatabase(t, path)
 	log := openLog(t, database, "attempt-one")
-	if err := log.Add(t.Context(), logBatch(1, 1, "original output")); err != nil {
+	if _, err := log.Add(t.Context(), logBatch(1, 1, "original output")); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -129,7 +130,7 @@ func TestArchive_FailedUploadRetainsFrozenLogAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	log = openLog(t, openTestDatabase(t, path), "attempt-one")
-	if err := log.Add(ctx, logBatch(1, 2, "late output")); !errors.Is(err, execution.ErrLogClosed) {
+	if _, err := log.Add(ctx, logBatch(1, 2, "late output")); !errors.Is(err, execution.ErrLogClosed) {
 		t.Fatalf("late batch after restart = %v, want ErrLogClosed", err)
 	}
 	store := &archiveSink{}
@@ -146,7 +147,7 @@ func TestArchive_FailedUploadRetainsFrozenLogAcrossRestart(t *testing.T) {
 func TestOpenArchive_StreamsBeforeLaterBatchError(t *testing.T) {
 	database := openTestDatabase(t, filepath.Join(t.TempDir(), "ordos.db"))
 	log := openLog(t, database, "attempt-one")
-	if err := log.Add(t.Context(), logBatch(1, 1, "first batch")); err != nil {
+	if _, err := log.Add(t.Context(), logBatch(1, 1, "first batch")); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Write(t.Context(), func(tx *sql.Tx) error {
@@ -172,7 +173,7 @@ func TestOpenArchive_StreamsBeforeLaterBatchError(t *testing.T) {
 
 func TestOpenArchive_CancellationReleasesBlockedEncoder(t *testing.T) {
 	log := newTestLog(t, "attempt-one")
-	if err := log.Add(t.Context(), logBatch(1, 1, "unread output")); err != nil {
+	if _, err := log.Add(t.Context(), logBatch(1, 1, "unread output")); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -191,5 +192,36 @@ func TestOpenArchive_CancellationReleasesBlockedEncoder(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("closing the canceled archive did not release its encoder")
+	}
+}
+
+func TestArchiveRefusesIncompleteBoundLog(t *testing.T) {
+	db := openTestDatabase(t, filepath.Join(t.TempDir(), "logs.db"))
+	logs, err := executionstore.New(db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := logs.BindRun(t.Context(), "attempt", "run", 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	log := logs.Log("attempt")
+	for number := 1; number <= 2; number++ {
+		if _, err := log.Add(t.Context(), logBatch(1, number, "keep")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), "DELETE FROM job_log WHERE number=2")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sink := &archiveSink{}
+	if err := execution.Archive(t.Context(), log, sink); err == nil || len(sink.uploads) != 0 {
+		t.Errorf("incomplete archive published: %v, %v", sink.uploads, err)
+	}
+	page, err := log.ReadPage(t.Context(), 0, 1)
+	if err != nil || page.LogArchived || len(page.Records) != 1 || page.Records[0].Text != "keep" {
+		t.Fatalf("missing live records: %+v, %v", page, err)
 	}
 }

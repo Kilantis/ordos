@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,30 +68,26 @@ func addDecimal(a, b string) string {
 	return strings.TrimRight(strings.TrimRight(x.FloatString(12), "0"), ".")
 }
 func decodeReport(data string) (protocol.UsageReport, error) {
-	var r protocol.UsageReport
-	if err := json.Unmarshal([]byte(data), &r); err != nil {
-		return r, err
-	}
-	var legacy struct {
-		Model  string           `json:"model"`
-		Counts map[string]int64 `json:"counts"`
-	}
-	// Older token reports used a sibling model field. Their prices remain unknown.
-	var header struct {
+	var stored struct {
+		protocol.UsageReport
 		Model string `json:"model"`
 	}
-	if err := json.Unmarshal([]byte(data), &header); err != nil {
-		return r, err
+	if err := json.Unmarshal([]byte(data), &stored); err != nil {
+		return stored.UsageReport, err
 	}
-	if header.Model != "" {
-		if err := json.Unmarshal([]byte(data), &legacy); err != nil {
-			return r, err
+	if stored.Model != "" {
+		// Older reports stored model and counts at the top level. Decode their
+		// counts as integers to preserve values beyond float64 precision.
+		var tokens protocol.TokenUsage
+		if err := json.Unmarshal([]byte(data), &tokens); err != nil {
+			return stored.UsageReport, err
 		}
-		r.Counts = nil
-		r.Tokens = &protocol.TokenUsage{Model: legacy.Model, Counts: legacy.Counts}
+		stored.Counts = nil
+		stored.Tokens = &tokens
 	}
-	return r, nil
+	return stored.UsageReport, nil
 }
+
 func record(data string, at, pricing sql.NullString) (UsageRecord, error) {
 	r, err := decodeReport(data)
 	if err != nil {
@@ -111,12 +108,7 @@ func record(data string, at, pricing sql.NullString) (UsageRecord, error) {
 		}
 	}
 	if r.Tokens != nil {
-		keys := make([]string, 0, len(r.Tokens.Counts))
-		for key := range r.Tokens.Counts {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, category := range keys {
+		for _, category := range slices.Sorted(maps.Keys(r.Tokens.Counts)) {
 			quantity := r.Tokens.Counts[category]
 			if category == "input" {
 				quantity -= r.Tokens.Counts["cached-input"]
@@ -235,6 +227,10 @@ func (s *Store) usageSource(q Query) (string, []any) {
 		where += " AND coalesce(json_extract(u.report,'$.tokens.model'),json_extract(u.report,'$.model'))=?"
 		args = append(args, q.Model)
 	}
+	if q.Experiment != "" {
+		_, inExperiment := s.arm(q, "j.run")
+		where += inExperiment
+	}
 	join := ""
 	if len(q.RunStates) > 0 {
 		join = " JOIN " + s.runs + " r ON r.id=j.run"
@@ -245,7 +241,7 @@ func (s *Store) usageSource(q Query) (string, []any) {
 	}
 	return " FROM " + s.usage + " u JOIN " + s.jobs + " j ON j.id=u.job_run" + join + " WHERE " + where, args
 }
-func usageGroup(ctx context.Context, tx *sql.Tx, q Query, source string, args []any) (string, error) {
+func (s *Store) usageGroup(ctx context.Context, tx *sql.Tx, q Query, source string, args []any) (string, error) {
 	switch q.GroupBy {
 	case "workflow":
 		return "j.workflow", nil
@@ -262,6 +258,9 @@ func usageGroup(ctx context.Context, tx *sql.Tx, q Query, source string, args []
 		return "j.job", nil
 	case "run":
 		return "j.run", nil
+	case "arm":
+		arm, _ := s.arm(q, "j.run")
+		return arm, nil
 	default:
 		return "''", nil
 	}
@@ -280,7 +279,7 @@ func (s *Store) Usage(ctx context.Context, q Query) (UsagePage, error) {
 	values := map[string]*accumulation{}
 	runCounts := map[string]int64{}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		group, err := usageGroup(ctx, tx, q, source, args)
+		group, err := s.usageGroup(ctx, tx, q, source, args)
 		if err != nil {
 			return err
 		}
@@ -381,7 +380,7 @@ func (s *Store) ExecutionSummaries(ctx context.Context, ids []string) (map[strin
 	if len(ids) == 0 {
 		return result, nil
 	}
-	query := "SELECT job_run,report,recorded_at,pricing FROM " + s.usage + " WHERE job_run IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ") ORDER BY sequence"
+	query := "SELECT job_run,report,recorded_at,pricing FROM " + s.usage + " WHERE job_run IN (" + placeholders(len(ids)) + ") ORDER BY sequence"
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {

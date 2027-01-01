@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { followLogs } from "./api";
+import { discardDraft, followLogs, rebaseDraft } from "./api";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -50,10 +50,10 @@ test("log retries retain the cursor and drain final records before closing", asy
       Response.json({ errorCode: "INTERNAL" }, { status: 500 }),
     )
     .mockResolvedValueOnce(
-      Response.json({ records: [record], next: 8, closed: true }),
+      Response.json({ records: [record], next: 8, closed: true, removed: false }),
     )
     .mockResolvedValueOnce(
-      Response.json({ records: [], next: 8, closed: true }),
+      Response.json({ records: [], next: 8, closed: true, removed: false }),
     );
   vi.stubGlobal("fetch", fetch);
   const records = vi.fn();
@@ -63,7 +63,27 @@ test("log retries retain the cursor and drain final records before closing", asy
   expect(fetch.mock.calls.map(([path]) =>
     new URL(path, "https://project.test").searchParams.get("after"),
   )).toEqual(["7", "7", "8"]);
-  expect(records.mock.calls).toEqual([[[record], false], [[], true]]);
+  expect(records.mock.calls).toEqual([[[record], false, false], [[], true, false]]);
   expect(errors).toHaveBeenCalledWith(expect.objectContaining({ code: "INTERNAL" }));
   stop();
+});
+
+test("rebase and discard send both tags from the reviewed draft", async () => {
+  const draft = { id: "review", etag: "7", assetsETag: "files" };
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) =>
+    Response.json(draft),
+  );
+  vi.stubGlobal("fetch", fetch);
+
+  await rebaseDraft(draft);
+  await discardDraft(draft);
+
+  const [rebase, discard] = fetch.mock.calls;
+  expect(JSON.parse(String(rebase[1].body))).toEqual({
+    etag: "7",
+    assetsETag: "files",
+  });
+  const query = new URL(discard[0], location.href).searchParams;
+  expect(query.get("etag")).toBe("7");
+  expect(query.get("assetsETag")).toBe("files");
 });

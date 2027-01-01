@@ -51,7 +51,7 @@ func (e *Engine[J]) CreateRun(ctx context.Context, request RunRequest) (Run, err
 		DefinitionsVersion: definition.DefinitionsVersion,
 		StartStep:          request.StartStep,
 		Element:            request.Element,
-		Events:             slices.Clone(request.Events),
+		Events:             request.Events,
 		Priority:           definition.Spec.Priority,
 	}
 	if request.Priority != nil {
@@ -74,15 +74,7 @@ func (e *Engine[J]) CreateRun(ctx context.Context, request RunRequest) (Run, err
 			CreationTime: at,
 		},
 	}
-	for index := range spec.Events {
-		if spec.Events[index].At.IsZero() {
-			spec.Events[index].At = at
-		}
-		if spec.Events[index].Source.Kind == "" {
-			spec.Events[index].Source.Kind = "external"
-		}
-	}
-	run.Spec.Events = spec.Events
+	run.Spec.Events = datedEvents(spec.Events, at)
 	accepted, err := e.store.AdmitRun(ctx, RunAdmission[J]{
 		Run: run, Definition: definition.Spec, Identity: request.Admission,
 		Aggregate:  definition.Spec.Aggregate && spec.StartStep == "" && len(spec.Events) == 1 && spec.Events[0].Name != "",
@@ -98,6 +90,20 @@ func (e *Engine[J]) CreateRun(ctx context.Context, request RunRequest) (Run, err
 		e.note(ctx, run.ID, HistoryEntry{At: at, Kind: HistoryRunCreated, Step: step})
 	}
 	return accepted, nil
+}
+
+// datedEvents returns the events with the time and source they lack.
+func datedEvents(events []Event, at time.Time) []Event {
+	events = slices.Clone(events)
+	for index := range events {
+		if events[index].At.IsZero() {
+			events[index].At = at
+		}
+		if events[index].Source.Kind == "" {
+			events[index].Source.Kind = "external"
+		}
+	}
+	return events
 }
 
 // contentOf returns the combined inline content size in bytes.
@@ -248,12 +254,15 @@ func (e *Engine[J]) StopStep(ctx context.Context, runID, stepName string, grace 
 	if err != nil {
 		return err
 	}
-	_, err = e.finishRun(ctx, run, ending)
+	_, err = e.finishRun(ctx, run.ID, ending)
 	return err
 }
 
 // CancelWorkflowRuns cancels every unfinished run of a workflow.
 func (e *Engine[J]) CancelWorkflowRuns(ctx context.Context, workflowID string) error {
+	if workflowID == "" {
+		return &Refusal{Faults: []Fault{{Field: "workflow", Want: "a workflow identifier", Got: "nothing"}}}
+	}
 	for {
 		// Re-read the first page as cancelled runs leave the result set. This
 		// avoids depending on cursor behavior while deleting matches.
@@ -345,16 +354,15 @@ func (e *Engine[J]) endRun(ctx context.Context, run Run, state RunState, result 
 	if err != nil {
 		return false, err
 	}
-	return e.finishRun(ctx, run, ending)
+	return e.finishRun(ctx, run.ID, ending)
 }
 
-func (e *Engine[J]) finishRun(ctx context.Context, run Run, ending RunEnding) (bool, error) {
+func (e *Engine[J]) finishRun(ctx context.Context, runID string, ending RunEnding) (bool, error) {
 	state, result, opening := ending.State, ending.Result, ending.Opening
-	current, err := e.store.GetRun(ctx, run.ID)
+	run, err := e.store.GetRun(ctx, runID)
 	if err != nil {
 		return false, err
 	}
-	run = current
 	cfg, err := e.runConfig(ctx, run.ID)
 	if err != nil {
 		return false, err
@@ -363,7 +371,7 @@ func (e *Engine[J]) finishRun(ctx context.Context, run Run, ending RunEnding) (b
 	if ending.StopGracePeriod != nil {
 		grace = ending.StopGracePeriod.AsDuration()
 	}
-	if cancelled, err := e.stopJobRuns(ctx, run.ID, "", grace); err != nil {
+	if cancelled, err := e.stopJobRuns(ctx, run.ID, grace); err != nil {
 		if cancelled > 0 && opening.Kind == HistoryStepStopped {
 			opening.At, opening.Step, opening.StepEntry = e.now(), run.Status.Step, run.Status.StepEntry
 			e.note(ctx, run.ID, opening)
@@ -393,11 +401,10 @@ func (e *Engine[J]) finishRun(ctx context.Context, run Run, ending RunEnding) (b
 }
 
 // stopJobRuns requests shutdown and records cancellation for unfinished attempts.
-// Empty stepName selects every step. Recording cancellation releases slots without
-// waiting for runtime completion reports. If a later attempt fails to stop, the
-// returned count preserves earlier successes so callers can report partial work.
-func (e *Engine[J]) stopJobRuns(ctx context.Context, runID, stepName string, grace time.Duration) (int, error) {
-	active, err := e.listActiveJobRuns(ctx, runID, stepName)
+// Cancellation releases slots without waiting for runtime completion reports.
+// If an attempt fails to stop, the count includes earlier cancellations.
+func (e *Engine[J]) stopJobRuns(ctx context.Context, runID string, grace time.Duration) (int, error) {
+	active, err := e.listActiveJobRuns(ctx, runID, "")
 	if err != nil {
 		return 0, err
 	}
@@ -512,7 +519,9 @@ func (e Element) Check() error {
 
 func elementFaults(refusal *Refusal, e Element) {
 	const want = "a slug of lowercase letters and digits separated by single hyphens, at most %d bytes"
-	if !isElementPart(e.Type, maxElementTypeBytes) {
+	if e.Type == TrialElementType {
+		refusal.refuse("element.type", "a type other than "+quote(TrialElementType)+", which trials use", quote(e.Type))
+	} else if !isElementPart(e.Type, maxElementTypeBytes) {
 		// Separators in components could make distinct elements share a
 		// serialized concurrency key.
 		refusal.refuse("element.type", fmt.Sprintf(want, maxElementTypeBytes), quote(e.Type))

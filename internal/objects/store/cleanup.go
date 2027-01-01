@@ -68,19 +68,16 @@ func (s *Store) CollectUnused(ctx context.Context, limit int) (int, error) {
 				var protected bool
 				parent := blob[:strings.LastIndexByte(blob, '/')+1]
 				now := time.Now().UnixNano()
-				// Catalog entries, leases and recorded blob references protect blobs.
-				// Chunks inherit protection from their manifests.
-				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ordos_resource_objects WHERE blob=?)
-OR EXISTS(SELECT 1 FROM ordos_resource_pins p JOIN ordos_resource_leases l ON l.id=p.lease_id WHERE p.key IN (?,?) AND l.expires>?)
-OR EXISTS(SELECT 1 FROM ordos_resource_object_revisions WHERE blob=?)
-OR EXISTS(SELECT 1 FROM ordos_resource_operations WHERE blob=? OR before_blob=?)
-OR EXISTS(SELECT 1 FROM ordos_resource_chunks c WHERE c.chunk=? AND (
+				// Objects, cited revisions and transfers protect blobs. Chunks
+				// inherit the protection of their manifests.
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ordos_resource_objects WHERE blob=?1)
+OR EXISTS(SELECT 1 FROM ordos_resource_revisions WHERE blob=?1)
+OR EXISTS(SELECT 1 FROM ordos_resource_pins p JOIN ordos_resource_leases l ON l.id=p.lease_id WHERE p.key IN (?1,?2) AND l.expires>?3)
+OR EXISTS(SELECT 1 FROM ordos_resource_chunks c WHERE c.chunk=?1 AND (
     EXISTS(SELECT 1 FROM ordos_resource_objects WHERE blob=c.manifest)
-    OR EXISTS(SELECT 1 FROM ordos_resource_object_revisions WHERE blob=c.manifest)
-    OR EXISTS(SELECT 1 FROM ordos_resource_pins p JOIN ordos_resource_leases l ON l.id=p.lease_id WHERE p.key IN (c.manifest,?) AND l.expires>?)
-    OR EXISTS(SELECT 1 FROM ordos_resource_operations WHERE blob=c.manifest OR before_blob=c.manifest)
-))`,
-					blob, blob, parent, now, blob, blob, blob, blob, blobPrefix, now).Scan(&protected); err != nil {
+    OR EXISTS(SELECT 1 FROM ordos_resource_revisions WHERE blob=c.manifest)
+    OR EXISTS(SELECT 1 FROM ordos_resource_pins p JOIN ordos_resource_leases l ON l.id=p.lease_id WHERE p.key IN (c.manifest,?4) AND l.expires>?3)
+))`, blob, parent, now, blobPrefix).Scan(&protected); err != nil {
 					return err
 				}
 				if protected {

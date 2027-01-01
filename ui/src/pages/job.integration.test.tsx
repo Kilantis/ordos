@@ -22,8 +22,8 @@ test("logs group output by executed command", async () => {
   fireEvent.click(command);
   await waitFor(() =>
     expect(
-      (document.querySelector(".watch__body") as HTMLElement).textContent,
-      "what the job wrote",
+      document.querySelector(".watch__b")?.textContent,
+      "command output",
     ).toContain("pushing"),
   );
   expect(
@@ -63,6 +63,18 @@ test("attempt details show its image and exit status", async () => {
   expect(within(card).getByText("busybox:latest"), "the image").toBeDefined();
   expect(within(card).getByText("tag/v2-4-0"), "the element").toBeDefined();
   expect(within(card).getByText(/worker-lost/), "how it ended").toBeDefined();
+});
+
+test("attempt details show implicit reads and explicit denials", async () => {
+  const { run, attempts } = await pushAttempts();
+  renderPage(`/runs/${run}/attempts/${attempts[0]}`);
+  fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
+  const access = await screen.findByRole("region", { name: "Context access" });
+  const read = within(access).getByRole("heading", { name: "Read" }).parentElement!;
+  const grant = (name: string) => within(read).getByText(name).nextElementSibling?.textContent;
+  expect(grant("Element entries")).toBe("Allowed");
+  expect(grant("Knowledge")).toBe("None");
+  expect(grant("Build cache")).toBe("None");
 });
 
 test("attempts show the recorded count without per-job controls", async () => {

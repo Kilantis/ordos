@@ -24,9 +24,7 @@ type runJobsInput struct {
 
 type runJobsOutput struct{ Body JobList }
 
-// RunJobInput addresses one job execution through the run that produced it. It
-// is exported so huma's reflection binds its path parameters when another input
-// embeds it (see RunPathInput in objects.go).
+// RunJobInput addresses one job execution through the run that produced it.
 type RunJobInput struct {
 	Run string `path:"run" doc:"Run ID."`
 	Job string `path:"job" doc:"Unique job execution ID, identifying one attempt across all step visits."`

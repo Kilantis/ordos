@@ -6,7 +6,8 @@
 }
 .model-prices-intro {
   color: var(--sienna-muted);
-  margin: 0 0 24px;
+  margin: 0;
+  padding: 16px;
   max-width: 70ch;
 }
 .model-prices-table table {
@@ -28,11 +29,6 @@
 }
 .model-prices-table tbody th {
   font-weight: 500;
-}
-.model-prices-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 .model-price-form {
   display: grid;
@@ -89,7 +85,6 @@
     color: var(--sienna-muted);
   }
   .model-price-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
     gap: 8px;
   }
   .model-price-row > button {
@@ -97,10 +92,6 @@
   }
 }
 
-.model-prices-intro {
-  padding: 16px;
-  margin-bottom: 0;
-}
 .model-price-form .ds-field {
   margin: 0;
 }
@@ -118,10 +109,26 @@
   font-size: var(--sienna-text-meta);
 }
 
- .model-prices-value { font-variant-numeric:tabular-nums; }
+.model-prices-value {
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 640px) {
-  .model-prices-table tr { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; align-items:start; }
-  .model-prices-table tbody th { grid-column:1/-1; grid-row:1; padding-right:44px; }
-  .model-prices-table td[data-label]::before { display:block; }
-  .model-prices-table .model-prices-menu { grid-column:2; grid-row:1; justify-self:end; }
+  .model-prices-table tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    align-items: start;
+  }
+  .model-prices-table tbody th {
+    grid-column: 1/-1;
+    grid-row: 1;
+    padding-right: 44px;
+  }
+  .model-prices-table td[data-label]::before {
+    display: block;
+  }
+  .model-prices-table .model-prices-menu {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
 }

@@ -1,0 +1,13 @@
+type: trigger
+id: ordos-board
+definition:
+  name: ordos-board
+  path: /api/v1/hooks/ordos-board
+  # The board signs each request with its own token.
+  proof: {type: identity, roles: [ordos-board-hook]}
+  triggers:
+    intent-created:
+      description: Somebody creates an intent.
+      when: body.event == 'intent-created'
+      identifier: "'intent/' + body.intent"
+      dedupKey: headers['idempotency-key']

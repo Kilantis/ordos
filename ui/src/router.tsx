@@ -7,26 +7,20 @@ import {
   defineMessages,
   useMessages,
 } from "../../design-system/src/i18n";
-import { Variables } from "./pages/variables";
-import { Files } from "./pages/files";
-import type { FileLocation } from "./pages/files";
-import { Knowledge } from "./pages/knowledge";
-import { Memories } from "./pages/memories";
-import type { KnowledgeCitation } from "./pages/knowledge-entry";
-import { KnowledgeEntryPage } from "./pages/knowledge-entry";
-import type { MemoryCitation } from "./pages/memory";
-import { MemoryPage, NewMemory } from "./pages/memory";
+import { Audit, readAuditSelection } from "./pages/audit";
+import { ConversationPage } from "./pages/conversation";
 import {
-  knowledgeIndexOperation,
-  type KnowledgeFilters,
-  type KnowledgeLocation,
-} from "./api/knowledge";
-import {
-  memoryIndexOperation,
-  type MemoryFilters,
-  type MemoryLocation,
-} from "./api/memories";
+  Conversations,
+  readConversationSelection,
+} from "./pages/conversations";
+import { Parameters } from "./pages/parameters";
+import { Files, readFilesSearch } from "./pages/files";
+import { Entries } from "./pages/entries";
+import { EntryPage } from "./pages/entry";
+import { NewEntry } from "./pages/entry-editor";
+import { elementOf, readEntryListSearch } from "./pages/entry-list";
 import { decodeBase64Url } from "./api/base64url";
+import { entryOperation, type EntryLocation } from "./api/entries";
 import { MySessions } from "./pages/sessions";
 import { CliLogin } from "./pages/cli-login";
 import { Workflows } from "./pages/workflows";
@@ -185,12 +179,9 @@ const dashboard = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-const runs = createRoute({
-  getParentRoute: () => framed,
-  path: "/runs",
-  component: () => <RunList filters={runs.useSearch()} />,
-  // Store filters in the URL for navigation and sharing.
-  validateSearch: (search: Record<string, unknown>): RunListSelection => ({
+// Keep list filters when opening a run or an attempt.
+function runFilters(search: Record<string, unknown>): RunListSelection {
+  return {
     q: searchValue(search.q) || undefined,
     sort:
       search.sort === "created" ||
@@ -207,12 +198,53 @@ const runs = createRoute({
     workflow: searchValue(search.workflow) || undefined,
     elementType: searchValue(search.elementType) || undefined,
     elementId: searchValue(search.elementId) || undefined,
-  }),
+  };
+}
+
+const runs = createRoute({
+  getParentRoute: () => framed,
+  path: "/runs",
+  component: () => <RunList filters={runs.useSearch()} />,
+  // Store filters in the URL for navigation and sharing.
+  validateSearch: runFilters,
   staticData: {
     access: "list-runs",
     heading: () => messages[currentLanguage()].runs,
   } satisfies RouteHeading & RouteAccess,
 });
+
+const trials = createRoute({
+  getParentRoute: () => framed,
+  path: "/trials",
+  component: () => <RunList trials filters={trials.useSearch()} />,
+  validateSearch: (search: Record<string, unknown>): RunListSelection => ({
+    ...runFilters(search),
+    draft: searchValue(search.draft) || undefined,
+  }),
+  staticData: {
+    access: "list-trials",
+    heading: () => messages[currentLanguage()].trials,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+function runDetailSearch(search: Record<string, unknown>): RunListSelection & {
+  resources?: boolean;
+  from?: string;
+  tab?: "jobs" | "resources";
+} {
+  return {
+    ...runFilters(search),
+    from: validRunOrigin(search.from),
+    tab:
+      search.tab === "jobs" || search.tab === "resources"
+        ? search.tab
+        : undefined,
+    resources:
+      search.resources === true || search.resources === "true"
+        ? true
+        : undefined,
+  };
+}
 
 const oneRun = createRoute({
   getParentRoute: () => framed,
@@ -221,42 +253,10 @@ const oneRun = createRoute({
     const { run } = oneRun.useParams();
     return <RunPage run={run} showResources={oneRun.useSearch().resources} />;
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): RunListSelection & {
-    resources?: boolean;
-    from?: string;
-    tab?: "jobs" | "resources";
-  } => ({
-    q: searchValue(search.q) || undefined,
-    sort:
-      search.sort === "created" ||
-      search.sort === "workflow" ||
-      search.sort === "element" ||
-      search.sort === "state"
-        ? search.sort
-        : undefined,
-    order:
-      search.order === "asc" || search.order === "desc"
-        ? search.order
-        : undefined,
-    state: searchValue(search.state) || undefined,
-    workflow: searchValue(search.workflow) || undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
-    from: validRunOrigin(search.from),
-    tab:
-      search.tab === "jobs" || search.tab === "resources"
-        ? search.tab
-        : undefined,
-    resources:
-      search.resources === true || search.resources === "true"
-        ? true
-        : undefined,
-  }),
+  validateSearch: runDetailSearch,
   // The run page updates its title after loading.
   staticData: {
-    access: "read-run",
+    access: { runOrTrial: "read-run" },
     heading: () => messages[currentLanguage()].run,
   } satisfies RouteHeading & RouteAccess,
 });
@@ -264,39 +264,7 @@ const oneRun = createRoute({
 const oneAttempt = createRoute({
   getParentRoute: () => framed,
   path: "/runs/$run/attempts/$attempt",
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): RunListSelection & {
-    from?: string;
-    resources?: boolean;
-    tab?: "jobs" | "resources";
-  } => ({
-    from: validRunOrigin(search.from),
-    tab:
-      search.tab === "jobs" || search.tab === "resources"
-        ? search.tab
-        : undefined,
-    resources:
-      search.resources === true || search.resources === "true"
-        ? true
-        : undefined,
-    q: searchValue(search.q) || undefined,
-    sort:
-      search.sort === "created" ||
-      search.sort === "workflow" ||
-      search.sort === "element" ||
-      search.sort === "state"
-        ? search.sort
-        : undefined,
-    order:
-      search.order === "asc" || search.order === "desc"
-        ? search.order
-        : undefined,
-    state: searchValue(search.state) || undefined,
-    workflow: searchValue(search.workflow) || undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
-  }),
+  validateSearch: runDetailSearch,
   component: () => {
     const { run, attempt } = oneAttempt.useParams();
     // Reset local state when navigating to another attempt.
@@ -305,8 +273,33 @@ const oneAttempt = createRoute({
     );
   },
   staticData: {
-    access: "read-run-job",
+    access: { runOrTrial: "read-run-job" },
     heading: () => messages[currentLanguage()].attempt,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+const conversations = createRoute({
+  getParentRoute: () => framed,
+  path: "/conversations",
+  component: () => <Conversations selection={conversations.useSearch()} />,
+  validateSearch: readConversationSelection,
+  staticData: {
+    access: "list-conversations",
+    heading: () => messages[currentLanguage()].conversations,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+const oneConversation = createRoute({
+  getParentRoute: () => framed,
+  path: "/conversations/$conversation",
+  component: () => {
+    const { conversation } = oneConversation.useParams();
+    return <ConversationPage key={conversation} id={conversation} />;
+  },
+  // The page updates its title after loading.
+  staticData: {
+    access: { allOf: ["read-conversation", "read-conversation-messages"] },
+    heading: () => messages[currentLanguage()].conversation,
   } satisfies RouteHeading & RouteAccess,
 });
 
@@ -314,17 +307,39 @@ const statistics = createRoute({
   getParentRoute: () => framed,
   path: "/statistics",
   component: () => {
-    const { window: period, workflow, from, to } = statistics.useSearch();
+    const {
+      window: period,
+      workflow,
+      experiment,
+      from,
+      to,
+    } = statistics.useSearch();
     return (
-      <Statistics window={period} workflow={workflow} from={from} to={to} />
+      <Statistics
+        window={period}
+        workflow={workflow}
+        experiment={experiment}
+        from={from}
+        to={to}
+      />
     );
   },
-  // Store the reporting period and workflow filter in the URL.
+  // Store the reporting period, the workflow filter and the experiment whose
+  // arms are compared in the URL.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { window: string; workflow: string; from?: string; to?: string } => ({
+  ): {
+    window: string;
+    workflow: string;
+    experiment?: string;
+    from?: string;
+    to?: string;
+  } => ({
     window: searchValue(search.window),
     workflow: searchValue(search.workflow),
+    ...(searchValue(search.experiment)
+      ? { experiment: searchValue(search.experiment) }
+      : {}),
     ...readStatisticsInterval(search),
   }),
   staticData: {
@@ -379,9 +394,7 @@ const workflows = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  // An empty workflow parameter lists the definitions. `draft` names a draft
-  // and `version` a published version (`published` is the current one, also
-  // shown without either); `changes` shows what the definitions shown change.
+  // Without a workflow ID, show the directory. The changes flag opens the comparison.
   validateSearch: (
     search: Record<string, unknown>,
   ): {
@@ -393,8 +406,7 @@ const workflows = createRoute({
     against?: string;
   } => ({
     workflow: searchValue(search.workflow),
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
+    ...definitionSearch(search),
     changes: search.changes === true || search.changes === "true" || undefined,
     ...comparedSides(search),
   }),
@@ -490,8 +502,7 @@ const hookTriggers = createRoute({
     against?: string;
   } => ({
     endpoint: searchValue(search.endpoint) || undefined,
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
+    ...definitionSearch(search),
     changes: search.changes === true || search.changes === "true" || undefined,
     ...comparedSides(search),
   }),
@@ -501,7 +512,16 @@ const hookTriggers = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-// The information and the workflow variables of the definitions shown.
+function definitionSearch(search: Record<string, unknown>): {
+  draft?: string;
+  version?: number | "published";
+} {
+  return {
+    draft: readDraftParam(search.draft),
+    version: readVersionParam(search.version),
+  };
+}
+
 const definitionInfo = createRoute({
   getParentRoute: () => framed,
   path: "/definition-info",
@@ -513,12 +533,7 @@ const definitionInfo = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionInfo,
@@ -539,12 +554,7 @@ const definitionVariables = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionVariables,
@@ -565,19 +575,14 @@ const definitionPrompts = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionPrompts,
   } satisfies RouteHeading & RouteAccess,
 });
 
-// Every definition of the definitions shown as one YAML text.
+// Edit the selected draft or view a published version as YAML.
 const definitionSource = createRoute({
   getParentRoute: () => framed,
   path: "/definition-source",
@@ -592,12 +597,7 @@ const definitionSource = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionSource,
@@ -622,8 +622,7 @@ const definitionAssets = createRoute({
     version?: number | "published";
     prefix?: string;
   } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
+    ...definitionSearch(search),
     prefix: searchValue(search.prefix) || undefined,
   }),
   staticData: {
@@ -646,158 +645,121 @@ const definitionAssets = createRoute({
 const files = createRoute({
   getParentRoute: () => framed,
   path: "/files",
-  component: () => <Files location={files.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): FileLocation => ({
-    scope: ["project", "assets", "element", "run", "workflow"].includes(
-      String(search.scope),
-    )
-      ? (String(search.scope) as FileLocation["scope"])
-      : undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
-    runId: searchValue(search.runId) || undefined,
-    workflowId: searchValue(search.workflowId) || undefined,
-    q: searchValue(search.q) || undefined,
-    prefix: searchValue(search.prefix) || undefined,
-    description: searchValue(search.description) || undefined,
-    sort: searchValue(search.sort) === "size" ? "size" : undefined,
-    order: searchValue(search.order) === "desc" ? "desc" : undefined,
-  }),
+  component: () => <Files search={files.useSearch()} />,
+  validateSearch: readFilesSearch,
   staticData: {
-    access: (search) => {
-      if (searchValue(search.q)) return "search-objects";
-      if (search.scope === "assets") return "list-assets-objects";
-      // The location picker can switch scopes or start a global search.
-      return {
-        anyOf: [
-          "list-project-objects",
-          "list-elements-objects",
-          "list-runs-objects",
-          "list-workflows-objects",
-          "search-objects",
-        ],
-      };
-    },
-    heading: () => messages[currentLanguage()].objects,
+    access: { anyOf: ["list-files", "list-contexts"] },
+    heading: () => messages[currentLanguage()].files,
   } satisfies RouteHeading & RouteAccess,
 });
 
 const knowledge = createRoute({
   getParentRoute: () => framed,
   path: "/knowledge",
-  component: () => <Knowledge filters={knowledge.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): KnowledgeFilters => ({
-    ...listSearch(search),
-    source: searchValue(search.source) || undefined,
-  }),
+  component: () => (
+    <Entries collection="knowledge" search={knowledge.useSearch()} />
+  ),
+  validateSearch: (search: Record<string, unknown>) =>
+    readEntryListSearch("knowledge", search),
   staticData: {
+    access: "list-knowledge",
     heading: () => messages[currentLanguage()].knowledge,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const memories = createRoute({
   getParentRoute: () => framed,
   path: "/memories",
-  component: () => <Memories filters={memories.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): MemoryFilters =>
-    listSearch(search),
+  component: () => (
+    <Entries collection="memory" search={memories.useSearch()} />
+  ),
+  validateSearch: (search: Record<string, unknown>) =>
+    readEntryListSearch("memory", search),
   staticData: {
+    access: { anyOf: ["list-memories", "list-contexts"] },
     heading: () => messages[currentLanguage()].memories,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
-
-// Knowledge and memories share these list filters.
-// The knowledge route adds its source filter separately.
-function listSearch(search: Record<string, unknown>): MemoryFilters {
-  return {
-    sort:
-      search.sort === "updated" || search.sort === "title"
-        ? search.sort
-        : undefined,
-    order:
-      search.order === "asc" || search.order === "desc"
-        ? search.order
-        : undefined,
-    ...locationSearch(search),
-    state: searchValue(search.state) || "active",
-    language: searchValue(search.language) || undefined,
-    indexState: searchValue(search.indexState) || undefined,
-    q: searchValue(search.q) || undefined,
-    mode:
-      search.mode === "text" || search.mode === "vector"
-        ? search.mode
-        : "hybrid",
-  };
-}
-
-function locationSearch(search: Record<string, unknown>): KnowledgeLocation {
-  return {
-    scope:
-      search.scope === "project" ||
-      search.scope === "element" ||
-      search.scope === "run" ||
-      search.scope === "workflow"
-        ? search.scope
-        : undefined,
-    elementType: searchValue(search.elementType) || undefined,
-    elementId: searchValue(search.elementId) || undefined,
-    runId: searchValue(search.runId) || undefined,
-    workflowId: searchValue(search.workflowId) || undefined,
-  };
+// Memory entries can be global or scoped to one element.
+function memoryLocation(search: Record<string, unknown>): EntryLocation {
+  return { collection: "memory", element: elementOf(search.element) };
 }
 const newMemory = createRoute({
   getParentRoute: () => framed,
   path: "/memories/new",
-  component: () => <NewMemory location={newMemory.useSearch()} />,
-  validateSearch: (search: Record<string, unknown>): MemoryLocation =>
-    locationSearch(search),
+  component: () => (
+    <NewEntry location={memoryLocation(newMemory.useSearch())} />
+  ),
+  validateSearch: (search: Record<string, unknown>): { element?: string } => ({
+    element: elementOf(search.element),
+  }),
   staticData: {
+    access: (search) => entryOperation("write", memoryLocation(search)),
     heading: () => messages[currentLanguage()].newMemory,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
-// Knowledge entry keys use base64url path segments; the scope travels in query parameters.
+const newKnowledge = createRoute({
+  getParentRoute: () => framed,
+  path: "/knowledge/new",
+  component: () => <NewEntry location={{ collection: "knowledge" }} />,
+  staticData: {
+    access: "write-knowledge",
+    heading: () => messages[currentLanguage()].newKnowledge,
+  } satisfies RouteHeading & RouteAccess,
+});
+
+// The URL of an entry carries its key in base64url, and the revision to show
+// instead of the current one.
+function entrySearch(search: Record<string, unknown>): {
+  element?: string;
+  revision?: number;
+} {
+  const revision = Number(search.revision);
+  return {
+    element: elementOf(search.element),
+    revision:
+      Number.isSafeInteger(revision) && revision > 0 ? revision : undefined,
+  };
+}
 const oneKnowledgeEntry = createRoute({
   getParentRoute: () => framed,
   path: "/knowledge/$key",
-  component: () => (
-    <KnowledgeEntryPage
-      location={oneKnowledgeEntry.useSearch()}
-      entryKey={decodeBase64Url(oneKnowledgeEntry.useParams().key)}
-      citation={oneKnowledgeEntry.useSearch()}
-    />
-  ),
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): KnowledgeLocation & KnowledgeCitation => ({
-    ...locationSearch(search),
-    id: searchValue(search.id) || undefined,
-    revision: searchValue(search.revision) || undefined,
-    passage: searchValue(search.passage) || undefined,
-  }),
+  component: () => {
+    const { key } = oneKnowledgeEntry.useParams();
+    return (
+      <EntryPage
+        key={key}
+        location={{ collection: "knowledge" }}
+        entryKey={decodeBase64Url(key)}
+        revision={oneKnowledgeEntry.useSearch().revision}
+      />
+    );
+  },
+  validateSearch: entrySearch,
   staticData: {
+    access: "read-knowledge",
     heading: () => messages[currentLanguage()].knowledgeEntry,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 const oneMemory = createRoute({
   getParentRoute: () => framed,
   path: "/memories/$key",
-  component: () => (
-    <MemoryPage
-      location={oneMemory.useSearch()}
-      memoryKey={decodeBase64Url(oneMemory.useParams().key)}
-      citation={oneMemory.useSearch()}
-    />
-  ),
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): MemoryLocation & MemoryCitation => ({
-    ...locationSearch(search),
-    id: searchValue(search.id) || undefined,
-    revision: searchValue(search.revision) || undefined,
-    passage: searchValue(search.passage) || undefined,
-  }),
+  component: () => {
+    const { key } = oneMemory.useParams();
+    const { element, revision } = oneMemory.useSearch();
+    return (
+      <EntryPage
+        key={`${element}:${key}`}
+        location={memoryLocation({ element })}
+        entryKey={decodeBase64Url(key)}
+        revision={revision}
+      />
+    );
+  },
+  validateSearch: entrySearch,
   staticData: {
+    access: (search) => entryOperation("read", memoryLocation(search)),
     heading: () => messages[currentLanguage()].memory,
-  } satisfies RouteHeading,
+  } satisfies RouteHeading & RouteAccess,
 });
 
 const modelPrices = createRoute({
@@ -822,6 +784,8 @@ const administration = createRoute({
     section:
       search.section === "execution" ||
       search.section === "access" ||
+      search.section === "lifecycle" ||
+      search.section === "audit" ||
       search.section === "search-index"
         ? search.section
         : "overview",
@@ -832,11 +796,12 @@ const administration = createRoute({
         ? {
             anyOf: [
               "read-settings",
-              knowledgeIndexOperation,
-              memoryIndexOperation,
+              "read-search-index",
             ],
           }
-        : search.section === "execution"
+        : search.section === "execution" ||
+            search.section === "lifecycle" ||
+            search.section === "audit"
           ? "read-settings"
           : search.section === "access"
             ? undefined
@@ -921,13 +886,13 @@ const iamRoles = createRoute({
     heading: () => messages[currentLanguage()].roles,
   } satisfies RouteHeading & RouteAccess,
 });
-const projectVariables = createRoute({
+const projectParameters = createRoute({
   getParentRoute: () => framed,
-  path: "/variables",
-  component: Variables,
+  path: "/parameters",
+  component: Parameters,
   staticData: {
-    access: "list-variables",
-    heading: () => messages[currentLanguage()].variables,
+    access: "list-parameters",
+    heading: () => messages[currentLanguage()].parameters,
   } satisfies RouteHeading & RouteAccess,
 });
 const credentials = createRoute({
@@ -936,20 +901,23 @@ const credentials = createRoute({
   component: () => <Credentials section={credentials.useSearch().section} />,
   validateSearch: (
     search: Record<string, unknown>,
-  ): { section: "secrets" | "audit" | "registries" } => ({
-    section:
-      search.section === "audit" || search.section === "registries"
-        ? search.section
-        : "secrets",
+  ): { section: "secrets" | "registries" } => ({
+    section: search.section === "registries" ? search.section : "secrets",
   }),
   staticData: {
     access: (search) =>
-      search.section === "audit"
-        ? "list-secret-audit"
-        : search.section === "registries"
-          ? "list-registries"
-          : "list-secrets",
+      search.section === "registries" ? "list-registries" : "list-secrets",
     heading: () => messages[currentLanguage()].credentials,
+  } satisfies RouteHeading & RouteAccess,
+});
+const audit = createRoute({
+  getParentRoute: () => framed,
+  path: "/audit",
+  component: () => <Audit selection={audit.useSearch()} />,
+  validateSearch: readAuditSelection,
+  staticData: {
+    access: "list-audit",
+    heading: () => messages[currentLanguage()].audit,
   } satisfies RouteHeading & RouteAccess,
 });
 const signingKeys = createRoute({
@@ -984,8 +952,11 @@ const tree = root.addChildren([
     mySessions,
     dashboard,
     runs,
+    trials,
     oneRun,
     oneAttempt,
+    conversations,
+    oneConversation,
     statistics,
     workflows,
     hookTriggers,
@@ -1005,8 +976,9 @@ const tree = root.addChildren([
     iamFederations,
     iamAssignments,
     iamRoles,
-    projectVariables,
+    projectParameters,
     credentials,
+    audit,
     signingKeys,
     elements,
     oneElement,
@@ -1015,6 +987,7 @@ const tree = root.addChildren([
     oneKnowledgeEntry,
     memories,
     newMemory,
+    newKnowledge,
     oneMemory,
   ]),
 ]);
@@ -1051,22 +1024,26 @@ const messages = defineMessages({
     mySessions: "my sessions",
     dashboard: "dashboard",
     runs: "runs",
+    trials: "trials",
     run: "a run",
     attempt: "an attempt",
+    conversations: "conversations",
+    conversation: "a conversation",
     statistics: "statistics",
     workflows: "workflows",
     hooks: "hooks",
     elements: "elements",
     hookTriggers: "endpoints",
-    definitionAssets: "assets of the definitions",
-    definitionInfo: "information on the definitions",
-    definitionVariables: "variables of the workflows",
+    definitionAssets: "definition assets",
+    definitionInfo: "definition details",
+    definitionVariables: "workflow variables",
     definitionPrompts: "project prompts",
-    definitionSource: "all the definitions as YAML",
-    objects: "Objects",
+    definitionSource: "definitions as YAML",
+    files: "Files",
     knowledge: "knowledge",
     memories: "memories",
     newMemory: "new memory",
+    newKnowledge: "new knowledge entry",
     knowledgeEntry: "knowledge entry",
     memory: "memory",
     modelPrices: "model prices",
@@ -1076,7 +1053,8 @@ const messages = defineMessages({
     federations: "identity federations",
     iam: "IAM",
     roles: "roles",
-    variables: "variables",
+    parameters: "parameters",
+    audit: "audit",
     credentials: "credentials",
     signingKeys: "signing keys",
     noPage: (path: string) => (
@@ -1095,8 +1073,11 @@ const messages = defineMessages({
     mySessions: "mes sessions",
     dashboard: "tableau de bord",
     runs: "runs",
+    trials: "essais",
     run: "un run",
     attempt: "une tentative",
+    conversations: "conversations",
+    conversation: "une conversation",
     statistics: "statistiques",
     workflows: "workflows",
     hooks: "hooks",
@@ -1107,10 +1088,11 @@ const messages = defineMessages({
     definitionVariables: "variables des workflows",
     definitionPrompts: "prompts du projet",
     definitionSource: "toutes les définitions en YAML",
-    objects: "Objets",
+    files: "Fichiers",
     knowledge: "connaissances",
     memories: "mémoires",
     newMemory: "nouvelle mémoire",
+    newKnowledge: "nouvelle connaissance",
     knowledgeEntry: "entrée de connaissance",
     memory: "mémoire",
     modelPrices: "prix des modèles",
@@ -1120,7 +1102,8 @@ const messages = defineMessages({
     federations: "fédérations d'identité",
     iam: "IAM",
     roles: "rôles",
-    variables: "variables",
+    parameters: "paramètres",
+    audit: "audit",
     credentials: "identifiants",
     signingKeys: "clés de signature",
     noPage: (path) => (

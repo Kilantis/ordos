@@ -19,16 +19,17 @@ export const destinationNames = defineMessages({
     dashboard: "Dashboard",
     overview: "Overview",
     runs: "Runs",
+    trials: "Trials",
+    conversations: "Conversations",
     statistics: "Statistics",
     received: "Received calls",
     elements: "Elements",
     workflows: "Workflows",
     definitions: "Definitions",
-    assets: "Shared assets",
     content: "Content",
     memories: "Memories",
     knowledge: "Knowledge",
-    objects: "Objects",
+    files: "Files",
     iam: "IAM",
     users: "Users",
     serviceAccounts: "Service accounts",
@@ -36,7 +37,7 @@ export const destinationNames = defineMessages({
     assignments: "Role assignments",
     roles: "Roles",
     project: "Project",
-    variables: "Variables",
+    parameters: "Parameters",
     secrets: "Secrets",
     registries: "Registries",
     audit: "Audit",
@@ -44,6 +45,8 @@ export const destinationNames = defineMessages({
     status: "Status",
     execution: "Execution settings",
     searchIndex: "Search index",
+    lifecycle: "Lifecycle",
+    auditSettings: "Audit settings",
     modelPrices: "Model prices",
     signingKeys: "Signing keys",
   },
@@ -51,16 +54,17 @@ export const destinationNames = defineMessages({
     dashboard: "Tableau de bord",
     overview: "Synthèse",
     runs: "Runs",
+    trials: "Essais",
+    conversations: "Conversations",
     statistics: "Statistiques",
     received: "Appels reçus",
     elements: "Éléments",
     workflows: "Workflows",
     definitions: "Définitions",
-    assets: "Assets partagés",
     content: "Contenu",
     memories: "Mémoires",
     knowledge: "Connaissances",
-    objects: "Objets",
+    files: "Fichiers",
     iam: "IAM",
     users: "Utilisateurs",
     serviceAccounts: "Comptes de service",
@@ -68,7 +72,7 @@ export const destinationNames = defineMessages({
     assignments: "Attributions",
     roles: "Rôles",
     project: "Projet",
-    variables: "Variables",
+    parameters: "Paramètres",
     secrets: "Secrets",
     registries: "Registres",
     audit: "Audit",
@@ -76,6 +80,8 @@ export const destinationNames = defineMessages({
     status: "État",
     execution: "Exécution",
     searchIndex: "Indexation",
+    lifecycle: "Cycle de vie",
+    auditSettings: "Réglages de l'audit",
     modelPrices: "Prix des modèles",
     signingKeys: "Clés de signature",
   },
@@ -108,6 +114,8 @@ export interface Destination {
 export const destinations: Destination[] = [
   { path: "/", label: "overview", group: "dashboard" },
   { path: "/runs", label: "runs", group: "dashboard" },
+  { path: "/trials", label: "trials", group: "dashboard" },
+  { path: "/conversations", label: "conversations", group: "dashboard" },
   { path: "/statistics", label: "statistics", group: "dashboard" },
   { path: "/received", label: "received", group: "dashboard" },
   { path: "/elements", label: "elements", group: "dashboard" },
@@ -124,21 +132,15 @@ export const destinations: Destination[] = [
       "/definition-source",
     ],
   },
-  {
-    path: "/files",
-    search: { scope: "assets" },
-    label: "assets",
-    group: "workflows",
-  },
   { path: "/memories", label: "memories", group: "content" },
   { path: "/knowledge", label: "knowledge", group: "content" },
-  { path: "/files", label: "objects", group: "content" },
+  { path: "/files", label: "files", group: "content" },
   { path: "/iam/users", label: "users", group: "iam" },
   { path: "/iam/serviceAccounts", label: "serviceAccounts", group: "iam" },
   { path: "/iam/federations", label: "federations", group: "iam" },
   { path: "/iam/assignments", label: "assignments", group: "iam" },
   { path: "/iam/roles", label: "roles", group: "iam" },
-  { path: "/variables", label: "variables", group: "project" },
+  { path: "/parameters", label: "parameters", group: "project" },
   {
     path: "/credentials",
     search: { section: "secrets" },
@@ -151,12 +153,7 @@ export const destinations: Destination[] = [
     label: "registries",
     group: "project",
   },
-  {
-    path: "/credentials",
-    search: { section: "audit" },
-    label: "audit",
-    group: "project",
-  },
+  { path: "/audit", label: "audit", group: "project" },
   {
     path: "/administration",
     search: { section: "overview" },
@@ -175,6 +172,18 @@ export const destinations: Destination[] = [
     label: "searchIndex",
     group: "configuration",
   },
+  {
+    path: "/administration",
+    search: { section: "lifecycle" },
+    label: "lifecycle",
+    group: "configuration",
+  },
+  {
+    path: "/administration",
+    search: { section: "audit" },
+    label: "auditSettings",
+    group: "configuration",
+  },
   { path: "/model-prices", label: "modelPrices", group: "configuration" },
   { path: "/signingKeys", label: "signingKeys", group: "configuration" },
 ];
@@ -183,6 +192,9 @@ export function selectedDestination(
   path: string,
   search: Record<string, unknown>,
 ) {
+  // A trial opened from the list of trials belongs to it.
+  if (path.startsWith("/runs/") && String(search.from).startsWith("/trials"))
+    path = "/trials";
   return destinations.find(
     (destination) =>
       (path === destination.path ||
@@ -220,7 +232,6 @@ export function Navigation({
   path,
 }: {
   path: string;
-  compact?: boolean;
 }): ReactElement {
   const { search } = useLocation();
   const names = useMessages(destinationNames);
@@ -229,7 +240,7 @@ export function Navigation({
   const session = useApiQuery(["identity"], identity, () => false);
   const can = useAllowed();
   const router = useRouter();
-  // A destination is offered when the page it opens may open.
+  // Use the same access checks for links and direct navigation.
   const offered = destinations.filter(
     (item) =>
       pageAllowed(

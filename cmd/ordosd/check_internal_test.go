@@ -5,7 +5,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -84,20 +83,6 @@ func TestCheck_MissingDirectory(t *testing.T) {
 	err := check(filepath.Join(t.TempDir(), "nowhere"))
 	if err == nil || !strings.Contains(err.Error(), "reading the configuration") {
 		t.Fatalf("want a configuration read error, got %v", err)
-	}
-}
-
-// refused checks that every expected fault appears on its own line.
-func refused(t *testing.T, err error, lines ...string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("want %d faults, got nothing", len(lines))
-	}
-	actual := strings.Split(err.Error(), "\n")
-	for _, want := range lines {
-		if !slices.Contains(actual, want) {
-			t.Errorf("want the fault %q, got:\n%s", want, err)
-		}
 	}
 }
 

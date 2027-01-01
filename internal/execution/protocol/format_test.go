@@ -204,13 +204,13 @@ func TestJob_JSON(t *testing.T) {
 				MaxRetryDelay: 5 * time.Minute,
 				MaskValues:    []string{"s3cret"},
 			},
-			want: `{"context":{"runId":"run-one","element":{"kind":""},"workflow":{"kind":""},"languages":{"exchange":"en","documentation":"en","additional":[]},"access":{}},"name":"build","attempt":2,"started":"2026-03-04T05:06:07Z","commands":["go build ./..."],` +
+			want: `{"context":{"runId":"run-one","element":"","workflow":"","languages":{"exchange":"en","documentation":"en","additional":[]},"access":{}},"name":"build","attempt":2,"started":"2026-03-04T05:06:07Z","commands":["go build ./..."],` +
 				`"maxRetryDelay":300000000000,"maskValues":["s3cret"]}`,
 		},
 		{
 			name: "empty job",
 			job:  protocol.Job{Name: "build", Attempt: 1, Started: began, MaxRetryDelay: time.Minute},
-			want: `{"context":{"runId":"","element":{"kind":""},"workflow":{"kind":""},"languages":{"exchange":"","documentation":"","additional":null},"access":{}},"name":"build","attempt":1,"started":"2026-03-04T05:06:07Z","maxRetryDelay":60000000000}`,
+			want: `{"context":{"runId":"","element":"","workflow":"","languages":{"exchange":"","documentation":"","additional":null},"access":{}},"name":"build","attempt":1,"started":"2026-03-04T05:06:07Z","maxRetryDelay":60000000000}`,
 		},
 	}
 
@@ -364,6 +364,7 @@ func TestBatchCheck_UnexpectedFields(t *testing.T) {
 		{"commands on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, Commands: []string{"one", "two"}}, "field commands:"},
 		{"at on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, At: began}, "field at:"},
 		{"duration on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, DurationMillis: &durationMillis}, "field durationMillis:"},
+		{"exit code on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, ExitCode: new(int)}, "field exitCode:"},
 		{"command on job header", protocol.Record{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"one", "two"}, Command: 1}, "field command:"},
 		{"stream on job header", protocol.Record{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"one", "two"}, Stream: protocol.Out}, "field stream:"},
 		{"text on job header", protocol.Record{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"one", "two"}, Text: "one"}, "field text:"},

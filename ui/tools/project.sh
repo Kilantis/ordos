@@ -14,7 +14,7 @@ password="${ORDOS_INTERFACE_PASSWORD:-interface-development-password}"
 callback="${ORDOS_INTERFACE_CALLBACK:-172.17.0.1}:$port"
 
 running() {
-	[ -f "$work/server.pid" ] && kill -0 "$(cat "$work/server.pid")" 2>/dev/null
+	[ -f "$work/server.pid" ] && ps -ww -p "$(cat "$work/server.pid")" -o args= 2>/dev/null | grep -qF "$work/bin/ordosd"
 }
 
 status() {
@@ -27,7 +27,7 @@ status() {
 
 stop() {
 	if [ -f "$work/server.pid" ]; then
-		kill "$(cat "$work/server.pid")" 2>/dev/null || true
+		if running; then kill "$(cat "$work/server.pid")" 2>/dev/null || true; fi
 		# Wait for database and storage handles to close before restarting.
 		local deadline=$((SECONDS + 10))
 		while running && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
@@ -42,6 +42,7 @@ stop() {
 
 reset() {
 	case "$(realpath -m "$work")" in /|"$here"|"$HOME") echo "refusing to remove $work" >&2; return 1 ;; esac
+	[ ! -e "$work" ] || [ -f "$work/config.yaml" ] || { echo "refusing to remove $work: it has no config.yaml" >&2; return 1; }
 	stop >/dev/null
 	rm -rf "$work"
 	echo "reset"

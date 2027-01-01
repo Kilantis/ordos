@@ -1,6 +1,7 @@
 package definitions_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,27 +50,60 @@ func TestCheckEndpointName(t *testing.T) {
 	}
 }
 
-func TestIsNewID(t *testing.T) {
-	for _, id := range []string{"build", "b", "intent-code-2", "a--b", "x-"} {
-		if !definitions.IsNewID(id) {
-			t.Errorf("%q refused", id)
+func TestCheckIDs(t *testing.T) {
+	check := func(workflows []string, triggers []string) error {
+		defs := definitions.Definitions{Workflows: map[string]workflow.Spec[definitions.Job]{}, Endpoints: map[string]definitions.EndpointDeclaration{}}
+		for _, id := range workflows {
+			defs.Workflows[id] = workflow.Spec[definitions.Job]{}
+		}
+		for _, id := range triggers {
+			defs.Endpoints[id] = definitions.EndpointDeclaration{}
+		}
+		return definitions.CheckIDs(defs)
+	}
+	if err := check([]string{"build", "b", "2build", "privileged/dreaming", "a/b/c", "jobs", "prompts/review"}, []string{"forge", "forge-2"}); err != nil {
+		t.Errorf("valid identifiers refused: %v", err)
+	}
+	for _, id := range []string{"", "Build", "build_2", "-build", "build-", "a--b", "build.yaml", "révision", "build 2", "/build", "build/", "a//b", "../b", "build/jobs", "build/prompts/x", strings.Repeat("a", 201)} {
+		refusal := refusalOf(t, check([]string{id}, nil))
+		if len(refusal.Faults) != 1 {
+			t.Errorf("workflow %q: want one fault, got %v", id, refusal)
 		}
 	}
-	for _, id := range []string{"", "Build", "build_2", "2build", "-build", "build.yaml", "révision", "build 2"} {
-		if definitions.IsNewID(id) {
-			t.Errorf("%q accepted", id)
+	for _, id := range []string{"", "Forge", "team/forge", strings.Repeat("a", 201)} {
+		refusal := refusalOf(t, check(nil, []string{id}))
+		if len(refusal.Faults) != 1 {
+			t.Errorf("trigger %q: want one fault, got %v", id, refusal)
+		}
+	}
+	if fault := refusalOf(t, check([]string{"Build"}, nil)).Faults[0]; fault.Field != "workflows.Build.id" || fault.Got != `"Build"` {
+		t.Errorf("printable identifier: %+v", fault)
+	}
+	for _, id := range []string{"bad\x1b[2J", strings.Repeat("A", 65), "é"} {
+		fault := refusalOf(t, check(nil, []string{id})).Faults[0]
+		if fault.Field != "triggers[0].id" || strings.Contains(fault.Error(), id) {
+			t.Errorf("identifier %q repeated: %+v", id, fault)
 		}
 	}
 }
 
-func TestNewIDFault_RepeatsOnlyShortPrintableIdentifiers(t *testing.T) {
-	if fault := definitions.NewIDFault("workflows", 3, "Build"); fault.Field != "workflows.Build.id" || fault.Got != `"Build"` {
-		t.Errorf("printable identifier: %+v", fault)
+func TestValidateWorkflow_RequiresDescriptions(t *testing.T) {
+	spec := exampleWorkflow()
+	spec.Description = " "
+	spec.Steps[0].Description = ""
+	spec.Jobs = map[string]workflow.Job[definitions.Job]{
+		"compile": {Description: "Compiles the binaries."},
+		"test":    {},
+		"lint":    {Description: strings.Repeat("é", definitions.MaxDescriptionChars+1)},
 	}
-	for _, id := range []string{"bad\x1b[2J", strings.Repeat("a", 65), "é"} {
-		fault := definitions.NewIDFault("triggers", 3, id)
-		if fault.Field != "triggers[3].id" || strings.Contains(fault.Error(), id) {
-			t.Errorf("identifier %q repeated: %+v", id, fault)
+	refusal := refusalOf(t, definitions.ValidateWorkflow(spec, workflow.Limits{}, compute.Policy{}, definitions.Available{}))
+	var fields []string
+	for _, fault := range refusal.Faults {
+		if strings.HasSuffix(fault.Field, "description") {
+			fields = append(fields, fault.Field)
 		}
+	}
+	if want := []string{"description", "jobs.lint.description", "jobs.test.description", "steps.build.description"}; !slices.Equal(fields, want) {
+		t.Errorf("faults on %v, want %v", fields, want)
 	}
 }

@@ -2,6 +2,7 @@
 package cliargs
 
 import (
+	"errors"
 	"flag"
 	"strings"
 )
@@ -42,4 +43,16 @@ func Parse(set *flag.FlagSet, args []string) ([]string, error) {
 		return nil, err
 	}
 	return positional, nil
+}
+
+// NonEmptyString registers an optional flag whose absence has a separate
+// meaning. An empty shell variable must not silently select that default.
+func NonEmptyString(set *flag.FlagSet, target *string, name, usage string) {
+	set.Func(name, usage, func(value string) error {
+		if value == "" {
+			return errors.New("value must not be empty")
+		}
+		*target = value
+		return nil
+	})
 }

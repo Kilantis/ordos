@@ -800,6 +800,12 @@ a.elt__title {
 .elp .ds-tabs [role="tab"] {
   white-space: nowrap;
 }
+@media (max-width: 720px) {
+  .elp .ds-tabs__list {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
 
 @container (max-width: 980px) {
   .elp__columns {

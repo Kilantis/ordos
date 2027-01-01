@@ -25,7 +25,7 @@ Each pass creates and removes its own instance.
   ORDOS_SMOKE_STORE       stores to test                   "disk s3"
   ORDOS_SMOKE_DRIVER      container runtime                docker
   ORDOS_SMOKE_ACTS        test operator actions            yes
-  ORDOS_SMOKE_REPLAY      test technical retry policy              yes
+  ORDOS_SMOKE_REPLAY      test technical retry policy     yes
   ORDOS_SMOKE_QUEUE       test queuing and capacity        yes
   ORDOS_SMOKE_KUBECONFIG  existing cluster configuration   create a test cluster
 
@@ -87,7 +87,7 @@ kubeconfig="${ORDOS_SMOKE_KUBECONFIG:-}"
 ownsCluster=""
 
 # Match kube.sh's cluster, namespace, and Docker network settings.
-kubeCluster="${ORDOS_KUBE_CLUSTER:-ordos}"
+kubeCluster="${ORDOS_KUBE_CLUSTER:-ordos-test}"
 kubeNamespace="${ORDOS_KUBE_NAMESPACE:-ordos}"
 
 # store is assigned for each pass.
@@ -204,8 +204,7 @@ work=""
 binaries=""
 
 # Each pass generates a six-letter project ID to label its containers for
-# cleanup. Kubernetes cluster names and host ports need separate isolation:
-# concurrent Kubernetes runs must use different ORDOS_KUBE_CLUSTER values, and
+# cleanup. The disposable cluster has its own random name, shared by the passes;
 # freePort plus startup retries handle port contention.
 letters=abcdefghijklmnopqrstuvwxyz
 projectID=""
@@ -309,6 +308,7 @@ dropCluster() {
 
 # Run both cleanup levels on normal exit and failure.
 leave() {
+	trap '' INT TERM HUP
 	clean
 	dropCluster
 	if [ -n "$binaries" ]; then
@@ -442,7 +442,7 @@ storeSection() {
 		YAML
 		;;
 	s3)
-		# Only the server accesses the store; jobs use the server's objects API.
+		# Only the server accesses the store; jobs send and read files through the server.
 		cat <<-YAML
 			store:
 			  s3:
@@ -568,10 +568,10 @@ openCluster() {
 			return
 		fi
 		printf '\n######## create test Kubernetes cluster\n'
-		# Claim cleanup ownership before creation, which can fail after making
-		# the cluster. kube.sh down also tolerates an absent cluster.
+		kubeCluster="ordos-smoke-$(od -An -N6 -tx1 /dev/urandom | tr -d ' ')"
+		# Set first: a failed creation can leave a cluster behind.
 		ownsCluster=yes
-		kubeconfig="$("$here/tools/kube.sh" up)" ||
+		kubeconfig="$(ORDOS_KUBE_CLUSTER="$kubeCluster" "$here/tools/kube.sh" up)" ||
 			fail "test cluster creation failed" "./tools/kube.sh up did not return a kubeconfig"
 		;;
 	esac
@@ -587,8 +587,7 @@ install() {
 	note "$(cd "$work" && find . -type d | sort | tr '\n' ' ')"
 }
 
-# Prepare storage before configuring the server. The server requires an existing
-# directory or bucket; MinIO uses a port distinct from the server's planned port.
+# The S3 bucket must exist before startup. Give MinIO its own port.
 openStore() {
 	case "$store" in
 	disk)
@@ -647,7 +646,7 @@ configure() {
 	printf '%s' "$operatorPassword" | python3 -c 'import json,sys; print("initial-password: " + json.dumps(sys.stdin.read()))' >>"$work/secrets.yaml"
 
 	note "configuration: $(configSummary "$work/config.yaml")"
-	note "listen: 0.0.0.0:$port; container callback address: $containerAddress"
+	note "listen: $listen; container callback address: $containerAddress"
 }
 
 # Update both listening and callback addresses when selecting or retrying a port.
@@ -676,7 +675,7 @@ fillConfig() {
 		skipping { skipping = 0 }
 		/^store:/ { print store; skipping = 1; next }
 		/^driver:/ { print driver; skipping = 1; next }
-		/^listen:/ { print "listen: 0.0.0.0:" port; next }
+		/^listen:/ { print "listen: [127.0.0.1:" port ", " address "]"; next }
 		/^project-id:/ { print "project-id: " id; next }
 		/^#?api-url:/ { print "api-url: http://" address; addressed = 1; next }
 		{ print }
@@ -738,7 +737,7 @@ authenticateOperator() {
 	curl --fail -sS --connect-timeout 5 --max-time 30 -X POST -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
 		-H 'Content-Type: application/json' -d '{}' "http://$listen/api/v1/iam/serviceAccounts/smoke" >/dev/null
 	curl --fail -sS --connect-timeout 5 --max-time 30 -X PUT -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
-		-H 'Content-Type: application/json' -H 'If-None-Match: *' -d '{"roles":["operator"]}' "http://$listen/api/v1/iam/bindings/principals/sa:smoke?allowMissing=true" >/dev/null
+		-H 'Content-Type: application/json' -H 'If-None-Match: *' -d '{"roles":[{"role":"operator"}]}' "http://$listen/api/v1/iam/bindings/principals/sa:smoke?allowMissing=true" >/dev/null
 	(umask 077; curl --fail -sS --connect-timeout 5 --max-time 30 -X POST -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
 		-H 'Content-Type: application/json' -d '{"mode":"generate"}' "http://$listen/api/v1/iam/serviceAccounts/smoke/keys" | jq -e '.credentials' >"$work/operator.json")
 	curl --fail -sS --connect-timeout 5 --max-time 30 -X POST -H "Cookie: $cookie" -H "Origin: http://$containerAddress" -H "X-CSRF-Token: $csrf" \
@@ -802,7 +801,11 @@ saveDeclarationsDraft() {
 	# Kubernetes pods run as a non-root user; /tmp is writable for it in BusyBox.
 	local workdir=""
 	[ "$driver" = kubernetes ] && workdir=/tmp
-	jq -s --arg workdir "$workdir" 'map({key: .id, value: (.workflow + {jobs: .jobs} + (if $workdir == "" then {} else {workdir: $workdir} end))}) | from_entries' "$work/definitions/"*.workflow.json >"$work/workflows.json"
+	# Publication requires the descriptions.
+	jq -s --arg workdir "$workdir" 'map({key: .id, value: (.workflow + {jobs: .jobs} + (if $workdir == "" then {} else {workdir: $workdir} end)
+		| .description = "Smoke workflow."
+		| .steps |= map(.description = "Step \(.name).")
+		| .jobs |= with_entries(.value.description = "Job \(.key)."))}) | from_entries' "$work/definitions/"*.workflow.json >"$work/workflows.json"
 	jq --slurpfile workflows "$work/workflows.json" --slurpfile hook "$work/definitions/hook.json" '
 		{etag: .etag, definitions: (.definitions |
 		  .workflows += $workflows[0] |
@@ -813,6 +816,13 @@ saveDeclarationsDraft() {
 	printf '%s' "$response" | jq -e --arg id "$draftID" '.id == $id and (.definitions | type == "object")' >/dev/null ||
 		fail "draft save failed" "response: $response"
 	draftETag="$(printf '%s' "$response" | jq -er '.etag')" || fail "draft save returned no etag" "response: $response"
+	[ "$scenario" = path ] || return 0
+	local code
+	code="$(printf '%s' "$projectID" | requestAPI PUT "/api/v1/definitions/drafts/$draftID/assets/objects/$(printf kit/marker | base64 | tr -d =)" \
+		-H 'If-None-Match: *' -H 'Content-Type: application/octet-stream' --data-binary @- -o /dev/null -w '%{http_code}')" ||
+		fail "resource upload failed"
+	# 412: the draft started from a version that already has it.
+	[ "$code" = 201 ] || [ "$code" = 412 ] || fail "resource upload failed: HTTP $code"
 }
 
 # Publish related workflows and endpoints together. A later call starts from
@@ -820,37 +830,33 @@ saveDeclarationsDraft() {
 # Publication names the saved revision; validation takes no version.
 publishDeclarations() {
 	stage "publish definitions through the shared draft"
-	local code action query expected
+	local code action query
 	saveDeclarationsDraft
 	for action in validate publish; do
 		query=""
-		expected=204
-		if [ "$action" = publish ]; then
-			query="?etag=$draftETag"
-			expected=200
-		fi
+		[ "$action" = publish ] && query="?etag=$draftETag"
 		code="$(requestAPI POST "/api/v1/definitions/drafts/$draftID:$action$query" \
 			-o "$work/draft-result.json" -w '%{http_code}')" ||
 			fail "draft $action request failed"
-		[ "$code" = "$expected" ] || fail "draft $action failed: HTTP $code" "$(cat "$work/draft-result.json")"
+		[ "$code" = 200 ] || fail "draft $action failed: HTTP $code" "$(cat "$work/draft-result.json")"
 	done
 	note "published workflows $(jq -r 'keys | join(", ")' "$work/workflows.json") and hook smoke atomically"
 }
 
-# Exercise asset publication under a path key, as a plain file and an archive.
-publishAssetTools() {
+# Publish global files under path keys, as a plain file and an archive.
+publishFiles() {
 	[ "$scenario" = path ] || return 0
-	stage "publish asset objects through the CLI"
+	stage "publish global files through the CLI"
 	mkdir "$work/tools"
 	printf '%s' "$projectID" >"$work/tools/marker"
 	tar -czf "$work/tools.tar.gz" -C "$work/tools" .
 	local response
-	response="$(operator assets sync "$work/tools" --prefix tools/)" || fail "asset tree publication failed"
-	printf '%s' "$response" | jq -e '.key == "tools/marker" and .size > 0' >/dev/null ||
-		fail "asset tree did not keep its relative path" "response: $response"
-	response="$(operator assets put "$work/tools.tar.gz" --key tools/bundle.tar.gz)" || fail "asset archive publication failed"
-	printf '%s' "$response" | jq -e '.key == "tools/bundle.tar.gz" and .size > 0' >/dev/null ||
-		fail "asset archive key did not survive publication" "response: $response"
+	response="$(operator files sync "$work/tools" tools/)" || fail "file tree publication failed"
+	printf '%s' "$response" | jq -e '.key == "tools/marker" and .file.size > 0' >/dev/null ||
+		fail "file tree did not keep its relative path" "response: $response"
+	response="$(operator files put "$work/tools.tar.gz" tools/bundle.tar.gz)" || fail "archive publication failed"
+	printf '%s' "$response" | jq -e '.key == "tools/bundle.tar.gz" and .file.size > 0' >/dev/null ||
+		fail "archive key did not survive publication" "response: $response"
 }
 
 # The happy path must take an action transition over the intermediate step.
@@ -865,27 +871,29 @@ writePathWorkflow() {
 	    {name: "second", jobs: ["finish"]}
 	  ]},
 	  jobs: {
-	    decide: { image: $image, commands: ([
+	    decide: { image: $image, files: {"kit/": {resource: "kit/"}}, commands: ([
 	        "echo first-" + $id,
-	        "ordosw objects get assets/tools/bundle.tar.gz tools --extract",
+	        "test \"$(cat kit/marker)\" = " + $id,
+	        "ordosw files get tools/bundle.tar.gz tools --extract",
 	        "test \"$(cat tools/marker)\" = " + $id,
-	        "ordosw objects get assets/tools/marker direct && test \"$(cat direct)\" = " + $id,
-	        "ordosw input manifest > manifest.json && test -s manifest.json",
+	        "ordosw files get tools/marker direct && test \"$(cat direct)\" = " + $id,
 	        "ordosw input get 1/payload event.json && test -s event.json",
 	        "mkdir shared && cp tools/marker shared/marker",
 	        "mkdir payload && dd if=/dev/urandom of=payload/data bs=1048576 count=65 && (cd payload && sha256sum data > checksum)",
-	        "ordosw objects put payload run/payload/ --recursive",
-	        "ordosw objects put shared project/shared-files/ --recursive",
+	        "ordosw scratch put payload payload/ --recursive",
+	        "ordosw files put shared shared/ --recursive",
+	        "ordosw output add handover --file tools/marker",
 	        "\"$HOME\"/.bin/ordosw output action deploy"
 	      ] | map({run: .})),
-	      access: {write: {objects: ["run", "project", "output"]}}
+	      access: {write: {files: true, scratch: true, output: true}}
 	    },
 	    never: { image: $image, commands: (["echo skipped-" + $id] | map({run: .}))},
 	    finish: { image: $image, commands: ([
-	        "ordosw input manifest > manifest.json && test -s manifest.json",
 	        "ordosw input get 1/payload event.json && test -s event.json",
-	        "ordosw objects get --recursive run/payload/ downloaded",
-	        "ordosw objects get run/payload/data range --offset 1024 --length 4096 && dd if=downloaded/data of=expected-range bs=1024 skip=1 count=4 2>/dev/null && cmp range expected-range",
+	        "id=$(ordosw input --name handover | cut -d \\\" -f 4) && ordosw input get \"$id/marker\" handed && test \"$(cat handed)\" = " + $id,
+	        "ordosw files get shared/marker kept && test \"$(cat kept)\" = " + $id,
+	        "ordosw scratch get --recursive payload/ downloaded",
+	        "ordosw scratch get payload/data range --offset 1024 --length 4096 && dd if=downloaded/data of=expected-range bs=1024 skip=1 count=4 2>/dev/null && cmp range expected-range",
 	        "(cd downloaded && test \"$(wc -c < data)\" -eq 68157440 && sha256sum -c checksum)",
 	        "echo second-" + $id
 	      ] | map({run: .}))
@@ -903,7 +911,7 @@ writePathWorkflow() {
 writeLoopWorkflow() {
 	jq -n --arg image "$image" --arg id "$projectID" '
 	{type: "workflow", id: "looping", workflow: {steps: [{name: "turn", jobs: ["round"], transitions: [{on: "again", step: "turn"}]}]}, jobs: {round: {
-	  access: {write: {objects: ["output"]}}, image: $image, commands: (["ordosw objects get project/shared-files/marker shared/marker", "test \"$(cat shared/marker)\" = " + $id, "echo looping-" + $id, "\"$HOME\"/.bin/ordosw output action again"] | map({run: .}))
+	  access: {write: {output: true}}, image: $image, commands: (["ordosw files get tools/marker marker", "test \"$(cat marker)\" = " + $id, "echo looping-" + $id, "\"$HOME\"/.bin/ordosw output action again"] | map({run: .}))
 	}}}
 	' >"$work/definitions/looping.workflow.json"
 	note "step turn loops on action again; the default loop limit permits one repeat"
@@ -951,7 +959,7 @@ writeRetryLimitWorkflow() {
 writeCommandFailureWorkflow() {
 	jq -n --arg image "$image" '{type:"workflow",id:"command-failure",workflow:{steps:[{name:"commands",jobs:["program","denied"]}]},jobs:{
 	program:{image:$image,commands:[{run:"exit 7"}]},
-	denied:{image:$image,commands:[{run:"printf denied > denied; ordosw objects put denied project/denied"}],access:{write:{objects:[]}}}
+	denied:{image:$image,commands:[{run:"ordosw files get denied denied"}],access:{read:{files:false}}}
 	}}' >"$work/definitions/command-failure.workflow.json"
 }
 
@@ -1070,7 +1078,7 @@ start() {
 				"last error: $(tail -n 1 "$work/ordosd.log")"
 		note "port $port was claimed before binding: $(tail -n 1 "$work/ordosd.log")"
 		usePort "$(freePort "${minioPort:-}")"
-		note "retry address: 0.0.0.0:$port; container callback: $containerAddress"
+		note "retry address: $listen; container callback: $containerAddress"
 	done
 	note "verified listener ownership: PID $serverPID on port $port"
 	local pollDeadline=$((SECONDS + longestStart))
@@ -1937,11 +1945,11 @@ readSecondWaits() {
 			"want run $second queued while run $first is running, got ${secondState:-missing}" \
 			"both runs share an element and concurrency group; the lock must serialize them even with a free capacity slot"
 	note "run $second is queued while run $first is running"
-	awaitEnd "$first" "$longestRun" ||
-		fail "first run did not finish" \
+	awaitEnd "$first" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "first run did not succeed" \
 			"want a run that ends within ${longestRun}s, got one still ${endedAs:-nothing at all}"
-	awaitEnd "$second" "$longestRun" ||
-		fail "queued run did not finish after its predecessor" \
+	awaitEnd "$second" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "queued run did not succeed after its predecessor" \
 			"want the run $second ended within ${longestRun}s of the first ending, got one still ${endedAs:-nothing at all}" \
 			"completion of the first run must release its concurrency lock and allow the second to start"
 	local ended launched
@@ -1980,11 +1988,11 @@ checkConcurrentRuns() {
 			"want run $first still running when run $second starts, got ${firstState:-missing}" \
 			"these runs use independent concurrency locks and should overlap within the available capacity"
 	note "runs $first and $second are running concurrently"
-	awaitEnd "$first" "$longestRun" ||
-		fail "the first of the two runs never ended" \
+	awaitEnd "$first" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "the first of the two runs did not succeed" \
 			"want a run that ends within ${longestRun}s, got one still ${endedAs:-nothing at all}"
-	awaitEnd "$second" "$longestRun" ||
-		fail "the second of the two runs never ended" \
+	awaitEnd "$second" "$longestRun" && [ "$endedAs" = succeeded ] ||
+		fail "the second of the two runs did not succeed" \
 			"want a run that ends within ${longestRun}s, got one still ${endedAs:-nothing at all}"
 }
 
@@ -2107,7 +2115,7 @@ pass() {
 	writeDeclarations
 	start
 	authenticateOperator
-	publishAssetTools
+	publishFiles
 	publishDeclarations
 	checkConnectivity
 	sendHook
@@ -2245,7 +2253,7 @@ checkCompute() {
 	[ "$code" = 400 ] && grep -q 'compute.limits.memory' "$work/draft-result.json" ||
 		fail "validation accepted a memory limit above the project maximum" \
 			"want HTTP 400 naming compute.limits.memory, got HTTP $code: $(cat "$work/draft-result.json")"
-	requestAPI DELETE "/api/v1/definitions/drafts/$draftID" >/dev/null || fail "could not delete the refused draft"
+	requestAPI DELETE "/api/v1/definitions/drafts/$draftID" --fail >/dev/null || fail "could not delete the refused draft"
 	note "validation refused a 1Gi memory limit above the 256Mi project maximum"
 	writeSizedWorkflow 64Mi
 	publishDeclarations
@@ -2282,7 +2290,7 @@ scenarioDescription() {
 scenarioSummary() {
 	case "$scenario" in
 	path)
-		echo "$store passed: draft publication, asset tools.tar.gz, webhook inputs, 65 MiB object round-trip, shared project file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
+		echo "$store passed: draft publication, kit/marker asset, archive extraction, webhook inputs, 65 MiB object round-trip, global file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
 		;;
 	acts)
 		echo "operator actions passed: step stop prevented retries, standby prevented launches, resume started queued work, and no duplicate attempts or step entries"

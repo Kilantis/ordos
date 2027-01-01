@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/db"
+	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/elements"
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/workflow"
@@ -237,20 +238,20 @@ func TestDecideEntry_OnlyOpenEntriesAwaitingAPerson(t *testing.T) {
 		}
 	}
 	lea := elements.PersonAuthor("lea")
-	if _, err := f.records.DecideEntry(t.Context(), "issue", "9", "pipeline", true, "", lea, began); !errors.Is(err, elements.ErrNotAwaitingPerson) {
+	if _, err := f.records.DecideEntry(t.Context(), "issue", "9", "pipeline", true, "", "", lea, began); !errors.Is(err, elements.ErrNotAwaitingPerson) {
 		t.Fatalf("approving an entry awaiting ordos: %v", err)
 	}
-	refused, err := f.records.DecideEntry(t.Context(), "issue", "9", "acceptance", false, "dates in US format", lea, began.Add(time.Hour))
+	refused, err := f.records.DecideEntry(t.Context(), "issue", "9", "acceptance", false, "dates in US format", "", lea, began.Add(time.Hour))
 	if err != nil || refused.State != elements.EntryFailed || refused.Detail != "dates in US format" || refused.UpdatedBy != lea {
 		t.Fatalf("refused = %+v, %v", refused, err)
 	}
-	if _, err := f.records.DecideEntry(t.Context(), "issue", "9", "acceptance", true, "", lea, began); !errors.Is(err, elements.ErrNotAwaitingPerson) {
+	if _, err := f.records.DecideEntry(t.Context(), "issue", "9", "acceptance", true, "", "", lea, began); !errors.Is(err, elements.ErrNotAwaitingPerson) {
 		t.Fatalf("approving a failed entry: %v", err)
 	}
 	if _, err := f.records.PutEntry(t.Context(), "issue", "9", "acceptance", elements.EntryWrite{State: text("open")}, job, began.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	approved, err := f.records.DecideEntry(t.Context(), "issue", "9", "acceptance", true, "", lea, began.Add(3*time.Hour))
+	approved, err := f.records.DecideEntry(t.Context(), "issue", "9", "acceptance", true, "", "", lea, began.Add(3*time.Hour))
 	if err != nil || approved.State != elements.EntryDone || approved.Detail != "" {
 		t.Fatalf("approved = %+v, %v", approved, err)
 	}
@@ -327,9 +328,8 @@ func TestEntryChange_RecordsACallForEachWatchedChange(t *testing.T) {
 	}
 }
 
-// Each run gives its element the declared entries it never had, from the
-// project: an entry deleted or changed since keeps its fate, and a new
-// declaration reaches existing elements at their next run.
+// Each run adds newly declared entries without overwriting edits or
+// recreating deleted entries.
 func TestOpenForRun_GivesTheDeclaredEntriesOnce(t *testing.T) {
 	f := open(t, nil)
 	title, state, who, detail := "Recette client", "open", "person", "Validate with the client"

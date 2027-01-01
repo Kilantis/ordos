@@ -2,10 +2,14 @@ import { ReadOnlyContext } from "../parts/read-only";
 import { Button } from "../../../design-system/src/components/Button";
 import { useContext, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { Choice, Text, TextArea } from "../parts/field";
+import { Checkbox, Choice, TextArea } from "../parts/field";
 import { AgentContext, type ContextLayers } from "./agent-context";
 import type { Origin } from "./origin";
-import { type JobDraft, type JobInstruction } from "../pages/workflow-draft";
+import {
+  ordoswCommands,
+  type JobDraft,
+  type JobInstruction,
+} from "../pages/workflow-draft";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
 /** Each command owns its execution mode and, for an agent, its instructions. */
@@ -118,6 +122,7 @@ export function JobPrompt({
                       type: "cmd",
                       prompt: undefined,
                       input: undefined,
+                      tokens: undefined,
                     });
                   }
                 }}
@@ -151,16 +156,7 @@ export function JobPrompt({
                   label={text.commandLabel}
                   width="medium"
                   value={current.type}
-                  options={[
-                    "cmd",
-                    "objects",
-                    "input",
-                    "output",
-                    "knowledge",
-                    "memory",
-                    "secret",
-                    "variable",
-                  ]}
+                  options={["cmd", ...ordoswCommands]}
                   optionLabel={(value) =>
                     value === "cmd" ? text.shellRun : `ordosw ${value}`
                   }
@@ -177,9 +173,9 @@ export function JobPrompt({
               </>
             ) : (
               <>
-                <Text
+                <TextArea
                   label={text.launchCommand}
-                  width="long"
+                  rows={3}
                   value={current.command}
                   set={(command) => update({ command })}
                   placeholder={text.launchPlaceholder}
@@ -206,12 +202,25 @@ export function JobPrompt({
                 label={text.inputLabel}
                 width="medium"
                 value={current.input ?? "stdin"}
-                options={["stdin", "env"]}
+                options={["stdin", "env", "acp"]}
                 optionLabel={(value) =>
-                  value === "stdin" ? text.stdin : text.env
+                  text[value as NonNullable<JobInstruction["input"]>]
                 }
-                set={(input) => update({ input: input as "stdin" | "env" })}
+                set={(input) =>
+                  update({ input: input as JobInstruction["input"] })
+                }
               />
+              {current.input === "acp" && (
+                <>
+                  <p className="prompt-notice">{text.acpNotice}</p>
+                  <Checkbox
+                    label={text.tokens}
+                    hint={text.tokensHint}
+                    value={current.tokens ?? false}
+                    set={(tokens) => update({ tokens })}
+                  />
+                </>
+              )}
               {current.input === "env" && (
                 <p className="prompt-notice">
                   {text.envNotice(
@@ -285,6 +294,12 @@ const messages = defineMessages({
     inputLabel: "How does the command receive its instructions?",
     stdin: "Standard input (stdin)",
     env: "Environment (ORDOS_PROMPT)",
+    acp: "Agent Client Protocol (ACP)",
+    acpNotice:
+      "The agent communicates over standard input and output using ACP. ordos sends instructions, approves permission requests and records the conversation.",
+    tokens: "Count its tokens",
+    tokensHint:
+      "ordos counts tokens reported by the agent over ACP. Some agents omit usage data. To avoid double counting, do not report the same tokens with ordosw tokens.",
     envNotice: (variable: ReactNode, placeholder: ReactNode) => (
       <>
         ordos supplies {variable} to this command. Use {placeholder} to
@@ -322,6 +337,12 @@ const messages = defineMessages({
     inputLabel: "Comment la commande reçoit-elle ses instructions ?",
     stdin: "Entrée standard (stdin)",
     env: "Environnement (ORDOS_PROMPT)",
+    acp: "Agent Client Protocol (ACP)",
+    acpNotice:
+      "La commande lance un agent qui parle ACP sur son entrée et sa sortie standard. ordos lui envoie les instructions, accepte ce qu'il demande à faire et conserve la conversation.",
+    tokens: "Compter ses tokens",
+    tokensHint:
+      "ordos ajoute au run les tokens que l'agent envoie par ACP. Tous les agents ne les envoient pas. Ne les déclarez pas aussi avec ordosw tokens.",
     envNotice: (variable, placeholder) => (
       <>
         ordos fournit {variable} à cette commande. Utilisez {placeholder}{" "}

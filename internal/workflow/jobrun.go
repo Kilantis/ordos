@@ -41,7 +41,8 @@ type JobRunStatus struct {
 	StartNotBefore time.Time
 	StartedAt      time.Time
 	EndedAt        time.Time
-	// Slot ranges from one to the configured capacity; zero means unassigned.
+	// Ordinary slots are numbered from one to the configured capacity.
+	// Zero denotes either an unassigned attempt or the reserved slot.
 	// A terminal state releases capacity without clearing the number, preserving
 	// which slot the completed attempt used.
 	Slot   int
@@ -66,8 +67,6 @@ type Result struct {
 	Action string
 	// OutputContent is a bounded inline payload, like Event.Content.
 	OutputContent string
-	// OutputKey references an immutable input collection, or is empty.
-	OutputKey string
 	// Element overrides the next run's element. Nil preserves the current one.
 	Element *Element
 	Failure Failure

@@ -19,7 +19,7 @@ updates:
       cargo:
         patterns: ["*"]
   - package-ecosystem: npm
-    directories: ["/ui", "/examples/factory/app/web"]
+    directory: /ui
     schedule:
       interval: monthly
     groups:

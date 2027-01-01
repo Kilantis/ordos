@@ -183,3 +183,27 @@ func TestInherit_WorkdirClosestWins(t *testing.T) {
 		t.Errorf("absent workdir = %q, want empty to keep the image's", got)
 	}
 }
+
+func TestInheritParameterAccessFollowsEffectiveSources(t *testing.T) {
+	base := Job{
+		Access:         objects.Access{Read: objects.ReadAccess{Parameters: []string{"on-demand"}}},
+		Parameters:     map[string]string{"REGION": "region"},
+		ParameterFiles: []ParameterFile{{Path: "hosts", Parameter: "hosts"}},
+		VariableFiles:  []VariableFile{{Path: "url", Variable: "url"}},
+	}
+	step := Inherit(base, Job{VariableFiles: []VariableFile{{Path: "hosts", Variable: "hosts"}}})
+	if got := step.ParameterNames(); !slices.Equal(got, []string{"on-demand", "region"}) {
+		t.Fatalf("step parameters = %v", got)
+	}
+	job := Inherit(step, Job{
+		Access:         objects.Access{Read: objects.ReadAccess{Parameters: []string{}}},
+		Variables:      map[string]string{"REGION": "region"},
+		ParameterFiles: []ParameterFile{{Path: "url", Parameter: "url"}},
+	})
+	if got := job.ParameterNames(); !slices.Equal(got, []string{"url"}) {
+		t.Fatalf("job parameters = %v", got)
+	}
+	if got := job.VariableNames(); !slices.Equal(got, []string{"hosts", "region"}) {
+		t.Fatalf("job variables = %v", got)
+	}
+}

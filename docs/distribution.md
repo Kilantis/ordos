@@ -43,12 +43,21 @@ docker network inspect ordos >/dev/null 2>&1 || docker network create ordos
 docker compose up -d --build
 ```
 
-Open <https://localhost:8444>. The generated certificate is self-signed. For the
-CLI, use `bin/ordos login --help` to configure the profile and certificate trust.
-The API password is the one you set in `secrets.yaml`; the initial account is
-`admin`. Configuration, secrets and `./data` are mounted from this directory.
-The port is published on localhost; for remote access, edit the port's host
-address and `api-url` in config.yaml. Jobs use `https://ordos:8444` on network `ordos`.
+Open <https://localhost:8444> and sign in as `admin` with the initial password
+you set in `secrets.yaml`. Your browser warns about the certificate until it
+trusts the [generated CA](security.md#trusting-the-generated-ca). To sign in from
+the CLI, run the following command. On a Mac, use an `ordos` binary built for
+macOS. The command shows the fingerprint of the generated CA and asks you to
+trust it.
+
+```bash
+../../bin/ordos login --server https://localhost:8444
+```
+
+Compose mounts the configuration, secrets and `./data` from this directory.
+The port is bound to localhost. For remote access, update the host address in
+`compose.yaml` and `api-url` in `config.yaml`. Jobs connect to
+`https://ordos:8444` on the `ordos` network.
 
 This quick test keeps state inside the extracted distribution. Use the layout
 below before replacing that directory to install an update.
@@ -76,10 +85,9 @@ build:
   dockerfile: examples/docker/Dockerfile
 ```
 
-All other relative paths still point to files alongside this copied Compose.
-Customize this Compose and the application configuration directly; no `.env` or
-override file is needed. Keep the shared network name and `driver.docker.network`
-in config.yaml consistent. ordos-board can join the same network independently.
+The other paths still point to files next to `compose.yaml`. Edit that file and
+`config.yaml` directly. Keep the shared network name in sync with
+`driver.docker.network`. ordos-board can join the same network independently.
 
 From `ordos/`, initialize the network once, then install:
 
@@ -96,9 +104,19 @@ docker compose -f project/compose.yaml up -d --no-build
 
 ## Update
 
-Read the release notes and back up the installation state. Replace `ordosd/` with
-the new distribution for the same platform. Keep `project/` unchanged, then run
-from `ordos/`:
+Check the release notes for incompatible database formats. Databases created
+before the switch to element contexts cannot be upgraded in place. Keep the
+old installation intact and use a separate empty database and object store
+for a new project.
+
+For a compatible update, pause new work and let running jobs finish. Stop
+the server and back up the database, object store, configuration and secrets
+together. Keep a separate protected copy of the master key. If you used the
+quick test layout, move the installation files and data outside the distribution
+before replacing it.
+
+Replace `ordosd/` with the new distribution for the same platform. Keep
+`project/` unchanged, then run the following command from `ordos/`.
 
 ```bash
 docker compose -f project/compose.yaml up -d --build

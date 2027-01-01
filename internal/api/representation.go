@@ -3,7 +3,6 @@ package api
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"time"
 
 	"code.kilantis.com/ordos/internal/reporting"
@@ -21,7 +20,7 @@ type Run struct {
 	Usage       *reporting.UsageSummary `json:"usage,omitempty"`
 	ID          string                  `json:"id" doc:"Unique run ID, independent of workflow contents."`
 	Workflow    RunWorkflow             `json:"workflow" doc:"The workflow this run executes, and on a single-run read what it has executed so far."`
-	Element     Element                 `json:"element" doc:"Target element."`
+	Element     Element                 `json:"element" doc:"Target element shown to the jobs. For a trial, see trial.element for the separate element that stores changes."`
 	State       string                  `json:"state" enum:"queued,running,paused,succeeded,failed,cancelled" doc:"Current run state."`
 	Step        string                  `json:"step,omitempty" doc:"Current or selected starting step."`
 	// StepEntry distinguishes repeated visits to the same step.
@@ -31,12 +30,16 @@ type Run struct {
 	Events []Event `json:"events,omitempty" doc:"Admitted input events in order. Fixed once the run starts and shared by all its steps and attempts."`
 	Result *Result `json:"result,omitempty" doc:"Run result, omitted when no result is recorded."`
 
-	DefinitionsVersion int64 `json:"definitionsVersion,omitempty" doc:"Published definitions version that contained the run's workflow when the run was created. Omitted for the server's own runs and runs created before versions existed."`
+	DefinitionsVersion int64 `json:"definitionsVersion,omitempty" doc:"Published definitions version that contained the run's workflow when the run was created. Omitted for trials and the server's own runs."`
 
 	CreatedAt time.Time `json:"createdAt" doc:"Run creation time."`
 	StartedAt time.Time `json:"startedAt,omitzero" doc:"Admission time, omitted before the run starts."`
 	EndedAt   time.Time `json:"endedAt,omitzero" doc:"Completion time, omitted for unfinished runs."`
 	StepSince time.Time `json:"stepSince,omitzero" doc:"Current step entry time. Timeouts use the step's active time budget."`
+
+	Arms map[string]string `json:"arms,omitempty" doc:"Selected arm for each experiment that supplied variables to the run."`
+
+	Trial *RunTrial `json:"trial,omitempty" doc:"What the trial runs. Omitted for the run of a published workflow."`
 
 	CameFrom []Transition `json:"cameFrom,omitempty" doc:"Prior cross-workflow transitions, oldest first. Omitted for directly requested runs."`
 }
@@ -47,7 +50,7 @@ type Run struct {
 // resource (GET /runs/{run}/workflow), and listing runs leaves Steps empty.
 type RunWorkflow struct {
 	ID       string            `json:"id" doc:"Workflow ID."`
-	Revision int64             `json:"revision" doc:"Workflow revision captured when this run was created."`
+	Revision int64             `json:"revision" doc:"Published workflow revision, or zero for a trial."`
 	Steps    []RunWorkflowStep `json:"steps,omitempty" doc:"Step entries in true chronological order, repeated visits included. Empty in run listings."`
 }
 
@@ -87,12 +90,11 @@ type Element struct {
 	ID   string `json:"id" doc:"Element ID within its type."`
 }
 
-// Event contains a trigger name and inline or artifact-backed content.
+// Event is what started the run, with its inline content.
 type Event struct {
 	Name    string      `json:"name" doc:"Event name used for aggregation."`
-	Content string      `json:"content,omitempty" doc:"Inline event content, limited to 64 KiB. Payload files are available in the input archive."`
-	Number  int         `json:"number"`
-	Path    string      `json:"path" doc:"Relative directory inside the run input archive."`
+	Content string      `json:"content,omitempty" doc:"Inline event content, limited to 64 KiB. The run's input lists the event's files."`
+	Number  int         `json:"number" doc:"The event's ID in the run's input."`
 	At      time.Time   `json:"at"`
 	Source  EventSource `json:"source"`
 }
@@ -119,12 +121,11 @@ type Transition struct {
 
 // Result describes the output or failure of a run or attempt.
 type Result struct {
-	Action    string `json:"action,omitempty" doc:"Reported step action, if any."`
-	Output    string `json:"output,omitempty" doc:"Inline result content."`
-	HasOutput bool   `json:"hasOutput,omitempty" doc:"The result references an immutable output collection."`
-	Failure   string `json:"failure,omitempty" enum:"configuration,create,start,exited,worker,timeout,worker-lost,runtime-lost" doc:"Failure category: configuration is a rejected job declaration; exited is a script failure; worker is a worker execution or reporting failure. Other categories identify runtime lifecycle failures."`
-	ExitCode  int    `json:"exitCode,omitempty" doc:"Exit status when available: the script's code for an exited failure, or the worker container's code for a worker failure."`
-	Detail    string `json:"detail,omitempty" doc:"Diagnostic explanation; engine decisions do not depend on this text."`
+	Action   string `json:"action,omitempty" doc:"Reported step action, if any."`
+	Output   string `json:"output,omitempty" doc:"Inline result content."`
+	Failure  string `json:"failure,omitempty" enum:"configuration,create,start,exited,worker,timeout,worker-lost,runtime-lost" doc:"Failure category: configuration is a rejected job declaration; exited is a script failure; worker is a worker execution or reporting failure. Other categories identify runtime lifecycle failures."`
+	ExitCode int    `json:"exitCode,omitempty" doc:"Exit status when available: the script's code for an exited failure, or the worker container's code for a worker failure."`
+	Detail   string `json:"detail,omitempty" doc:"Diagnostic explanation; engine decisions do not depend on this text."`
 }
 
 // Attempt identifies one job attempt by step, entry and number. Different steps
@@ -168,8 +169,11 @@ func showRun(run workflow.Run) Run {
 		ID:                 run.ID,
 		Workflow:           RunWorkflow{ID: run.Spec.WorkflowID, Revision: run.Spec.WorkflowRevision},
 		DefinitionsVersion: run.Spec.DefinitionsVersion,
-		Element:            showElement(run.Spec.Element),
+		Element:            showElement(run.Spec.Subject()),
+		Trial:              showTrial(run.Spec),
+		Arms:               run.Spec.Arms,
 		State:              string(run.Status.State),
+		Result:             showResult(run.Status.Result),
 		Step:               run.Status.Step,
 		StepEntry:          run.Status.StepEntry,
 		Priority:           run.Spec.Priority,
@@ -193,7 +197,7 @@ func showRun(run workflow.Run) Run {
 		shown.Transitions = append(shown.Transitions, RunTransitionCount{Step: pass.Step, Action: pass.Action, Count: pass.Times})
 	}
 	for index, event := range run.Spec.Events {
-		shown.Events = append(shown.Events, Event{Name: event.Name, Content: event.Content, Number: index + 1, Path: strconv.Itoa(index+1) + "/", At: event.At,
+		shown.Events = append(shown.Events, Event{Name: event.Name, Content: event.Content, Number: index + 1, At: event.At,
 			Source: EventSource{Kind: event.Source.Kind, ID: event.Source.ID, Path: event.Source.Path, Workflow: event.Source.WorkflowID, Run: event.Source.RunID, Step: event.Source.Step, StepEntry: event.Source.StepEntry, Endpoint: event.Source.Endpoint, Trigger: event.Source.Trigger}})
 	}
 	for _, transition := range run.Status.Followed {
@@ -203,9 +207,6 @@ func showRun(run workflow.Run) Run {
 			Action:   transition.Action,
 			Element:  showElement(transition.Element),
 		})
-	}
-	if result := showResult(run.Status.Result); result != nil {
-		shown.Result = result
 	}
 	return shown
 }
@@ -221,15 +222,13 @@ func showResult(result workflow.Result) *Result {
 	if result == (workflow.Result{}) {
 		return nil
 	}
-	shown := &Result{
-		Action:    result.Action,
-		Output:    result.OutputContent,
-		HasOutput: result.OutputKey != "",
-		Failure:   string(result.Failure.Kind),
-		ExitCode:  result.Failure.ExitCode,
-		Detail:    result.Detail,
+	return &Result{
+		Action:   result.Action,
+		Output:   result.OutputContent,
+		Failure:  string(result.Failure.Kind),
+		ExitCode: result.Failure.ExitCode,
+		Detail:   result.Detail,
 	}
-	return shown
 }
 
 // showEventEntry converts an engine event to its public representation.
@@ -275,14 +274,14 @@ func showRunWorkflowSteps(run workflow.Run, jobRuns []JobRun) []RunWorkflowStep 
 	}
 	slices.SortStableFunc(steps, func(a, b RunWorkflowStep) int { return cmp.Compare(a.StepEntry, b.StepEntry) })
 
-	at := make(map[int]int, len(steps))
+	indexByEntry := make(map[int]int, len(steps))
 	for i, step := range steps {
-		at[step.StepEntry] = i
+		indexByEntry[step.StepEntry] = i
 	}
 	// Job runs arrive in creation order, so appending preserves both the order
 	// of jobs within a visit and the order of a job's own attempts.
 	for _, jobRun := range jobRuns {
-		index, known := at[jobRun.StepEntry]
+		index, known := indexByEntry[jobRun.StepEntry]
 		if !known {
 			continue
 		}

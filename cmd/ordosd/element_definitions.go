@@ -13,6 +13,7 @@ import (
 	elementstore "code.kilantis.com/ordos/internal/elements/store"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/hooks"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // elementDeclarations reads the element declarations of the published definitions.
@@ -27,11 +28,15 @@ func (s *server) declaredEntriesTx(ctx context.Context, tx *sql.Tx, typ string) 
 	if err != nil {
 		return nil, err
 	}
-	var entries []elementstore.DeclaredEntry
+	return declaredEntries(declared, typ), nil
+}
+
+func declaredEntries(declared map[string]definitions.ElementDeclaration, typ string) []elementstore.DeclaredEntry {
+	entries := []elementstore.DeclaredEntry{}
 	for _, entry := range declared[typ].Entries {
 		entries = append(entries, elementstore.DeclaredEntry{Key: entry.Key, Write: entry.Write()})
 	}
-	return entries, nil
+	return entries
 }
 
 // entriesTriggers reads the published entries triggers of an element type.
@@ -70,9 +75,8 @@ func (s *server) entriesTriggersTx(ctx context.Context, tx *sql.Tx, typ string) 
 	return triggers, nil
 }
 
-// checkEntriesTriggers refuses trigger definitions mixing the fields of
-// webhooks and of the entries source, and entries triggers naming an element
-// type or a section the element declarations do not declare.
+// checkEntriesTriggers rejects mixed webhook and entries fields and checks
+// that each watched element type and section is declared.
 func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.HookEndpoint, declared map[string]definitions.ElementDeclaration) {
 	for _, endpoint := range endpoints {
 		definition := endpoint.Definition
@@ -93,7 +97,7 @@ func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.H
 		}
 		proof := definition.Proof
 		if definition.Path != "" || proof.Type != "" || len(proof.Roles) > 0 || proof.Header != "" || proof.SecretRef != "" || proof.Prefix != "" {
-			faults.Faults = append(faults.Faults, definitions.Fault{Field: field, Want: "no path nor proof for source entries", Got: "webhook fields"})
+			faults.Faults = append(faults.Faults, definitions.Fault{Field: field, Want: "neither path nor proof for source entries", Got: "webhook fields"})
 		}
 		if len(definition.Triggers) == 0 {
 			faults.Faults = append(faults.Faults, definitions.Fault{Field: field + ".triggers", Want: "at least one trigger", Got: "nothing"})
@@ -118,7 +122,7 @@ func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.H
 			case (trigger.Section == "") == (trigger.Entry == ""):
 				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath, Want: "exactly one of section and entry", Got: "both or neither"})
 			case trigger.Section != "" && typeDeclared && !declaration.DeclaresSection(trigger.Section):
-				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath + ".section", Want: "a section element type " + trigger.ElementType + " declares", Got: fmt.Sprintf("%q", trigger.Section)})
+				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath + ".section", Want: "a section declared for element type " + trigger.ElementType, Got: fmt.Sprintf("%q", trigger.Section)})
 			case trigger.Entry != "" && !elements.ValidKey(trigger.Entry):
 				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath + ".entry", Want: "an entry key of lowercase letters, digits and single hyphens", Got: fmt.Sprintf("%q", trigger.Entry)})
 			}
@@ -148,7 +152,7 @@ func webhookEndpoints(endpoints []definitions.HookEndpoint) []definitions.HookEn
 // counterWarnings names the counters of a report the element type does not
 // declare, or declares in the other mode. The report is kept either way: such
 // counters appear only in the element's statistics.
-func (s *server) counterWarnings(ctx context.Context, typ string, report protocol.UsageReport) ([]string, error) {
+func (s *server) counterWarnings(ctx context.Context, spec workflow.JobRunSpec[definitions.Job], report protocol.UsageReport) ([]string, error) {
 	mode, names := "sum", slices.Sorted(maps.Keys(report.Counts))
 	if report.Values != nil {
 		mode, names = "last", slices.Sorted(maps.Keys(report.Values))
@@ -156,18 +160,22 @@ func (s *server) counterWarnings(ctx context.Context, typ string, report protoco
 	if len(names) == 0 {
 		return nil, nil
 	}
-	declarations, err := s.elementDeclarations(ctx)
+	declaration, err := s.elementDeclaration(ctx, spec.Element.Type, spec.Element.ID)
+	if err != nil {
+		return nil, err
+	}
+	subject, err := subjectOf(ctx, s.engine, spec)
 	if err != nil {
 		return nil, err
 	}
 	var warnings []string
 	for _, name := range names {
-		counter, declared := declarations[typ].Counter(name)
+		counter, declared := declaration.Counter(name)
 		switch {
 		case !declared:
-			warnings = append(warnings, fmt.Sprintf("element type %s declares no counter %s; it appears only in the statistics", typ, name))
+			warnings = append(warnings, fmt.Sprintf("element type %s declares no counter %s; it appears only in the statistics", subject.Type, name))
 		case counter.Mode != mode:
-			warnings = append(warnings, fmt.Sprintf("element type %s declares counter %s in mode %s; this report appears only in the statistics", typ, name, counter.Mode))
+			warnings = append(warnings, fmt.Sprintf("element type %s declares counter %s in mode %s; this report appears only in the statistics", subject.Type, name, counter.Mode))
 		}
 	}
 	return warnings, nil

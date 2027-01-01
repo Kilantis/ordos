@@ -310,7 +310,6 @@ func TestReceive_IdenticalTriggerDefinitions(t *testing.T) {
 	// Trigger names distinguish otherwise identical definitions.
 	m := newMemory()
 	endpoint := oneEndpoint()
-	// Identical definitions remain distinct when their trigger names differ.
 	endpoint.Triggers["retry"] = endpoint.Triggers["push"]
 	endpoints := compiled(t, []hooks.Endpoint{endpoint}, oneSubscriber("build"))
 	received, err := receiver(m).Receive(t.Context(), endpoints, hooks.Request{Path: "/api/v1/hooks/gitlab", Body: []byte(`{"event":"push","ref":"482"}`)})
@@ -499,5 +498,27 @@ func TestReceive_DeliveryKeySurvivesAnotherTrigger(t *testing.T) {
 				t.Fatal("renaming a trigger reused its previous delivery key")
 			}
 		})
+	}
+}
+
+func TestReceive_TrailingContentNeverStartsRun(t *testing.T) {
+	body := `{"event":"push","ref":"482"} {}`
+	m := newMemory()
+	endpoints := compiled(t, []hooks.Endpoint{oneEndpoint()}, oneSubscriber("build"))
+	_, err := receiver(m).Receive(t.Context(), endpoints, hooks.Request{Path: oneEndpoint().Path, Body: []byte(body)})
+	if err == nil || len(m.requests) != 0 || len(m.calls) != 1 || m.calls[0].Fault == "" || string(m.calls[0].Body) != body {
+		t.Errorf("err=%v requests=%d calls=%+v", err, len(m.requests), m.calls)
+	}
+}
+
+// JavaScript senders cut texts in the middle of an emoji.
+func TestReceive_CutTextStartsTheRun(t *testing.T) {
+	for _, note := range []string{`\ud83d`, "\xf0\x9f"} {
+		m := newMemory()
+		endpoints := compiled(t, []hooks.Endpoint{oneEndpoint()}, oneSubscriber("build"))
+		body := `{"event":"push","ref":"482","note":"cut ` + note + `"}`
+		if _, err := receiver(m).Receive(t.Context(), endpoints, hooks.Request{Path: oneEndpoint().Path, Body: []byte(body)}); err != nil || len(m.requests) != 1 {
+			t.Errorf("body %q: err=%v requests=%d", body, err, len(m.requests))
+		}
 	}
 }

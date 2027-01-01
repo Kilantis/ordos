@@ -63,16 +63,31 @@ type Snapshot struct {
 	Workflows map[string]workflow.Spec[definitions.Job]
 	// Variables are the variables of the definitions, common to their
 	// workflows: those of the latest version for published definitions.
-	Variables map[string]string
+	Variables map[string]definitions.Variable
+	// Experiments are those of the variables.
+	Experiments map[string]definitions.Experiment
 	// Prompts and Context are those of the project, read like Variables.
 	Prompts map[string]string
 	Context definitions.Prompt
 	// Elements are the element declarations of the project, read like Variables.
 	Elements map[string]definitions.ElementDeclaration
+	// Resources are the keys of the files a candidate is published with. A
+	// snapshot of the published definitions leaves them out.
+	Resources []string
 }
 
-// Store validates every mutation against the complete candidate snapshot before
-// commit. Validation must not open another database transaction or publish state.
+// Definitions returns the declarations of the snapshot.
+func (s Snapshot) Definitions() definitions.Definitions {
+	defs := definitions.Definitions{Workflows: s.Workflows, Endpoints: make(map[string]definitions.EndpointDeclaration, len(s.Endpoints)), Variables: s.Variables, Experiments: s.Experiments, Prompts: s.Prompts, Context: s.Context, Elements: s.Elements}
+	for _, endpoint := range s.Endpoints {
+		defs.Endpoints[endpoint.ID] = endpoint.Definition
+	}
+	return defs
+}
+
+// Store validates the full candidate before publication. Drafts may be
+// incomplete. Validation must use the supplied transaction and leave
+// publication to the store.
 type Store struct {
 	database         *db.Database
 	prefix           string
@@ -139,29 +154,45 @@ func (s *Store) SnapshotTx(ctx context.Context, tx *sql.Tx) (Snapshot, error) {
 	if err := rows.Err(); err != nil {
 		return snapshot, err
 	}
-	return snapshot, s.currentProjectTx(ctx, tx, &snapshot)
+	err = s.currentProjectTx(ctx, tx, &snapshot)
+	return snapshot, err
 }
 
-// currentProjectTx reads the variables, prompts and context of the latest
-// version into snapshot, or none before the first publication.
+// currentProjectTx reads the project parts of the latest version into snapshot,
+// or none before the first publication.
 func (s *Store) currentProjectTx(ctx context.Context, tx *sql.Tx, snapshot *Snapshot) error {
-	var variables, prompts, declared string
-	err := tx.QueryRowContext(ctx, "SELECT variables, prompts, elements FROM "+s.prefix+"definitions_versions ORDER BY number DESC LIMIT 1").Scan(&variables, &prompts, &declared)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	number, err := s.CurrentVersionTx(ctx, tx)
+	if err != nil || number == 0 {
+		return err
 	}
+	var parts definitions.Definitions
+	if err := s.projectPartsTx(ctx, tx, number, &parts); err != nil {
+		return err
+	}
+	snapshot.Variables, snapshot.Experiments, snapshot.Prompts, snapshot.Context, snapshot.Elements = parts.Variables, parts.Experiments, parts.Prompts, parts.Context, parts.Elements
+	return nil
+}
+
+// projectPartsTx reads what a version declares besides its workflows and its
+// endpoints into defs.
+func (s *Store) projectPartsTx(ctx context.Context, tx *sql.Tx, number int64, defs *definitions.Definitions) error {
+	var variables, experiments, prompts, declared string
+	err := tx.QueryRowContext(ctx, "SELECT variables, experiments, prompts, elements FROM "+s.prefix+"definitions_versions WHERE number = ?", number).Scan(&variables, &experiments, &prompts, &declared)
 	if err != nil {
 		return err
 	}
-	if snapshot.Variables, err = decodeVariables(variables); err != nil {
+	if defs.Variables, err = decodeParts[definitions.Variable]("variables", variables); err != nil {
+		return err
+	}
+	if defs.Experiments, err = decodeParts[definitions.Experiment]("experiments", experiments); err != nil {
 		return err
 	}
 	stored, err := decodePrompts(prompts)
 	if err != nil {
 		return err
 	}
-	snapshot.Prompts, snapshot.Context = stored.Prompts, stored.Context
-	snapshot.Elements, err = decodeElements(declared)
+	defs.Prompts, defs.Context = stored.Prompts, stored.Context
+	defs.Elements, err = decodeParts[definitions.ElementDeclaration]("element declarations", declared)
 	return err
 }
 
@@ -176,7 +207,7 @@ func (s *Store) ElementsTx(ctx context.Context, tx *sql.Tx) (map[string]definiti
 	if err != nil {
 		return nil, err
 	}
-	return decodeElements(declared)
+	return decodeParts[definitions.ElementDeclaration]("element declarations", declared)
 }
 
 // Elements reads the element declarations of the latest version.
@@ -189,16 +220,25 @@ func (s *Store) Elements(ctx context.Context) (map[string]definitions.ElementDec
 	return declared, err
 }
 
-// decodeElements reads stored element declarations; an empty object reads as none.
-func decodeElements(data string) (map[string]definitions.ElementDeclaration, error) {
-	var declared map[string]definitions.ElementDeclaration
-	if err := json.Unmarshal([]byte(data), &declared); err != nil {
-		return nil, fmt.Errorf("stored element declarations: %w", err)
+// decodeParts reads stored declarations by name; an empty object reads as none.
+func decodeParts[T any](kind, data string) (map[string]T, error) {
+	var parts map[string]T
+	if err := json.Unmarshal([]byte(data), &parts); err != nil {
+		return nil, fmt.Errorf("stored %s: %w", kind, err)
 	}
-	if len(declared) == 0 {
+	if len(parts) == 0 {
 		return nil, nil
 	}
-	return declared, nil
+	return parts, nil
+}
+
+// encodeParts writes declarations as decodeParts reads them.
+func encodeParts[T any](parts map[string]T) (string, error) {
+	if len(parts) == 0 {
+		return "{}", nil
+	}
+	encoded, err := json.Marshal(parts)
+	return string(encoded), err
 }
 
 // storedPrompts is how a version records the prompts of its project.
@@ -217,18 +257,6 @@ func decodePrompts(data string) (storedPrompts, error) {
 		stored.Prompts = nil
 	}
 	return stored, nil
-}
-
-// decodeVariables reads stored variables; an empty object reads as none.
-func decodeVariables(data string) (map[string]string, error) {
-	var variables map[string]string
-	if err := json.Unmarshal([]byte(data), &variables); err != nil {
-		return nil, fmt.Errorf("stored definitions variables: %w", err)
-	}
-	if len(variables) == 0 {
-		return nil, nil
-	}
-	return variables, nil
 }
 
 func readEndpoint(row interface{ Scan(...any) error }) (definitions.HookEndpoint, error) {

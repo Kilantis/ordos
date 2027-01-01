@@ -50,7 +50,7 @@ func (s *Server) mountCLIAccess() {
 		device.VerificationURI = s.opts.APIURL + "/cli-login"
 		return &deviceOutput{"no-store", device}, s.authError(ctx, err)
 	})
-	mountOpen(public, huma.Operation{OperationID: "exchange-cli-authorization", Method: "POST", Path: "/auth/cli/exchange", MaxBodyBytes: 1024}, func(ctx context.Context, in *deviceCodeInput) (*cliLoginOutput, error) {
+	mountOpen(public, huma.Operation{OperationID: "exchange-cli-authorization", Middlewares: huma.Middlewares{s.auditSignIn}, Method: "POST", Path: "/auth/cli/exchange", MaxBodyBytes: 1024}, func(ctx context.Context, in *deviceCodeInput) (*cliLoginOutput, error) {
 		login, err := s.opts.CLIAccess.ExchangeDevice(ctx, in.Body.DeviceCode, s.opts.Now())
 		if errors.Is(err, access.ErrAuthorizationPending) {
 			return &cliLoginOutput{"no-store", access.CLILogin{Pending: true}}, nil
@@ -58,7 +58,11 @@ func (s *Server) mountCLIAccess() {
 		if err != nil {
 			return nil, s.authError(ctx, err)
 		}
-		return s.cliResponse(login)
+		out, err := s.cliResponse(login)
+		if err == nil {
+			signedIn(ctx, login.Session.Account, access.ByCLIToken)
+		}
+		return out, err
 	})
 	mountOpen(public, huma.Operation{OperationID: "refresh-cli-access", Method: "POST", Path: "/auth/cli/refresh", MaxBodyBytes: 1024}, func(ctx context.Context, in *refreshCLIInput) (*cliLoginOutput, error) {
 		login, err := s.opts.CLIAccess.RefreshCLI(ctx, in.Body.RefreshToken, s.opts.Now())

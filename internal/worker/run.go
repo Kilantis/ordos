@@ -21,7 +21,7 @@ import (
 const signalledStatus = 1
 
 // Run executes commands in order, streams log records and stops at the first
-// failed command or cancellation. Resources are transferred explicitly by commands.
+// failed command or cancellation.
 //
 // Manifest validation errors are returned. Host.ReportOutcome receives either
 // the command exit status or a worker failure, so the server can distinguish them.
@@ -66,6 +66,10 @@ func Run(ctx context.Context, manifest protocol.Job, streams IO, host Host) erro
 			job.Name, protocol.MaxBatchBytes, size, Redacted)
 	}
 	log.addRecord(opening)
+	if err := placeResources(ctx, job, host); err != nil {
+		log.endInFailure(err)
+		return nil
+	}
 	var fileWarnings []string
 	written := make(map[string]bool)
 	writeFile := func(path, value string, mode os.FileMode) error {
@@ -84,14 +88,9 @@ func Run(ctx context.Context, manifest protocol.Job, streams IO, host Host) erro
 			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write secret file %q: %v", file.Path, err))
 		}
 	}
-	for _, file := range job.VariableFiles {
-		if err := writeFile(file.Path, file.Value, 0644); err != nil {
-			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write variable file %q: %v", file.Path, err))
-		}
-	}
 	for _, path := range slices.Sorted(maps.Keys(job.Files)) {
 		if err := writeFile(path, job.Files[path], 0644); err != nil {
-			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write literal file %q: %v", path, err))
+			fileWarnings = append(fileWarnings, fmt.Sprintf("warning: cannot write file %q: %v", path, err))
 		}
 	}
 	if len(job.Commands) == 0 {
@@ -205,6 +204,13 @@ func statusOf(ctx context.Context, err error) (int, error) {
 	return 0, err
 }
 
+// commandOutput receives what a command writes to one stream.
+type commandOutput interface {
+	io.Writer
+	// flushPartialLine handles a final line without a newline.
+	flushPartialLine()
+}
+
 // commandPipe owns a command's output pipe. Passing a file to os/exec avoids
 // its implicit copy goroutine, whose completion could be blocked by descendants
 // retaining inherited descriptors. We control when reading stops instead.
@@ -214,7 +220,7 @@ type commandPipe struct {
 	// from is the read end, owned by copyOutput until it signals stopped.
 	from *os.File
 	// to receives output while the command runs and during the final drain.
-	to *commandStream
+	to commandOutput
 	// capacity is the initial pipe capacity, used if the final query fails.
 	capacity int
 	// stopped signals that copyOutput has finished; the final drain may still write.

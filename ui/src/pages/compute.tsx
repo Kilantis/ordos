@@ -58,7 +58,7 @@ export function ComputeEditor({
 const messages = defineMessages({
   en: {
     compute: "Compute",
-    hint: "CPU in cores, such as 500m or 2; memory and disk such as 512Mi or 4Gi. An empty amount inherits, then uses the project default. Docker applies only the CPU limit, memory limit and memory request.",
+    hint: "Enter CPU in cores (500m or 2) and memory or disk space in units such as 512Mi or 4Gi. Blank fields inherit the parent value or fall back to the project default. Docker applies only the CPU limit, memory limit and memory request.",
     cpuRequest: "CPU request",
     memoryRequest: "Memory request",
     diskRequest: "Disk request",

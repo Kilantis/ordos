@@ -22,7 +22,7 @@ export interface MenuItem {
   label: string;
   onSelect: () => void;
   disabled?: boolean;
-  /** Renders the item in the red role; the label still names the consequence. */
+  /** Highlights a destructive action. Name the consequence in the label. */
   danger?: boolean;
   icon?: ReactNode;
   /** Keep the menu open after the choice, for a menu that drills into values. */
@@ -95,19 +95,19 @@ export function Menu({
 
   useOutsideClose([trigger, surface], open, () => close(false));
 
-  // Focus follows the active item. Without one, the menu itself takes focus
-  // unless something inside it, such as a header field, already has it.
+  // The browser cannot focus a hidden menu while we measure its position.
+  const visible = open && position !== undefined;
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     if (active >= 0) itemRefs.current[active]?.focus();
     else if (!surface.current?.contains(document.activeElement)) {
       surface.current?.focus();
     }
-  }, [active, open]);
+  }, [active, visible]);
 
-  // New items, as when a drill-down replaces them, start again from the first
-  // enabled one; disabling items keeps the position. Focus moves only when it
-  // was on an item that is gone or now disabled.
+  // Preserve focus on a surviving item or header control. If the focused item
+  // disappears, start at the first enabled item in the new menu. If it becomes
+  // disabled, continue from its position.
   const keys = JSON.stringify(items.map((item) => item.key));
   const states = items.map((item) => item.disabled === true).join();
   const shown = useRef<{ keys: string; states: string } | null>(null);

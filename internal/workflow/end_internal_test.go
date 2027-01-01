@@ -17,7 +17,7 @@ func TestTransition_EndPreservesOutputAndSkipsRemainingSteps(t *testing.T) {
 			}})
 			run := f.start(t, "build", "item")
 			f.round(t)
-			result := Result{Action: action, OutputContent: "summary", OutputKey: "evidence/"}
+			result := Result{Action: action, OutputContent: "summary"}
 			f.end(t, run.ID, "check", JobRunSucceeded, result)
 			f.round(t)
 			current := f.run(t, run.ID)
@@ -53,15 +53,15 @@ func TestTransition_EndWaitsForAfter(t *testing.T) {
 	f.round(t)
 	f.end(t, run.ID, "one", JobRunSucceeded, Result{Action: "skip"})
 	if f.run(t, run.ID).Status.State != RunRunning {
-		t.Fatal("ended before the panel finished")
+		t.Fatal("run ended while a parallel job was still running")
 	}
 	f.end(t, run.ID, "two", JobRunSucceeded, Result{})
 	if f.run(t, run.ID).Status.State != RunRunning {
-		t.Fatal("ended before after")
+		t.Fatal("run ended before the wrap-up job finished")
 	}
 	f.end(t, run.ID, "summary", JobRunSucceeded, Result{Action: "skip"})
 	if f.run(t, run.ID).Status.State != RunSucceeded || len(f.attempts(t, run.ID, "work")) != 0 {
-		t.Fatal("after did not finish the run")
+		t.Fatal("wrap-up job did not end the run")
 	}
 }
 

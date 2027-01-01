@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
@@ -16,7 +17,6 @@ import (
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	executionstore "code.kilantis.com/ordos/internal/execution/store"
 	"code.kilantis.com/ordos/internal/objects"
-	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/runner"
 	"code.kilantis.com/ordos/internal/workflow"
 	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
@@ -28,7 +28,7 @@ func TestAction_NewLauncherUsesPersistedAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	for _, schema := range []schema{workflowSchema, executionSchema, objectsSchema} {
+	for _, schema := range []schema{workflowSchema, executionSchema, activity.Schema} {
 		name, files, err := schema()
 		if err != nil {
 			t.Fatal(err)
@@ -50,7 +50,7 @@ func TestAction_NewLauncherUsesPersistedAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = disk.Close() })
-	job := definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Objects: []objects.Scope{objects.Output}}}, Image: "busybox", Commands: []definitions.Command{{Run: new("true")}}}
+	job := definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Output: true}}, Image: "busybox", Commands: []definitions.Command{{Run: new("true")}}}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{
 		{Name: "build", Jobs: []workflow.Job[definitions.Job]{{Name: "compile", SetsOutput: true, Spec: job}, {Name: "helper", Spec: job}}},
 	}}
@@ -75,7 +75,7 @@ func TestAction_NewLauncherUsesPersistedAction(t *testing.T) {
 	}
 	engine := workflow.New[definitions.Job](nil, runs, workflow.Config{})
 	log := slog.New(slog.DiscardHandler)
-	port := jobsPort{server: &server{engine: engine, executions: executions, log: log}}
+	port := jobsPort{server: &server{database: database, workflows: runs, activity: activity.New(database), engine: engine, executions: executions, log: log}}
 	helper, err := engine.GetJobRun(t.Context(), "attempt")
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestAction_NewLauncherUsesPersistedAction(t *testing.T) {
 	}
 	// This new launcher must recover the action from persistent state.
 	launcher := &launcher{lifetime: t.Context(), engine: engine, executions: executions,
-		files: disk.Files(), objects: objectstore.New(database, disk.Files()), log: log, wake: func() {}}
+		files: disk.Files(), conversations: openConversations(t, database, disk.Files()), log: log, wake: func() {}}
 	launcher.settle("attempt", workflow.JobRunSucceeded, workflow.Failure{}, "")
 	attempt, err := engine.GetJobRun(t.Context(), "attempt")
 	if err != nil {

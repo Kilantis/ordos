@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // ElementQuery selects element records. Run filters (from, to, workflow,
@@ -89,7 +92,19 @@ type ElementIdentity struct {
 	ID   string `json:"id"`
 }
 
-// Elements returns one page of element records, latest activity first.
+var ErrInvalidCursor = errors.New("invalid element cursor")
+
+// elementPosition decodes the position at which a page of elements or runs resumes.
+func elementPosition(cursor string, size int) ([]string, error) {
+	var parts []string
+	if json.Unmarshal([]byte(cursor), &parts) != nil || len(parts) != size {
+		return nil, ErrInvalidCursor
+	}
+	return parts, nil
+}
+
+// Elements returns one page of element records, latest activity first. It
+// leaves out the elements of trials unless the query names their type.
 func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, error) {
 	if err := q.Query.Check(); err != nil {
 		return ElementPage{}, err
@@ -108,6 +123,9 @@ func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, erro
 			where += " AND " + field.column + "=?"
 			args = append(args, field.value)
 		}
+	}
+	if q.ElementType != workflow.TrialElementType {
+		where += " AND e.type<>'" + workflow.TrialElementType + "'"
 	}
 	if q.Search != "" {
 		where += " AND (instr(lower(e.type||'/'||e.id),lower(?))>0 OR instr(lower(e.title),lower(?))>0)"
@@ -131,29 +149,20 @@ func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, erro
 	}
 	var activity, afterType, afterID string
 	if q.After != "" {
-		var after []string
-		if err := json.Unmarshal([]byte(q.After), &after); err != nil || len(after) != 3 {
-			return ElementPage{}, fmt.Errorf("invalid element cursor")
+		after, err := elementPosition(q.After, 3)
+		if err != nil {
+			return ElementPage{}, err
 		}
 		activity, afterType, afterID = after[0], after[1], after[2]
 	}
 	// Activity is stored in a fixed-width UTC layout, so text order is time order.
-	query := `WITH listed AS (SELECT e.type,e.id,e.title,e.link,e.status,` + s.activitySQL("e") + ` AS activity FROM ` + s.elements + ` e WHERE ` + where + `)
+	query := `WITH listed AS (SELECT e.type,e.id,e.title,e.link,e.status,` + s.activitySQL() + ` AS activity FROM ` + s.elements + ` e WHERE ` + where + `)
  SELECT type,id,title,link,status,activity FROM listed
  WHERE ? = '' OR activity < ? OR (activity = ? AND (type,id) > (?,?))
  ORDER BY activity DESC, type, id LIMIT ?`
 	page := ElementPage{Items: []ElementSummary{}}
 	err := s.database.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := queryRows(ctx, tx, query, append(args, activity, activity, activity, afterType, afterID, q.Limit+1), func(rows *sql.Rows) (ElementSummary, error) {
-			var row ElementSummary
-			var activity string
-			if err := rows.Scan(&row.Type, &row.ID, &row.Title, &row.Link, &row.Status, &activity); err != nil {
-				return row, err
-			}
-			var err error
-			row.LastActivityAt, err = time.Parse(timeLayout, activity)
-			return row, err
-		})
+		rows, err := queryRows(ctx, tx, query, append(args, activity, activity, activity, afterType, afterID, q.Limit+1), scanElement)
 		if err != nil {
 			return err
 		}
@@ -174,19 +183,21 @@ func (s *Store) Elements(ctx context.Context, q ElementQuery) (ElementPage, erro
 	return page, nil
 }
 
+func scanElement(rows *sql.Rows) (ElementSummary, error) {
+	var row ElementSummary
+	var activity string
+	if err := rows.Scan(&row.Type, &row.ID, &row.Title, &row.Link, &row.Status, &activity); err != nil {
+		return row, err
+	}
+	var err error
+	row.LastActivityAt, err = time.Parse(timeLayout, activity)
+	return row, err
+}
+
 // Element reads one element's summary; found is false without a record.
 func (s *Store) Element(ctx context.Context, typ, id string) (summary ElementSummary, found bool, err error) {
 	err = s.database.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := queryRows(ctx, tx, "SELECT e.type,e.id,e.title,e.link,e.status,"+s.activitySQL("e")+" FROM "+s.elements+" e WHERE e.type=? AND e.id=?", []any{typ, id}, func(rows *sql.Rows) (ElementSummary, error) {
-			var row ElementSummary
-			var activity string
-			if err := rows.Scan(&row.Type, &row.ID, &row.Title, &row.Link, &row.Status, &activity); err != nil {
-				return row, err
-			}
-			var err error
-			row.LastActivityAt, err = time.Parse(timeLayout, activity)
-			return row, err
-		})
+		rows, err := queryRows(ctx, tx, "SELECT e.type,e.id,e.title,e.link,e.status,"+s.activitySQL()+" FROM "+s.elements+" e WHERE e.type=? AND e.id=?", []any{typ, id}, scanElement)
 		if err != nil || len(rows) == 0 {
 			return err
 		}
@@ -199,13 +210,12 @@ func (s *Store) Element(ctx context.Context, typ, id string) (summary ElementSum
 	return summary, found, err
 }
 
-// activitySQL is the latest activity of the element aliased e: its status
-// change, its runs' creation, start, step entry and end, and its entries'
-// changes.
-func (s *Store) activitySQL(e string) string {
-	return "max(" + e + ".status_changed_at," +
-		"coalesce((SELECT max(max(r.created_at,coalesce(r.started_at,''),coalesce(r.step_since,''),coalesce(r.ended_at,''))) FROM " + s.runs + " r WHERE r.element_type=" + e + ".type AND r.element_id=" + e + ".id),'')," +
-		"coalesce((SELECT max(n.at) FROM " + s.entryChanges + " n WHERE n.type=" + e + ".type AND n.id=" + e + ".id),''))"
+// activitySQL finds the latest status change, run activity or entry change for element e.
+func (s *Store) activitySQL() string {
+	return `max(e.status_changed_at,
+		coalesce((SELECT max(max(r.created_at,coalesce(r.started_at,''),coalesce(r.step_since,''),coalesce(r.ended_at,'')))
+			FROM ` + s.runs + ` r WHERE r.element_type=e.type AND r.element_id=e.id),''),
+		coalesce((SELECT max(n.at) FROM ` + s.entryChanges + ` n WHERE n.type=e.type AND n.id=e.id),''))`
 }
 
 func mustJSON(value any) json.RawMessage {

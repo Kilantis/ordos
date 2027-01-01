@@ -28,16 +28,6 @@ import (
 
 type testPrices struct{ *executionstore.Store }
 
-type testExecutions map[string]api.Execution
-
-func (e testExecutions) GetExecution(_ context.Context, id string) (api.Execution, error) {
-	item, ok := e[id]
-	if !ok {
-		return api.Execution{}, api.Refuse(api.NotFound, "execution not found")
-	}
-	return item, nil
-}
-
 func (p testPrices) GetModelPrice(ctx context.Context, model string) (execution.ModelPrice, error) {
 	price, err := p.Store.GetModelPrice(ctx, model)
 	if errors.Is(err, executionstore.ErrNoModelPrice) {
@@ -131,19 +121,23 @@ func TestReporting_HTTPPricesPermissionsAndQueries(t *testing.T) {
 	server, signer := newTestServer(t, f, func(o *api.Options) {
 		o.ModelPrices = testPrices{prices}
 		o.Reporting = reports
-		o.Executions = testExecutions{"a-job": {Attempt: api.Attempt{ID: "a-job"}, Run: "a",
+		o.Executions = testExecutionStore{"a-job": {Attempt: api.Attempt{ID: "a-job"}, Run: "a",
 			Commands: []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Text("review this")}}}}
 	})
 	tariff := `{"model":"provider/model","currency":"USD","prices":{"input":"2","output":"4"}}`
 	status, body := requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", tariff, operatorHeaders())
-	if status != 404 {
-		t.Fatalf("put without allowMissing: %d %v", status, body)
+	if status != http.StatusNotFound {
+		t.Fatalf("put of a missing tariff: %d %v", status, body)
 	}
-	status, body = requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw?allowMissing=true", tariff, operatorHeaders())
+	headers := operatorHeaders()
+	headers["If-None-Match"] = "*"
+	status, body = requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw?allowMissing=true", tariff, headers)
 	if status != 200 {
 		t.Fatalf("put: %d %v", status, body)
 	}
-	status, body = requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", tariff, operatorHeaders())
+	headers = operatorHeaders()
+	headers["If-Match"] = authRequest(t, server, http.MethodGet, "/models/cHJvdmlkZXIvbW9kZWw", "", headers).Header().Get("ETag")
+	status, body = requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", tariff, headers)
 	if status != 200 {
 		t.Fatalf("put to an existing tariff without allowMissing: %d %v", status, body)
 	}
@@ -151,7 +145,7 @@ func TestReporting_HTTPPricesPermissionsAndQueries(t *testing.T) {
 	if status != 200 || body["model"] != "provider/model" {
 		t.Fatalf("get: %d %v", status, body)
 	}
-	status, body = requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", strings.Replace(tariff, `"2"`, `"-2"`, 1), operatorHeaders())
+	status, body = requestJSON(t, server, http.MethodPut, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", strings.Replace(tariff, `"2"`, `"-2"`, 1), headers)
 	if status != 400 {
 		t.Fatalf("invalid price: %d %v", status, body)
 	}
@@ -241,7 +235,7 @@ func TestReporting_HTTPPricesPermissionsAndQueries(t *testing.T) {
 		}
 	}
 	f.roles = []access.Role{access.RoleOperator}
-	status, body = requestJSON(t, server, http.MethodDelete, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", "", operatorHeaders())
+	status, body = requestJSON(t, server, http.MethodDelete, "/api/v1/models/cHJvdmlkZXIvbW9kZWw", "", headers)
 	if status != http.StatusNoContent {
 		t.Fatalf("delete: %d %v", status, body)
 	}
@@ -333,5 +327,47 @@ func TestReporting_HTTPDashboardParameters(t *testing.T) {
 		if status < 400 || status >= 500 {
 			t.Fatalf("%s: %d %v", path, status, body)
 		}
+	}
+}
+
+func TestModelPriceProtectsConcurrentChanges(t *testing.T) {
+	prices, _ := reportingStores(t)
+	server, _ := newTestServer(t, &testProject{authenticated: true, roles: []access.Role{access.RoleOperator}}, func(o *api.Options) { o.ModelPrices = testPrices{prices} })
+	const path = "/api/v1/models/cHJvdmlkZXIvbW9kZWw"
+	const price = `{"model":"provider/model","currency":"USD","prices":{"input":"2"}}`
+	create := operatorHeaders()
+	create["If-None-Match"] = "*"
+	if status, body := requestJSON(t, server, http.MethodPut, path+"?allowMissing=true", price, create); status != 200 {
+		t.Fatal(status, body)
+	}
+	updated := strings.Replace(price, `"2"`, `"3"`, 1)
+	if status, body := requestJSON(t, server, http.MethodPut, path+"?allowMissing=true", updated, create); status != 412 {
+		t.Fatalf("create replaced an existing tariff: %d %v", status, body)
+	}
+	tag := func() string {
+		t.Helper()
+		status, body := requestJSON(t, server, http.MethodGet, "/api/v1/models", "", operatorHeaders())
+		if status != 200 {
+			t.Fatal(status, body)
+		}
+		return fmt.Sprintf("%q", body["items"].([]any)[0].(map[string]any)["etag"])
+	}
+	headers := operatorHeaders()
+	headers["If-Match"] = tag()
+	if status, body := requestJSON(t, server, http.MethodPut, path, updated, headers); status != 200 {
+		t.Fatal(status, body)
+	}
+	if status, _ := requestJSON(t, server, http.MethodPut, path, price, headers); status != 412 {
+		t.Errorf("stale edit: %d", status)
+	}
+	if status, _ := requestJSON(t, server, http.MethodDelete, path, "", headers); status != 412 {
+		t.Errorf("stale delete: %d", status)
+	}
+	if stored, err := prices.GetModelPrice(t.Context(), "provider/model"); err != nil || stored.Prices["input"] != "3" {
+		t.Fatal(stored, err)
+	}
+	headers["If-Match"] = tag()
+	if status, body := requestJSON(t, server, http.MethodDelete, path, "", headers); status != 204 {
+		t.Fatal(status, body)
 	}
 }

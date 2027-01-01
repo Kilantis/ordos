@@ -18,7 +18,7 @@ With the example paths:
   config.yaml         Network, database, storage and driver
   secrets.yaml        Master key, initial password and S3 credentials
   data/
-    ordos.db             Definitions, executions, settings and identities
+    ordos.db          Definitions, executions, settings and identities
     store/            Local object storage (disk mode only)
       listing.db      Bolt index (disk mode only)
       files/          Archives and logs (disk mode only)
@@ -119,11 +119,11 @@ and Kubernetes. The startup script writes it to `ORDOS_CA_FILE`, defaulting to
 `$HOME/.ordos/ca.pem`, and exports that path for job commands. Set `ORDOS_CA_FILE`
 in the container environment to choose another path. The image user must
 be able to create its parent directory and write the file. The file remains
-for the job’s lifetime. Downloads use it to verify the worker certificate.
+for the job's lifetime. Downloads use it to verify the worker certificate.
 
 `ordosw` reads the PEM directly from the environment and adds it to system trust;
 it does not read `ORDOS_CA_FILE`. Invalid PEM stops the worker before API calls.
-BusyBox wget downloads without verification and prints a warning. See
+With BusyBox wget, the script warns and checks the worker with `sha256sum`. See
 [Security](security.md#trusting-the-generated-ca). With an operator-supplied
 certificate, configure trust in the job images yourself.
 
@@ -132,7 +132,8 @@ No host path or CA volume is required. The CLI operator's `--ca` and
 
 ### Database and storage
 
-`database` selects `sqlite`. `store` selects exactly one of `disk` and `s3`.
+`database` selects one of `sqlite` and `squo`. `store` selects exactly one of
+`disk` and `s3`.
 Omitting these sections selects SQLite and disk under `data-directory`.
 Explicit backend paths remain relative to the process working directory.
 
@@ -141,13 +142,23 @@ Explicit backend paths remain relative to the process working directory.
 | `database.sqlite.path` | Defaults to `data-directory/ordos.db` when `database` is omitted; created if absent. `:memory:` is unsupported. |
 | `database.sqlite.readers` | Reader connections. Zero or omission uses the CPU count, with a minimum of two. A separate writer is used. |
 | `database.sqlite.wait` | Defaults to `5s`; `0s` disables waiting. Positive values range from `1ms` to 2,147,483,647 ms. |
+| `database.squo` | The same fields as `database.sqlite` plus an `options` mapping for squo. Distributed builds include SQLite only. |
 | `store.disk.path` | Required when selecting disk explicitly; created at startup. |
 | `store.disk.wait` | Index-lock wait. Zero or omission uses `5s` to avoid Bolt's unlimited wait. |
 | `store.s3.endpoint` | Required URL including `http://` or `https://`. |
 | `store.s3.bucket` | Required existing bucket. |
 | `store.s3.region` | As required by the S3 service. |
 
-See [Objects](objects.md) for publication and retention guarantees.
+Keep `listing.db` and `files/` together under the disk store path: ordos does
+not start when only one of them is there.
+[Restore the matching backup](production.md#backup-and-restore).
+
+A build with the squo driver reads nonsecret options from
+`database.squo.options` in `config.yaml` and credentials directly from
+`database.squo` in `secrets.yaml`. Each option must appear in only one file.
+Connection settings for durability, locking and read-only access are reserved.
+
+See [How files are stored](files.md#how-files-are-stored).
 
 ### Driver
 
@@ -266,6 +277,7 @@ set [`workdir`](formats.md#working-directory) to a writable path.
 | `master-key` | Required 32 random bytes encoded as base64. YAML `!!binary` is also accepted. |
 | `store.s3.access-key` | Required for S3. |
 | `store.s3.secret-key` | Required for S3. |
+| `database.squo` | Database credentials for builds with the squo driver. |
 
 Generate the master key before first startup:
 `openssl rand -base64 32`. It encrypts managed database secrets; keep it with
@@ -280,9 +292,8 @@ The initial password is never reapplied on restart and can be removed after setu
 
 `GET /api/v1/settings` returns all effective values.
 `PATCH /api/v1/settings` updates only supplied fields, including inside `limits`.
-Validation precedes persistence: an invalid request changes nothing. Unknown
-fields are rejected. Independent changes accumulate; the last update wins for
-the same field. There is no revision number to supply. Omitted or `null` fields
+An invalid request changes nothing. Unknown fields are rejected. Independent
+changes accumulate. The last update wins for the same field. There is no revision number to supply. Omitted or `null` fields
 remain unchanged.
 
 ```sh
@@ -296,13 +307,14 @@ Example JSON file:
 {
   "maxConcurrentJobs": 8,
   "artifactMaxMiB": 128,
-  "objectMetadataKiB": 16,
+  "fileLabelsKiB": 16,
   "limits": {"job": "20m"}
 }
 ```
 
 Reading requires `settings.get`; updating requires the operator permission
-`settings.update`. Worker tokens cannot access these routes.
+`settings.update`. A job can use these routes only if its roles grant
+the corresponding permissions.
 
 Priority and capacity apply to subsequent scheduling decisions. A run captures
 its budget, grace and technical retry policy when it starts. Each attempt captures
@@ -332,57 +344,34 @@ attempt. Lowering it never removes accepted reports.
 | `compute.defaults.requests.cpu`, `.memory`, `.disk` | `""` | Request for jobs whose workflow, step and job leave that amount unset. Kubernetes quantities such as `500m` or `1Gi`; empty leaves it unset. |
 | `compute.defaults.limits.cpu`, `.memory`, `.disk` | `""` | Limit for jobs that leave that amount unset. |
 | `compute.maximum.cpu`, `.memory`, `.disk` | `""` | Largest request or limit a job may have. Publication refuses larger amounts; attempts of already published workflows are lowered to it. Defaults must fit it. Empty is unbounded. |
-| `artifactMaxMiB` | `64` | Maximum resource size per transfer; strictly positive integer. |
-| `objectMetadataKiB` | `8` | Total labels one object may carry, names and values together; 1–1024. Object labels are bounded here, knowledge entry titles and sources by `knowledgeLimits`. |
+| `artifactMaxMiB` | `64` | Maximum size of one file or cached archive; strictly positive integer. |
+| `fileLabelsKiB` | `8` | Total labels one file may carry, names and values together; 1–1024. See [labels](files.md#labels). |
 | `logMaxRunMiB` | `64` | Retained log volume per run, including all jobs and retries; strictly positive integer. |
+| `logs.stdout` | `false` | Also writes the logs of jobs to the server's [standard output](logs.md#logs-on-the-standard-output). |
+| `audit.classes` | `["writes","refusals"]` | Requests the [audit](security.md#audit) records: `reads`, `writes`, `refusals`. An empty list records nothing. |
+| `audit.stdout` | `false` | Also writes the audit records to the server's standard output. |
 | `usageMaxAttemptMiB` | `16` | Retained usage reports and their captured tariffs per attempt; strictly positive integer. At the limit, new reports are refused and accepted history remains. |
 | `cacheMaxMiB` | `10240` | Total job cache size maintenance keeps; strictly positive integer. Oldest archives are evicted first once exceeded. |
 | `cacheMaxAge` | `336h` | Maximum time a cache archive is kept since its last write (14 days), regardless of total size. |
 | `selftestImage` | `""` | Image the installation check runs. Empty uses `busybox:latest`. Set it to an image from your own registry or mirror; like any image ordos runs, it needs a shell and `curl` or `wget`. See [Check the installation](operations.md#check-the-installation). |
 
-Language, knowledge and memory settings use the same settings API and partial updates:
+Languages and indexing use the same settings API and partial updates:
 
 ```json
 {
   "languages": {"exchange": "fr", "documentation": "en", "additional": []},
-  "knowledgeLimits": {"contentKiB": 1024, "requestKiB": 8192},
-  "knowledgeIndexConcurrency": 1,
-  "memoryLimits": {"contentKiB": 1024},
-  "memoryIndexConcurrency": 1
+  "indexConcurrency": 1
 }
 ```
 
 Language tags are normalized. `exchange` is the language used with people;
 `documentation` and `additional` describe the project's documents. Both primary
-languages default to `en`. Additional documentary languages must be distinct from each other and the primary
-documentation language, and may contain
-at most 64 entries. Each run captures languages at creation; later edits affect
+languages default to `en`. You can list up to 64 additional languages.
+Each must be unique and differ from the primary documentation language. Each run captures languages at creation; later edits affect
 new runs. ordos does not translate text.
 
-`knowledgeLimits` and `memoryLimits` apply separately and have the same fields.
-Memories have no source, so `sourceNameChars` applies only to knowledge.
-`sourceValueChars` also limits reference values in both resources.
-Limits are positive and can be changed independently:
-
-| Field | Default | Unit |
-|---|---:|---|
-| `contentKiB` | 1024 | UTF-8 entry content, KiB |
-| `requestKiB` | 8192 | JSON request body, KiB |
-| `titleChars` | 512 | Unicode code points |
-| `references` | 64 | References per entry |
-| `sourceNameChars` | 120 | Unicode code points |
-| `sourceValueChars` | 2048 | Unicode code points per source ID, URL or version |
-| `queryChars` | 1024 | Unicode code points per search query |
-| `searchResults` | 50 | Entries per search |
-| `searchResponseKiB` | 128 | Encoded search response, KiB |
-| `snippetBytes` | 1024 | UTF-8 bytes per excerpt |
-| `contentPageKiB` | 64 | Content page, KiB |
-| `listItems` | 200 | Entries per list page |
-
-Omitted limits retain their values. Reducing a limit does not delete existing
-content. `knowledgeIndexConcurrency` and `memoryIndexConcurrency` control
-simultaneous indexing tasks for each index (default 1, maximum 256),
-independently from native thread settings.
+`indexConcurrency` is the number of entries the search index embeds at once, from
+1 to 256.
 
 Runtime retries admit at most five attempts within a fixed 30-second budget.
 That budget does not interrupt an in-flight call; its caller context controls
@@ -405,59 +394,122 @@ allocation. Its initial 16 MiB value is an operational default, not a provider
 quota or a bound on model consumption. It bounds retained measurements for one
 attempt; it does not impose a global database quota or automatic expiry.
 
-## Knowledge and memory indexes
+## Lifecycle
+
+The `lifecycle` [setting](#dynamic-settings) says what ordos deletes on its own,
+and how much it keeps at once. It has its own
+[configuration file](operations.md#configuration-documents); these are the defaults:
 
 ```yaml
-knowledge:
-  index-path: data/knowledge
-  search-threads: 2
-memory:
-  index-path: data/memory
-  search-threads: 2
+# lifecycle.yaml
+type: lifecycle
+rules:
+  - {kind: context, elementClosedFor: 30d}
+  - {kind: scratch, runEndedFor: 0s}
+  - {kind: trials, runEndedFor: 30d}
+  - {kind: unretained, runEndedFor: 30d}
+  - {kind: audit, entryUnchangedFor: 365d}
+limits:
+  memory: {entryKiB: 64}
+  knowledge: {entryKiB: 1024}
+  scratch: {runGiB: 10}
+  conversations: {conversationMiB: 16}
+```
+
+### Rules
+
+A rule deletes the items of its kind that meet all its conditions. ordos applies
+the rules every five minutes, and keeps what no rule matches. The list you set
+replaces the previous one. An empty list disables rule-based deletion. It
+does not cancel pending archive deletions or disable log limits, cache eviction
+or cleanup of unreferenced data. Each rule needs at least one condition. A project can have up to 100 rules.
+
+| Kind | Deletes | Conditions |
+|---|---|---|
+| `context` | What an element changed in memory and files, and the outputs of its finished runs. | `elementClosedFor`, `elementOlderThan` |
+| `memory` | A global memory. | `entryUnchangedFor`, `sizeOver` |
+| `knowledge` | A knowledge entry with its files. | `entryUnchangedFor`, `sizeOver` |
+| `files` | A global file. | `entryUnchangedFor`, `sizeOver` |
+| `scratch` | The scratch files of a run. | `runEndedFor`, `elementClosedFor`, `elementOlderThan`, `sizeOver` |
+| `runs` | A run with its jobs, logs, activity, inputs, outputs and scratch files. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `trials` | A [trial](workflows.md#trials), with the context it had. | `runEndedFor` |
+| `logs` | The logs of a run's jobs. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `conversations` | A [conversation](conversations.md) that has ended, once its run has finished. | `entryUnchangedFor`, `elementClosedFor`, `elementOlderThan`, `sizeOver` |
+| `unretained` | Text, files and other data submitted in [unretained writes](files.md#run-activity). | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `audit` | A record of the [audit](security.md#audit). | `entryUnchangedFor` |
+
+| Condition | When it matches |
+|---|---|
+| `elementClosedFor` | An element closed for that long. An open element never does. |
+| `elementOlderThan` | Time since ordos created the element. |
+| `runEndedFor` | Time since the run ended. If a finished run has no end time, ordos uses its creation time. `0s` means no waiting period. |
+| `entryUnchangedFor` | An entry or a file last written that long ago, a conversation whose last message is that old, or a record of that age. |
+| `sizeOver` | Content exceeds the specified size. Knowledge entries include attachments. For scratch files, ordos compares the total size for the run. |
+
+Write a time as a whole number of days, hours, minutes or seconds, such as `30d`
+or `12h`, and a size with `B`, `KiB`, `MiB`, `GiB` or `TiB`, such as `5GiB`.
+
+Times are limited to 36,500 days and sizes to 1,024 TiB. Only `runEndedFor`
+and `elementClosedFor` accept zero as a duration.
+
+ordos protects an unfinished run, the context of its element and the outputs of
+the run it replays or that started it. It waits for
+the logs of a finished run to be [archived](logs.md) before deleting the run or
+its logs.
+
+- After a `context` or `logs` rule, the run stays. Its page and the API say that
+  the outputs or the logs were deleted. A trial can no longer replay a run whose
+  outputs it would need.
+- After an `unretained` rule, the run's activity still lists the calls, with
+  `contentRemoved`. Retained writes are unaffected.
+- Deleting a run removes its usage reports from the statistics. Replaying a
+  webhook delivery after deleting its run can start another run.
+- A deleted run leaves its conversations. A deleted trial does not.
+- The memories and files an element changed outlive the run that wrote them:
+  only a `context` rule deletes them. Rules on `memory` and `files` cover global
+  ones.
+- Background cleanup removes unreferenced content.
+
+Configuration → Lifecycle in the interface shows how many items each rule
+matches, and asks before saving a new or changed rule with matches.
+`POST /api/v1/settings:previewLifecycle` takes `{"rules": [...]}` and
+returns `{"counts": [...]}` in the same order. Rules can overlap. Each count
+uses the same snapshot, so adding them can count an item more than once.
+The next cleanup checks the rules again and may delete items that did not
+match at preview time.
+
+### Limits
+
+| Field | Default | Meaning |
+|---|---:|---|
+| `limits.memory.entryKiB` | 64 | Maximum text of a memory, in KiB of UTF-8; 1–65536. |
+| `limits.knowledge.entryKiB` | 1024 | Maximum text of a knowledge entry, in KiB of UTF-8; 1–65536. |
+| `limits.scratch.runGiB` | 10 | Maximum total size of the scratch files of a run, in GiB. ordos refuses a file that exceeds it. |
+| `limits.conversations.conversationMiB` | 16 | Maximum total message content per conversation (1–64 MiB). Once the limit is reached, ordos stops recording new messages. Oversized uploads are rejected. |
+
+Reducing a limit does not delete anything. The other bounds are fixed: a key has
+at most 200 bytes, a summary 300 characters, a search query 1,024 characters, and
+an entry 64 references.
+
+## Search index
+
+```yaml
 embedding:
   threads: 1
 ```
 
-Knowledge and memories are indexed separately. Each index directory defaults to
-`knowledge` or `memory` under `data-directory` and holds that resource's vector
-index directly; relative overrides are resolved from the server's working
-directory. One ordosd process owns them. `search-threads` bounds each index's native
-search threads and concurrent search requests. `embedding.threads` sets native
-threads per inference for the embedding model both indexes share. All three
-accept 1–256. `knowledgeIndexConcurrency` and `memoryIndexConcurrency`
-independently control concurrent preparation and embedding tasks without
-reloading the model. Each concurrent indexing task holds one entry body in
-memory.
+Memory and knowledge are indexed in the database, beside their entries: a
+full-text index, and the embeddings of each entry's passages. Vector search
+compares the query with every selected passage, so its results are exact, and
+its duration grows with the number of passages. An embedding takes 1.5 KiB.
 
-The bundled multilingual model loads on the first indexing or vector-search need,
-then stays loaded; both indexes share the one loaded model. An empty project does
-not load it. Measured on Linux amd64 with the model files embedded in the
-executable, a production ordosd used 62 MiB RSS before loading, 694 MiB after
-first indexing, and 739 MiB after the workload below. Loaded idle CPU was below
-0.01 core over five seconds. These measurements are not memory caps. Index data uses disk-backed
-vectors, graph and payload indexes.
+`embedding.threads` sets the threads one inference uses, from 1 to 256. The
+`indexConcurrency` [setting](#dynamic-settings) sets how many entries are embedded at
+once, without reloading the model. Each one holds its entry's text in memory.
 
-On a shared six-vCPU Haswell host, with `search-threads: 2` and
-`embedding.threads: 1`, three successive phases each added 60 short English/French
-knowledge entries (240 passages) while two clients made 30 hybrid searches:
-
-| Index concurrency | Phase duration | Mean CPU cores | Peak RSS / PSS | Search p95 |
-|---|---|---|---|---|
-| 1 | 16.2 s | 1.00 | 723 / 721 MiB | 34 ms |
-| 2 | 9.0 s | 1.80 | 732 / 729 MiB | 42 ms |
-| 4 | 4.8 s | 3.30 | 739 / 736 MiB | 56 ms |
-
-Measurements include the whole ordosd process, not only the Go heap. Phases include
-publication and indexing completion; all search samples overlapped pending
-indexing. The final index held 181 entries and 724 passages. The corpus and
-query set were small and repeated; these results do not establish maximum load,
-large-index memory use or tail latency under sustained traffic.
-
-Searches return up to three excerpts per entry. Tune `snippetBytes`,
-`searchResults` and `searchResponseKiB` together; a response that reaches the byte
-budget returns fewer results and sets `partial`. If even the first result does
-not fit, the API returns an error naming `searchResponseKiB` instead of an empty
-result set. Increase that limit to retrieve the result.
+The bundled multilingual model loads on the first indexing or search by meaning,
+then stays loaded. A vector or hybrid query loads the model even on an empty
+project.
 
 ### Local embedding files
 
@@ -475,4 +527,4 @@ Cache directories of other model packages can be removed while ordosd is stopped
 Preparing the model and running inference require no network download. ONNX Runtime
 telemetry is disabled before its initialization. A model failure leaves text
 search, knowledge and memory writes and workflow execution available; check
-`ordos knowledge status` and `ordos memories status`.
+`ordos index status`.

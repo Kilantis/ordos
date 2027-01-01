@@ -1,0 +1,54 @@
+# Claude Code reviews GitHub pull requests and posts a comment on each one.
+type: workflow
+id: review
+workflow:
+  description: Reviews a pull request and comments on it.
+  image: first-workflows-agent:1
+  workdir: /work
+  timeout: 20m
+  triggers:
+    - {endpoint: github, trigger: pull-request}
+  env:
+    GITHUB_TOKEN: {secret: github-token}
+    ANTHROPIC_API_KEY: {secret: anthropic-api-key}
+    ANTHROPIC_MODEL: claude-sonnet-5-6
+    CLAUDE_CONFIG_DIR: /work/.agent
+  files:
+    # Claude Code asks before each command, and ordos accepts.
+    /work/.agent/settings.json: '{"permissions": {"defaultMode": "default"}}'
+steps:
+  - name: review
+    description: Reads the change and comments on it.
+    jobs: [review]
+jobs:
+  review:
+    description: Runs the agent on the change, then posts its review.
+    commands:
+      - run: ordosw input get "$(ordosw input --last | jq -r '.[0].id')/payload" event.json
+      - run: |
+          repo=$(jq -er .repository.full_name event.json) &&
+          number=$(jq -er .number event.json) &&
+          auth="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)" &&
+          git clone -q -c http.extraHeader="$auth" "https://github.com/$repo.git" code && cd code &&
+          git fetch -q origin "refs/pull/$number/head" && git checkout -q FETCH_HEAD &&
+          git branch --no-track base "origin/$(jq -er .pull_request.base.ref ../event.json)"
+      - agent: claude-agent-acp
+        input: acp
+        tokens: true
+        prompt: {prompt: review}
+      - run: |
+          [ -s /work/review.md ] || { echo "The agent wrote no review." >&2; exit 1; }
+          jq -n --rawfile body /work/review.md '{$body}' |
+              curl -fsS -o /dev/null -H "Authorization: Bearer $GITHUB_TOKEN" -H "Content-Type: application/json" -d @- \
+                  "https://api.github.com/repos/$repo/issues/$number/comments"
+prompts:
+  review: |
+    Review the pull request checked out in this directory. `git log base..HEAD` and
+    `git diff base...HEAD` show the proposed changes.
+
+    Look for bugs, missing cases and risky code. Read the surrounding code before
+    you conclude. Do not change any file here.
+
+    Write your review as Markdown in `/work/review.md`: one line that sums up the
+    change, then each problem with its file, its line and how to fix it. When you
+    find none, say so.

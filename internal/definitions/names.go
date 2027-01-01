@@ -8,6 +8,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"code.kilantis.com/ordos/internal/corpus/entrykey"
+	"code.kilantis.com/ordos/internal/workflow"
 )
 
 // MaxNameLength bounds a workflow or trigger display name, in characters, so
@@ -29,9 +32,19 @@ func checkName(refusal *Refusal, field, name string) {
 	}
 }
 
-// MaxDescriptionChars bounds a workflow description, which stays short
-// enough to read in a list of workflows.
+// MaxDescriptionChars bounds the description of a workflow, step or job, which
+// stays short enough to read in a list.
 const MaxDescriptionChars = 200
+
+// requireDescription checks the description that a workflow and each of its
+// steps and jobs must have.
+func requireDescription(refusal *Refusal, field, description string) {
+	if strings.TrimSpace(description) == "" {
+		refusal.refuse(field, "a short description of what it does", "nothing")
+		return
+	}
+	checkDescription(refusal, field, description)
+}
 
 func checkDescription(refusal *Refusal, field, description string) {
 	switch {
@@ -55,30 +68,33 @@ func CheckEndpointName(id string, declaration EndpointDeclaration) error {
 	return refusal.err()
 }
 
-// IsNewID reports whether id may identify a workflow or trigger definition
-// that the published definitions do not contain yet: a lowercase ASCII letter
-// followed by lowercase letters, digits and hyphens. Published identifiers
-// keep the syntax they were published with.
-func IsNewID(id string) bool {
-	if id == "" || id[0] < 'a' || id[0] > 'z' {
-		return false
-	}
-	for i := 1; i < len(id); i++ {
-		c := id[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
-			return false
+// CheckIDs checks the identifiers of the workflows and trigger definitions.
+func CheckIDs(defs Definitions) error {
+	refusal := &Refusal{}
+	for index, id := range slices.Sorted(maps.Keys(defs.Workflows)) {
+		if !workflow.IsID(id) {
+			refusal.Faults = append(refusal.Faults, idFault("workflows", index, id, workflow.IDSyntax))
 		}
 	}
-	return true
+	for index, id := range slices.Sorted(maps.Keys(defs.Endpoints)) {
+		if !IsTriggerID(id) {
+			refusal.Faults = append(refusal.Faults, idFault("triggers", index, id, "lowercase letters, digits and single hyphens, at most 200 bytes"))
+		}
+	}
+	return refusal.err()
 }
 
-// NewIDFault refuses id, the index-th identifier of collection in sorted
-// order, as the identifier of a new definition. collection is "workflows" or
-// "triggers". The fault repeats an identifier of at most 64 printable ASCII
-// characters and gives only its position otherwise, so that a diagnostic
-// never echoes control sequences or a large value.
-func NewIDFault(collection string, index int, id string) Fault {
-	fault := Fault{Field: fmt.Sprintf("%s[%d].id", collection, index), Want: "a new identifier of lowercase letters, digits and hyphens beginning with a letter", Got: "an invalid identifier"}
+// IsTriggerID reports whether id may identify a trigger definition: a slug.
+func IsTriggerID(id string) bool {
+	return entrykey.Slug(id) && len(id) <= entrykey.MaxBytes
+}
+
+// idFault refuses id, the index-th identifier of collection in sorted order.
+// It repeats an identifier of at most 64 printable ASCII characters and gives
+// only its position otherwise, so that a diagnostic never echoes control
+// sequences or a large value.
+func idFault(collection string, index int, id, want string) Fault {
+	fault := Fault{Field: fmt.Sprintf("%s[%d].id", collection, index), Want: want, Got: "an invalid identifier"}
 	if id != "" && len(id) <= 64 && !strings.ContainsFunc(id, func(r rune) bool { return r < ' ' || r > '~' }) {
 		fault.Field, fault.Got = collection+"."+id+".id", strconv.Quote(id)
 	}

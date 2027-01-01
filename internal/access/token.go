@@ -6,8 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +39,9 @@ type Job struct {
 	Step string `json:"step"`
 	// Name identifies the job within Step; neither field identifies a job alone.
 	Name string `json:"job"`
+	// TrialRoles identifies a temporary principal in the audit. The standard
+	// API resolves grants independently from the stored attempt and run.
+	TrialRoles bool `json:"trialRoles,omitempty"`
 }
 
 // Signer issues and verifies job tokens using the project's key and algorithm.
@@ -265,60 +268,7 @@ func decode(part string, into any) error {
 	if err != nil {
 		return fmt.Errorf("invalid base64url token segment %q", cutForRefusal(part))
 	}
-	reader := json.NewDecoder(bytes.NewReader(raw))
-	reader.DisallowUnknownFields()
-	if err := reader.Decode(into); err != nil {
-		return fmt.Errorf("invalid token JSON %q: %w", cutForRefusal(string(raw)), err)
-	}
-	if err := reader.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("unexpected data after token JSON object %q", cutForRefusal(string(raw)))
-	}
-	if err := checkDuplicateFields(raw); err != nil {
-		return fmt.Errorf("invalid token JSON %q: %w", cutForRefusal(string(raw)), err)
-	}
-	return nil
-}
-
-// checkDuplicateFields rejects duplicate fields, which encoding/json otherwise
-// accepts using the last value. Different readers could interpret those claims
-// differently. Call it after typed decoding, which validates the JSON shape
-// and constrains the depth of the recursive walk.
-func checkDuplicateFields(raw []byte) error {
-	return scanJSONFields(json.NewDecoder(bytes.NewReader(raw)))
-}
-
-// scanJSONFields reads one JSON value and rejects duplicate fields in its objects.
-func scanJSONFields(reader *json.Decoder) error {
-	token, err := reader.Token()
-	if err != nil {
-		return err
-	}
-	opening, isDelimiter := token.(json.Delim)
-	if !isDelimiter {
-		return nil
-	}
-	seenFields := map[string]struct{}{}
-	for reader.More() {
-		if opening == '{' {
-			key, err := reader.Token()
-			if err != nil {
-				return err
-			}
-			name, isName := key.(string)
-			if !isName {
-				return fmt.Errorf("expected JSON field name, got %v", key)
-			}
-			if _, duplicate := seenFields[name]; duplicate {
-				return fmt.Errorf("duplicate JSON field %s", name)
-			}
-			seenFields[name] = struct{}{}
-		}
-		if err := scanJSONFields(reader); err != nil {
-			return err
-		}
-	}
-	_, err = reader.Token()
-	return err
+	return jsonv2.Unmarshal(raw, into, jsonv2.RejectUnknownMembers(true))
 }
 
 func checkJob(job Job) error {

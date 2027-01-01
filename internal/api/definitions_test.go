@@ -63,9 +63,9 @@ func (p *versionsPort) GetVersion(_ context.Context, number int64) (api.Definiti
 	}, nil
 }
 
-func (p *versionsPort) PublishDraft(_ context.Context, id, etag, author string, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
-	p.published = append(p.published, publication{id, etag, author, published.Metadata})
-	return api.DefinitionsVersionSummary{Version: int64(len(p.published)), PublishedAt: testTime, Author: author, Metadata: map[string]string{}}, nil
+func (p *versionsPort) PublishDraft(_ context.Context, id, etag string, caller access.Caller, published api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+	p.published = append(p.published, publication{id, etag, caller.ID, published.Metadata})
+	return api.DefinitionsVersionSummary{Version: int64(len(p.published)), PublishedAt: testTime, Author: caller.ID, Metadata: map[string]string{}}, nil
 }
 
 func TestDefinitionsVersions_ViewerPagesAndReadsVersions(t *testing.T) {
@@ -155,7 +155,7 @@ func (p *editingPort) SaveDraft(_ context.Context, id string, definitions api.De
 	return api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: id, Revision: 2, ETag: "2", Author: author, SavedAt: testTime.Add(time.Minute)}, Definitions: definitions}, nil
 }
 
-func (p *editingPort) PublishDraft(context.Context, string, string, string, api.DraftPublication) (api.DefinitionsVersionSummary, error) {
+func (p *editingPort) PublishDraft(context.Context, string, string, access.Caller, api.DraftPublication) (api.DefinitionsVersionSummary, error) {
 	return api.DefinitionsVersionSummary{}, p.changed
 }
 
@@ -166,7 +166,7 @@ func (p *editingPort) GetDraft(_ context.Context, id string) (api.DefinitionsDra
 		Definitions: api.Definitions{
 			Workflows: map[string]api.WorkflowSpec{"build": {Steps: []api.WorkflowStep{{Name: "compile"}}}},
 			Triggers:  map[string]definitions.EndpointDeclaration{},
-			Variables: map[string]string{"region": "west"},
+			Variables: map[string]definitions.Variable{"region": definitions.Plain("west")},
 		},
 	}, nil
 }
@@ -260,5 +260,25 @@ func TestDefinitionsDrafts_PatchRequiresTheRevisionItRead(t *testing.T) {
 	}
 	if len(drafts.authors) != 0 {
 		t.Fatal("invalid patch reached SaveDraft")
+	}
+}
+
+func TestDefinitionsDrafts_RejectAmbiguousWrites(t *testing.T) {
+	drafts := &editingPort{}
+	server, _ := newTestServer(t, &testProject{authenticated: true, callerID: "alice", roles: []access.Role{access.RoleUser}, DefinitionsDrafts: drafts})
+	for _, method := range []string{http.MethodPut, http.MethodPatch} {
+		for _, fields := range []string{
+			`"variables":{"region":"west","region":null}`,
+			`"Variables":{"region":null}`,
+			`"elements":{},"prompts":{"note":"first","note":"second"}`,
+		} {
+			body := `{"etag":"1","definitions":{"triggers":{},"workflows":{},` + fields + `}}`
+			if status, _ := requestJSON(t, server, method, "/api/v1/definitions/drafts/draft-1", body, operatorHeaders()); status != http.StatusUnprocessableEntity {
+				t.Errorf("%s %s: got %d", method, fields, status)
+			}
+		}
+	}
+	if len(drafts.authors) != 0 {
+		t.Fatal("ambiguous request reached SaveDraft")
 	}
 }
