@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution/protocol"
 	"code.kilantis.com/ordos/internal/selftest"
@@ -79,14 +80,7 @@ func TestRunArchive_RetriesStorageFailureWithoutRuntime(t *testing.T) {
 	l.closeLog("attempt")
 	recoverySQL(t, database, `UPDATE ordos_workflow_runs SET state='succeeded' WHERE id='run'`)
 	working := l.files
-	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.files = disk.Files()
-	if err := disk.Close(); err != nil {
-		t.Fatal(err)
-	}
+	l.files = storetest.OpenFailing(t).Files()
 	s := &server{launcher: l, engine: l.engine, log: l.log}
 	s.archiveRunLogs(t.Context())
 	progress, err := l.executions.Log("attempt").Progress(t.Context())

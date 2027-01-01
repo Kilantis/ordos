@@ -3,19 +3,16 @@
 package store_test
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/objects/store"
 )
@@ -146,13 +143,8 @@ func TestCollectionResumesCrashClaims(t *testing.T) {
 
 func TestCollectionContinuesAfterUndeletableBlob(t *testing.T) {
 	_, database, _ := setupFiles(t)
-	folder := t.TempDir()
-	backend, err := blobstore.OnDisk(blobstore.Disk{Path: folder})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
-	files := backend.Files()
+	backend := storetest.Start(t)
+	files := backend.Open(t).Files()
 	s := store.New(database, files, activity.New(database))
 	bad, good := "resources/blob/a", "resources/blob/b"
 	for _, key := range []string{bad, good} {
@@ -160,16 +152,9 @@ func TestCollectionContinuesAfterUndeletableBlob(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join(folder, "files", fmt.Sprintf("%x", sha256.Sum256([]byte(bad))))
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(path, "blocked"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	backend.Lock()
+	backend.Undeletable = bad
+	backend.Unlock()
 	n, err := s.CollectUnused(t.Context(), 100)
 	if err == nil || n != 1 {
 		t.Fatalf("removed=%d error=%v", n, err)
@@ -181,9 +166,9 @@ func TestCollectionContinuesAfterUndeletableBlob(t *testing.T) {
 	if err := database.Read(t.Context(), func(tx *sql.Tx) error { return tx.QueryRow("SELECT blob FROM ordos_resource_deletions").Scan(&claim) }); err != nil || claim != bad {
 		t.Fatalf("claim=%q error=%v", claim, err)
 	}
-	if err := os.RemoveAll(path); err != nil {
-		t.Fatal(err)
-	}
+	backend.Lock()
+	backend.Undeletable = ""
+	backend.Unlock()
 	if n := collect(t, s); n != 1 {
 		t.Fatalf("retry removed=%d", n)
 	}

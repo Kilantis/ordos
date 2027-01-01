@@ -138,9 +138,6 @@ func (s *Store) CheckHealth(ctx context.Context) error {
 	return nil
 }
 
-// Close is a no-op; individual HTTP requests release their own resources.
-func (s *Store) Close() error { return nil }
-
 // Put replaces key with size bytes, or reads until EOF when size is -1.
 // For a known size, short input fails and excess input is ignored.
 // A failure may occur after publication, so it does not imply rollback.

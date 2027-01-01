@@ -6,7 +6,7 @@ repository. Each step runs jobs and uses their results to choose the next step.
 
 The Go engine handles scheduling and execution. Project declarations supply
 images, commands, resource permissions, secrets, and transitions. Docker and
-Kubernetes are supported runtimes. SQLite stores state by default. Disk or S3
+Kubernetes are supported runtimes. SQLite stores state by default. An S3 bucket
 holds files, archived logs and archived conversations.
 
 ## Start here

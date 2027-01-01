@@ -50,11 +50,12 @@ func TestHelmRunnerConfiguration(t *testing.T) {
 	}{
 		{name: "defaults"},
 		{name: "uppercase project", args: []string{"--set", "projectID=Demo"}, chartError: "projectID must contain 1–6 lowercase ASCII letters"},
+		{name: "missing bucket", args: []string{"--set", "store.bucket="}, chartError: "store.bucket is required"},
 		{name: "pod and tags", args: []string{"-f", fixture}, configured: true},
 		{name: "reserved field", args: []string{"-f", fixture, "--set", "runners.pod.spec.restartPolicy=Always"}, wantError: "field pod.spec.restartPolicy: set by the runner"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"template", "demo", chart, "--namespace", "ordos-server", "--set", "apiURL=https://f.example.com", "--set", "projectID=demo", "--set", "runners.namespace=ordos-runners"}, tc.args...)
+			args := append([]string{"template", "demo", chart, "--namespace", "ordos-server", "--set", "apiURL=https://f.example.com", "--set", "projectID=demo", "--set", "runners.namespace=ordos-runners", "--set", "store.endpoint=https://s3.example.com", "--set", "store.bucket=ordos", "--set", "store.region=eu-west-3"}, tc.args...)
 			command := exec.CommandContext(t.Context(), helm, args...)
 			output, err := command.CombinedOutput()
 			if tc.chartError != "" {
@@ -98,6 +99,9 @@ func TestHelmRunnerConfiguration(t *testing.T) {
 			parsed, err := install.Read(dir)
 			if err != nil {
 				t.Fatalf("reading rendered configuration: %v", err)
+			}
+			if parsed.Store.Endpoint != "https://s3.example.com" || parsed.Store.Bucket != "ordos" || parsed.Store.Region != "eu-west-3" {
+				t.Fatalf("store = %+v", parsed.Store)
 			}
 			if parsed.Driver.Name != "kubernetes" {
 				t.Fatalf("driver = %q", parsed.Driver.Name)

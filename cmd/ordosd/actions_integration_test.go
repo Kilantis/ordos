@@ -10,7 +10,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/api"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
 	"code.kilantis.com/ordos/internal/execution"
@@ -45,11 +45,7 @@ func TestAction_NewLauncherUsesPersistedAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = disk.Close() })
+	disk := storetest.Open(t)
 	job := definitions.Job{Access: objects.Access{Write: objects.WriteAccess{Output: true}}, Image: "busybox", Commands: []definitions.Command{{Run: new("true")}}}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{
 		{Name: "build", Jobs: []workflow.Job[definitions.Job]{{Name: "compile", SetsOutput: true, Spec: job}, {Name: "helper", Spec: job}}},

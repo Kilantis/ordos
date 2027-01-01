@@ -33,8 +33,12 @@ data:
     worker-api-url: {{ printf "%s://%s.%s.svc.%s:%v" (ternary "https" "http" .Values.https) .Release.Name .Release.Namespace .Values.runners.clusterDomain .Values.service.port | quote }}
     project-id: {{ .Values.projectID | quote }}
     store:
-      disk:
-        path: /var/lib/ordos/data/store
+      s3:
+        endpoint: {{ required "store.endpoint is required" .Values.store.endpoint | quote }}
+        bucket: {{ required "store.bucket is required" .Values.store.bucket | quote }}
+        {{- with .Values.store.region }}
+        region: {{ . | quote }}
+        {{- end }}
     driver:
       kubernetes:
         namespace: {{ required "runners.namespace is required" .Values.runners.namespace | quote }}

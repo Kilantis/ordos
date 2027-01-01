@@ -6,18 +6,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/runner"
 	"gopkg.in/yaml.v3"
 )
-
-// defaultLockTimeout matches blobstore.Disk's default lock timeout. Five seconds allows
-// a stopping server to release its key database while bounding startup delay
-// when another server still owns it; it is a policy choice, not a lock guarantee.
-const defaultLockTimeout = 5 * time.Second
 
 // readConfig collects configuration faults for server-level fields and backend
 // selection. Components validate their own required connection settings when
@@ -66,10 +60,6 @@ func readConfig(text []byte) (Settings, []Fault) {
 		fields["database"] = &yaml.Node{}
 		fields["database"].Encode(map[string]any{"sqlite": map[string]string{"path": filepath.Join(settings.DataDirectory, "ordos.db")}})
 	}
-	if blank(fields["store"]) {
-		fields["store"] = &yaml.Node{}
-		fields["store"].Encode(map[string]any{"disk": map[string]string{"path": filepath.Join(settings.DataDirectory, "store")}})
-	}
 
 	if name, section := r.readOneName(fields["database"], "database", SQLite, Squo); section != nil {
 		where := at("database", name)
@@ -89,22 +79,13 @@ func readConfig(text []byte) (Settings, []Fault) {
 		}
 	}
 
-	if name, section := r.readOneName(fields["store"], "store", Disk, S3); section != nil {
+	if name, section := r.readOneName(fields["store"], "store", S3); section != nil {
 		where := at("store", name)
-		switch name {
-		case Disk:
-			disk := r.readFields(section, where, "a mapping of disk storage settings", "path", "wait")
-			settings.Store.Disk = &blobstore.Disk{
-				Path: r.readText(disk["path"], at(where, "path"), "the storage directory path"),
-				Wait: r.readWait(disk["wait"], at(where, "wait")),
-			}
-		case S3:
-			bucket := r.readFields(section, where, "a mapping of S3 settings", "endpoint", "bucket", "region")
-			settings.Store.S3 = &blobstore.S3{
-				Endpoint: r.readText(bucket["endpoint"], at(where, "endpoint"), "the S3 endpoint URL, including its scheme"),
-				Bucket:   r.readText(bucket["bucket"], at(where, "bucket"), "the S3 bucket name"),
-				Region:   r.readText(bucket["region"], at(where, "region"), "the S3 region"),
-			}
+		bucket := r.readFields(section, where, "a mapping of S3 settings", "endpoint", "bucket", "region")
+		settings.Store = blobstore.S3{
+			Endpoint: r.readText(bucket["endpoint"], at(where, "endpoint"), "the S3 endpoint URL, including its scheme"),
+			Bucket:   r.readText(bucket["bucket"], at(where, "bucket"), "the S3 bucket name"),
+			Region:   r.readText(bucket["region"], at(where, "region"), "the S3 region"),
 		}
 	}
 
@@ -228,15 +209,6 @@ func (r *configReader) readTLS(node *yaml.Node) TLS {
 		r.refuse("https", "certificate-file and key-file provided together", "only one of them")
 	}
 	return TLS{Enabled: true, CertificateFile: cert, KeyFile: key}
-}
-
-// readWait uses the disk store's default timeout for missing or zero values.
-func (r *configReader) readWait(node *yaml.Node, where string) time.Duration {
-	wait := r.readDuration(node, where)
-	if wait == 0 {
-		return defaultLockTimeout
-	}
-	return wait
 }
 
 // readSection serializes the driver's YAML section for driver-specific parsing.

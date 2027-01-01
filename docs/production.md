@@ -77,7 +77,7 @@ reference. An online SQLite backup alone cannot protect those files.
    ordosd and prevent automatic restarts. Standby alone still allows writes.
 2. While the server is stopped, copy the items below. Check the configured
    paths, including any outside the data directory. Record the ordos version,
-   project ID, backup time and the object store snapshot or bucket version set.
+   project ID, backup time and the bucket snapshot or version set.
 3. Verify that the copy completed before restarting ordosd. Run `ordos resume`
    if the project was running before the backup. Keep a separate copy that
    the server cannot modify.
@@ -85,8 +85,7 @@ reference. An online SQLite backup alone cannot protect those files.
 | Item | What to keep |
 |---|---|
 | SQLite | `data/ordos.db` and any accompanying journal or WAL files. The database includes definitions, runs, identities, settings, encrypted secrets, memory, knowledge and the search index. |
-| Disk store | The entire `data/store/` directory, including `listing.db` and `files/`. Preserve empty directories. |
-| S3 store | If using S3, a recoverable copy of all project objects at the same point in time. Keep the bucket dedicated to one project. |
+| Object store | A recoverable copy of all project objects at the same point in time. Keep the bucket dedicated to one project. |
 | Configuration | `config.yaml`, the configured secrets file and any external TLS material. Protect the master key separately from the database backup. |
 | Generated certificates | The complete `data/tls/` directory, including private keys. Restrict access to the backup. |
 
@@ -120,7 +119,7 @@ and secret values and cannot restore a project by itself.
   [check the installation](operations.md#check-the-installation).
 - ordosd writes text logs to standard error. With Compose, read them with
   `docker compose logs`; with Kubernetes, with `kubectl logs`.
-- By default, ordos keeps runs and their logs. Watch disk or bucket usage, and
+- By default, ordos keeps runs and their logs. Watch database and bucket usage, and
   add [lifecycle rules](configuration.md#lifecycle) to delete the old ones.
 
 ## Upgrades and rollback
@@ -130,7 +129,7 @@ and secret values and cannot restore a project by itself.
   See [update](distribution.md#update).
 - Migrations only move forward. To roll back, stop ordosd, restore the backup
   taken before the upgrade, and start the previous distribution.
-- Run one ordosd per database and disk store. The startup lock prevents
+- Run one ordosd per database and bucket. The startup lock prevents
   concurrent preparation, not several servers sharing the data.
 
 ## Check an S3 endpoint

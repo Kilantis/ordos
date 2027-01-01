@@ -16,6 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/configuration"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
@@ -120,11 +121,7 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = disk.Close() })
+	disk := storetest.Open(t)
 	s := &server{
 		database:   database,
 		executions: executions,
@@ -614,14 +611,7 @@ func TestSelftest_CleanupRetainsFailedLogDeletionForRetry(t *testing.T) {
 	if err := files.Write(t.Context(), key, strings.NewReader("retained"), 8); err != nil {
 		t.Fatal(err)
 	}
-	unavailable, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.launcher.files = unavailable.Files()
-	if err := unavailable.Close(); err != nil {
-		t.Fatal(err)
-	}
+	s.launcher.files = storetest.OpenFailing(t).Files()
 	report := selftest.Report{RunID: run.ID}
 	s.checker.remove(t.Context(), &report)
 	if report.Removed || report.RemovalDetail == "" {

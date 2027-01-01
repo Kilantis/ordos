@@ -18,11 +18,6 @@ func prepareFiles(c settings.Settings) error {
 			return err
 		}
 	}
-	if c.Store.Disk != nil {
-		if err := os.MkdirAll(c.Store.Disk.Path, 0700); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

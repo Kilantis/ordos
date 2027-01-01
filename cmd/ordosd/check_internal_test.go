@@ -72,7 +72,7 @@ func TestCheck_DoesNotCreateBackendFiles(t *testing.T) {
 	if err := check(dir); err != nil {
 		t.Fatalf("check valid project: %s", err)
 	}
-	for _, named := range []string{"data/ordos.db", "data/store", "data"} {
+	for _, named := range []string{"data/ordos.db", "data"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(named))); !os.IsNotExist(err) {
 			t.Errorf("check created %s; want no backend files", named)
 		}
@@ -104,6 +104,12 @@ func writeProject(t *testing.T, files map[string]string) string {
 
 // Valid project files, with HTTPS disabled for the HTTP test servers.
 const (
+	// unusedStore is valid but never contacted.
+	unusedStore = `store:
+  s3:
+    endpoint: http://127.0.0.1:7070
+    bucket: ordos
+`
 	validConfig = `listen: 127.0.0.1:8080
 api-url: http://127.0.0.1:8080
 https: false
@@ -111,10 +117,7 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-store:
-  disk:
-    path: data/store
-driver:
+` + unusedStore + `driver:
   docker:
 `
 	validSecrets = `master-key: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"code.kilantis.com/ordos/internal/activity"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/db"
 	"code.kilantis.com/ordos/internal/definitions"
 	definitionsstore "code.kilantis.com/ordos/internal/definitions/store"
@@ -48,11 +48,7 @@ func TestStore_AdmissionCapturesAssetsWithoutRefreshingOnReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	blobs, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { blobs.Close() })
+	blobs := storetest.Open(t)
 	catalog := objectstore.New(database, blobs.Files(), activity.New(database))
 	repository, err := workflowstore.New[definitions.Job](database, "ordos_", workflow.QueuePolicy{})
 	if err != nil {

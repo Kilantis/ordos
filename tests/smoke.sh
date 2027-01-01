@@ -22,33 +22,31 @@ Usage: ./tests/smoke.sh
 Configuration uses environment variables; positional arguments are not accepted.
 Each pass creates and removes its own instance.
 
-  ORDOS_SMOKE_STORE       stores to test                   "disk s3"
   ORDOS_SMOKE_DRIVER      container runtime                docker
   ORDOS_SMOKE_ACTS        test operator actions            yes
   ORDOS_SMOKE_REPLAY      test technical retry policy     yes
   ORDOS_SMOKE_QUEUE       test queuing and capacity        yes
   ORDOS_SMOKE_KUBECONFIG  existing cluster configuration   create a test cluster
 
-The happy path runs once per store: webhook, run, transition, and completion.
+The happy path covers a webhook, a run, a transition, and completion.
 A second workflow loops back into a step to verify that valid re-entry does not
 produce duplicate step-entry events or job attempts. A third sets job compute
 amounts: its job checks them in its own cgroup, with a project default applied,
 after validation refused an amount above the project maximum.
 
-Operator scenarios stop a step and pause/resume an ordos project. They run on the first
-configured store because the scheduling behavior is independent of storage.
+Operator scenarios stop a step and pause/resume an ordos project.
 
 Retry scenarios cover exhausted attempts and success after a failure. They use
 run history to check attempt counts and the interval between one attempt ending
-and the next starting. They run on the first configured store.
+and the next starting.
 
 Queue scenarios check serialization for conflicting work, concurrent independent
 runs, and the configured capacity. This pass sets its own capacity and checks
 states and ordering, not elapsed time. Jobs sleep to provide an observation
-window. It also runs on the first configured store.
+window.
 
-Requires Go, a reachable Docker daemon, and the job/storage images: BusyBox and
-MinIO for S3 passes. MinIO runs in Docker even when jobs use Kubernetes.
+Requires Go, a reachable Docker daemon, and the job and S3 server images. The S3
+server runs in Docker even when jobs use Kubernetes.
 
 Kubernetes additionally requires kubectl and images accessible to the cluster.
 Without ORDOS_SMOKE_KUBECONFIG, ./tools/kube.sh creates a cluster using k3d and removes it
@@ -58,7 +56,6 @@ For an existing cluster, also set ORDOS_KUBE_CLUSTER and ORDOS_KUBE_NAMESPACE to
 The script finds the host gateway using that cluster's Docker network name;
 a mismatched name gives workers an unreachable callback address.
 
-  ORDOS_SMOKE_STORE=disk ./tests/smoke.sh          test disk storage without MinIO
   ORDOS_SMOKE_DRIVER=kubernetes ./tests/smoke.sh   run jobs in pods
   ORDOS_SMOKE_ACTS=no ./tests/smoke.sh             skip operator-action scenarios
   ORDOS_SMOKE_REPLAY=no ./tests/smoke.sh           skip retry scenarios
@@ -66,9 +63,6 @@ a mismatched name gives workers an unreachable callback address.
 TEXT
 }
 
-# Repeat the same happy path for each store. Disk runs first because it does
-# not require an additional service.
-stores="${ORDOS_SMOKE_STORE:-disk s3}"
 driver="${ORDOS_SMOKE_DRIVER:-docker}"
 
 # Operator actions need their own workflow with running and failed jobs.
@@ -90,21 +84,17 @@ ownsCluster=""
 kubeCluster="${ORDOS_KUBE_CLUSTER:-ordos-test}"
 kubeNamespace="${ORDOS_KUBE_NAMESPACE:-ordos}"
 
-# store is assigned for each pass.
-store=""
-
 # scenario selects path, acts, replay, or queue. Each dispatch must handle all
 # scenarios explicitly and reject unknown values, including in setup and
 # reporting, so a new scenario cannot silently skip its checks.
 scenario=""
 
-# S3 passes create an isolated MinIO container and publish it on its own port.
-minioImage="ordos-smoke-minio:local"
-minioBucket="smoke"
-minioUser="smokeadmin"
-minioPassword="smokeadminpassword"
-# Empty for passes that do not use S3.
-minioID=""
+# Each pass creates an isolated S3 server and publishes it on its own port.
+storeImage="versity/versitygw:v1.12.0"
+storeBucket="smoke"
+storeAccessKey="smokeadmin"
+storeSecretKey="smokeadminpassword"
+storePort=""
 
 # Job images need a shell and curl or wget to download the worker.
 image="busybox:latest"
@@ -279,7 +269,7 @@ clean() {
 		done
 		kill -ABRT "$serverPID" 2>/dev/null || true
 	fi
-	# MinIO always runs in Docker, even when jobs run in Kubernetes.
+	# The S3 server always runs in Docker, even when jobs run in Kubernetes.
 	# Its project label lets the same cleanup remove it and any Docker jobs.
 	if [ -n "$projectID" ]; then
 		containers="$(timeout 30 docker ps -aq --filter "label=ordos.project=$projectID" 2>/dev/null || true)"
@@ -431,30 +421,15 @@ containerAddressForPort() {
 	echo "$gateway:$port"
 }
 
-# Emit configuration for the selected object store.
+# Emit the S3 configuration. Only the server accesses the store; jobs send and
+# read files through the server.
 storeSection() {
-	case "$store" in
-	disk)
-		cat <<-'YAML'
-			store:
-			  disk:
-			    path: data/store
-		YAML
-		;;
-	s3)
-		# Only the server accesses the store; jobs send and read files through the server.
-		cat <<-YAML
-			store:
-			  s3:
-			    endpoint: http://127.0.0.1:$minioPort
-			    bucket: $minioBucket
-			    region: us-east-1
-		YAML
-		;;
-	*)
-		fail "unsupported store: $store" "want disk or s3"
-		;;
-	esac
+	cat <<-YAML
+		store:
+		  s3:
+		    endpoint: http://127.0.0.1:$storePort
+		    bucket: $storeBucket
+	YAML
 }
 
 # Emit configuration for the selected container runtime.
@@ -514,10 +489,8 @@ require() {
 			"ss is required to check port availability and verify that the test server owns its listener" \
 			"without it the test could accidentally query another project"
 	requireRuntime
-	if [ "$store" = s3 ] && [ -z "$(docker image ls -q "$minioImage")" ]; then
-		fail "MinIO image is missing: $minioImage" \
-			"build it with docker build -f tests/minio.Dockerfile -t $minioImage ." \
-			"or test disk storage only: ORDOS_SMOKE_STORE=disk ./tests/smoke.sh"
+	if [ -z "$(docker image ls -q "$storeImage")" ]; then
+		fail "S3 server image is missing" "pull it with docker pull $storeImage"
 	fi
 	note "go $(go version | awk '{print $3}'), docker $(docker version --format '{{.Server.Version}}')"
 	note "project $projectID: working directory $work"
@@ -580,54 +553,39 @@ openCluster() {
 # Copy configuration examples and create directories required by the server.
 install() {
 	stage "2. installation"
-	mkdir -p "$work/bin" "$work/workers" "$work/definitions" "$work/data/store"
+	mkdir -p "$work/bin" "$work/workers" "$work/definitions" "$work/data"
 	cp "$here/examples/config.yaml" "$work/config.yaml"
 	cp "$here/examples/secrets.yaml" "$work/secrets.yaml"
 	note "configuration examples copied directly into the working directory"
 	note "$(cd "$work" && find . -type d | sort | tr '\n' ' ')"
 }
 
-# The S3 bucket must exist before startup. Give MinIO its own port.
+# The bucket must exist before startup: each directory under /data is a bucket.
 openStore() {
-	case "$store" in
-	disk)
-		note "disk store: data/store"
-		;;
-	s3)
-		minioPort="$(freePort "$port")"
-		# This MinIO setup uses a data directory to pre-create the test bucket.
-		mkdir -p "$work/minio/$minioBucket"
-		# Match the caller's UID/GID so cleanup can remove MinIO's files.
-		minioID="$(docker run -d \
-			--label "ordos.project=$projectID" \
-			--user "$(id -u):$(id -g)" \
-			-p "127.0.0.1:$minioPort:9000" \
-			-v "$work/minio:/data" \
-			-e "MINIO_ROOT_USER=$minioUser" \
-			-e "MINIO_ROOT_PASSWORD=$minioPassword" \
-			"$minioImage" server /data)" ||
-			fail "MinIO container startup failed" "image: $minioImage"
-		local pollDeadline=$((SECONDS + 30))
-		while [ "$SECONDS" -lt "$pollDeadline" ]; do
-			# -f requires a successful health status, not merely an HTTP response.
-			local healthLimit=$((pollDeadline - SECONDS))
-			[ "$healthLimit" -gt 0 ] || break
-			if [ "$healthLimit" -gt 5 ]; then healthLimit=5; fi
-			if curl -fsS --connect-timeout 2 --max-time "$healthLimit" -o /dev/null "http://127.0.0.1:$minioPort/minio/health/live" 2>/dev/null; then
-				note "S3 store: bucket $minioBucket at http://127.0.0.1:$minioPort"
-				return
-			fi
-			sleep 1
-		done
-		fail "MinIO did not become healthy within 30s at http://127.0.0.1:$minioPort" \
-			"container logs: $(docker logs --tail 5 "$minioID" 2>&1 | tr '\n' ' ')"
-		;;
-	*)
-		# Reject here as well as in section emitters: failures inside command
-		# substitutions used as arguments may not stop the outer command.
-		fail "unsupported store: $store" "want disk or s3"
-		;;
-	esac
+	storePort="$(freePort "$port")"
+	mkdir -p "$work/objects/$storeBucket"
+	local container
+	# Match the caller's UID/GID so cleanup can remove the objects.
+	container="$(docker run -d \
+		--label "ordos.project=$projectID" \
+		--user "$(id -u):$(id -g)" \
+		-p "127.0.0.1:$storePort:7070" \
+		-v "$work/objects:/data" \
+		-e "ROOT_ACCESS_KEY=$storeAccessKey" \
+		-e "ROOT_SECRET_KEY=$storeSecretKey" \
+		"$storeImage" --port :7070 --health /health --quiet posix /data)" ||
+		fail "S3 server startup failed" "image: $storeImage"
+	local pollDeadline=$((SECONDS + 30))
+	while [ "$SECONDS" -lt "$pollDeadline" ]; do
+		# -f requires a successful health status, not merely an HTTP response.
+		if curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null "http://127.0.0.1:$storePort/health" 2>/dev/null; then
+			note "S3 store: bucket $storeBucket at http://127.0.0.1:$storePort"
+			return
+		fi
+		sleep 1
+	done
+	fail "S3 server did not become healthy within 30s at http://127.0.0.1:$storePort" \
+		"container logs: $(docker logs --tail 5 "$container" 2>&1 | tr '\n' ' ')"
 }
 
 # Configure ordos identity, storage, runtime, and worker callback address.
@@ -684,18 +642,13 @@ fillConfig() {
 	'
 }
 
-# Fill the master key and optional S3 credentials.
+# Fill the master key and the S3 credentials.
 fillSecrets() {
-	awk -v key="$masterKey" \
-		-v accessKey="$minioUser" -v secretKey="$minioPassword" -v bucket="$store" '
+	awk -v key="$masterKey" -v accessKey="$storeAccessKey" -v secretKey="$storeSecretKey" '
 		/^master-key:/ { print "master-key: " key; next }
+		/^    access-key:/ { print "    access-key: " accessKey; next }
+		/^    secret-key:/ { print "    secret-key: " secretKey; next }
 		{ print }
-		# The example leaves optional S3 settings commented out.
-		END {
-			if (bucket == "s3") {
-				print "store:\n  s3:\n    access-key: " accessKey "\n    secret-key: " secretKey
-			}
-		}
 	'
 }
 
@@ -1077,7 +1030,7 @@ start() {
 			fail "server bind failed after $portTries port selections" \
 				"last error: $(tail -n 1 "$work/ordosd.log")"
 		note "port $port was claimed before binding: $(tail -n 1 "$work/ordosd.log")"
-		usePort "$(freePort "${minioPort:-}")"
+		usePort "$(freePort "$storePort")"
 		note "retry address: $listen; container callback: $containerAddress"
 	done
 	note "verified listener ownership: PID $serverPID on port $port"
@@ -1235,7 +1188,7 @@ waitForHookRun() {
 
 # Read runtime creation events, not current containers: completed jobs may
 # already be deleted. Require the ordos job-name prefix as well as ordos ID
-# to exclude MinIO and connectivity-test containers with the same label.
+# to exclude the S3 server and connectivity-test containers with the same label.
 # Kubernetes events retain the normalized pod name, not its full-name annotation.
 # Output one name/image pair per job, oldest first.
 createdContainers() {
@@ -2078,7 +2031,6 @@ readCapacity() {
 # failures before normal cleanup is reached.
 pass() {
 	scenario="$1"
-	store="$2"
 	# Reject unknown scenarios before setup or reporting can obscure the cause.
 	case "$scenario" in
 	path | acts | replay | queue) ;;
@@ -2090,15 +2042,14 @@ pass() {
 	# A separate assignment propagates failures from command substitution;
 	# embedding it in printf arguments would discard the failure status.
 	description="$(scenarioDescription)"
-	printf '\n######## %s, store: %s, driver: %s\n' "$description" "$store" "$driver"
+	printf '\n######## %s, driver: %s\n' "$description" "$driver"
 	work="$(mktemp -d "${TMPDIR:-/tmp}/ordos-smoke.XXXXXXXX")"
 	projectID=sm
 	for _ in 1 2 3 4; do
 		projectID="$projectID${letters:RANDOM%26:1}"
 	done
 	serverPID=""
-	minioID=""
-	minioPort=""
+	storePort=""
 	runID=""
 	loopingRunID=""
 	standbyRunID=""
@@ -2290,7 +2241,7 @@ scenarioDescription() {
 scenarioSummary() {
 	case "$scenario" in
 	path)
-		echo "$store passed: draft publication, kit/marker asset, archive extraction, webhook inputs, 65 MiB object round-trip, global file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
+		echo "passed: draft publication, kit/marker asset, archive extraction, webhook inputs, 65 MiB object round-trip, global file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
 		;;
 	acts)
 		echo "operator actions passed: step stop prevented retries, standby prevented launches, resume started queued work, and no duplicate attempts or step entries"
@@ -2345,47 +2296,28 @@ yes | no) ;;
 	;;
 esac
 
-# Require at least one supported store; an empty list must not report success.
-counted=0
-for selectedStore in $stores; do
-	case "$selectedStore" in
-	disk | s3) counted=$((counted + 1)) ;;
-	*)
-		printf 'want ORDOS_SMOKE_STORE as words among disk and s3, got %s\n' "$selectedStore" >&2
-		exit 1
-		;;
-	esac
-done
-if [ "$counted" -eq 0 ]; then
-	printf 'want ORDOS_SMOKE_STORE naming at least one store, got "%s"\n' "$stores" >&2
-	exit 1
-fi
-
 openCluster
 
-for selectedStore in $stores; do
-	pass path "$selectedStore"
-done
+# Each scenario creates a separate project.
+pass path
 
-# These scheduling scenarios run once on the first store; their assertions are
-# independent of object storage. Each creates a separate project.
 if [ "$acts" = yes ]; then
-	pass acts "${stores%% *}"
+	pass acts
 fi
 
 if [ "$replay" = yes ]; then
-	pass replay "${stores%% *}"
+	pass replay
 fi
 
 if [ "$queue" = yes ]; then
-	pass queue "${stores%% *}"
+	pass queue
 fi
 
 # Pass resources are already removed; the exit trap still removes an owned cluster.
 passed=yes
 work=""
 stage="complete"
-printf '\nsmoke passed: driver %s, stores %s\n' "$driver" "$stores"
+printf '\nsmoke passed: driver %s\n' "$driver"
 if [ "$acts" = yes ]; then
 	printf 'operator-action scenarios passed\n'
 fi

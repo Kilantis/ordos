@@ -14,6 +14,13 @@ directory and an empty database.
 
 ### Changed
 
+- Files and archived logs require an S3-compatible bucket. `store.s3` is now
+  required in `config.yaml`; the local `store.disk` and its default no longer
+  exist. Files kept on disk are not copied to a bucket. The Docker example
+  includes an S3 server, and the Helm chart requires `store.endpoint` and
+  `store.bucket`.
+- Job cache entries are stored under a hash of their key. Existing entries are
+  not reused and expire.
 - The interface checks for file changes before rebasing or discarding a draft.
   API clients can request the same check by sending the draft's `assetsETag`.
 - Jobs read global memory with their element's changes applied. Writes stay

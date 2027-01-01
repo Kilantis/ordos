@@ -2,8 +2,8 @@
 
 This chart installs one ordos server with a persistent volume. Jobs run as pods in
 another namespace. The server uses its service account to manage those pods. No Docker socket
-or kubeconfig is needed. Helm 3 or 4 and a cluster with a volume provisioner are
-required.
+or kubeconfig is needed. It requires Helm 3 or 4, a cluster with a volume
+provisioner and an existing S3-compatible bucket, dedicated to this installation.
 
 Run these commands from an extracted Linux distribution. Build and push the image
 to a registry reachable by the cluster:
@@ -16,7 +16,8 @@ kubectl create namespace ordos-runners
 ```
 
 Create a private `secrets.yaml` containing `master-key` (32 random bytes encoded in
-base64) and `initial-password` (12–72 bytes), as in `examples/secrets.yaml`. Keep
+base64), `initial-password` (12–72 bytes) and the bucket's credentials under
+`store.s3`, as in `examples/secrets.yaml`. Keep
 this file out of source control. Back up the master key separately from the data.
 
 ```sh
@@ -31,6 +32,10 @@ image:
   tag: VERSION
 apiURL: https://ordos.example.com
 projectID: ordos
+store:
+  endpoint: https://s3.example.com
+  bucket: ordos
+  region: eu-west-3
 runners:
   namespace: ordos-runners
 ```
@@ -117,7 +122,8 @@ Reserve that namespace for these jobs. These permissions are not a sandbox for
 untrusted workloads; apply the cluster's workload and network policies separately.
 
 The server has one replica because its database is SQLite. The generated data PVC
-survives `helm uninstall`; take backups before application upgrades. Use
+survives `helm uninstall`; back up the volume and the bucket together before
+application upgrades. Use
 `persistence.existingClaim` for a prepared volume. Choose storage class and initial
 size before installation: changing StatefulSet volume templates is not an online
 resize operation. Configuration changes restart the pod. After replacing a Secret,

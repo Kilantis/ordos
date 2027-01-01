@@ -31,7 +31,6 @@ const (
 const (
 	SQLite = "sqlite"
 	Squo   = "squo"
-	Disk   = "disk"
 	S3     = "s3"
 )
 
@@ -61,9 +60,9 @@ type Settings struct {
 	MasterKey []byte
 	// Database selects the database engine; db supplies defaults and opens it.
 	Database db.Settings
-	// Store combines backend configuration with S3 credentials from the secrets
-	// file. The backend validates required connection fields when opened.
-	Store Store
+	// Store combines the bucket configuration with its credentials from the
+	// secrets file. Opening it validates the required connection fields.
+	Store blobstore.S3
 	// Driver identifies the runtime and its configuration section.
 	Driver Driver
 	// TLS controls whether ordosd terminates HTTPS on Listen.
@@ -85,13 +84,6 @@ type TLS struct {
 	Enabled         bool
 	CertificateFile string
 	KeyFile         string
-}
-
-// Store selects either local disk or S3-compatible storage. Valid settings
-// populate exactly one pointer for blobstore.OnDisk or blobstore.InBucket.
-type Store struct {
-	Disk *blobstore.Disk
-	S3   *blobstore.S3
 }
 
 // Driver contains the selected runtime name and its YAML section. Driver-specific
@@ -161,11 +153,8 @@ func withSecrets(settings Settings, faults []Fault, secrets []byte) (Settings, e
 	if len(faults) > 0 {
 		return Settings{}, &Refusal{Faults: faults}
 	}
-	// Disk storage does not need the S3 credentials.
-	if settings.Store.S3 != nil {
-		settings.Store.S3.AccessKey = credentials.accessKey
-		settings.Store.S3.SecretKey = credentials.secretKey
-	}
+	settings.Store.AccessKey = credentials.accessKey
+	settings.Store.SecretKey = credentials.secretKey
 	if settings.Database.Engine == Squo && len(credentials.databaseOptions) > 0 {
 		maps.Copy(credentials.databaseOptions, settings.Database.Options)
 		settings.Database.Options = credentials.databaseOptions

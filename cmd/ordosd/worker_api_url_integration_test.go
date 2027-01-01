@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -18,18 +19,29 @@ import (
 
 	"code.kilantis.com/ordos/internal/access"
 
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/settings"
 )
 
-// openFixture writes config and secrets files under a fresh directory and
-// opens a server from them, closed automatically at test end.
+// serveBucket starts a test bucket and returns the config.yaml and secrets.yaml
+// sections that select it.
+func serveBucket(t *testing.T) (config, secrets string) {
+	t.Helper()
+	s := storetest.Start(t).Settings()
+	return fmt.Sprintf("store:\n  s3: {endpoint: %q, bucket: %q, region: %q}\n", s.Endpoint, s.Bucket, s.Region),
+		fmt.Sprintf("store:\n  s3: {access-key: %q, secret-key: %q}\n", s.AccessKey, s.SecretKey)
+}
+
+// openFixture adds a test bucket to config, writes the configuration files under
+// a fresh directory and opens a server from them, closed at test end.
 func openFixture(t *testing.T, config string) *server {
 	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
+	store, credentials := serveBucket(t)
 	for name, content := range map[string]string{
-		"config.yaml":  config,
-		"secrets.yaml": validSecrets,
+		"config.yaml":  config + store,
+		"secrets.yaml": validSecrets + credentials,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)
@@ -58,9 +70,6 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-store:
-  disk:
-    path: data/store
 driver:
   docker:
 `)
@@ -82,9 +91,6 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-store:
-  disk:
-    path: data/store
 driver:
   docker:
 `)

@@ -21,7 +21,7 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 	"code.kilantis.com/ordos/internal/api"
 	"code.kilantis.com/ordos/internal/audit"
-	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/configuration"
 	configurationstore "code.kilantis.com/ordos/internal/configuration/store"
 	"code.kilantis.com/ordos/internal/db"
@@ -226,11 +226,7 @@ func definitionServer(t *testing.T, configure ...func(*api.Options)) *server {
 	s.runtimeSettings.current.Store(&defaults)
 	attachVault(t, s)
 	s.audit = audit.New(database, func() audit.Settings { return s.operational().Audit }, io.Discard)
-	disk, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = disk.Close() })
+	disk := storetest.Open(t)
 	s.cache = objectcache.New(disk.Files())
 	s.launcher = &launcher{files: disk.Files()}
 	s.elementRecords, err = elementstore.New(database, workflowTablePrefix)

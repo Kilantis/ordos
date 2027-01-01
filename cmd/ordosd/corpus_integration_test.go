@@ -24,9 +24,6 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-store:
-  disk:
-    path: data/store
 driver:
   docker:
 `)

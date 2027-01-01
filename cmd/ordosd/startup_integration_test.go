@@ -24,12 +24,14 @@ import (
 func startupFixture(t *testing.T) (string, settings.Settings) {
 	t.Helper()
 	dir := t.TempDir()
-	text := strings.ReplaceAll(validConfig, "data/", filepath.Join(dir, "data")+"/") +
+	store, credentials := serveBucket(t)
+	text := strings.Replace(validConfig, unusedStore, store, 1)
+	text = strings.ReplaceAll(text, "data/", filepath.Join(dir, "data")+"/") +
 		"data-directory: " + filepath.Join(dir, "data") + "\n" +
 		"secrets-file: " + filepath.Join(dir, "secrets.yaml") + "\n"
 	for name, content := range map[string]string{
 		"config.yaml":  text,
-		"secrets.yaml": validSecrets + "initial-password: initial private password\n",
+		"secrets.yaml": validSecrets + credentials + "initial-password: initial private password\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)
@@ -139,7 +141,7 @@ func TestStartupRejectsNewDatabaseWithExistingBlobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Restore both parts into a separate directory, then run normal cleanup.
+	// Restore the original database elsewhere, then run normal cleanup.
 	recovery := t.TempDir()
 	dataDir := filepath.Join(recovery, "data")
 	if err := os.CopyFS(dataDir, os.DirFS(config.DataDirectory)); err != nil {
@@ -147,7 +149,6 @@ func TestStartupRejectsNewDatabaseWithExistingBlobs(t *testing.T) {
 	}
 	config.DataDirectory = dataDir
 	config.Database.Path = filepath.Join(dataDir, "ordos.db")
-	config.Store.Disk.Path = filepath.Join(dataDir, "store")
 	restored, err := open(ctx, recovery, config, log)
 	if err != nil {
 		t.Fatal(err)

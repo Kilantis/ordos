@@ -29,7 +29,7 @@ func TestRead_ConfigurationExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Store.Disk == nil || got.Database.Path != "data/ordos.db" || got.APIURL != "https://ordos.example.net" {
+	if got.Store.Bucket != "ordos" || got.Database.Path != "data/ordos.db" || got.APIURL != "https://ordos.example.net" {
 		t.Fatal("incorrect example configuration")
 	}
 }

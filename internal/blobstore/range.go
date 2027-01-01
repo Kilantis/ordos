@@ -21,7 +21,7 @@ func (f *Files) ReadRange(ctx context.Context, key string, offset, length int64)
 	if offset < 0 || length < -1 {
 		return nil, 0, fmt.Errorf("offset must be nonnegative and length at least -1")
 	}
-	content, size, err := f.backend.GetRange(ctx, key, offset, length)
+	content, size, err := f.bucket.GetRange(ctx, key, offset, length)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, 0, fmt.Errorf("key %s: %w", key, ErrNotFound)

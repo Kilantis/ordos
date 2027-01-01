@@ -16,6 +16,7 @@ import (
 
 	"code.kilantis.com/ordos/internal/activity"
 	"code.kilantis.com/ordos/internal/blobstore"
+	"code.kilantis.com/ordos/internal/blobstore/storetest"
 	"code.kilantis.com/ordos/internal/db"
 	_ "code.kilantis.com/ordos/internal/db/driver"
 	"code.kilantis.com/ordos/internal/objects"
@@ -35,11 +36,7 @@ func setupFiles(t *testing.T) (*store.Store, *db.Database, *blobstore.Files) {
 	}
 	t.Cleanup(func() { database.Close() })
 	migrate(t, database)
-	bytes, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { bytes.Close() })
+	bytes := storetest.Open(t)
 	return store.New(database, bytes.Files(), activity.New(database)), database, bytes.Files()
 }
 
@@ -277,11 +274,7 @@ func TestKeysLinksAndListing(t *testing.T) {
 func TestPublishedObjectsSurviveReopen(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "ordos.db")
-	bytes, err := blobstore.OnDisk(blobstore.Disk{Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bytes.Close()
+	bytes := storetest.Open(t)
 	database, err := db.Open(ctx, db.Settings{Path: path})
 	if err != nil {
 		t.Fatal(err)

@@ -8,10 +8,11 @@ import (
 	"crypto/rand"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	s3 "code.kilantis.com/ordos/internal/blobstore/internal/bucket"
+	"code.kilantis.com/ordos/internal/blobstore"
 )
 
 // TestS3Provider only touches two synthetic objects under a fresh prefix.
@@ -20,38 +21,38 @@ func TestS3Provider(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("set ORDOS_PROBE_S3_ENDPOINT to test an existing bucket")
 	}
-	s, err := s3.Open(t.Context(), s3.Access{Endpoint: endpoint, Name: os.Getenv("ORDOS_PROBE_S3_BUCKET"), Region: os.Getenv("ORDOS_PROBE_S3_REGION"), Key: os.Getenv("ORDOS_PROBE_S3_KEY"), Secret: os.Getenv("ORDOS_PROBE_S3_SECRET")})
+	store, err := blobstore.Open(t.Context(), blobstore.S3{Endpoint: endpoint, Bucket: os.Getenv("ORDOS_PROBE_S3_BUCKET"), Region: os.Getenv("ORDOS_PROBE_S3_REGION"), AccessKey: os.Getenv("ORDOS_PROBE_S3_KEY"), SecretKey: os.Getenv("ORDOS_PROBE_S3_SECRET")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-	prefix := "ordos-probe/" + rand.Text()
+	files := store.Files()
+	prefix := "ordos-probe/" + strings.ToLower(rand.Text())
 	from, to := prefix+"/upload", prefix+"/final"
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		for _, key := range []string{from, to} {
-			if err := s.Delete(ctx, key); err != nil {
+			if err := files.Delete(ctx, key); err != nil {
 				t.Errorf("clean up %s: %v", key, err)
 			}
 		}
 	}()
 	ctx := t.Context()
 	data := bytes.Repeat([]byte("0123456789abcdef"), 700000)
-	if err := s.Put(ctx, from, bytes.NewReader(data), -1); err != nil {
+	if err := files.Write(ctx, from, bytes.NewReader(data), -1); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Move(ctx, from, to); err != nil {
+	if err := files.Move(ctx, from, to); err != nil {
 		t.Fatal(err)
 	}
-	if keys, err := s.Keys(ctx, prefix); err != nil || !slices.Equal(keys, []string{to}) {
+	if keys, err := files.List(ctx, prefix); err != nil || !slices.Equal(keys, []string{to}) {
 		t.Fatalf("after move: %v, %v", keys, err)
 	}
-	if got, _ := readBackendObject(t, s, to); got != string(data) {
+	if got, _ := readObject(t, files, to); got != string(data) {
 		t.Fatal("multipart content changed")
 	}
-	putBackendObject(t, s, to, "replacement")
-	if got, _ := readBackendObject(t, s, to); got != "replacement" {
+	writeObject(t, files, to, "replacement")
+	if got, _ := readObject(t, files, to); got != "replacement" {
 		t.Fatal("replacement not readable")
 	}
 }

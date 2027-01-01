@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -228,27 +227,4 @@ func (r *configReader) readFlag(node *yaml.Node, where string) bool {
 		return false
 	}
 	return value
-}
-
-// readDuration parses a nonnegative duration. Missing values return zero; the
-// field-specific reader determines whether that means a default or no limit.
-func (r *configReader) readDuration(node *yaml.Node, where string) time.Duration {
-	if blank(node) {
-		return 0
-	}
-	if node.Kind != yaml.ScalarNode {
-		r.refuse(where, "a duration such as 20m or 4h", kindOf(node))
-		return 0
-	}
-	length, err := time.ParseDuration(node.Value)
-	if err != nil {
-		// Units are required, as in 30s; time.ParseDuration also accepts bare 0.
-		r.refuse(where, "a duration such as 20m or 4h", quote(node.Value))
-		return 0
-	}
-	if length < 0 {
-		r.refuse(where, "a nonnegative duration", quote(node.Value))
-		return 0
-	}
-	return length
 }

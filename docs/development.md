@@ -198,7 +198,6 @@ answers with `&&` and `||`.
 ./run.sh ordos test
 ./run.sh ordos test unit
 ./run.sh ordos test integration
-./run.sh ordos test stress
 ./run.sh ordos cover
 ```
 
@@ -207,7 +206,6 @@ answers with `&&` and `||`.
 | `test` | Unit and integration tests with the race detector. |
 | `test unit` | Tests built without the `integration` tag. The project convention excludes files, sockets and databases from these tests. |
 | `test integration` | Tests declared in files carrying the integration build tag. |
-| `test stress` | Opt-in blob store crash campaigns with race detection. |
 | `cover` | The same checks and a coverage report; accepts `unit` or `integration` too. |
 
 Ordinary test commands first check formatting, run
@@ -305,15 +303,15 @@ runtime settings are then changed through the API.
 
 ```sh
 docker pull busybox:latest
-docker build -f tests/minio.Dockerfile -t ordos-smoke-minio:local .
-ORDOS_SMOKE_STORE=disk ./tests/smoke.sh
+docker pull versity/versitygw:v1.12.0
+./tests/smoke.sh
 ORDOS_SMOKE_DRIVER=kubernetes ./tests/smoke.sh
 ./tests/smoke.sh --help
 ```
 
-The default runs disk and S3 storage passes with Docker jobs. S3 passes launch
-MinIO in Docker, including when jobs use Kubernetes. Build its test image from
-the pinned source release with the command above. Kubernetes passes create a
+The default runs jobs in Docker. The S3 server,
+[Versity S3 Gateway](https://github.com/versity/versitygw), always runs in Docker,
+including when jobs use Kubernetes. Kubernetes runs create a
 k3d cluster unless `ORDOS_SMOKE_KUBECONFIG` supplies one. For an existing cluster,
 `ORDOS_KUBE_CLUSTER` and `ORDOS_KUBE_NAMESPACE` must match its network and namespace.
 The script retains an externally supplied cluster and removes one it created.

@@ -6,6 +6,9 @@ umask 077
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="${ORDOS_INTERFACE_PROJECT:-$here/tmp/interface-project}"
 port="${ORDOS_INTERFACE_PORT:-18099}"
+# S3 server in Docker for files and logs. Its objects stay in $work/objects.
+store_port="${ORDOS_INTERFACE_STORE_PORT:-$((port + 1000))}"
+store_image="versity/versitygw:v1.12.0"
 binary_source="${ORDOS_INTERFACE_BIN:-$here/build/$(go env GOOS)-$(go env GOARCH)/ordos/bin}"
 operator="${ORDOS_INTERFACE_OPERATOR:-operator}"
 password="${ORDOS_INTERFACE_PASSWORD:-interface-development-password}"
@@ -37,6 +40,7 @@ stop() {
 		fi
 		rm -f "$work/server.pid"
 	fi
+	docker rm -f "ordos-interface-store-$store_port" >/dev/null 2>&1 || true
 	echo "stopped"
 }
 
@@ -63,22 +67,22 @@ binaries() {
 install() {
  local project_id
  project_id="$(python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_lowercase) for _ in range(6)))')"
-	mkdir -p "$work/definitions" "$work/data/store"
+	mkdir -p "$work/definitions" "$work/data" "$work/objects/ordos"
 	binaries
 
 	# Bind to the callback interface, not every interface on the host.
 	sed -e "s|^listen:.*|listen: $callback|" \
 		-e "s|^api-url:.*|api-url: http://$callback|" \
 		-e "s|^project-id:.*|project-id: $project_id|" \
-		"$here/examples/config.yaml" |
-		awk '
-			skipping && /^[ \t]/ { next }
-			skipping { skipping = 0 }
-			/^store:/ { print "store:\n  disk:\n    path: data/store"; skipping = 1; next }
-			{ print }
-		' >"$work/config.yaml"
+		-e "s|^    endpoint:.*|    endpoint: http://127.0.0.1:$store_port|" \
+		"$here/examples/config.yaml" >"$work/config.yaml"
 
-	sed "s|^master-key:.*|master-key: $(head -c 32 /dev/urandom | base64 | tr -d '\n')|" \
+	local store_secret
+	store_secret="$(head -c 24 /dev/urandom | base64 | tr -d '/+\n')"
+	printf 'ROOT_ACCESS_KEY=ordos\nROOT_SECRET_KEY=%s\n' "$store_secret" >"$work/objects.env"
+	sed -e "s|^master-key:.*|master-key: $(head -c 32 /dev/urandom | base64 | tr -d '\n')|" \
+		-e 's|^    access-key:.*|    access-key: ordos|' \
+		-e "s|^    secret-key:.*|    secret-key: $store_secret|" \
 		"$here/examples/secrets.yaml" >"$work/secrets.yaml"
 	chmod 600 "$work/secrets.yaml"
 
@@ -98,6 +102,19 @@ install() {
 	printf '%s' "$password" | python3 -c 'import json,sys; print("initial-password: " + json.dumps(sys.stdin.read()))' >>"$work/secrets.yaml"
 }
 
+# The server opens its bucket at startup, so wait for the S3 server first.
+open_store() {
+	docker rm -f "ordos-interface-store-$store_port" >/dev/null 2>&1 || true
+	docker run -d --name "ordos-interface-store-$store_port" --user "$(id -u):$(id -g)" \
+		-p "127.0.0.1:$store_port:7070" -v "$work/objects:/data" --env-file "$work/objects.env" \
+		"$store_image" --port :7070 --health /health --quiet posix /data >/dev/null
+	local deadline=$((SECONDS + 30))
+	until curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$store_port/health" 2>/dev/null; do
+		[ "$SECONDS" -lt "$deadline" ] || { echo "the S3 server did not answer on port $store_port" >&2; return 1; }
+		sleep 0.2
+	done
+}
+
 start() {
 	if running; then
 		status
@@ -110,6 +127,7 @@ start() {
 	fi
 	[ -f "$work/config.yaml" ] || install
 	binaries
+	open_store
 	(cd "$work"; "$work/bin/ordosd" >"$work/server.log" 2>&1 & echo $! >"$work/server.pid")
 	local deadline=$((SECONDS + 60))
 	while [ "$SECONDS" -lt "$deadline" ]; do

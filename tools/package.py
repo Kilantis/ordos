@@ -36,6 +36,7 @@ def docker_config():
     text = set_value(text, 'secrets-file', '/run/secrets/ordos.yaml', commented=True)
     text = set_value(text, 'worker-api-url', 'https://ordos:8444', commented=True)
     text = set_value(text, 'network', 'ordos', indent=4, commented=True)
+    text = set_value(text, 'endpoint', 'http://objects:7070', indent=4)
     return text
 
 
@@ -110,6 +111,7 @@ def package(platform, version=None):
         shutil.copy2(ROOT / 'docs/distribution.md', stage / 'README.md')
         (stage / 'examples/docker').mkdir(parents=True)
         for name in ['config.yaml', 'secrets.yaml', 'README.md', 'docker/compose.yaml',
+                     'docker/objects.env',
                      'docker/Dockerfile', 'docker/Dockerfile.dockerignore']:
             shutil.copy2(examples / name, stage / 'examples' / name)
         shutil.copytree(examples / 'helm', stage / 'examples/helm')

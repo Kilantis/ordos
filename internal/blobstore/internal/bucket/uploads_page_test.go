@@ -62,7 +62,6 @@ func TestIncompleteUploadsPageBoundsRequestAndSkipsDuplicateKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
 	keys, next, err := store.IncompleteUploadsPage(t.Context(), "assets", "", 2)
 	if err != nil || !reflect.DeepEqual(keys, []string{"assets/a"}) || next != "assets/a" || calls != 1 {
 		t.Fatalf("%v %q %v calls=%d", keys, next, err, calls)
