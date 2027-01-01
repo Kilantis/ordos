@@ -9,7 +9,7 @@ import (
 // AddWorkflow validates and saves a workflow with a new identifier.
 // Invalid definitions are rejected without writing anything.
 func (e *Engine[J]) AddWorkflow(ctx context.Context, id string, spec Spec[J]) error {
-	if err := e.check(ctx, id, spec); err != nil {
+	if err := e.CheckWorkflow(ctx, id, spec); err != nil {
 		return err
 	}
 	if err := e.store.CreateWorkflow(ctx, id, spec); err != nil {
@@ -24,7 +24,7 @@ func (e *Engine[J]) AddWorkflow(ctx context.Context, id string, spec Spec[J]) er
 // UpdateWorkflow validates and replaces an existing workflow definition.
 // Existing runs keep the definition captured at creation, including queued runs.
 func (e *Engine[J]) UpdateWorkflow(ctx context.Context, id string, expectedRevision int64, spec Spec[J]) error {
-	if err := e.check(ctx, id, spec); err != nil {
+	if err := e.CheckWorkflow(ctx, id, spec); err != nil {
 		return err
 	}
 	if err := e.store.UpdateWorkflow(ctx, id, expectedRevision, spec); err != nil {
@@ -88,7 +88,7 @@ func (e *Engine[J]) ResumeWorkflow(ctx context.Context, id string) error {
 // setWorkflowPaused writes whether a workflow is paused.
 func (e *Engine[J]) setWorkflowPaused(ctx context.Context, id string, paused bool) error {
 	if err := e.store.SetWorkflowPaused(ctx, id, paused, e.now()); err != nil {
-		return fmt.Errorf("writing whether the workflow %s is paused: %w", id, err)
+		return fmt.Errorf("updating the pause status of workflow %s: %w", id, err)
 	}
 	return nil
 }

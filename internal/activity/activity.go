@@ -1,6 +1,5 @@
-// Package activity records the calls the jobs of a run make, through the
-// context and through the standard API, with an outcome for each. A recorded
-// revision stays readable as long as the record exists.
+// Package activity records job requests to the context and standard APIs. A
+// recorded revision remains readable as long as its record exists.
 package activity
 
 import (
@@ -43,7 +42,7 @@ const (
 	StandardAPI Resource = "api"
 )
 
-// Operation names what a call did. Every other operation changes something.
+// List, Read and Search are read operations. Write, Delete and Label request changes.
 const (
 	List   = "list"
 	Read   = "read"
@@ -58,8 +57,8 @@ type Outcome string
 const (
 	// Retained means the call took effect.
 	Retained Outcome = "retained"
-	// Unretained is a context write without the grant: it is kept as a record
-	// and never readable as content.
+	// Unretained marks a write that only appears in run activity. It does
+	// not change the target resource.
 	Unretained Outcome = "unretained"
 	// Refused is a call without the permission or the grant.
 	Refused Outcome = "refused"
@@ -79,22 +78,20 @@ type Call struct {
 	API       API      `json:"api" enum:"context,standard"`
 	Resource  Resource `json:"resource" enum:"memory,knowledge,files,scratch,attachments,input,output,resources,api"`
 	Operation string   `json:"operation" enum:"read,list,search,write,delete,label"`
-	Outcome   Outcome  `json:"outcome" enum:"retained,unretained,refused" doc:"unretained is a context write the job's access does not grant, kept in this record only. refused is any other call its access or its roles do not grant."`
+	Outcome   Outcome  `json:"outcome" enum:"retained,unretained,refused" doc:"A retained call took effect. An unretained write changed nothing and appears only in run activity: the job's access does not grant it, or it changes knowledge during a trial. A refused call is any other call the job's access or roles do not grant."`
 	// Element names the element layer the call addressed, as type/id.
 	Element string `json:"element,omitempty"`
 	// Key is the item's key, or the prefix of a listing.
 	Key       string `json:"key,omitempty"`
 	Query     string `json:"query,omitempty" doc:"The words of a search."`
 	Submitted string `json:"submitted,omitempty" doc:"Inline JSON sent with an output, an action or an unretained label change."`
-	// Version is what the call read or wrote, Before what a change replaced:
-	// revisions of an entry or of a file, by the resource.
-	Version *Version `json:"version,omitempty"`
-	Before  *Version `json:"before,omitempty"`
-	// ContentRemoved says that the lifecycle dropped what an unretained write
-	// sent.
-	ContentRemoved bool      `json:"contentRemoved,omitempty" doc:"The lifecycle deleted what this unretained write sent."`
+	// Version identifies the revision read or written. Before identifies the
+	// revision that a change replaced.
+	Version        *Version  `json:"version,omitempty"`
+	Before         *Version  `json:"before,omitempty"`
+	ContentRemoved bool      `json:"contentRemoved,omitempty" doc:"A lifecycle rule deleted the content of this unretained write."`
 	At             time.Time `json:"at"`
-	// Group is the command the call belongs to, when it makes several.
+	// Group identifies a transfer command that made multiple calls.
 	Group *Group `json:"group,omitempty"`
 }
 
@@ -108,7 +105,7 @@ type Group struct {
 	Count int `json:"count,omitempty"`
 }
 
-// Check validates a group a client names.
+// Check validates a client-supplied transfer group.
 func (g Group) Check() error {
 	if raw, err := hex.DecodeString(g.ID); err != nil || len(raw) != 16 || len(g.Root) > 2048 || !utf8.ValidString(g.Root) || strings.ContainsRune(g.Root, 0) ||
 		!slices.Contains([]string{"get", "put", "sync"}, g.Operation) {
@@ -117,8 +114,8 @@ func (g Group) Check() error {
 	return nil
 }
 
-// Caller is the job a call is recorded for. The zero Caller is a person, whose
-// calls no run records.
+// Caller identifies the job making a request. The zero value represents a
+// person whose requests do not appear in run activity.
 type Caller struct {
 	RunID    string
 	JobRunID string

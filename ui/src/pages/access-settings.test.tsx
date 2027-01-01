@@ -1000,3 +1000,54 @@ test("list-only access does not offer account or credential mutations", async ()
     cleanup();
   }
 });
+
+test.each(["reset password", "disable account", "remove key"])(
+  "%s refreshes the account's active sessions",
+  async (action) => {
+    const service = action === "remove key";
+    const kind = service ? "serviceAccounts" : "users";
+    const sessions = [{
+      id: "session",
+      created: "2026-01-01T10:00:00Z",
+      expires: "2026-01-01T22:00:00Z",
+    }];
+    server({
+      "GET /api/v1/auth/me": {
+        permissions: [
+          ...fixturePermissions,
+          "iam.users.update",
+          "iam.users.resetPassword",
+          "iam.serviceAccounts.keys.delete",
+        ],
+      },
+      [`GET /api/v1/iam/${kind}`]: [
+        { id: "ana", name: "Ana", enabled: true, roles: [] },
+      ],
+      [`GET /api/v1/iam/${kind}/ana/sessions`]: sessions,
+      "GET /api/v1/iam/serviceAccounts/ana/keys": [{ id: "main" }],
+    });
+    const client = identity(service ? "services" : "users");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      fireEvent.click(await screen.findByRole("button", { name: "Actions for ana" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Edit ana" }));
+      await screen.findByText(/^ends /);
+      sessions.length = 0;
+      if (service) {
+        fireEvent.click(await screen.findByRole("button", { name: "Remove key main" }));
+      } else if (action === "disable account") {
+        fireEvent.click(screen.getByLabelText("Enabled"));
+        fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+      } else {
+        fireEvent.change(screen.getByLabelText("New password"), {
+          target: { value: "new-password" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+      }
+      await screen.findByText("No active sessions.");
+    } finally {
+      confirm.mockRestore();
+      client.clear();
+    }
+  },
+);

@@ -27,7 +27,7 @@ func CheckTemplate(what, template string) error {
 // resolved and never falls back to an empty value.
 func RenderTemplate(what, template string, claims map[string]any) (string, error) {
 	rendered, err := expandTemplate(what, template, func(path string) (string, error) {
-		value, ok := ResolveJSONPointer(any(claims), "/"+path)
+		value, ok := ResolveJSONPointer(claims, "/"+path)
 		if !ok {
 			return "", fmt.Errorf("%s: claim {{%s}} is missing", what, path)
 		}
@@ -52,7 +52,7 @@ func RenderTemplate(what, template string, claims map[string]any) (string, error
 func expandTemplate(what, template string, resolve func(path string) (string, error)) (string, error) {
 	var out strings.Builder
 	placeholders := 0
-	grew := func() error {
+	checkLength := func() error {
 		if out.Len() > maxCriterionValue {
 			return fmt.Errorf("%w: %s renders more than %d bytes", ErrInvalidFederation, what, maxCriterionValue)
 		}
@@ -61,7 +61,7 @@ func expandTemplate(what, template string, resolve func(path string) (string, er
 	for rest := template; ; {
 		before, after, found := strings.Cut(rest, "{{")
 		out.WriteString(before)
-		if err := grew(); err != nil {
+		if err := checkLength(); err != nil {
 			return "", err
 		}
 		if !found {
@@ -79,7 +79,7 @@ func expandTemplate(what, template string, resolve func(path string) (string, er
 			return "", err
 		}
 		out.WriteString(value)
-		if err := grew(); err != nil {
+		if err := checkLength(); err != nil {
 			return "", err
 		}
 		placeholders++

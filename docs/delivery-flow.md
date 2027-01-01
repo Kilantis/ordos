@@ -22,12 +22,12 @@ an example:
 
 | State | Who moves the intent there | What runs | Result |
 |---|---|---|---|
-| draft | A person creates the intent, or the brainstorming workflow creates it from a discussion topic | Nothing | A short need |
-| refinement | A person | `refine` | The intent rewritten with acceptance criteria, and open questions in its comments. The workflow moves it to intent-review. |
+| draft | A person creates the intent, or the brainstorming workflow creates it from a discussion topic | Nothing | A short description of the need |
+| refinement | A person | `refine` | The workflow adds acceptance criteria, posts open questions in the comments and moves the intent to intent-review. |
 | intent-review | The `refine` workflow | `intent-comments`, on each comment in any state | Answers, updates to the intent, or a move back when a comment asks for it |
-| develop | A person, once the intent is right | `develop` | Code on a branch, tests and proof scenarios run, a pull request, the proof filed on the intent. The workflow moves it to review when verification passes. |
-| review | The `develop` workflow | `review-comments`, on each pull request comment | Answers, and code and proof changes when asked |
-| deliver | A person, once the change is accepted | `deliver` | The pull request merged and the deployed version checked; a successor run of `dreaming` moves what the intent taught to global memory |
+| develop | A person, once the intent is right | `develop` | The workflow pushes a branch, runs tests and proof scenarios, opens a pull request and attaches the proof to the intent. If verification passes, it moves the intent to review. |
+| review | The `develop` workflow | `review-comments`, on each pull request comment | Replies to comments and any requested updates to the code or proof |
+| deliver | A person, once the change is accepted | `deliver` | The workflow merges the pull request and checks the deployment. A subsequent `dreaming` run copies lessons from the intent to global memory. |
 | done | The `deliver` workflow | Nothing | Delivered |
 
 People make the decisions that change the outcome: starting refinement,
@@ -52,9 +52,9 @@ those decisions and report in the intent's comments and on the element page.
 | Try a change before it is live | A trial can replay past inputs. Supply replacements for commands that would affect external systems or use the standard API to make real changes. See [Trials](workflows.md#trials). |
 | Compare prompts or models | An experiment gives each element one of several values, and the statistics compare them. See [Experiments](formats.md#experiments). |
 
-A run that ends waiting for a person keeps nothing in progress. Write what
-the next run needs to the element: files, entries, memories, or the tracker
-itself.
+When a decision needs human input, save the files, entries or memories the
+next run will need on the element, or record the details in the tracker.
+Then end the run. The decision can trigger a new one.
 
 ## Guardrails
 
@@ -65,10 +65,10 @@ workflows and into the tracker and forge configuration. The table says which.
 |---|---|---|
 | People decide | Workflows start only from the states and events you wire. The decisive moves, such as entering develop or deliver, are made by people in the tracker. Merge rights belong to whoever the forge allows. | Your process and tool configuration. Entry approvals are an engine feature. |
 | Act on explicit requests | Trigger `when` expressions filter events, for example on the comment author or a mention. | Expressions are an engine feature; the rule is workflow logic. |
-| Least access | Each job declares its access to files, inputs, outputs, memory and knowledge, element grants, secrets, parameters and variables. Roles grant access to the standard API. Changing role assignments at publication requires IAM permission. Its token is bound to one attempt and expires after 15 minutes unless renewed. A refinement job can read the tracker while only a later job holds the write credential. | Engine. See [Job tokens](security.md#job-tokens). |
+| Least access | Each job declares its access to files, inputs, outputs, memory and knowledge, element grants, secrets, parameters and variables. Roles grant access to the standard API. Changing role assignments at publication requires IAM permission. The job token is bound to one attempt and expires after 15 minutes unless renewed. A refinement job can read the tracker while only a later job holds the write credential. | Engine. See [Job tokens](security.md#job-tokens). |
 | Bounded loops | `loopLimit` caps repetitions of a transition; another return fails the run. What happens next, such as a comment asking a person to take over, is up to the workflow. | Engine, with workflow logic. |
 | One item, one queue | Concurrency group and element exclusion serialize runs on the same item. | Engine. |
-| Checked results | `ordosw validate` checks a job's result against a JSON Schema. Asking the agent to correct an invalid result and validating again is a loop the job writes. Definitions are validated before publication. | Engine command; the retry is workflow logic. See [Validate a job result](formats.md#validate-a-job-result). |
+| Checked results | `ordosw validate` checks a job's result against a JSON Schema. The job can ask the agent to correct an invalid result and validate it again. Definitions are validated before publication. | Engine command; the retry is workflow logic. See [Validate a job result](formats.md#validate-a-job-result). |
 | Protected secrets | ordos encrypts secrets in the database and masks known values in stored logs. Runtime logs can contain the original output. Keeping sensitive files out of knowledge is the publishing job's responsibility. | Engine, with workflow logic. See [Named secrets](security.md#named-secrets). |
 | Traceable runs | A run keeps the definitions version that started it, its inputs, step results, logs, usage reports and the activity of its jobs. The [conversations](conversations.md) of its agents are kept too when they use the Agent Client Protocol. | Engine. See [Run activity](files.md#run-activity) and [Usage and statistics](reporting.md). |
 

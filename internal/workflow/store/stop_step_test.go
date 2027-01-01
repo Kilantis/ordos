@@ -29,7 +29,7 @@ func TestEngineSQL_StopStepBlocksCompletionRetry(t *testing.T) {
 		t.Run(string(outcome), func(t *testing.T) {
 			store := openStore(t, filepath.Join(t.TempDir(), "ordos.db"))
 			runtime := &completingStopRuntime{}
-			engine := workflow.New[job](runtime, store, workflow.Config{MaxConcurrentJobs: 1})
+			engine := workflow.New[job](runtime, store, workflow.Config{MaxConcurrentJobs: 1, TechnicalRetry: workflow.RetryPolicy{Attempts: 2}})
 			spec := workflowSpec("ci")
 			spec.Steps = append(spec.Steps, workflow.Step[job]{Name: "after", Jobs: spec.Steps[0].Jobs})
 			if err := engine.AddWorkflow(t.Context(), "build", spec); err != nil {
@@ -44,7 +44,11 @@ func TestEngineSQL_StopStepBlocksCompletionRetry(t *testing.T) {
 			}
 			runtime.stopping = func(id string, _ time.Duration) {
 				// Deliver the actual runtime result before Stop returns to its caller.
-				if err := engine.EndJobRun(t.Context(), id, outcome, workflow.Result{Detail: "runtime outcome"}); err != nil {
+				result := workflow.Result{Detail: "runtime outcome"}
+				if outcome == workflow.JobRunFailed {
+					result.Failure.Kind = workflow.FailureWorkerLost
+				}
+				if err := engine.EndJobRun(t.Context(), id, outcome, result); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -91,7 +95,7 @@ func TestEngineSQL_StopStepResumesWithRequestedGrace(t *testing.T) {
 	nextRuntime := &completingStopRuntime{stopping: func(_ string, got time.Duration) {
 		calls++
 		if got != grace {
-			t.Fatalf("grace=%s want%s", got, grace)
+			t.Fatalf("grace=%s want %s", got, grace)
 		}
 	}}
 	restarted := workflow.New[job](nextRuntime, reopened, workflow.Config{MaxConcurrentJobs: 1, StopGracePeriod: workflow.Duration(time.Minute)})

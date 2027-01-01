@@ -33,7 +33,7 @@ func (e *Engine[J]) RunScheduler(ctx context.Context) error {
 		return errors.Join(faults, fmt.Errorf("reading whether the engine is paused: %w", err))
 	}
 	if paused {
-		// Engaged jobs keep their own timeout while draining during a pause.
+		// Timeouts still apply to running jobs during a pause.
 		return faults
 	}
 	free, err := e.freeSlots(ctx)
@@ -172,14 +172,10 @@ func (e *Engine[J]) takeSlot(ctx context.Context, attempt JobRun[J], free []int)
 		free = free[1:]
 		if err := e.runtime.Start(ctx, attempt.ID, attempt.Spec); err != nil {
 			// Normal failure handling releases the slot and applies retry policy.
-			endErr := e.EndJobRun(ctx, attempt.ID, JobRunFailed, Result{
+			return free, true, e.EndJobRun(ctx, attempt.ID, JobRunFailed, Result{
 				Failure: Failure{Kind: FailureCreate},
 				Detail:  err.Error(),
 			})
-			if endErr != nil {
-				return free, true, endErr
-			}
-			return free, true, nil
 		}
 		return free, true, nil
 	}
@@ -296,13 +292,13 @@ func (e *Engine[J]) overJobBound(ctx context.Context, definitions map[string]Wor
 	switch attempt.Status.State {
 	case JobRunCreating:
 		timeout := cfg.Limits.Creating.AsDuration()
-		if overBound(at, attempt.Status.StateSince, timeout, timeout > 0) {
+		if overBound(at, attempt.Status.StateSince, timeout) {
 			return true, fmt.Sprintf("job creation exceeded %s", Duration(timeout)), nil
 		}
 		return false, "", nil
 	case JobRunStarting:
 		timeout := cfg.Limits.Starting.AsDuration()
-		if overBound(at, attempt.Status.StateSince, timeout, timeout > 0) {
+		if overBound(at, attempt.Status.StateSince, timeout) {
 			return true, fmt.Sprintf("job startup exceeded %s", Duration(timeout)), nil
 		}
 		return false, "", nil
@@ -320,7 +316,7 @@ func (e *Engine[J]) overJobBound(ctx context.Context, definitions map[string]Wor
 			continue
 		}
 		timeout := cfg.Limits.JobTimeout(job.Timeout)
-		if overBound(at, attempt.Status.StartedAt, timeout, timeout > 0) {
+		if overBound(at, attempt.Status.StartedAt, timeout) {
 			return true, fmt.Sprintf("job execution exceeded %s", Duration(timeout)), nil
 		}
 		return false, "", nil
@@ -344,7 +340,7 @@ func (e *Engine[J]) sweepRuns(ctx context.Context, definitions map[string]Workfl
 				continue
 			}
 			if ending != nil {
-				_, err := e.finishRun(ctx, run, *ending)
+				_, err := e.finishRun(ctx, run.ID, *ending)
 				faults = errors.Join(faults, err)
 				continue
 			}

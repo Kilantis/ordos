@@ -26,7 +26,7 @@ export interface PopoverTriggerProps {
 }
 
 export interface PopoverProps {
-  /** Accessible name of the surface and of the default trigger. */
+  /** Accessible name of the popover. Label the trigger in renderTrigger. */
   label: string;
   renderTrigger: (props: PopoverTriggerProps) => ReactNode;
   align?: PopoverAlign;
@@ -61,14 +61,15 @@ export function Popover({
 
   useOutsideClose([trigger, surface], open, () => close(false));
 
+  const visible = open && position !== undefined;
   useEffect(() => {
-    if (!open || surface.current === null) return;
+    if (!visible || surface.current === null) return;
     if (focusFirst.current) {
       focusFirst.current = false;
       const first = focusableWithin(surface.current)[0];
       (first ?? surface.current).focus();
     }
-  }, [open]);
+  }, [visible]);
 
   const triggerProps: PopoverTriggerProps = {
     ref: (node) => {

@@ -33,8 +33,8 @@ import {
   defineMessages,
 } from "../../../design-system/src/i18n";
 
-// The server state edits build on: a draft revision, or the published
-// definitions once the draft left, with the current published version.
+// Edits start from a saved draft revision. If the draft no longer exists,
+// the editor falls back to the published definitions.
 export interface DraftBase {
   draft?: DefinitionsDraft;
   definitions: Definitions;
@@ -79,9 +79,8 @@ export async function refreshPublished(
   );
 }
 
-// Read the draft again. When it left, the published definitions are read
-// first, so a page never shows the contents of a draft that left as
-// published.
+// If the draft was published or deleted, refresh the published definitions
+// before switching the page to the current version.
 export async function refreshDraft(
   queryClient: QueryClient,
   id: string,
@@ -167,7 +166,7 @@ export type DraftEvent =
   | { kind: "saved"; author?: string; at?: string; names: string[] }
   | { kind: "published"; author: string; at: string; version: number }
   | { kind: "discarded" }
-  // The draft left; who published or discarded it is unknown.
+  // Without version history we cannot distinguish publication from deletion.
   | { kind: "gone" };
 
 function changedNames(before: Definitions, after: Definitions): string[] {
@@ -565,7 +564,6 @@ export function useDraftEditing({
           definitions: written.saved.definitions,
           version: current.version,
         });
-        if (!current.draft) void refreshPublished(queryClient);
         return {
           saved: written.saved,
           contents: mine,
@@ -770,8 +768,8 @@ const messages = defineMessages({
       return mine
         ? `Merged with your changes from another tab${at}.`
         : author
-          ? `Merged with the changes of ${author}${at}.`
-          : `Merged with the changes of another editor${at}.`;
+          ? `Merged with changes by ${author}${at}.`
+          : `Merged with changes by another editor${at}.`;
     },
     mergedPublished: (
       author: string,

@@ -40,3 +40,18 @@ describe("Pagination", () => {
     expect(container.textContent).toContain("21–40 of 137");
   });
 });
+
+it("uses the singular for one row and respects a custom label", () => {
+  const props = {
+    pageSize: 20,
+    rowCount: 1,
+    hasPrevious: true,
+    hasNext: false,
+    onPrevious: () => undefined,
+    onNext: () => undefined,
+  };
+  const { rerender } = render(<Pagination {...props} />);
+  expect(screen.getByText("1 row")).toBeTruthy();
+  rerender(<Pagination {...props} labels={{ rows: "result" }} />);
+  expect(screen.getByText("1 result")).toBeTruthy();
+});

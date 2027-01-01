@@ -91,10 +91,7 @@ export function CatalogDemo(): ReactElement {
       </Card>
 
       <Card title="Feedback">
-        <SectionHeader
-          title="Collection states"
-          description="Each one says something different."
-        />
+        <SectionHeader title="Collection states" />
         <LoadingState />
         <EmptyState
           title="No runs yet"
@@ -105,7 +102,7 @@ export function CatalogDemo(): ReactElement {
           onRetry={() => undefined}
         />
         <Notice tone="info">
-          Inline messages sit in the page, not over it.
+          New runs may take a few seconds to appear.
         </Notice>
       </Card>
 
@@ -130,7 +127,7 @@ export function CatalogDemo(): ReactElement {
             </Button>
           }
         >
-          Escape, the backdrop and the close button all take the same path out.
+          Press Escape, click outside the dialog or use the Close button.
         </Dialog>
       </Card>
     </div>

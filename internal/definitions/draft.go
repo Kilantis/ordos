@@ -46,8 +46,7 @@ type Draft struct {
 	BaseVersion int64
 	// CreatedBy is the author of the draft's first revision, when recorded.
 	CreatedBy string
-	// Author and SavedAt identify who wrote this revision and when, when
-	// recorded.
+	// Author and SavedAt identify who saved this revision and when, if known.
 	Author      string
 	SavedAt     time.Time
 	Definitions Definitions
@@ -96,9 +95,8 @@ var (
 	ErrDraftBehind  = errors.New("draft started from an earlier version")
 )
 
-// DraftBehindError refuses to publish a draft that started from a version
-// other than the current one, unless the publication takes it as it is. It
-// matches ErrDraftBehind.
+// DraftBehindError reports a stale base version when the caller has not
+// chosen to publish the draft as is. It matches ErrDraftBehind.
 type DraftBehindError struct {
 	Base, Current int64
 }

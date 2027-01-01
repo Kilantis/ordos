@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/access"
@@ -65,7 +66,7 @@ func TestParameters_RefuseUnknownNamesAndMalformedRequests(t *testing.T) {
 	}{
 		{"missing", http.MethodGet, "/api/v1/parameters/absent", "", http.StatusNotFound},
 		{"delete missing", http.MethodDelete, "/api/v1/parameters/absent", "", http.StatusNotFound},
-		{"oversized value", http.MethodPut, "/api/v1/parameters/region", `{"value":"` + longValue() + `"}`, http.StatusUnprocessableEntity},
+		{"oversized value", http.MethodPut, "/api/v1/parameters/region", `{"value":"` + strings.Repeat("x", (64<<10)+1) + `"}`, http.StatusUnprocessableEntity},
 		{"unknown filter", http.MethodGet, "/api/v1/parameters?unknown=1", "", http.StatusUnprocessableEntity},
 		{"bad limit", http.MethodGet, "/api/v1/parameters?limit=0", "", http.StatusUnprocessableEntity},
 	} {
@@ -83,12 +84,4 @@ func TestParameters_RefuseUnknownNamesAndMalformedRequests(t *testing.T) {
 	if f.parameterActor != "alice" || len(f.parameters) != 1 || f.parameters[0].Name != "suffix" {
 		t.Fatal("write did not reach the store")
 	}
-}
-
-func longValue() string {
-	value := make([]byte, (64<<10)+1)
-	for i := range value {
-		value[i] = 'x'
-	}
-	return string(value)
 }

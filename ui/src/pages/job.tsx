@@ -585,6 +585,7 @@ export function ExecutionLog({
         {groups.map((group) => {
           const command = attempt.commands?.[group.index];
           const isOpen = expanded[group.index] ?? true;
+          const firstOutputLine = group.line + group.text.split("\n").length;
           return (
             <section
               className="command-log"
@@ -651,7 +652,7 @@ export function ExecutionLog({
                             className="log-line-number"
                             aria-hidden="true"
                           >
-                            {group.line + group.text.split("\n").length + at}
+                            {firstOutputLine + at}
                           </span>
                           <span className="log-line-text">
                             {record.text || " "}
@@ -722,10 +723,10 @@ const messages = defineMessages({
     usage: "Usage",
     attemptDetails: "Attempt details",
     workdir: "Working directory",
-    imageWorkdir: "the image's",
+    imageWorkdir: "Image default",
     runnerTags: "Runner tags",
     compute: "Compute",
-    computeDefaults: "Project defaults fill amounts not shown.",
+    computeDefaults: "Unspecified amounts use the project defaults.",
     element: "Element",
     started: "Started",
     ended: "Ended",

@@ -117,14 +117,18 @@ func (f *fixture) sees(view store.View, key, text string) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	if listed := len(page.Items) == 1 && page.Items[0].ID == content.ID; listed != (text != "") {
+	if text == "" {
+		if len(page.Items) != 0 {
+			f.Errorf("unexpected entries for %s in %+v: %+v", key, view, page.Items)
+		}
+		return
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != content.ID {
 		f.Errorf("%s in the list of %+v: %+v", key, view, page.Items)
 	}
-	if text != "" {
-		result, err := f.records.Search(f.Context(), store.SearchQuery{Views: []store.View{view}, Text: text, Mode: store.Text})
-		if err != nil || len(result.Matches) != 1 || result.Matches[0].ID != content.ID {
-			f.Errorf("search for %q in %+v: %+v, %v", text, view, result.Matches, err)
-		}
+	result, err := f.records.Search(f.Context(), store.SearchQuery{Views: []store.View{view}, Text: text, Mode: store.Text})
+	if err != nil || len(result.Matches) != 1 || result.Matches[0].ID != content.ID {
+		f.Errorf("search for %q in %+v: %+v, %v", text, view, result.Matches, err)
 	}
 }
 
@@ -273,7 +277,9 @@ func TestKnowledgeSources(t *testing.T) {
 	if _, err := f.records.Put(t.Context(), global, "note", copied("x", "x"), store.PutOptions{}); !errors.Is(err, corpus.ErrInvalid) {
 		t.Fatalf("a memory with a source: %v", err)
 	}
-	if _, err := f.records.Put(t.Context(), knowledge, "docs/long", copied("long", strings.Repeat("x", 1<<12+1)), store.PutOptions{}); !errors.Is(err, corpus.ErrInvalid) {
+	long := copied("long", "long entry")
+	long.Text = strings.Repeat("x", 1<<12+1)
+	if _, err := f.records.Put(t.Context(), knowledge, "docs/long", long, store.PutOptions{}); !errors.Is(err, corpus.ErrInvalid) {
 		t.Fatalf("knowledge beyond its limit: %v", err)
 	}
 }

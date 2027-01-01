@@ -98,7 +98,7 @@ export function TrialDialog({
   const [past, setPast] = useState("");
   const [visit, setVisit] = useState("");
   const [mocks, setMocks] = useState<Mock[]>([]);
-  // The arm chosen by experiment, empty for the element's.
+  // Each override chooses an arm for one experiment.
   const [arms, setArms] = useState<Record<string, string>>({});
   const [error, setError] = useState<ApiError>();
   const [sending, setSending] = useState(false);
@@ -193,7 +193,7 @@ export function TrialDialog({
     commands.some((command) => command.value === mock.at),
   );
   const runs = pastRuns?.ok ? pastRuns.value.runs : [];
-  // Each visit of the chosen run to the step tried.
+  // Visits to the selected step in the past run.
   const visits =
     runs
       .find((run) => run.id === past)
@@ -549,7 +549,7 @@ const messages = defineMessages({
     created: (id: string) => `Trial ${id} started.`,
     close: "Close",
     intro:
-      "The trial keeps its memory, files and entries in its own context, and changes neither knowledge nor cache. What its jobs do through the standard API or outside ordos is real.",
+      "Trials isolate memory, files and entries and leave knowledge and the cache unchanged. Jobs can still make real changes through the standard API or outside ordos.",
     workflow: "Workflow",
     part: "What to run",
     whole: "The whole workflow",
@@ -557,7 +557,7 @@ const messages = defineMessages({
     jobs: "One job",
     inputs: "Inputs",
     fromEvent: "An event",
-    fromRun: "Those of a past run",
+    fromRun: "From a past run",
     event: "Event",
     eventHint: "Optional event name.",
     eventBody: "Event body",
@@ -565,23 +565,23 @@ const messages = defineMessages({
     pastRun: "Past run",
     pastRunId: "ID of the past run",
     pastRunHint:
-      "Its events and, for a step or a job, what the previous steps had produced.",
-    noPastRun: "This workflow has no run yet.",
+      "Replay events from this run. For a single step or job, include outputs from earlier steps.",
+    noPastRun: "This workflow has no runs yet.",
     visit: "Visit to the step",
     visitHint: "The run entered this step several times.",
-    lastVisit: "The last one",
+    lastVisit: "Last visit",
     visitNumber: (number: number) => `Visit ${number}`,
     element: "Element",
     elementHint:
-      "The jobs are told they work on it. Type and ID separated by a slash, for example change/1841.",
+      "Enter the element for the jobs as type/ID, for example change/1841.",
     elementOfRun: "Leave empty for the element of the past run.",
     copyContext: "Start with the element's memory and files",
     copyContextHint:
       "Copies them as they are now. Without it, the trial starts with an empty context.",
     armOf: (experiment: string) => `Arm of ${experiment}`,
-    elementArm: "The element's, or a draw",
+    elementArm: "Use the element's arm or choose at random",
     mocks: "Replaced commands",
-    mocksHint: "Run a script instead of a command, to avoid its effects.",
+    mocksHint: "Replace a command with a script for this trial.",
     addMock: "Replace a command",
     removeMock: "Keep the command",
     command: "Command",

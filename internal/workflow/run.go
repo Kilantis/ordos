@@ -89,12 +89,12 @@ type RunSpec struct {
 	Handover *Handover
 	// Trial is set for a run of a draft.
 	Trial *Trial
-	// Arms are the arms the definition was captured in, by experiment.
+	// Arms maps each experiment to the arm selected for this run.
 	Arms map[string]string
 }
 
-// Subject is the element the jobs are told they work on. A trial's own element
-// only keeps what they write.
+// Subject returns the element presented to jobs. A trial stores its writes
+// on a separate element.
 func (s RunSpec) Subject() Element {
 	if s.Trial != nil {
 		return s.Trial.Element

@@ -123,8 +123,7 @@ func (s *Store) PutRole(ctx context.Context, role access.CustomRole, allowMissin
 	})
 }
 
-// DeleteRole refuses to remove a role a binding still assigns, or another
-// version than expected when given.
+// DeleteRole rejects roles still in use and checks the ETag if supplied.
 func (s *Store) DeleteRole(ctx context.Context, name, expected string) error {
 	if err := access.CheckRoleName(name); err != nil {
 		return err

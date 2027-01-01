@@ -79,7 +79,7 @@ async function style() {
   await openJob("style");
 }
 
-test("the address without a workflow lists them, and one opens the editor", async () => {
+test("selecting a workflow in the directory opens its editor", async () => {
   await renderInDraft("/workflows");
 
   const open = await screen.findByRole("button", {
@@ -128,7 +128,7 @@ test("the directory searches the workflows it lists", async () => {
   expect(screen.getByText("No workflow matches this search.")).toBeDefined();
 });
 
-test("the YAML shows the part of the workflow its view shows", async () => {
+test("the YAML follows the selected workflow section", async () => {
   await renderInDraft("/workflows?workflow=review");
   await screen.findByRole("button", { name: "Change step triage" });
   yaml(true);
@@ -257,7 +257,7 @@ test("transitions show under their step and change in its panel", async () => {
   const steps = await board();
   expect(
     steps.getByText("retry → fix"),
-    "back to an earlier step",
+    "transition to fix",
   ).toBeDefined();
   expect(
     steps.getByText("ready → workflow deploy"),
@@ -299,11 +299,6 @@ test("an incoming trigger can be added, routed and removed for a workflow", asyn
   ]);
 });
 
-// The Definitions section's actions and the version selector.
-function draftBar() {
-  return within(document.body);
-}
-
 // Choose an entry of the trail's selector of drafts and versions.
 async function chooseVersion(label: string | RegExp) {
   fireEvent.click(trail().getByRole("button", { name: /^Definitions shown/ }));
@@ -315,7 +310,7 @@ async function chooseVersion(label: string | RegExp) {
 
 // Ask to delete the draft shown, from the section's other actions.
 async function deleteDraft() {
-  fireEvent.click(draftBar().getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "Delete the draft" }),
   );
@@ -356,7 +351,7 @@ test("publishing lists every change for confirmation, then publishes the whole d
       "an unchanged workflow has no state",
     ).toBeNull();
 
-    fireEvent.click(draftBar().getByRole("button", { name: "Publish draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish draft" }));
     const confirmation = await screen.findByRole("dialog", {
       name: "Publish the draft?",
     });
@@ -388,7 +383,7 @@ test("publishing lists every change for confirmation, then publishes the whole d
       undefined,
     );
     expect(
-      draftBar().getAllByRole("button", { name: "Edit in a draft" }).length,
+      screen.getAllByRole("button", { name: "Edit in a draft" }).length,
       "the bar shows the new current version, with nothing to publish",
     ).toBeGreaterThan(0);
     await waitFor(() =>
@@ -650,7 +645,7 @@ test("discarding the complete draft leaves published definitions intact", async 
   ).toBe(published.value.workflows.review.timeout ?? "");
 });
 
-test("the Hooks tab shows subscriptions and discards local edits when leaving", async () => {
+test("the Triggers tab shows subscriptions and discards local edits when leaving", async () => {
   await renderInDraft("/workflows?workflow=review");
   await screen.findByRole("button", { name: "Workflow actions" });
   hooksTab();
@@ -750,14 +745,14 @@ test("hook edits stay local until saved and Cancel restores the draft", async ()
   expect(path.value).toBe("/api/v1/hooks/saved");
   expect(
     (
-      draftBar().getByRole("button", {
+      screen.getByRole("button", {
         name: "Publish draft",
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(false);
 });
 
-test("deleting a step a trigger enters at removes its subscription once confirmed", async () => {
+test("confirming deletion of a trigger’s entry step removes the subscription", async () => {
   await draftWith((content) => {
     content.workflows.review.triggers = [
       { endpoint: "forge", trigger: "opened", step: "analyse" },
@@ -774,13 +769,13 @@ test("deleting a step a trigger enters at removes its subscription once confirme
   expect(
     (await board()).queryByRole("button", { name: "Change step analyse" }),
   ).toBeNull();
-  fireEvent.click(draftBar().getByRole("button", { name: "Save to draft" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   const saved = (await savedDefinitions()).workflows.review;
   expect(saved.steps.map((one) => one.name)).not.toContain("analyse");
   expect(saved.triggers ?? []).toEqual([]);
 });
 
-test("a name saved over a stale draft merges with what was saved meanwhile", async () => {
+test("saving a workflow name preserves concurrent draft edits", async () => {
   const opened = await openDraft();
   if (!opened.ok) throw new Error(opened.error.message);
   await renderInDraft("/workflows?workflow=review");
@@ -971,9 +966,12 @@ test("the definitions' variables are listed, edited in a draft and saved", async
   ).toBe('type: variables\nvariables:\n  channel: "#builds"\n');
   fireEvent.click(screen.getByRole("button", { name: "Form" }));
 
-  fireEvent.click(
-    screen.getByRole("button", { name: "Remove variable channel" }),
-  );
+  const remove = await waitFor(() => {
+    const button = screen.getByRole("button", { name: "Remove variable channel" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    return button;
+  });
+  fireEvent.click(remove);
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   await waitFor(async () => {
     const draft = await getDefinitionsDraft();
@@ -1158,4 +1156,25 @@ test("deleting a draft preserves edits saved while confirmation is open", async 
   const kept = await getDraft(id);
   expect(kept.ok && kept.value?.definitions).toEqual(latest);
   expect(screen.getByRole("alert")).toBeDefined();
+});
+
+test("renaming a project prompt preserves its workflow references before saving", async () => {
+  await draftWith((content) => {
+    content.prompts = { rules: "Review rules" };
+    content.workflows.review.context = { prompt: "rules" };
+  });
+  await renderInDraft("/definition-prompts");
+  fireEvent.click(await screen.findByRole("button", { name: /^rules/ }));
+  const deleteButton = () =>
+    screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement;
+  expect(deleteButton().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Rename rules" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Name" }), {
+    target: { value: "guidelines" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Rename" }));
+  await screen.findByRole("textbox", { name: "Text of guidelines" });
+  expect(deleteButton().disabled).toBe(true);
+  expect(screen.getByText("review · context")).toBeDefined();
 });

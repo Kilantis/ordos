@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -73,8 +74,13 @@ func (c *command) open(ctx context.Context, key string) (remoteFile, error) {
 		response.Body.Close()
 		return remoteFile{}, fmt.Errorf("the server returned no valid ETag for %q", key)
 	}
+	kind := response.Header.Get("X-Object-Kind")
+	if kind == objects.Symlink && !c.part.whole() {
+		response.Body.Close()
+		return remoteFile{}, errors.New("a byte range needs a file, not a link")
+	}
 	mode, _ := strconv.ParseUint(response.Header.Get("X-Object-Mode"), 10, 32)
-	return remoteFile{etag: etag, kind: response.Header.Get("X-Object-Kind"), mode: os.FileMode(mode) & 0777, content: response.Body}, nil
+	return remoteFile{etag: etag, kind: kind, mode: os.FileMode(mode) & 0777, content: response.Body}, nil
 }
 
 // Check every destination before a batch starts, then recheck each path
@@ -96,26 +102,16 @@ func checkDestination(local string) error {
 	return nil
 }
 
-// getFile downloads a file, or a part of it, to a local path or to the
-// command's output for "-".
+// getFile always writes to disk. A batch can include a file named "-".
 func (c *command) getFile(ctx context.Context, key, local string) error {
-	if local != "-" {
-		if err := checkDestination(local); err != nil {
-			return err
-		}
+	if err := checkDestination(local); err != nil {
+		return err
 	}
 	file, err := c.open(ctx, key)
 	if err != nil {
 		return err
 	}
 	defer file.content.Close()
-	if file.kind == objects.Symlink && !c.part.whole() {
-		return errors.New("a byte range needs a file, not a link")
-	}
-	if local == "-" {
-		_, err = io.Copy(c.out, file.content)
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(local), 0755); err != nil {
 		return err
 	}
@@ -131,14 +127,14 @@ func (c *command) getFile(ctx context.Context, key, local string) error {
 		return err
 	}
 	if !c.part.whole() {
-		// A part of a file is no version of it.
+		// A partial download cannot be used for a conditional update.
 		file.etag = ""
 	}
 	return c.remember(key, local, file.etag)
 }
 
-// versionName names the version of a file that a local copy holds: two copies
-// of one file may hold different ones.
+// versionName includes the local path because copies of one remote file
+// may have different ETags.
 func (c *command) versionName(key, local string) (string, error) {
 	absolute, err := filepath.Abs(local)
 	return strings.Join(c.path, "/") + "\x00" + key + "\x00" + absolute, err
@@ -262,10 +258,11 @@ func (c *command) getDirectory(ctx context.Context, folder, destination string) 
 			return err
 		}
 		local := filepath.Join(destination, relative)
-		if other, taken := keys[portablePath(local)]; taken {
+		normalized := portablePath(local)
+		if other, taken := keys[normalized]; taken {
 			return fmt.Errorf("keys %q and %q share a local path", other, file.Key)
 		}
-		keys[portablePath(local)] = file.Key
+		keys[normalized] = file.Key
 		if err := checkDestination(local); err != nil {
 			return err
 		}
@@ -296,8 +293,7 @@ type localFile struct {
 	body io.Reader
 }
 
-// localFiles returns a file, or every file of a directory, whose paths follow
-// the key.
+// localFiles maps a file to key or a directory tree to keys under that prefix.
 func (c Caller) localFiles(source, key string) ([]localFile, error) {
 	info, err := os.Lstat(source)
 	if err != nil {
@@ -332,7 +328,7 @@ func (c Caller) localFiles(source, key string) ([]localFile, error) {
 	return files, err
 }
 
-// requires returns the precondition of a write, and what a dry run says of it.
+// requires returns the write precondition and its description for dry runs.
 // A job replaces the version its copy was read from. A person names it, or
 // syncs a folder against the files just listed.
 func (c *command) requires(file localFile, listed *objects.Object) (http.Header, string, error) {
@@ -343,11 +339,8 @@ func (c *command) requires(file localFile, listed *objects.Object) (http.Header,
 		return replacing(""), "", nil
 	}
 	etag := c.etag
-	if c.caller.Job {
-		copied := file.path
-		if file.version != "" {
-			copied = file.version
-		}
+	if c.caller.Job && file.body == nil {
+		copied := cmp.Or(file.version, file.path)
 		var err error
 		if etag, err = c.remembered(file.key, copied); err != nil {
 			return nil, "", err
@@ -361,7 +354,7 @@ func (c *command) requires(file localFile, listed *objects.Object) (http.Header,
 	return replacing(etag), "version " + etag, nil
 }
 
-// putFile sends a file and prints what became of it.
+// putFile uploads a file and prints the outcome.
 func (c *command) putFile(ctx context.Context, file localFile, listed *objects.Object) error {
 	precondition, requires, err := c.requires(file, listed)
 	if err != nil {
@@ -377,11 +370,8 @@ func (c *command) putFile(ctx context.Context, file localFile, listed *objects.O
 		}
 		return err
 	}
-	if done.File != nil && file.path != "-" {
-		copied := file.path
-		if file.version != "" {
-			copied = file.version
-		}
+	if done.File != nil && file.body == nil {
+		copied := cmp.Or(file.version, file.path)
 		if err := c.remember(file.key, copied, done.File.ETag); err != nil {
 			return fmt.Errorf("sent %q but could not remember its version: %w", file.key, err)
 		}
@@ -462,9 +452,9 @@ type planned struct {
 	Requires  string `json:"requires,omitempty"`
 }
 
-// transfer sends the files of a directory. A sync passes the files its folder
-// already holds: it skips those that did not change and, with --delete, removes
-// those the directory does not have. It deletes nothing once a file has failed.
+// transfer uploads a directory. Sync supplies a remote listing so unchanged
+// files can be skipped. With --delete, pruning starts only if all comparisons
+// and uploads succeeded.
 func (c *command) transfer(ctx context.Context, source, key string, remote []objects.Object) error {
 	files, err := c.caller.localFiles(source, key)
 	if err != nil {
@@ -520,7 +510,7 @@ func (c *command) prune(ctx context.Context, file objects.Object) error {
 	return c.remove(ctx, file.Key, file.ETag)
 }
 
-// Sent is a file SendNew sent.
+// Sent describes an uploaded file.
 type Sent struct {
 	Key  string `json:"key"`
 	Size int64  `json:"size"`
@@ -533,7 +523,7 @@ func (c Caller) SendNew(ctx context.Context, path []string, sources []string) ([
 	var files []localFile
 	named := map[string]string{}
 	for _, source := range sources {
-		// The name of "." is the one of the directory it stands for.
+		// Resolve "." so the upload uses the current directory's name.
 		absolute, err := filepath.Abs(source)
 		if err != nil {
 			return nil, err

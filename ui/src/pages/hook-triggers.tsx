@@ -1150,8 +1150,8 @@ export function TriggerEndpointsEditor({
   );
 }
 
-// The ID of a definition never published. A valid, free ID renames the
-// definition as it is typed; another stays in the field with the reason.
+// Before publication, apply valid, unused IDs immediately. Keep invalid
+// input in the field so the user can correct it.
 function EndpointIdField({
   id,
   taken,
@@ -1294,7 +1294,7 @@ const messages = defineMessages({
     addEndpoint: "Add endpoint",
     caption: "Trigger endpoints",
     notConfigured: "Not configured",
-    triggerCount: (count: number) => `${count} triggers`,
+    triggerCount: (count: number) => count === 1 ? "1 trigger" : `${count} triggers`,
     endpoint: "Endpoint",
     path: "Path",
     verification: "Verification",
@@ -1305,10 +1305,10 @@ const messages = defineMessages({
     confirmRemoval: "Confirm removal",
     keepEndpoint: "Keep endpoint",
     intro:
-      "An endpoint receives the requests an external tool sends to its address. Its triggers decide whether a request starts a run, and for which element; workflows subscribe to a trigger.",
+      "An endpoint receives requests from an external tool. Workflows subscribe to its triggers, which determine whether to start a run and which element to use.",
     endpointId: "Endpoint ID",
     name: "Name",
-    nameHint: "Shown instead of the identifier; at most 100 characters.",
+    nameHint: "Shown in place of the ID. Use up to 100 characters.",
     idHint:
       "Workflows subscribe through this identifier. Lowercase letters, digits and hyphens; it cannot change after the first publication.",
     pathHint:
@@ -1332,7 +1332,7 @@ const messages = defineMessages({
     signatureSecretHint: "Project secret holding the signing key.",
     allowedRoles: "Allowed roles",
     allowedRolesHint:
-      "IAM roles separated by commas; the sender must hold at least one.",
+      "Separate IAM roles with commas. The sender must hold at least one.",
     signaturePrefix: "Signature prefix",
     signaturePrefixHint:
       "Text before the signature in the header, for example sha256=. Leave empty when there is none.",
@@ -1362,7 +1362,7 @@ const messages = defineMessages({
     addTrigger: "Add trigger",
     triggerDescription: "Description",
     triggerDescriptionHint: (length: number) =>
-      `What this trigger reacts to, shown when it is folded. ${length}/${maxDescriptionChars}`,
+      `Describe what activates this trigger. The description appears when the trigger is collapsed. ${length}/${maxDescriptionChars}`,
     triggerDescriptionTooLong: `At most ${maxDescriptionChars} characters.`,
     noTriggers: "No triggers configured.",
     yamlTitle: (active: string) => `YAML — ${active || "triggers"}`,

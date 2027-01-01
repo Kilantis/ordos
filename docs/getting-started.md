@@ -242,8 +242,13 @@ draft. Saves based on an outdated revision are refused. Existing runs keep their
 original workflow definition.
 See [Formats](formats.md) and [Operations](operations.md) for the complete contract.
 
-To run an AI agent on the events of your tools, continue with
-[Deploy your first workflows](first-workflows.md) while the server runs.
+To trigger an AI agent from a webhook, leave the server running and follow
+[Deploy your first workflows](first-workflows.md). That guide uses `ordos`
+directly, so add the binaries to your path in this terminal first.
+
+```sh
+export PATH="$ORDOS_DEMO_BIN:$PATH"
+```
 
 Stop the background server and wait for it to exit:
 

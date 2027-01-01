@@ -9,10 +9,8 @@ export const maxNameLength = 100;
 
 export type DefinitionKind = "workflow" | "trigger";
 
-// An identifier is a slug: lowercase letters, digits and single hyphens. A
-// workflow's can have several parts, such as privileged/dreaming; its folder
-// also holds its jobs and prompts directories, so a later part takes neither
-// name.
+// Workflow IDs can contain several slugs separated by slashes. After the
+// first slug, jobs and prompts are reserved for workflow subdirectories.
 export function isDefinitionId(kind: DefinitionKind, id: string): boolean {
   if (id.length > 200) return false;
   const parts = kind === "workflow" ? id.split("/") : [id];
@@ -67,7 +65,7 @@ export function copyId(id: string, taken: (id: string) => boolean): string {
   return candidate;
 }
 
-// The name of a copy of the definition `id` named `name`.
+// Use the identifier when copying an unnamed definition.
 export function copyName(id: string, name: string | undefined): string {
   return messages[currentLanguage()].copyName(savedName(name) ?? id);
 }

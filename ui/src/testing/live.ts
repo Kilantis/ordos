@@ -14,9 +14,9 @@ export const address = project;
 export async function findRunId(type: string, id: string): Promise<string> {
   const { runs } = await import("../api/api");
   const answer = await runs({ element: { type, id } });
-  if (!answer.ok || answer.value.length === 0) {
-    throw new Error(`ordos holds no run of ${type}/${id}`);
-  }
+  if (!answer.ok) throw new Error(answer.error.message);
+  if (answer.value.length === 0)
+    throw new Error(`No runs found for ${type}/${id}`);
   return answer.value[0].id;
 }
 
@@ -27,9 +27,7 @@ export async function findAttemptIds(
 ): Promise<string[]> {
   const { attempts } = await import("../api/api");
   const answer = await attempts(run);
-  if (!answer.ok) {
-    throw new Error(`ordos would not answer the attempts of ${run}`);
-  }
+  if (!answer.ok) throw new Error(answer.error.message);
   return answer.value
     .filter((attempt) => attempt.job === job)
     .sort((first, second) => first.number - second.number)

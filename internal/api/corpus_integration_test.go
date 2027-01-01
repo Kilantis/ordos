@@ -406,6 +406,7 @@ func TestConditionsBoundRequests(t *testing.T) {
 			}
 		})
 	}
+	f.T, f.project.condition = t, access.Condition{ElementType: "ticket"}
 	limited := f.want(http.StatusForbidden, "GET", "contexts", "")
 	if got, want := fmt.Sprint(limited.body["details"]), "[map[limits:[map[elementType:ticket]] type:permission_limits]]"; got != want {
 		t.Errorf("refusal details = %s, want %s", got, want)

@@ -4,10 +4,9 @@ import type { ConversationMessage } from "./contract";
 export const maxTextBytes = 128 * 1024;
 
 /**
- * Reads the messages of a file, as `ordos conversations upload` does. A .json,
- * .jsonl or .ndjson file holds messages: a list, an object with `messages`, or
- * one message per line. Any other text is said by the agent. The server checks
- * the fields of the messages. Throws when the JSON is malformed.
+ * Match `ordos conversations upload`. JSON files accept a message, an array,
+ * an object with a `messages` field or one message per line. Other files
+ * become agent messages. The server validates the message fields.
  */
 export function readMessages(
   name: string,

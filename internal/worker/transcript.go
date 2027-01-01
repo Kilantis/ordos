@@ -11,9 +11,9 @@ import (
 	"code.kilantis.com/ordos/internal/conversations"
 )
 
-// transcript delivers the conversation of one command. The numbers of the
-// messages let the host recognise those it already has, so a batch that was not
-// acknowledged is sent again with what followed it.
+// transcript delivers one command’s conversation. Message numbers let the
+// server recognize duplicates when the worker retries an unacknowledged
+// batch.
 type transcript struct {
 	recorder *recorder
 
@@ -24,9 +24,9 @@ type transcript struct {
 	// batch holds what the host has not acknowledged.
 	batch conversations.Batch
 	bytes int64
-	// changes counts the changes of batch, and sent those the host has.
+	// changes counts batch updates. sent counts acknowledged updates.
 	changes, sent int
-	// failing is when the host began to fail, or zero when it answers.
+	// failing marks the first failed delivery since the last success.
 	failing time.Time
 	refused bool
 }
@@ -65,8 +65,8 @@ func (t *transcript) pending() bool {
 	return t.changes > t.sent
 }
 
-// next returns a bounded batch and the count of changes the host has once it
-// accepts it.
+// next returns a bounded batch and the change counter to record if the
+// server accepts it.
 func (t *transcript) next() (batch conversations.Batch, changes int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -86,18 +86,16 @@ func (t *transcript) next() (batch conversations.Batch, changes int) {
 }
 
 const (
-	// deliveryTimeout bounds one delivery, which can hold the output of the
-	// command.
+	// deliveryTimeout limits how long a single delivery can block command
+	// output.
 	deliveryTimeout = 3 * time.Second
-	// deliveryPatience is how long the host may fail before the conversation is
-	// given up. A server that restarts comes back sooner, and a job does not wait
-	// longer for its conversation.
+	// deliveryPatience allows the server time to restart while bounding how
+	// long a job waits to deliver its conversation.
 	deliveryPatience = 2 * time.Minute
 )
 
-// send delivers one batch. What a failing host has not acknowledged is kept for
-// the next delivery. The job goes on without its conversation when the host
-// refuses it or fails for too long.
+// send retries unacknowledged messages in the next batch. A permanent
+// rejection or prolonged outage stops collection for this conversation.
 func (t *transcript) send(ctx context.Context) {
 	t.sendMu.Lock()
 	defer t.sendMu.Unlock()
@@ -145,7 +143,7 @@ func (w *recorder) sendTranscripts(ctx context.Context) {
 	}
 }
 
-// flushTranscripts delivers all that the conversations hold.
+// flushTranscripts sends all pending messages until the context expires.
 func (w *recorder) flushTranscripts(ctx context.Context) {
 	for _, one := range w.transcripts {
 		for one.pending() && ctx.Err() == nil {

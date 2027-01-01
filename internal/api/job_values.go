@@ -25,9 +25,9 @@ func (s *Server) mountJobValues(group *huma.Group) {
 		noun, description string
 		read              func(jobs Jobs, ctx context.Context, executionID, name string) (string, error)
 	}{
-		{"secret", "Return a secret the job's declaration names.", Jobs.ReadSecret},
-		{"parameter", "Return a project parameter the job's declaration names, as it was when the attempt started.", Jobs.ReadParameter},
-		{"variable", "Return a variable of the definitions the job's declaration names, with the value its run captured.", Jobs.ReadVariable},
+		{"secret", "Return a secret declared by the job.", Jobs.ReadSecret},
+		{"parameter", "Return the value of a declared project parameter when the attempt started.", Jobs.ReadParameter},
+		{"variable", "Return the value the run captured for a declared variable.", Jobs.ReadVariable},
 	} {
 		huma.Register(group, huma.Operation{
 			OperationID: "read-job-" + kind.noun, Summary: "Read an authorized job " + kind.noun, Description: kind.description,

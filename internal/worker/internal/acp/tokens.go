@@ -9,35 +9,34 @@ import (
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
-// UnknownModel names the model of tokens whose agent does not say which model
-// it uses.
+// UnknownModel is used when the worker cannot identify the model.
 const UnknownModel = "unknown"
 
-// tokens is what the agent reported of its consumption, in the messages that
-// ACP drafts for it: https://agentclientprotocol.com/rfds/token-usage. An agent
-// sends the tokens of each call to a model, a running total, or both.
+// tokens combines per-call counts and cumulative usage. Agents can send
+// either or both under the ACP token usage proposal
+// (https://agentclientprotocol.com/rfds/token-usage).
 type tokens struct {
-	// selected is the model of the session, for tokens that name none.
+	// selected is the session model used for calls that omit the model name.
 	selected string
-	// calls are those that name a model, and unnamed the others.
+	// calls groups usage by the reported model. unnamed uses the fallback
+	// model.
 	calls, unnamed split
 	callTotal      int64
-	// total is the running total, and models the part of it that names a model.
+	// total includes all usage, even when models covers only some calls.
 	total  count
 	models split
 }
 
-// count is a number of tokens. The input includes those read from the cache and
-// those written to it. The total can hold more than the input and the output, when
-// the agent does not say which they are.
+// count includes cache reads and writes in input. The total may exceed input
+// plus output if some tokens were unclassified.
 type count struct{ total, input, read, written, output int64 }
 
 func (c count) plus(more count) count {
 	return count{c.total + more.total, c.input + more.input, c.read + more.read, c.written + more.written, c.output + more.output}
 }
 
-// minus leaves out the tokens of part. When the two do not say as much of their
-// tokens, only the total of the rest is known.
+// minus subtracts a partial report. If the two reports give incompatible
+// breakdowns, only the remaining total is reliable.
 func (c count) minus(part count) count {
 	rest := count{c.total - part.total, c.input - part.input, c.read - part.read, c.written - part.written, c.output - part.output}
 	if rest.input < 0 || rest.output < 0 || rest.input+rest.output > rest.total {
@@ -50,8 +49,8 @@ func (c count) minus(part count) count {
 
 func (c count) unclassified() int64 { return c.total - c.input - c.output }
 
-// categories are those of ordosw tokens, whose input leaves out what is written to
-// the cache. Tokens that are not said to be input or output have their own.
+// categories converts ACP counts to ordosw token categories. ordosw reports
+// cache writes separately from input.
 func (c count) categories() map[string]int64 {
 	counts := map[string]int64{"input": c.input - c.written, "output": c.output}
 	if c.read > 0 {
@@ -108,7 +107,7 @@ func (s split) sum() (all count) {
 	return all
 }
 
-// usage holds the counts of a message. A nil one was not sent.
+// usage preserves the distinction between an omitted count and zero.
 type usage struct {
 	Total   *int64 `json:"totalTokens"`
 	Input   *int64 `json:"inputTokens"`
@@ -171,8 +170,8 @@ func (t *Turn) model(name string) string {
 	return name
 }
 
-// addCall counts the tokens of a call to a model. The model of the session says
-// nothing of the one a subagent uses.
+// addCall records one model call. A subagent may use a different model, so
+// only the parent session can fall back to the selected model.
 func (t *Turn) addCall(session string, update json.RawMessage) {
 	var received struct {
 		Model string `json:"model"`
@@ -238,21 +237,23 @@ func (t *Turn) setTotal(update json.RawMessage) {
 	}
 }
 
-// Tokens returns what the turn consumed, by model. The session has no earlier
-// turn, so its total is that of the turn. The total also counts calls that the
-// agent does not report one by one, but an agent can stop before it sends it.
+// Tokens returns usage by model for the session’s only turn. Cumulative
+// usage can include calls the agent never reported individually. If the
+// agent stopped early, the individual calls may be more up to date.
 func (t *Turn) Tokens() []protocol.TokenUsage {
 	consumed, total := t.tokens.calls.join(t.tokens.unnamed), t.tokens.total
 	if total.total > 0 && total.total >= consumed.sum().total {
 		if len(t.tokens.models) > 0 {
-			// The models of the calls complete those of the total, unless the
-			// agent gives the same model two names.
+			// Use per-call reports to fill gaps in the model breakdown. If
+			// the combined counts exceed the total, the agent may have used
+			// two names for the same model.
 			consumed = t.tokens.models.best(t.tokens.calls)
 			if consumed.exceeds(total.total) {
 				consumed = maps.Clone(t.tokens.models)
 			}
 		} else if consumed.sum().unclassified() > total.unclassified() {
-			// The total says more than the calls that name no model.
+			// Prefer the more detailed breakdown for calls with no model
+			// name.
 			consumed = maps.Clone(t.tokens.calls)
 		}
 		if rest := total.minus(consumed.sum()); rest.total > 0 {

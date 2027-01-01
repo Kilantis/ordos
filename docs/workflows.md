@@ -51,8 +51,8 @@ successor identifier and inline data. Its last accepted action and data become
 the step result on success; a failed job still fails the step.
 
 Any job with `access.write.output` can also hand items, with data and files, to
-the later steps with `ordosw output add`. The items of a failed attempt are
-discarded. Later steps read them, and the actions, with `ordosw input`. See
+the later steps with `ordosw output add`. Later steps use `ordosw input` to read actions and items from successful
+attempts. ordos discards the items of failed attempts. See
 [Inputs](files.md#inputs) and [Outputs](files.md#outputs).
 
 ## Starting runs and collecting events
@@ -160,12 +160,12 @@ A job closes or reopens its run's element with `ordosw elements close` or
 link with `ordosw elements set`. People close or reopen elements from the page
 or the [API](api.md#elements); title and link changes use the API. Each status
 change records its author (the run and job, a person, or ordos), time
-and note. Closing or opening an element in that
-status already records nothing. Closing stops no run and changes no entry;
-open entries of a closed element no longer count as awaiting a person.
+and note. Repeating the current status adds no history record. Closing an element
+leaves runs and entries unchanged. Its open entries no longer count as
+awaiting a person.
 
-Entries are the lines of an element's tracking: actions, awaited validations
-and information, each with a key, a title, an optional section, state
+Entries track tasks, approvals and notes for an element. Each entry has a
+key, a title, an optional section, a state
 (`open`, `done`, `failed`, `cancelled`) and the actor who must act on an open
 entry, `person` or `ordos`. A put creates an entry or changes only the fields
 it names, so a later job of another workflow can change a state alone; two
@@ -180,13 +180,10 @@ change and deletion stays in the entry's history with its author and time.
 
 ### Entries triggers
 
-A trigger definition of [source `entries`](formats.md#entries-triggers)
-receives the changes of entries like a webhook endpoint receives calls, from
-ordos itself. Each trigger selects the entries of one section, or one
-entry by key, of an element type. Each change of a selected entry, whatever
-the element's status, reaches the definition, and each of its triggers decides
-whether it starts its workflows: its condition `on`, then its optional `when`
-expression.
+A trigger with [`source: entries`](formats.md#entries-triggers) watches one
+entry by key or all entries in a section for a given element type. When a
+matching entry changes, ordos evaluates the trigger's `on` condition, then its
+optional `when` expression. This applies to both open and closed elements.
 
 | `on` | Fires when |
 |---|---|
@@ -305,7 +302,7 @@ transitions:
 ```
 
 The output job emits `skip` normally. The engine preserves its result and output
-files, records the transition, and ends the run at the current step. For a panel,
+files, records the transition, and ends the run at the current step. For a step with parallel jobs,
 this happens after all jobs and its `after` job have succeeded. `end: true` cannot
 be combined with a destination (`step` or `workflow`), `continue: true`, `emits`,
 or a nonzero `loopLimit`. `end: false` does not supply a destination.
@@ -425,8 +422,8 @@ execution IDs with the same step inputs. Successful jobs are retained. An
 interruption does not consume a failure retry or increase retry backoff. Explicit
 run cancellation remains permanent.
 
-An ordinary pause drains active jobs first. Run and step budgets continue to
-apply during this drainage, then freeze after the last executing job finishes.
+An ordinary pause lets active jobs finish. Run and step timers keep running
+until the last active job finishes, then freeze.
 Resume preserves the remaining budgets. Nested run, workflow and project pauses
 share this accounting: clearing one pause does not clear the others. Recorded
 start dates stay unchanged. A forcibly interrupted job starts a fresh attempt

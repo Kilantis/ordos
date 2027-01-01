@@ -18,7 +18,7 @@
 
   <rect x="20" y="105" width="230" height="70" rx="6" fill="#e8f0fe" stroke="#4a74c9"/>
   <text x="32" y="125" font-size="13" font-weight="bold" fill="#202124">B · GitLab</text>
-  <text x="32" y="143" font-size="12" fill="#202124">a person comments the</text>
+  <text x="32" y="143" font-size="12" fill="#202124">a person comments on the</text>
   <text x="32" y="158" font-size="12" fill="#202124">merge request</text>
 
   <rect x="560" y="110" width="150" height="60" rx="6" fill="#ffffff" stroke="#6b7178"/>

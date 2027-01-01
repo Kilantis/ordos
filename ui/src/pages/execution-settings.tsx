@@ -723,13 +723,13 @@ const fieldTexts = defineMessages({
     jobCompute: "Job compute",
     installationCheck: "Installation check",
     concurrentJobs: "Concurrent jobs",
-    concurrentJobsHint: "The most jobs that run at once.",
+    concurrentJobsHint: "Maximum number of jobs that can run at once.",
     priorityInterval: "Priority interval",
     priorityIntervalHint:
       "Scheduling advantage per priority point. Zero disables priority weighting.",
-    creatingLimit: "Creating limit",
+    creatingLimit: "Container creation timeout",
     creatingLimitHint: "Maximum container creation time.",
-    startingLimit: "Starting limit",
+    startingLimit: "Container startup timeout",
     startingLimitHint:
       "How long a container may take to run its first command.",
     jobLimit: "Job limit",
@@ -746,7 +746,7 @@ const fieldTexts = defineMessages({
     cleanupTimeoutHint: "Maximum time for runtime cleanup operations.",
     technicalAttempts: "Technical attempts",
     technicalAttemptsHint:
-      "Total attempts for startup failures or a lost worker, including the first. 1 disables retries. Reported results never retry.",
+      "Total attempts after a startup failure or a lost worker, including the first attempt. Set to 1 to disable retries. Jobs that report a result skip these retries.",
     technicalRetryDelay: "Technical retry delay",
     technicalRetryDelayHint:
       "Wait before the second attempt; later waits double.",
@@ -788,7 +788,7 @@ const fieldTexts = defineMessages({
     memoryMaximum: "Largest memory amount",
     diskMaximum: "Largest disk amount",
     maximumHint:
-      "Publication refuses a larger request or limit. Empty is unbounded.",
+      "You cannot publish a larger request or limit. Leave blank for no maximum.",
   },
   fr: {
     scheduling: "Planification",

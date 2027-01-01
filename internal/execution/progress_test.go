@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"code.kilantis.com/ordos/internal/execution"
 	"code.kilantis.com/ordos/internal/execution/protocol"
@@ -18,7 +18,7 @@ import (
 // testLog records persistence call order to verify archive-before-delete behavior.
 type testLog struct {
 	records  []protocol.Record
-	progress execution.Progress
+	archived bool
 	// operationErrors injects failures by operation name.
 	operationErrors map[string]error
 	// calls includes both log and store operations in order.
@@ -34,7 +34,7 @@ func (k *testLog) OpenArchive(context.Context) (io.ReadCloser, error) {
 	if err := k.call("open archive"); err != nil {
 		return nil, err
 	}
-	if k.progress.LogArchived {
+	if k.archived {
 		return nil, nil
 	}
 	var archive bytes.Buffer
@@ -49,29 +49,12 @@ func (k *testLog) OpenArchive(context.Context) (io.ReadCloser, error) {
 
 func (k *testLog) DeleteRecords(context.Context) error { return k.call("delete records") }
 
-func (k *testLog) RecordContact(context.Context, time.Time) error { return k.call("record contact") }
-
-func (k *testLog) RecordArtifactError(_ context.Context, message string) error {
-	if err := k.call("record artifact error"); err != nil {
-		return err
-	}
-	k.progress.ArtifactError = message
-	return nil
-}
-
 func (k *testLog) MarkArchived(context.Context) error {
 	if err := k.call("mark archived"); err != nil {
 		return err
 	}
-	k.progress.LogArchived = true
+	k.archived = true
 	return nil
-}
-
-func (k *testLog) Progress(context.Context) (execution.Progress, error) {
-	if err := k.call("progress"); err != nil {
-		return execution.Progress{}, err
-	}
-	return k.progress, nil
 }
 
 // testStore stores archived log content in memory.
@@ -116,7 +99,7 @@ func TestArchive_UploadBeforeDeletingRows(t *testing.T) {
 		t.Fatalf("Archive: %v", err)
 	}
 
-	if uploaded, deleted := callIndex(log.calls, "put"), callIndex(log.calls, "delete records"); uploaded < 0 || deleted < 0 || uploaded > deleted {
+	if uploaded, deleted := slices.Index(log.calls, "put"), slices.Index(log.calls, "delete records"); uploaded < 0 || deleted < 0 || uploaded > deleted {
 		t.Errorf("operations = %v, want upload before row deletion", log.calls)
 	}
 }
@@ -133,10 +116,10 @@ func TestArchive_UploadFailurePreservesRows(t *testing.T) {
 	if !strings.Contains(err.Error(), "the bucket is full") {
 		t.Errorf("Archive error does not include storage failure: %v", err)
 	}
-	if callIndex(log.calls, "delete records") >= 0 {
+	if slices.Contains(log.calls, "delete records") {
 		t.Errorf("rows deleted after upload failure: operations %v", log.calls)
 	}
-	if callIndex(log.calls, "mark archived") >= 0 {
+	if slices.Contains(log.calls, "mark archived") {
 		t.Errorf("log marked archived after upload failure: operations %v", log.calls)
 	}
 }
@@ -155,10 +138,10 @@ func TestArchive_RetriesRowDeletionWithoutUpload(t *testing.T) {
 	if err := execution.Archive(t.Context(), log, store); err != nil {
 		t.Fatalf("retrying archive cleanup: %v", err)
 	}
-	if callIndex(log.calls, "delete records") < 0 {
+	if !slices.Contains(log.calls, "delete records") {
 		t.Errorf("retry skipped row deletion: operations %v", log.calls)
 	}
-	if callIndex(log.calls, "put") >= 0 {
+	if slices.Contains(log.calls, "put") {
 		t.Errorf("cleanup retry reuploaded existing archive: operations %v", log.calls)
 	}
 }
@@ -176,7 +159,7 @@ func TestArchive_MarkFailurePreservesRows(t *testing.T) {
 	if !strings.Contains(err.Error(), "recording successful log archival") {
 		t.Errorf("error does not identify the failed operation: %v", err)
 	}
-	if callIndex(log.calls, "delete records") >= 0 {
+	if slices.Contains(log.calls, "delete records") {
 		t.Errorf("rows deleted before archival was recorded: operations %v", log.calls)
 	}
 }
@@ -206,14 +189,4 @@ func TestArchive_NewlineDelimitedJSON(t *testing.T) {
 			t.Errorf("archive record %d = %+v, want %+v", index, record, records[index])
 		}
 	}
-}
-
-// callIndex returns the first matching operation, or -1 if none was recorded.
-func callIndex(calls []string, operation string) int {
-	for index, call := range calls {
-		if call == operation {
-			return index
-		}
-	}
-	return -1
 }

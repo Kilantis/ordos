@@ -1,5 +1,5 @@
-// Package cli implements the commands on sets of files. ordosw runs them on a
-// job's context and ordos on the standard API, with the same names and options.
+// Package cli implements file commands for the ordos standard API and the
+// ordosw job context. Available commands and options depend on the caller.
 package cli
 
 import (
@@ -45,8 +45,7 @@ type Caller struct {
 	Status func(error) int
 	// Job selects the context's routes and options.
 	Job bool
-	// Recorded says that a run's activity records the requests. Those of one
-	// command then name it.
+	// Recorded groups requests from the same recursive command in run activity.
 	Recorded bool
 	// Versions remembers which version of a file a job's local copies hold, so
 	// that a write replaces that version and nothing newer. A person names the
@@ -78,7 +77,7 @@ const (
 	Files     Target = "files"
 	Scratch   Target = "scratch"
 	Resources Target = "resources"
-	// Knowledge is the files of the entry the first argument names.
+	// Knowledge selects attachments of the entry named by the first argument.
 	Knowledge Target = "knowledge"
 )
 
@@ -266,7 +265,13 @@ func encoded(value any) (io.Reader, int64, error) {
 	return bytes.NewReader(data), int64(len(data)), err
 }
 
-var jsonType = http.Header{"Content-Type": {"application/json"}}
+func (c *command) jsonHeaders() http.Header {
+	header := http.Header{"Content-Type": {"application/json"}}
+	if c.etag != "" {
+		header.Set("If-Match", strconv.Quote(c.etag))
+	}
+	return header
+}
 
 // A write names the state it replaces.
 func creating() http.Header { return http.Header{"If-None-Match": {"*"}} }
@@ -354,17 +359,17 @@ func (c *command) declareRecursive(flags *flag.FlagSet, usage string) {
 // declareVersion lets a person name the version a change applies to.
 func (c *command) declareVersion(flags *flag.FlagSet) {
 	if !c.caller.Job {
-		cliargs.NonEmptyString(flags, &c.etag, "etag", "refuse to change any other version than this one")
+		cliargs.NonEmptyString(flags, &c.etag, "etag", "only change the version with this ETag")
 	}
 }
 
 func (c *command) declareForce(flags *flag.FlagSet) {
 	c.declareVersion(flags)
-	flags.BoolVar(&c.force, "force", false, "replace whatever version is there")
+	flags.BoolVar(&c.force, "force", false, "overwrite any existing version")
 }
 
 func (c *command) declareList(flags *flag.FlagSet) {
-	c.declareRecursive(flags, "list the files of every folder instead of naming the folders")
+	c.declareRecursive(flags, "list files in all subfolders")
 	flags.StringVar(&c.text, "text", "", "only files whose key or label contains this text")
 	flags.Var(&c.labels, "label", "NAME=VALUE a label must have; repeatable")
 	flags.Var(&c.labelPrefixes, "label-prefix", "NAME=VALUE a label must start with; repeatable")
@@ -409,11 +414,11 @@ func (c *command) declareGet(flags *flag.FlagSet) {
 	c.declareDownload(flags)
 }
 
-// declareDownload declares the options of the download of one file.
+// declareDownload registers options shared by file and input downloads.
 func (c *command) declareDownload(flags *flag.FlagSet) {
 	flags.BoolVar(&c.ignoreMissing, "ignore-missing", false, "skip a file that does not exist instead of failing")
 	flags.BoolVar(&c.extract, "extract", false, "extract a tar or tar.gz file into the directory DESTINATION")
-	flags.Int64Var(&c.limits.Bytes, "max-extracted-bytes", 1<<30, "maximum size of the extracted files together")
+	flags.Int64Var(&c.limits.Bytes, "max-extracted-bytes", 1<<30, "maximum total size of extracted files in bytes")
 	flags.IntVar(&c.limits.Entries, "max-archive-entries", 10000, "maximum number of files in the archive")
 	flags.Int64Var(&c.part.offset, "offset", 0, "first byte to download")
 	flags.Int64Var(&c.part.length, "length", -1, "bytes to download; -1 reads to the end")
@@ -437,25 +442,33 @@ func (c *command) get(ctx context.Context, args []string) error {
 	return c.download(ctx, keys[0], keys[0], destination)
 }
 
-// download gets one file, which messages call by its address.
+// download uses the full address in errors, including the input ID if present.
 func (c *command) download(ctx context.Context, key, address, destination string) error {
 	if c.part.offset < 0 || c.part.length < -1 {
 		return misused("--offset and --length must not be negative; a length of -1 reads to the end")
 	}
-	if !c.extract {
+	if c.extract {
+		if !c.part.whole() {
+			return misused("--extract cannot be combined with a byte range")
+		}
+		if destination == "-" {
+			return misused("--extract requires a destination directory")
+		}
+		return c.found(c.getArchive(ctx, key, destination), address)
+	}
+	if destination != "-" {
 		return c.found(c.getFile(ctx, key, destination), address)
 	}
-	if !c.part.whole() {
-		return misused("--extract cannot be combined with a byte range")
+	file, err := c.open(ctx, key)
+	if err != nil {
+		return c.found(err, address)
 	}
-	if destination == "-" {
-		return misused("--extract requires a destination directory")
-	}
-	return c.found(c.getArchive(ctx, key, destination), address)
+	defer file.content.Close()
+	_, err = io.Copy(c.out, file.content)
+	return err
 }
 
-// found names the file a request did not find, or only mentions it when the
-// command ignores the missing ones.
+// found turns a missing file into a warning when --ignore-missing is set.
 func (c *command) found(err error, address string) error {
 	if err == nil || c.caller.Status(err) != http.StatusNotFound {
 		return err
@@ -502,10 +515,11 @@ func (c *command) getSeveral(ctx context.Context, keys []string, directory strin
 		if name == "." || name == ".." || strings.Contains(name, "\\") || !filepath.IsLocal(name) {
 			return fmt.Errorf("%s: %q is not a local file name", key, name)
 		}
-		if other, taken := names[portablePath(name)]; taken {
+		normalized := portablePath(name)
+		if other, taken := names[normalized]; taken {
 			return fmt.Errorf("%s and %s share the file name %q", other, key, name)
 		}
-		names[portablePath(name)] = key
+		names[normalized] = key
 		local := filepath.Join(directory, name)
 		if err := checkDestination(local); err != nil {
 			return err
@@ -559,8 +573,8 @@ func (c *command) put(ctx context.Context, args []string) error {
 
 func (c *command) declareSync(flags *flag.FlagSet) {
 	flags.BoolVar(&c.dry, "dry-run", false, "print the changes without making them")
-	flags.BoolVar(&c.deleteMissing, "delete", false, "delete the files under PREFIX that DIRECTORY does not have")
-	flags.BoolVar(&c.force, "force", false, "replace and delete files whatever version is there")
+	flags.BoolVar(&c.deleteMissing, "delete", false, "delete remote files under PREFIX that are absent from DIRECTORY")
+	flags.BoolVar(&c.force, "force", false, "replace and delete files regardless of version")
 }
 
 func (c *command) sync(ctx context.Context, args []string) error {
@@ -601,11 +615,7 @@ func (c *command) rename(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	header := jsonType.Clone()
-	if c.etag != "" {
-		header["If-Match"] = replacing(c.etag)["If-Match"]
-	}
-	response, err := c.send(ctx, Request{Method: http.MethodPost, Path: append(slices.Clone(c.path), encodeKey(args[0])+":rename"), Header: header, Body: body, Size: size})
+	response, err := c.send(ctx, Request{Method: http.MethodPost, Path: append(slices.Clone(c.path), encodeKey(args[0])+":rename"), Header: c.jsonHeaders(), Body: body, Size: size})
 	done, err := c.changed("rename", args[0], response, err)
 	if err != nil {
 		return c.found(err, args[0])
@@ -648,11 +658,7 @@ func (c *command) label(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	header := jsonType.Clone()
-	if c.etag != "" {
-		header["If-Match"] = replacing(c.etag)["If-Match"]
-	}
-	response, err := c.send(ctx, Request{Method: method, Path: c.at(key, "labels"), Header: header, Body: body, Size: size})
+	response, err := c.send(ctx, Request{Method: method, Path: c.at(key, "labels"), Header: c.jsonHeaders(), Body: body, Size: size})
 	done, err := c.changed("label", key, response, err)
 	if err != nil {
 		return c.found(err, key)

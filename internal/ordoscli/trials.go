@@ -18,13 +18,13 @@ func startTrial(ctx context.Context, c *client, out io.Writer, p *parser) error 
 	p.flags.StringVar(&request.Draft, "draft", "", "draft to run (required)")
 	p.flags.StringVar(&request.Step, "step", "", "run this step alone")
 	p.flags.StringVar(&request.Job, "job", "", "run this job alone")
-	p.flags.StringVar(&request.Element.Type, "element", "", "type of the element the jobs are told they work on")
-	p.flags.StringVar(&request.Element.ID, "id", "", "identifier of that element")
+	p.flags.StringVar(&request.Element.Type, "element", "", "element type exposed to trial jobs")
+	p.flags.StringVar(&request.Element.ID, "id", "", "element identifier exposed to trial jobs")
 	p.flags.BoolVar(&request.CopyContext, "copy-context", false, "start with the memory and files the element has now")
 	event := p.flags.String("event", "", "event name")
 	body := p.flags.String("body", "", "file containing the event body")
-	replay := p.flags.String("replay", "", "take the inputs of this past run")
-	visit := p.flags.Int("visit", 0, "with --replay, step entry whose inputs to take (default: the last visit to the step tried)")
+	replay := p.flags.String("replay", "", "reuse the inputs from this run")
+	visit := p.flags.Int("visit", 0, "with --replay, reuse inputs from this step entry (default: last visit to the selected step)")
 	var mocks words
 	p.flags.Var(&mocks, "mock", "replace a command of a job by a script, as `job:number=file`; repeat for several commands")
 	var arms words

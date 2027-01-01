@@ -48,8 +48,7 @@ func build(t *testing.T, root string, entries ...spec) {
 	}
 }
 
-// record is the observable state of one tree entry. Link modes and times are
-// left out: an archive carries neither.
+// record tracks the fields Extract restores. For symlinks it restores only the target.
 type record struct {
 	mode     fs.FileMode
 	content  string

@@ -2,12 +2,12 @@ import { expect, test } from "vitest";
 import { fireEvent, screen, within, waitFor } from "@testing-library/react";
 import { renderPage } from "../testing/render";
 
-test("across every workflow the page compares them and measures no step", async () => {
+test("all-workflow statistics compare workflows and omit step metrics", async () => {
   renderPage("/statistics");
 
   expect(
     await screen.findByText("Workflow runs"),
-    "the comparison between them",
+    "workflow comparison",
   ).toBeDefined();
   expect(
     screen.queryByText("Attempt duration by step"),
@@ -15,11 +15,11 @@ test("across every workflow the page compares them and measures no step", async 
   ).toBeNull();
   expect(
     screen.queryByText("Attempts per step"),
-    "what each step's attempts did",
+    "attempts per step",
   ).toBeNull();
 });
 
-test("within one workflow the page measures its steps and drops the comparison", async () => {
+test("single-workflow statistics show step metrics and omit the workflow comparison", async () => {
   renderPage("/statistics?workflow=review");
 
   expect(
@@ -28,15 +28,15 @@ test("within one workflow the page measures its steps and drops the comparison",
   ).toBeDefined();
   expect(
     screen.getByText("Attempts per step"),
-    "what each step's attempts did",
+    "attempts per step",
   ).toBeDefined();
   expect(
     screen.queryByText("Workflow runs"),
-    "the comparison between them",
+    "workflow comparison",
   ).toBeNull();
 });
 
-test("the workflow a person chose is the workflow the page is read over", async () => {
+test("selecting a workflow loads its step statistics", async () => {
   renderPage("/statistics");
 
   const workflow = await screen.findByRole("combobox", { name: "Workflow" });
@@ -47,7 +47,7 @@ test("the workflow a person chose is the workflow the page is read over", async 
   expect(screen.getByRole("combobox", { name: "Workflow" }).textContent).toContain("review");
 });
 
-test("what each model was used for is counted category by category", async () => {
+test("the model table shows costs and tokens", async () => {
   renderPage("/statistics");
 
   const card = (await screen.findByText("By model")).closest(
@@ -70,7 +70,7 @@ test("step statistics include failed attempts and retries", async () => {
   const columns = Array.from(card.querySelectorAll("th")).map(
     (one) => one.textContent,
   );
-  expect(columns, "what each step is read by").toStrictEqual([
+  expect(columns, "step metrics").toStrictEqual([
     "step",
     "ran",
     "failed",
@@ -87,7 +87,7 @@ test("step statistics include failed attempts and retries", async () => {
   expect(cells[3], "how many were retried").toBe("1");
 });
 
-test("the window a person chose is the window the page is read over", async () => {
+test("the time filter displays the selected window", async () => {
   renderPage("/statistics?window=7 days");
 
   const window = await screen.findByRole("combobox", { name: "Time window" });
@@ -97,7 +97,7 @@ test("the window a person chose is the window the page is read over", async () =
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Time window" }).textContent).toContain("Last 24 hours"));
 });
 
-test("a window this project does not measure is read over the one it offers", async () => {
+test("unsupported time windows default to 30 days", async () => {
   renderPage("/statistics?window=a fortnight");
 
   expect(

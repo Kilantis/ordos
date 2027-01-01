@@ -14,8 +14,7 @@ import { useApiQuery } from "../shell/queries";
 const elementName = (context: Context) =>
   `${context.elementType}/${context.elementId}`;
 
-// The elements whose runs changed memory or files. Each leads to what it
-// changed in the content of the page.
+// Each link filters the current page by the element whose runs changed memory or files.
 export function ContextTable({
   filters,
   page,

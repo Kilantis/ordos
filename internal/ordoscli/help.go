@@ -18,7 +18,7 @@ var commandGroups = map[string]string{
 	"federation attribute":  "Manage federation attribute mappings.",
 	"federation subject":    "Set federation subject mappings.",
 	"entries":               "Manage element tracking entries.",
-	"memory":                "Manage global memory and what elements changed in it.",
+	"memory":                "Manage global memory and changes made by individual elements.",
 	"knowledge":             "Manage knowledge entries.",
 	"contexts":              "Find what the elements' runs changed in memory and files.",
 	"index":                 "Inspect and rebuild the search index.",

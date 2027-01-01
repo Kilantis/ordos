@@ -23,11 +23,7 @@ func publishedDefinitions(t *testing.T, defs *store.Store) definitions.Definitio
 	if err != nil {
 		t.Fatal(err)
 	}
-	published := definitions.Definitions{Workflows: snapshot.Workflows, Endpoints: map[string]definitions.EndpointDeclaration{}}
-	for _, endpoint := range snapshot.Endpoints {
-		published.Endpoints[endpoint.ID] = endpoint.Definition
-	}
-	return published
+	return snapshot.Definitions()
 }
 
 // editDraft creates a draft, applies change and saves it.
@@ -75,6 +71,8 @@ func TestVersions_EachPublicationRecordsThePublishedDefinitions(t *testing.T) {
 	firstAt := time.Date(2026, 10, 14, 9, 30, 0, 123456789, time.FixedZone("Paris", 2*60*60))
 	draft := editDraft(t, defs, func(d *definitions.Definitions) {
 		d.Workflows["build"] = draftWorkflow("")
+		d.Prompts = map[string]string{"review": "Review the build."}
+		d.Context = definitions.Prompt{{Name: "review"}}
 		d.Endpoints["hook"] = hookDefinition("/api/v1/hooks/build", "push")
 	})
 	number, err := defs.PublishDraft(t.Context(), draft.ID, draft.Revision, definitions.Publication{Author: "alice", Name: "Premier jet", Metadata: map[string]string{"ticket": "FAC-12"}, At: firstAt})

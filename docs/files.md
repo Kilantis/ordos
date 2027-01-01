@@ -1,17 +1,17 @@
 # Files, inputs and outputs
 
-Jobs exchange files through ordos with `ordosw`. A job's working directory
-disappears when its container ends: send what a later job needs, and that job
-downloads it.
+A job's working directory disappears when its container stops. Use `ordosw` to
+upload files that later jobs need. Those jobs can then download them into their
+own working directories.
 
 | Set | Holds | A job may | Commands |
 |---|---|---|---|
-| Files | Files every element shares, with the changes of the run's element | Read by default, write if granted | `ordosw files` |
-| Scratch | Files the jobs of one run share | Read by default, write if granted | `ordosw scratch` |
+| Files | Global files with this element's changes applied | Read by default, write if granted | `ordosw files` |
+| Scratch | Files shared by jobs in a single run | Read by default, write if granted | `ordosw scratch` |
 | Inputs | What started the run and what its finished steps produced | Read by default | `ordosw input` |
-| Outputs | What the job hands over to the later steps | Add if granted | `ordosw output` |
+| Outputs | Results the job passes to later steps | Add if granted | `ordosw output` |
 | Resources | Files published with the run's definitions version | Read | `ordosw resources` |
-| Knowledge files | Files that belong to a knowledge entry | As for the entry | `ordosw knowledge files` |
+| Knowledge files | Files that belong to a knowledge entry | Same grants as the entry | `ordosw knowledge files` |
 
 ```yaml
 access:
@@ -25,22 +25,20 @@ access:
     scratch: true
 ```
 
-`read.files`, `read.input` and `read.scratch` are granted unless they are
-`false`. Every write is denied unless it is `true`. A write grant does not
-include the read. [Memory and knowledge](knowledge-and-memory.md#access) have
-their own grants.
+`read.files`, `read.input` and `read.scratch` default to `true`. Writes require
+an explicit grant. For these resources, write access alone does not grant
+read access. [Memory and knowledge](knowledge-and-memory.md#access) have their
+own grants.
 
-A job names neither its run nor its element: both come from its token.
-
-A read the job may not make is refused, and the command fails. A write it may
-not make changes nothing, and the command succeeds with the outcome
-`unretained`. The [run's activity](#run-activity) shows both, and keeps what an
-unretained write sent.
+The job token identifies the run and its element. A denied read fails the
+command. Without a write grant, the command succeeds with the outcome
+`unretained` and leaves the resource unchanged. The [run's activity](#run-activity)
+records both outcomes and stores the content of unretained writes.
 
 ## Files
 
-Files follow the rule of [memory](knowledge-and-memory.md#global-memory-and-an-elements-memory):
-global files, with each element's changes on top.
+Like [memory](knowledge-and-memory.md#global-memory-and-an-elements-memory),
+files are shared globally until an element makes its own changes.
 
 | A job | The element sees | Other elements see |
 |---|---|---|
@@ -68,27 +66,30 @@ the base of an existing local version.
 
 ## Scratch
 
-Scratch holds what the jobs of one run pass to each other, such as a build.
-Only jobs of that run can write its scratch files. By default, ordos deletes them
-within five minutes of the end of the run; a
-[lifecycle rule](configuration.md#lifecycle) can keep them longer, for operators
-to read on the run's page. All the scratch files of a run hold at most 10 GiB
-unless the project sets another limit. Revisions cited in the activity remain
-available until it is forgotten.
+Jobs in the same run can share scratch files, such as a build archive. Only
+jobs in that run can write them. By default, ordos deletes scratch files at
+the first cleanup after the run ends. Cleanup runs every five minutes.
+A [lifecycle rule](configuration.md#lifecycle) can keep them longer so
+operators can inspect them on the run page.
+
+The default limit is 10 GiB per run. Revisions referenced by run activity
+remain available as long as those references exist.
 
 ```sh
 ordosw scratch put ./build.tar build.tar
 ordosw scratch get build.tar ./build.tar
 ```
 
-To hand over a result, prefer an [output](#outputs): a failed attempt leaves its
-scratch files behind, and none of its outputs.
+Use an [output](#outputs) for results that depend on the attempt succeeding.
+Failed attempts leave scratch files behind, but later jobs never receive their
+outputs.
 
 ## Commands on files
 
-`files` and `scratch` take the same commands. `resources` has `list` and `get`.
-`knowledge files` takes the entry's key first, and has neither `labels` nor
-`rename`. `ordos files` has the same commands for people, and `rename`.
+`files` and `scratch` support the same commands. `resources` supports only
+`list` and `get`. For `knowledge files`, specify the entry key first.
+Knowledge files do not support `labels` or `rename`. Operators can also use
+`ordos files rename` on global files.
 
 ### List
 
@@ -131,11 +132,12 @@ checks all paths for conflicts before replacing any file. A later network or
 disk error can still leave a partially updated directory. Download into a new
 directory if you need to keep the original tree intact.
 
-`-` as the destination writes one file to standard output.
+For a single file, use `-` as the destination to write to standard output.
+Use `./-` for a literal file named `-`. Batch downloads preserve that name.
 
-A file that does not exist fails the command:
-`files: templates/plan.md: no such file`. With `--ignore-missing`, the command
-reports it on standard error, leaves the destination as it is and succeeds.
+A missing file normally causes the command to fail. With `--ignore-missing`,
+the command reports the missing file on standard error, leaves the destination
+unchanged and succeeds.
 
 ### Put
 
@@ -145,19 +147,24 @@ ordosw files put ./reports reports/ --recursive
 ordosw files put ./generated.md generated.md --force
 ```
 
-A job's `put` replaces the version its local copy was downloaded from, and
-nothing newer. Without such a copy, it only creates the file. A conflict fails
-the command: get the file again, apply your change to that copy, and retry.
-`--force` replaces whatever is there. It does not bypass the job's access.
+When a job runs `put`, ordos checks the version it last downloaded or uploaded
+at that local path. If someone else changed the remote file, the command
+fails. Download the file again, reapply your changes and retry. Without a
+saved version, `put` can only create a file. Use `--force` to overwrite the
+current version. The job still needs write access.
 
-ordosw remembers these versions for the attempt, outside the working directory.
-A partial download does not count as a copy.
+ordosw stores versions outside the working directory for the duration of the
+attempt. A partial download clears the saved version for that copy. Use `-`
+as the source to read standard input, which has no saved version. Use `./-`
+to upload a literal file named `-`.
 
-People name the version instead: `ordos files put ./conventions.md
-conventions.md --etag ETAG`. Without `--etag`, the command only creates.
+Operators specify the version explicitly with `ordos files put ./conventions.md
+conventions.md --etag ETAG`. Without `--etag` or `--force`, the command only
+creates new files.
 
-A recursive `put` sends each file on its own: when one fails, the command
-reports it, and the others stay sent. Files the directory does not have stay.
+A recursive `put` uploads each file independently and reports any failures.
+Successful uploads remain in place. Remote files missing from the local
+directory stay unchanged.
 
 Regular files keep their permission bits. A symbolic link is sent as a link,
 never followed, and downloads never write through one. Empty directories are not
@@ -170,13 +177,13 @@ ordosw scratch sync ./site site/ --delete --dry-run
 ordosw scratch sync ./site site/ --delete
 ```
 
-`sync` compares a directory with a folder by content, kind and mode, and sends
-only what changed. The version rules are those of `put`. `--delete` also deletes
-the files the directory does not have, at the version just listed, and only when
-every file was sent. `--dry-run` prints the changes, with the version each one
-requires.
+`sync` compares local and remote files by content, kind and mode. It uploads
+only changed files, using the same version checks as `put`. With `--delete`,
+it also removes remote files missing from the local directory, but only
+after all uploads succeed. By default each deletion checks the version just
+listed. `--dry-run` shows the proposed changes and their version requirements.
 
-For people, `ordos files sync` replaces the versions it lists. Check the
+For operators, `ordos files sync` replaces the versions it lists. Check the
 source directory and review `--dry-run` before using `--delete`. An empty
 source can remove every file under the selected prefix. A dry run does not
 reserve versions or freeze the list for the next command.
@@ -199,8 +206,8 @@ conflict or a failure during the merge can leave some files updated.
 The default limits are 1 GiB of extracted data and 10,000 entries. Use
 `--max-extracted-bytes` and `--max-archive-entries` to change them.
 
-The version of an archive is the one of the whole file. A later
-`put --archive` of the extracted directory replaces that version.
+ordos versions the entire archive as a single file. Running `put --archive`
+again on the extracted directory replaces the whole archive.
 
 ### Labels
 
@@ -228,8 +235,7 @@ one file.
 
 ## Inputs
 
-`ordosw input` prints the inputs of the job's step as a JSON array, whatever
-their number:
+`ordosw input` always returns a JSON array, even for a single input.
 
 ```sh
 ordosw input
@@ -259,13 +265,15 @@ ordosw input get ID/report.json ./report.json
 ]
 ```
 
-The array holds, in this order:
+Inputs appear in this order.
 
-1. the events that started the run, `payload` being the body of a received call.
-   When a step of another run sent the event, that step's outputs follow it;
-2. the outputs and the actions of the run's finished steps, and of the phases of
-   the current step that are over: the jobs read what `before` added, and `after`
-   reads what the jobs added.
+1. The events that started the run. For a webhook, `payload` contains the
+   body selected by the trigger, which defaults to the full request body.
+   When a step in another run sent the event, its outputs follow it.
+2. Any inputs replayed from a past run for a [trial](workflows.md#trials).
+3. Outputs and actions from completed steps and earlier phases of this step.
+   Parallel jobs can read the outputs of `before`, and `after` can read the
+   outputs of those jobs.
 
 `data` is the JSON value, or a string when the content is not JSON. The origin's
 `kind` is `output`, `action`, or the kind of the event's source.
@@ -296,21 +304,20 @@ attempt succeeds. The items of a failed attempt are discarded.
 `after` job may set it, or the step's only job when there is no `after`, and it
 also needs `access.write.output`. An output alone never chooses the next step.
 
-People read both ends of a run on its page, or with `GET /runs/{run}/input` and
-`GET /runs/{run}/outputs`. The second one also lists what was discarded or
-unretained, with its state. Only the activity shows the data and files of
-discarded or unretained items. After a [context rule](configuration.md#lifecycle)
+View inputs and outputs on the run page or use `GET /runs/{run}/input` and
+`GET /runs/{run}/outputs`. The outputs endpoint also lists discarded and
+unretained items and their states. Only the activity shows the data and files of
+discarded or unretained items. After a [lifecycle rule](configuration.md#lifecycle)
 deletes an output, its state is `removed`. The output and any input that refers
 to it show `removed: true` without data or files. The events that started a run
 stay with it.
 
 ## Resources
 
-Resources are the files published with the definitions, such as skills, scripts
-and schemas. A job uses those of its run's version, whatever is published
-later. Declare the ones it needs in its
-[`files`](formats.md#resources-in-files): they are placed, read-only, before its
-commands.
+Resources are files published with the definitions, such as skills, scripts
+and schemas. A job always uses the version captured when its run started.
+Declare resources in [`files`](formats.md#resources-in-files) to make them
+available as read-only files before the job's first command.
 
 ```yaml
 files:
@@ -338,7 +345,7 @@ ordosw knowledge files get guide/architecture queue.svg ./queue.svg
 ordosw knowledge files sync guide/architecture ./images --delete
 ```
 
-Reading and changing them takes the entry's own grants. The entry must exist,
+The entry's permissions also apply to its files. The entry must exist,
 and deleting it deletes its files. Knowledge has no element layer: a change
 applies to everyone.
 
@@ -370,8 +377,8 @@ since their last write and by total size. Configure `cacheMaxAge` (default 14
 days) and `cacheMaxMiB` (default 10 GiB). Cleanup runs every five minutes, so
 these are retention targets rather than hard admission limits.
 
-The jobs of a [trial](workflows.md#trials) read the cache, but what they push is
-dropped.
+Jobs in a [trial](workflows.md#trials) can read the cache. Their pushes
+succeed without changing it.
 
 ## Run activity
 
@@ -382,7 +389,7 @@ Calls appear latest first with their outcome.
 | Outcome | Meaning |
 |---|---|
 | `retained` | The call took effect |
-| `unretained` | A write the job's access does not grant, or a write of knowledge in a trial: it changed nothing |
+| `unretained` | The job lacked write access or tried to change knowledge during a trial. The resource stayed unchanged. |
 | `refused` | A denied read, an action the job cannot set or a request its roles do not permit |
 
 A memory or knowledge search records each match and each collection with no
@@ -413,10 +420,10 @@ for a change, the version it replaced. Versions of retained writes stay readable
 activity references them, even after a lifecycle rule removes the current
 contents.
 
-What an unretained write sent has its own
-[lifecycle rule](configuration.md#lifecycle), `unretained`: by default, ordos
-deletes it 30 days after the run ended. The call stays in the activity with
-`contentRemoved: true`, without its version or `submitted`.
+The [`unretained` lifecycle rule](configuration.md#lifecycle) deletes the
+content of unretained writes 30 days after the run ends by default. The
+activity still lists each call with `contentRemoved: true`, but omits its
+version and `submitted` data.
 
 | Route under `/api/v1/runs/{run}/activity` | Answer |
 | --- | --- |
@@ -424,9 +431,9 @@ deletes it 30 days after the run ended. The call stays in the activity with
 | `/files/{id}/revisions/{revision}` | A file's content |
 | `/files/{id}/revisions/{revision}/labels` | A file's attributes and labels |
 
-A version the run did not record answers 404, even when it exists.
-`DELETE /runs/{run}/activity` forgets the activity. The entries and files stay,
-and the versions nothing else cites are cleaned up.
+A request for a version the run did not record returns 404, even if it exists.
+`DELETE /runs/{run}/activity` forgets the activity. Entries and files remain.
+Background cleanup removes versions that have no other references.
 
 ## Operator API
 
@@ -440,7 +447,7 @@ The same routes and permissions serve people and service accounts:
 | Of a run's input or output | `/runs/{run}/input/{item}/files`, `/runs/{run}/outputs/{item}/files` | `runs.get` |
 | Scratch of a run | `/runs/{run}/scratch` | `runs.get` |
 
-[Files](api.md#files) describes the requests, and their conditions.
+See the [Files API](api.md#files) for request formats and preconditions.
 
 ## How files are stored
 

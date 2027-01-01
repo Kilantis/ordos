@@ -10,8 +10,8 @@ import (
 	"code.kilantis.com/ordos/internal/access"
 )
 
-// AttemptValues are the values one attempt captured: secrets sealed with the
-// installation key, parameters in clear text.
+// AttemptValues holds the decrypted secrets and plain-text parameters
+// captured for one attempt.
 type AttemptValues struct {
 	Secrets    map[string]string
 	Parameters map[string]string

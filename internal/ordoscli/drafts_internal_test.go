@@ -87,7 +87,7 @@ func TestDefinitionsCommands_NoImplicitPublication(t *testing.T) {
 					t.Fatalf("save did not isolate editable fields: %s", transport.bodies[0])
 				}
 			} else if transport.bodies[offset] != test.body {
-				t.Fatalf("request body = %q, want %q", transport.bodies[0], test.body)
+				t.Fatalf("request body = %q, want %q", transport.bodies[offset], test.body)
 			}
 			if test.name == "check" && (!strings.Contains(output, "wf:nightly:import: +user (prefix docs/), -viewer") || !strings.Contains(output, "iam.bindings.update is missing")) {
 				t.Fatalf("role changes missing from %q", output)

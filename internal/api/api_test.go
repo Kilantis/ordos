@@ -693,10 +693,11 @@ func TestRunJobs_JobIdentity(t *testing.T) {
 	if len(attempts) != 2 {
 		t.Fatalf("attempt count: got %d, want 2", len(attempts))
 	}
-	for _, item := range attempts {
+	for i, item := range attempts {
 		attempt, _ := item.(map[string]any)
-		if attempt["step"] == "" || attempt["job"] == "" {
-			t.Errorf("attempt %v lacks its step or job", attempt)
+		want := f.attempts[i]
+		if attempt["step"] != want.StepName || attempt["job"] != want.JobName {
+			t.Errorf("attempt %v, want step %q and job %q", attempt, want.StepName, want.JobName)
 		}
 	}
 }

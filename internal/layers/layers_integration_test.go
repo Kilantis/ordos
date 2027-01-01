@@ -3,7 +3,6 @@
 package layers_test
 
 import (
-	"context"
 	"database/sql"
 	"io/fs"
 	"path/filepath"
@@ -72,7 +71,7 @@ func (f *fixture) exec(statement string) {
 	}
 }
 
-// remember writes a memory: a global one, or as the jobs of an element do.
+// remember writes to global memory or to the specified element’s layer.
 func (f *fixture) remember(element, key, text string) {
 	f.Helper()
 	view := corpusstore.View{Collection: corpus.Memory, Element: element, Overlay: element != ""}
@@ -88,8 +87,7 @@ func (f *fixture) forget(element, key string) {
 	}
 }
 
-// address binds the store as people use it for global files, and as jobs use it
-// for an element.
+// address selects global files for people and the element's layer for jobs.
 func (f *fixture) address(element, key string) (*objectstore.Store, objects.Address) {
 	if element == "" {
 		return f.files, objects.Address{Namespace: objects.Files, Key: key}
@@ -117,7 +115,7 @@ func (f *fixture) remove(element, key string) {
 func (f *fixture) names(query layers.Query) (names []string) {
 	f.Helper()
 	for {
-		page, err := f.layers.List(context.WithoutCancel(f.Context()), query)
+		page, err := f.layers.List(f.Context(), query)
 		if err != nil {
 			f.Fatal(err)
 		}

@@ -573,9 +573,9 @@ const messages = defineMessages({
     views: "Memory views",
     global: "Global",
     byElement: "By element",
-    changedBy: "What the runs of this element changed in memory:",
+    changedBy: "Memory changes for",
     elementIntro:
-      "What this element's runs changed in memory. The other memories they read are the global ones.",
+      "This list shows memory changes for this element. Its runs use global memory for all other entries.",
     loadingPermissions: "Loading permissions…",
     denied: "You do not have permission to read this list.",
     searchFilters:
@@ -583,12 +583,12 @@ const messages = defineMessages({
     loading: "Loading…",
     searching: "Searching…",
     noMatch: "Nothing matches.",
-    nothingChanged: "The runs of this element changed no memory.",
+    nothingChanged: "No memory changes for this element.",
     pages: "Pages",
     byKey: "By key",
     latestFirst: "Latest change first",
     updated: (at: string, by: string) => `Changed ${at} by ${by}`,
-    stale: "Global memory has changed since",
+    stale: "Global memory has changed since this version was saved",
     index: (state: string) => `Index ${state}`,
     actionsFor: (key: string) => `Actions for ${key}`,
     action: (action: StateChange) =>
@@ -607,7 +607,7 @@ const messages = defineMessages({
     reindexing: (key: string) => `${key} will be indexed again.`,
     wordsOnly: "Search by words only",
     wordsSearched:
-      "Only words were searched: searching by meaning is unavailable now.",
+      "Search by meaning is unavailable. These results match words only.",
     pending: (count: number) =>
       count === 1
         ? "1 entry is still being indexed."

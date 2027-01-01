@@ -134,8 +134,7 @@ access tokens automatically. See [operations](operations.md).
 ### Roles and permissions
 
 A role is a list of permissions. An assignment gives a role to a principal,
-everywhere or [within a limit](#limit-a-role). Several assignments grant the
-union of what each one gives. Workflows and their runs cannot be isolated from
+everywhere or [within a limit](#limit-a-role). Permissions from all matching assignments combine. Workflows and their runs cannot be isolated from
 one another: a limit only applies to memory, knowledge, files, parameters,
 definition paths and conversations.
 
@@ -174,7 +173,7 @@ wildcard.
 | `definitions.drafts.publish` | Atomic publication. |
 | `workflows.pause/resume/stop` | Pause a workflow, resume it, stop its runs. |
 | `runs.jobs.logs.get` | Job execution output. |
-| `conversations.list`, `conversations.get` | The [conversations](conversations.md) of agents, those of trials included; granted to all built-in roles. |
+| `conversations.list`, `conversations.get` | Read [agent conversations](conversations.md), including those from trials. Granted to all built-in roles. |
 | `conversations.create` | Upload a conversation; granted to user and operator. |
 | `triggers.calls.list`, `triggers.calls.get` | Received trigger call listing and one call's full details, including body and headers. |
 | `memories.list/get`, `knowledge.list/get`, `files.list/get`, `contexts.list/get` | List and read global memories, knowledge with its files, global files, and the memory and files elements changed. Searches and past revisions included. Granted to all built-in roles. |
@@ -369,9 +368,8 @@ from every matching assignment are combined.
 ordos iam-binding create --principal 'fed:github-actions:subject:org/name:refs/heads/main' --role operator
 ```
 
-Concatenating claims without a separator they cannot contain can make two
-different identities render the same value (`{{a}}{{b}}` matches `x`+`yz` and
-`xy`+`z` alike); choosing the format is the operator's.
+When combining claims, choose a separator that cannot appear in either value.
+For example, `{{a}}{{b}}` produces `xyz` for both `x` + `yz` and `xy` + `z`.
 
 `ordos federation update` changes the issuer, audiences, display name or CA bundle.
 The CLI and web editor reject stale updates. Reload the federation and review
@@ -441,10 +439,8 @@ job with [roles](#job-roles) can also use `ordos` to change global memory or
 files if its permissions allow it. Each project requires its own database and
 file storage.
 
-The build/tool cache under `/cache/{key}` uses a separate, flatter check:
-`access.read.cache`/`access.write.cache` are plain booleans, which
-the server checks directly against the job's captured attempt without
-consulting the file catalog. See
+For requests to `/cache/{key}`, the server checks `access.read.cache` or
+`access.write.cache` on the job attempt without consulting the file catalog. See
 [Build and tool cache](files.md#build-and-tool-cache).
 
 Element grants are plain booleans too, and apply only to the element of the
@@ -488,16 +484,17 @@ given to the job or terminates a leftover process.
 
 ### Job roles
 
-A workflow or a job can declare roles, limits included. Its jobs can then use the
-API as people and service accounts do, usually with the `ordos` command that every job
-has. See [Roles of a job](formats.md#roles-of-a-job) for the declaration.
+Workflows and jobs can declare roles with optional conditions. These roles
+give jobs access to the same API as people and service accounts. Every job
+includes the `ordos` CLI. See [Roles of a job](formats.md#roles-of-a-job) for
+the declaration.
 
 - Publishing assigns the roles of a workflow to the principal `wf:<workflow>`
   and those of a job to `wf:<workflow>:<job>`. A job has both.
 - Publishing needs `iam.bindings.update` only when it changes these assignments:
   a role added or removed, another limit, a renamed or deleted job. The publisher
-  can assign only roles within their own permissions and limits. A change they
-  may not make refuses the whole publication.
+  can assign only roles within their own permissions and limits. If any change
+  exceeds the publisher's authority, the entire publication fails.
 - `iam-binding list` shows these assignments. A change made there applies until
   the next publication, which restores what the definitions declare.
 - The assignments apply at each request, to runs already started too.
@@ -515,8 +512,8 @@ A [trial](workflows.md#trials) runs a draft with real secrets and roles. Someone
 with `trials.create` can replace commands and use the secrets available to the
 selected jobs, even without permission to edit the draft.
 
-- When the draft declares the roles the published jobs hold, the jobs of the trial
-  use `wf:<workflow>:<job>`. Revocations take effect immediately. New assignments
+- If the draft and published jobs have the same roles, trial jobs use
+  `wf:<workflow>:<job>`. Revocations take effect immediately. New assignments
   to that identity cannot give the trial roles outside its draft.
 - Otherwise ordos assigns the draft's roles to `trial:<run>:<job>`. Each temporary
   assignment requires `iam.bindings.update` and must fit within the launcher's
@@ -657,8 +654,8 @@ to a class:
 
 | Class | Requests | Recorded by default |
 |---|---|---|
-| `writes` | Those that change something, even when they fail, and sign-ins. | Yes |
-| `refusals` | Those the caller has no permission for, and what a job writes to its context without the right to keep it. | Yes |
+| `writes` | Requests to make changes, including failed attempts, and successful sign-ins. | Yes |
+| `refusals` | Requests denied with HTTP 403 and unretained job writes. | Yes |
 | `reads` | Every other request. | No |
 
 A record has the caller written as in a role assignment, how it was
@@ -778,13 +775,11 @@ Provenance and reference links accept only absolute HTTP(S) URLs and open withou
 an opener or referrer. Relative and other-scheme links remain text. The server
 does not fetch a source URL when an operator opens a knowledge entry.
 
-The interface hides the pages, controls and fields whose API operations the
-caller may not call. Each names the operations it calls; the contract gives the
-permission each operation requires, and `/auth/me` lists permissions held on
-at least one resource. An available action can still be refused for a particular
-key or element type. A page declares on its route what opening it requires; the
-navigation offers it and it opens only when that is allowed, otherwise it shows
-a refusal. The API independently authorizes every read and mutation. Memory edits
+The interface uses the API contract to determine which permissions each page,
+control or field needs. `/auth/me` lists permissions the caller holds on at
+least one resource. The interface hides inaccessible controls and pages.
+Opening a hidden page by URL shows an access denied message. A visible action
+can still be refused for a particular key or element type. The API independently authorizes every read and mutation. Memory edits
 send the ETag obtained from the server; a conflict never triggers an automatic
 retry with a newer ETag. Drafts stay in the current page, not browser storage.
 
@@ -838,7 +833,8 @@ send code, data or credentials outside.
 An agent uses a kernel or runtime flaw to leave its container.
 
 - Each job attempt runs in its own container, removed after its result is
-  saved. Compute limits bound CPU, memory and disk where declared.
+  saved. Both runtimes enforce CPU and memory limits. Only Kubernetes enforces
+  [disk limits](formats.md#compute).
 - On Kubernetes, job pods receive no service account token or service
   environment variables. Pod settings can add a security context, such as a
   non-root user and dropped capabilities, and a runtime class. See

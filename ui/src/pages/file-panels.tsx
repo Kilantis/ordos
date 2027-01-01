@@ -407,7 +407,7 @@ const messages = defineMessages({
     keyExists:
       "A file with this key already exists. Use Replace to change it.",
     replaceNote:
-      "This replaces the version the list shows. If someone changed the file since, nothing happens.",
+      "This replaces the listed version only. If the file has changed, refresh the list before trying again.",
     linkReplaced: "The link becomes the uploaded file.",
     upToDate: "This content takes the current global file into account",
     describeKey: (key: string) => `Describe ${key}`,
@@ -430,7 +430,7 @@ const messages = defineMessages({
     revert: "Return to the global file",
     revertKey: (key: string) => `Return to the global ${key}`,
     revertNote: (element: string) =>
-      `What ${element} changed in this file is dropped. Its runs see the global file again, if there is one.`,
+      `This removes the file override for ${element}. Its runs will use the global file again, if one exists.`,
   },
   fr: {
     previewKey: (key) => `Aperçu de ${key}`,

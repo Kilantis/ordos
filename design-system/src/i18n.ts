@@ -6,14 +6,14 @@ type Texts<T> = {
   [K in keyof T]: string | ((...args: never[]) => ReactNode);
 };
 
-/** Texts of one component in every language. */
+/** Translations for one component. */
 export type Messages<T extends Texts<T>> = Record<Language, T>;
 
 let current: Language = "en";
 let storageKey: string | undefined;
 const listeners = new Set<() => void>();
 
-/** Checks that the French texts have the same keys and signatures as the English ones. */
+/** Checks that both languages use the same keys and function signatures. */
 export function defineMessages<T extends Texts<T>>(messages: {
   en: T;
   fr: NoInfer<T>;
@@ -23,7 +23,7 @@ export function defineMessages<T extends Texts<T>>(messages: {
 
 /**
  * Restores the saved language, or uses French when the browser prefers it.
- * Applications that never call it stay in English.
+ * Until initialization, language changes apply only to the current page.
  */
 export function startLanguage(key: string): void {
   storageKey = key;

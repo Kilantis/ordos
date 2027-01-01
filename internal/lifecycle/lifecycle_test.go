@@ -26,7 +26,7 @@ func TestRulesAreReadStrictly(t *testing.T) {
 		t.Fatalf("written back as %s, %v", again, err)
 	}
 	// A list replaces the one in use, with no condition left from it.
-	if err := json.Unmarshal([]byte(`[{"kind":"runs","runEndedFor":"1d"}]`), &rules); err != nil || rules[0].ElementClosedFor != nil || len(rules) != 1 {
+	if err := json.Unmarshal([]byte(`[{"kind":"runs","runEndedFor":"1d"}]`), &rules); err != nil || len(rules) != 1 || rules[0].ElementClosedFor != nil {
 		t.Fatalf("replaced by %+v, %v", rules, err)
 	}
 	for _, refused := range []string{
@@ -56,7 +56,7 @@ func TestRulesAcceptTheConditionsOfTheirKind(t *testing.T) {
 		"unchanged for no time":  {Rule{Kind: Knowledge, EntryUnchangedFor: new(Age(0))}, "longer than zero"},
 		"older than no time":     {Rule{Kind: Context, ElementOlderThan: new(Age(0))}, "longer than zero"},
 		"closed a moment ago":    {Rule{Kind: Context, ElementClosedFor: new(Age(0))}, ""},
-		"every scratch criteria": {Rule{Kind: Scratch, RunEndedFor: age, ElementOlderThan: age, ElementClosedFor: age, SizeOver: size}, ""},
+		"all scratch conditions": {Rule{Kind: Scratch, RunEndedFor: age, ElementOlderThan: age, ElementClosedFor: age, SizeOver: size}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := Rules{tc.rule}.Check()
@@ -71,7 +71,14 @@ func TestRulesAcceptTheConditionsOfTheirKind(t *testing.T) {
 			}
 		})
 	}
-	if err := make(Rules, maxRules+1).Check(); !errors.Is(err, ErrInvalid) {
+	rules := make(Rules, maxRules+1)
+	for i := range rules {
+		rules[i] = Rule{Kind: Runs, RunEndedFor: age}
+	}
+	if err := rules[:maxRules].Check(); err != nil {
+		t.Errorf("%d rules: %v", maxRules, err)
+	}
+	if err := rules.Check(); !errors.Is(err, ErrInvalid) {
 		t.Errorf("%d rules: %v", maxRules+1, err)
 	}
 }

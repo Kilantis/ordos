@@ -36,8 +36,9 @@ func (e teamEditor) Identify(ctx context.Context, token, origin string) (access.
 	}}, nil
 }
 
-// sharedDefinitions publishes team/build and privileged/dreaming. Both use the
-// variable model and the resources under skills/; each has its own too.
+// sharedDefinitions publishes team/build and privileged/dreaming. They share
+// the model variable and skills/ resources. Each also has a region variable
+// and a separate resource directory.
 func sharedDefinitions(t *testing.T) *server {
 	t.Helper()
 	s := definitionServer(t, func(o *api.Options) { o.Authenticator = teamEditor{} })
@@ -167,8 +168,8 @@ func TestDefinitionPaths_PublicationComparesWithTheCurrentVersion(t *testing.T) 
 	team(t, s, http.MethodDelete, "/"+mine.ID, nil, http.StatusForbidden)
 	draftAction(t, s, mine, "publish", http.StatusOK)
 
-	// Taking what was published is not a change of the caller; publishing over
-	// it is, and so is restoring what it replaced.
+	// The team can rebase onto the published version. Publishing the stale
+	// draft or restoring the previous version would undo a protected change.
 	team(t, s, http.MethodPost, "/"+stale.ID+":publish?etag="+stale.ETag, api.DraftPublication{AsIs: true}, http.StatusForbidden)
 	rebased := decode[api.DefinitionsDraft](t, team(t, s, http.MethodPost, "/"+stale.ID+":rebase", map[string]any{"etag": stale.ETag}, http.StatusOK))
 	if rebased.Definitions.Variables["privileged-region"].Value != "us" {

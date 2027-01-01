@@ -14,7 +14,7 @@ This page explains how to use them. The commands are in
 
 ## Entries
 
-An entry has a key, a one-line summary and a text in Markdown or plain text.
+Each entry has a key, a one-line summary and a body in Markdown or plain text.
 
 - The **key** is a path of at most 200 bytes, such as `conventions/dates`. Each
   part uses lowercase letters and digits with single hyphens between them.
@@ -72,15 +72,14 @@ access:
     knowledge: [deliveries/]
 ```
 
-`memory` is a boolean. `knowledge` lists the beginnings of the keys the job may
-use: `docs/` covers `docs/setup`, and `"*"` covers everything. `[]` denies all.
+`memory` is a boolean. `knowledge` lists the key prefixes a job can access.
+For example, `docs/` covers `docs/setup`, and `"*"` covers everything. `[]` denies all.
 See [Resource access and job context](formats.md#resource-access-and-job-context).
 
-A read the job may not make is refused, and the command fails. A write it may
-not make changes nothing, and the command succeeds with the outcome
-`unretained`, so an agent that takes a note does not fail its job. Both appear
-in the run's activity. Readers of that activity can open the submitted text
-even when the write was unretained.
+A denied read fails the command. Without a write grant, the command succeeds
+with the outcome `unretained` and leaves the entry unchanged. Both operations
+appear in the run's activity. Anyone who can read that activity can see the
+submitted text until a lifecycle rule removes it.
 
 ## Memory in practice
 
@@ -89,8 +88,8 @@ them. Give agents the [memory skill](../skills/memory/SKILL.md), which covers
 keys, updates and what never to record, and a prompt that says when to read and
 when to write. One shared prompt can serve every agent that takes notes.
 
-- Read before acting: list the memories, read those that concern the task, and
-  search when the subject may have been met elsewhere.
+- Before acting, list the memories, read the relevant entries and search for the
+  subject of the task.
 - Update an entry rather than adding a near-duplicate. A job's write replaces
   the version it read. When someone changed the entry since, the write is
   refused: read it again and merge.
@@ -111,16 +110,15 @@ repository's `AGENTS.md` or a skill. See
 
 ### Consolidating memory
 
-What elements learn stays with them until something moves it to global memory. A
-workflow can do it: read what elements changed, merge what holds for everyone
-into the global memories, and delete those that no longer apply. Its job reaches
-beyond its own element, so it needs [roles](formats.md#roles-of-a-job) and uses
-`ordos` instead of `ordosw`:
+A consolidation workflow can read notes from several elements, merge shared
+lessons into global memory and remove obsolete entries. To work across
+elements, the job needs [roles](formats.md#roles-of-a-job) and access to
+the standard API through `ordos`.
 
 ```yaml
 jobs:
   consolidate:
-    description: Moves what the closed tickets taught to global memory.
+    description: Promotes lessons from closed tickets to global memory.
     image: my-agent-image
     roles:
       - role: context-reader
@@ -180,8 +178,8 @@ ordosw knowledge write guide --summary "How the repository is organized" \
 ordosw search "booking rules"
 ```
 
-`--force` replaces whatever version is there, which suits a copy whose source
-is the reference.
+`--force` overwrites the current entry. Use it when the external source is
+authoritative.
 
 Typical publishing workflows:
 

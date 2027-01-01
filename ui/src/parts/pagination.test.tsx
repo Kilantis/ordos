@@ -54,11 +54,12 @@ test("a single page of results still offers the page-size choice, with Next disa
   view.rerender(<Example filter="all" />);
   expect(
     screen.getByRole("button", { name: "Next page" }).hasAttribute("disabled"),
-    "the last page still offers the way back",
   ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+  expect(screen.getByRole("status").textContent).toBe("first");
 });
 
-test("an opted-in list restores its server cursor after visiting detail", () => {
+test("a list with a persistence key restores its cursor on return", () => {
   function Persistent() {
     const position = usePageCursor("running", 50, "run-return-test");
     return (

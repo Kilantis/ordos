@@ -13,13 +13,13 @@ const Everything = "*"
 // ReadAccess declares what a job reads. A field that is a pointer grants its
 // resource unless it is false.
 type ReadAccess struct {
-	Files      *bool    `json:"files,omitzero" doc:"Read files: the global files with the changes of the run's element. Omission grants it."`
-	Input      *bool    `json:"input,omitzero" doc:"Read what started the run and what its finished steps produced. Omission grants it."`
-	Scratch    *bool    `json:"scratch,omitzero" doc:"Read the files the jobs of the run share. Omission grants it."`
-	Memory     *bool    `json:"memory,omitzero" doc:"Read memory: the global entries with the changes of the run's element. Omission grants it."`
+	Files      *bool    `json:"files,omitzero" doc:"Read global files with the current element's changes applied. Enabled by default."`
+	Input      *bool    `json:"input,omitzero" doc:"Read the events that started the run and outputs from earlier phases and steps. Enabled by default."`
+	Scratch    *bool    `json:"scratch,omitzero" doc:"Read scratch files shared by jobs in this run. Enabled by default."`
+	Memory     *bool    `json:"memory,omitzero" doc:"Read global memory with the current element's changes applied. Enabled by default."`
 	Knowledge  []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to read, or * for all of them. Omission grants all."`
 	Secrets    []string `json:"secrets,omitzero"`
-	Variables  []string `json:"variables,omitzero" doc:"Variables of the definitions the job reads on demand."`
+	Variables  []string `json:"variables,omitzero" doc:"Variables the job can read on demand from the run's definitions."`
 	Parameters []string `json:"parameters,omitzero" doc:"Parameters the job reads on demand."`
 	// Cache grants access to shared job archives, without scope restrictions.
 	Cache bool `json:"cache,omitzero"`
@@ -29,8 +29,8 @@ type ReadAccess struct {
 
 type WriteAccess struct {
 	Files     bool     `json:"files,omitzero" doc:"Change files for the run's element. Global files stay as they are."`
-	Output    bool     `json:"output,omitzero" doc:"Add outputs, and set the step's action for the job that may."`
-	Scratch   bool     `json:"scratch,omitzero" doc:"Change the files the jobs of the run share."`
+	Output    bool     `json:"output,omitzero" doc:"Add outputs. The job responsible for the step's action can also set it."`
+	Scratch   bool     `json:"scratch,omitzero" doc:"Change scratch files shared by jobs in this run."`
 	Memory    bool     `json:"memory,omitzero" doc:"Change memory for the run's element. Global memory stays as it is."`
 	Knowledge []string `json:"knowledge,omitzero" doc:"Prefixes of the knowledge keys to change, or * for all of them."`
 	Cache     bool     `json:"cache,omitzero"`

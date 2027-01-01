@@ -75,9 +75,8 @@ func (s *server) entriesTriggersTx(ctx context.Context, tx *sql.Tx, typ string) 
 	return triggers, nil
 }
 
-// checkEntriesTriggers refuses trigger definitions mixing the fields of
-// webhooks and of the entries source, and entries triggers naming an element
-// type or a section the element declarations do not declare.
+// checkEntriesTriggers rejects mixed webhook and entries fields and checks
+// that each watched element type and section is declared.
 func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.HookEndpoint, declared map[string]definitions.ElementDeclaration) {
 	for _, endpoint := range endpoints {
 		definition := endpoint.Definition
@@ -98,7 +97,7 @@ func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.H
 		}
 		proof := definition.Proof
 		if definition.Path != "" || proof.Type != "" || len(proof.Roles) > 0 || proof.Header != "" || proof.SecretRef != "" || proof.Prefix != "" {
-			faults.Faults = append(faults.Faults, definitions.Fault{Field: field, Want: "no path nor proof for source entries", Got: "webhook fields"})
+			faults.Faults = append(faults.Faults, definitions.Fault{Field: field, Want: "neither path nor proof for source entries", Got: "webhook fields"})
 		}
 		if len(definition.Triggers) == 0 {
 			faults.Faults = append(faults.Faults, definitions.Fault{Field: field + ".triggers", Want: "at least one trigger", Got: "nothing"})
@@ -123,7 +122,7 @@ func checkEntriesTriggers(faults *definitions.Refusal, endpoints []definitions.H
 			case (trigger.Section == "") == (trigger.Entry == ""):
 				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath, Want: "exactly one of section and entry", Got: "both or neither"})
 			case trigger.Section != "" && typeDeclared && !declaration.DeclaresSection(trigger.Section):
-				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath + ".section", Want: "a section element type " + trigger.ElementType + " declares", Got: fmt.Sprintf("%q", trigger.Section)})
+				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath + ".section", Want: "a section declared for element type " + trigger.ElementType, Got: fmt.Sprintf("%q", trigger.Section)})
 			case trigger.Entry != "" && !elements.ValidKey(trigger.Entry):
 				faults.Faults = append(faults.Faults, definitions.Fault{Field: fieldPath + ".entry", Want: "an entry key of lowercase letters, digits and single hyphens", Got: fmt.Sprintf("%q", trigger.Entry)})
 			}

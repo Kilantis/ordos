@@ -1,6 +1,7 @@
 package elements_test
 
 import (
+	"strings"
 	"testing"
 
 	"code.kilantis.com/ordos/internal/elements"
@@ -12,7 +13,8 @@ func TestValidKey_FollowsTheMemoryKeyRules(t *testing.T) {
 	for key, want := range map[string]bool{
 		"mr-acme-client": true, "a": true, "question-12": true,
 		"": false, "-a": false, "a-": false, "a--b": false, "A": false, "a_b": false, "a.b": false,
-		string(make([]byte, 121)): false,
+		strings.Repeat("a", elements.MaxKeyBytes):   true,
+		strings.Repeat("a", elements.MaxKeyBytes+1): false,
 	} {
 		if got := elements.ValidKey(key); got != want {
 			t.Errorf("ValidKey(%q) = %v, want %v", key, got, want)

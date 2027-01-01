@@ -61,7 +61,7 @@ export function ModelPrices() {
     setNotice(message);
     void client.invalidateQueries({ queryKey: ["model-prices"] });
   }
-  // The next attempt then starts from the current version.
+  // Refresh the list so reopening the editor loads the current version.
   function refused() {
     void client.invalidateQueries({ queryKey: ["model-prices"] });
   }
@@ -461,10 +461,10 @@ const messages = defineMessages({
     rateFormat:
       "Rates must be nonnegative decimals with at most nine integer and six fractional digits.",
     exists:
-      "This model already has rates. Open its Edit action to replace them.",
+      "This model already has rates. Choose Edit to replace them.",
     editTitle: "Edit model price",
     modelHint: "Use the exact model name reported by the provider.",
-    help: "Per million tokens. Leave blank if unpriced; 0 means free.",
+    help: "Per million tokens. Leave blank if unpriced. Enter 0 for free usage.",
     category: (number: number) => `Category ${number}`,
     rate: (number: number) => `Rate ${number}`,
     removeCategory: (number: number) => `Remove category ${number}`,

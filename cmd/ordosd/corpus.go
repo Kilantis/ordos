@@ -29,8 +29,8 @@ func (p *corpusPort) JobEntries(ctx context.Context, job access.Job) (*corpussto
 	if err != nil {
 		return nil, corpus.JobContext{}, err
 	}
-	// The job of a trial is told another element than the one that keeps its
-	// memory.
+	// A trial job sees the original element, but its memory belongs to the
+	// trial's private element.
 	captured.Element = attempt.Spec.Element.String()
 	return s.corpus.For(attempt.ID, s.contextCaller(attempt), s.jobLifetimeGuard(attempt.ID)), captured, nil
 }
@@ -64,8 +64,7 @@ func (s *server) corpusLimits() corpusstore.Limits {
 	}
 }
 
-// startSearchEngine starts the engine that embeds the entries, in a build with
-// an embedding model.
+// startSearchEngine indexes entries when the build includes an embedding model.
 func (s *server) startSearchEngine(ctx context.Context) error {
 	options, available := s.embeddingModel()
 	if !available {

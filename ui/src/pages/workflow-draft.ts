@@ -173,7 +173,7 @@ export function emptyStep(step: string): StepDraft {
     name: step,
     description: "",
     timeout: "",
-    jobs: [emptyJob(step === "" ? "" : step)],
+    jobs: [emptyJob(step)],
   };
 }
 
@@ -213,20 +213,11 @@ export function updateJob(
     job === previous || (previous.name !== "" && job.name === previous.name)
       ? next
       : job;
-  const jobDefinitions = Object.fromEntries(
-    Object.entries(draft.jobDefinitions ?? {}).filter(
-      ([name]) => name !== previous.name,
-    ),
-  );
-  Object.defineProperty(jobDefinitions, next.name, {
-    value: next,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+  const jobDefinitions = { ...draft.jobDefinitions };
+  delete jobDefinitions[previous.name];
   return {
     ...draft,
-    jobDefinitions,
+    jobDefinitions: { ...jobDefinitions, [next.name]: next },
     steps: draft.steps.map((step) => {
       if (!orderedJobs(step).some(({ job }) => replace(job) !== job))
         return step;
@@ -241,14 +232,9 @@ export function updateJob(
 }
 
 export function nextJobName(draft: WorkflowDraft): string {
-  const names = new Set([
-    ...draft.steps.flatMap((step) =>
-      orderedJobs(step).map(({ job }) => job.name),
-    ),
-    ...Object.keys(draft.jobDefinitions ?? {}),
-  ]);
+  const jobs = jobsByName(draft);
   let index = 1;
-  while (names.has(`job-${index}`)) index++;
+  while (jobs.has(`job-${index}`)) index++;
   return `job-${index}`;
 }
 
@@ -262,8 +248,7 @@ export function declaredJobs(draft: WorkflowDraft): Record<string, JobDraft> {
   return { ...draft.jobDefinitions, ...Object.fromEntries(added) };
 }
 
-// Every job of the workflow by name: those of its steps and those it declares
-// without a step. A job not named yet is listed under the empty name.
+// Include unused declarations. For jobs in steps, prefer the values being edited.
 export function jobsByName(draft: WorkflowDraft): Map<string, JobDraft> {
   const jobs = new Map<string, JobDraft>();
   for (const [name, job] of Object.entries(draft.jobDefinitions ?? {}))

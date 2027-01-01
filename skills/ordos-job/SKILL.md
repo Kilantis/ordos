@@ -26,7 +26,7 @@ write local files for job scripts to send. Never include credentials.
 | Scratch | Files the jobs of this run share, such as a build. Other runs cannot read them. The run's activity records access. |
 | Files | Files the later runs of this element need. You see the global files with your element's changes on top; what you write or delete belongs to your element. |
 | Resources | Read-only files published with this run's definitions, such as scripts and schemas. |
-| Element entries | The element's tracking, shown on its page: actions, awaited validations, links. |
+| Element entries | Tasks, pending approvals and links on the element page. |
 | Parameters, variables and secrets | Configuration and credentials from ordos; never publish them. |
 
 Start with the ticket, supplied plans and previous results. When a decision or
@@ -124,8 +124,8 @@ this job succeeds. `--file` accepts a directory and can be repeated. Only the
 step's `after` job, or its sole ordinary job if there is no `after`, sets the action, which chooses what runs
 next. Verify the required files before reporting success.
 
-A download remembers the version of the file. `put` replaces that version and
-nothing newer; without a download, it only creates the file. On a conflict, get
+`ordosw` remembers the last version downloaded or uploaded at each local path.
+`put` replaces that version. Without a saved version, it can only create a file. On a conflict, get
 the file again, apply your change to that copy and retry. Do not download only
 to overwrite a change you have not read. `--force` replaces whatever is there:
 keep it for files your job generates whole. A partial download (`--offset`,
@@ -202,8 +202,8 @@ another job can update a state alone. An empty value or `--clear FIELD` clears a
 optional field. An entry must keep its title. States are `open`, `done`, `failed` and `cancelled`; omit the state for
 plain information. Deleting an entry that does not exist reports it and succeeds.
 
-- Use one stable key per tracked thing, such as one per merge request actually
-  opened, and update it as the work progresses rather than adding new entries.
+- Reuse the same entry key as work progresses, for example one key per merge
+  request.
 - Use `--who person` for a validation a person must give: the page offers them
   Approve and Refuse. Use `--who ordos` for what a later run settles.
 - A section or counter the element type does not declare is accepted with a
@@ -222,12 +222,12 @@ ordos run list --help
 ```
 
 Use it only for what your instructions ask. A refusal names the missing permission:
-report it and stop. The run's activity records each request.
+report it and stop. The run's activity records successful requests and permission refusals.
 
 ## Parameters, variables and secrets
 
-Parameters are readable configuration of the project, variables readable values
-of the definitions, and secrets credentials. Injection
+Parameters hold project settings, variables hold values published with the
+definitions, and secrets hold credentials. Injection
 uses `env` and `files` at workflow, step and job levels. Strings are literal;
 `{parameter: name}`, `{variable: name}` and `{secret: name}` reference values. A
 child replaces the same destination, regardless of source. To read another
@@ -259,5 +259,5 @@ If validation fails, correct the result and validate again before publishing.
 ## Archives
 
 `scratch put ./site site.tar.gz --archive` packs a directory into one file, and
-`scratch get site.tar.gz ./site --extract` unpacks it. The version of an archive
-is the one of the whole file. Extraction never writes through a link.
+`scratch get site.tar.gz ./site --extract` unpacks it. ordos versions the entire archive
+as a single file. Extraction never writes through a link.

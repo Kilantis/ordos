@@ -1,5 +1,4 @@
-// Package layers lists the elements that changed memory or files for
-// themselves.
+// Package layers lists elements with local changes to memory or files.
 package layers
 
 import (
@@ -16,13 +15,13 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// Layer sums up what one element's layer holds.
+// Layer summarizes an element's changes to global memory and files.
 type Layer struct {
-	// Element is the element, as type/id.
+	// Element identifies the element as type/id.
 	Element string
-	// Memories and Files count what the element created or changed, Hidden the
-	// global entries and files it no longer sees, and Stale those whose global
-	// version has changed since.
+	// Memories and Files count local additions and edits. Hidden counts global
+	// entries and files hidden from this element. Stale counts local changes
+	// whose global version has since changed.
 	Memories  int64
 	Files     int64
 	Hidden    int64
@@ -31,10 +30,9 @@ type Layer struct {
 }
 
 type Query struct {
-	// Prefix sums up only the memories and files whose key starts with it.
+	// Prefix limits the counts to keys beginning with this string.
 	Prefix string
-	// ElementType keeps the elements of one type. Empty keeps every type but
-	// the one of trials.
+	// An empty ElementType includes all types except trials.
 	ElementType   string
 	ElementState  string
 	UpdatedAfter  time.Time

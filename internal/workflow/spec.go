@@ -10,8 +10,7 @@ type Spec[J any] struct {
 	// Name is an optional display name. The engine does not interpret it:
 	// runs, transitions and groups refer to the workflow by its ID.
 	Name string `json:",omitempty"`
-	// Description says what the workflow does; the engine does not interpret
-	// it, nor those of the steps and jobs.
+	// Workflow, step and job descriptions are for display only.
 	Description string `json:",omitempty"`
 	// Defaults and Prompts preserve declarations; Steps carry resolved jobs.
 	Defaults J
@@ -81,8 +80,8 @@ type Job[J any] struct {
 	Name        string
 	Description string `json:",omitempty"`
 	Timeout     Duration
-	// SetsOutput captures the result producer. The definition API derives it
-	// from after or the sole ordinary job; persisted runs keep their selection.
+	// SetsOutput identifies the job that supplies the step result. The definition
+	// API selects the wrap-up job or the sole ordinary job.
 	// Without an output job, success follows normal step order.
 	SetsOutput bool
 	Spec       J

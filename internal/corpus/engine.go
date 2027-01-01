@@ -47,8 +47,8 @@ type EngineStatus struct {
 	Fingerprint string   `json:"fingerprint,omitempty"`
 }
 
-// Engine embeds the entries in the background and its search
-// queries on demand. It loads the model when either first needs it.
+// Engine embeds entries in the background and search queries on demand.
+// It loads the model on first use.
 type Engine struct {
 	store   IndexStore
 	options EngineOptions

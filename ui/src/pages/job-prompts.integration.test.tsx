@@ -3,13 +3,13 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderPage } from "../testing/render";
 import { findRunId, findAttemptIds } from "../testing/live";
 
-async function reading(): Promise<{ run: string; attempt: string }> {
+async function readAttempt(): Promise<{ run: string; attempt: string }> {
   const run = await findRunId("change", "1841");
   const [attempt] = await findAttemptIds(run, "read");
   return { run, attempt };
 }
 
-async function listed(): Promise<HTMLElement> {
+async function expandCommands(): Promise<HTMLElement> {
   await screen.findByText("Log closed. All retained records are displayed.");
   const card = document.querySelector(".watch") as HTMLElement;
   for (const button of card.querySelectorAll<HTMLButtonElement>(
@@ -21,11 +21,11 @@ async function listed(): Promise<HTMLElement> {
   return card;
 }
 
-test("the instructions a command was given are read beside that command", async () => {
-  const { run, attempt } = await reading();
+test("each command displays its prompt", async () => {
+  const { run, attempt } = await readAttempt();
   renderPage(`/runs/${run}/attempts/${attempt}`);
 
-  const card = await listed();
+  const card = await expandCommands();
   const commands = Array.from(
     card.querySelectorAll(".command-log__heading code"),
   ).map((one) => one.textContent?.replace(/^\$ /, ""));
@@ -41,44 +41,43 @@ test("the instructions a command was given are read beside that command", async 
   );
   expect(
     given,
-    "the instructions, in the order of the commands they were given to",
+    "prompts in command order",
   ).toStrictEqual([
     "# What to look at\n\nRead the change before saying anything about it.\n",
     "# What to write\n\nOne paragraph, no more.\n",
   ]);
 });
 
-test("each set of instructions says how it reached its command", async () => {
-  const { run, attempt } = await reading();
+test("prompt labels distinguish standard input from environment variables", async () => {
+  const { run, attempt } = await readAttempt();
   renderPage(`/runs/${run}/attempts/${attempt}`);
 
-  const card = await listed();
+  const card = await expandCommands();
   expect(
     Array.from(card.querySelectorAll(".command-prompt .ds-disclosure__toggle")).map(
       (one) => one.textContent,
     ),
-    "how each command was given what it was told",
   ).toStrictEqual([
     "Agent prompt · standard input",
     "Agent prompt · ORDOS_PROMPT",
   ]);
   expect(
     within(card).queryByText(/{{prompt}}/, { selector: "pre" }),
-    "a marker standing in the instructions rather than in the command",
+    "prompt text must not contain the command placeholder",
   ).toBeNull();
 });
 
-test("what the commands were given is what they read", async () => {
-  const { run, attempt } = await reading();
+test("commands echo their prompts from standard input and the environment", async () => {
+  const { run, attempt } = await readAttempt();
   renderPage(`/runs/${run}/attempts/${attempt}`);
 
-  await listed();
+  await expandCommands();
   await waitFor(() => {
-    const wrote = document.querySelector(".watch__body")?.textContent ?? "";
-    expect(wrote, "what the command reading standard input wrote").toContain(
+    const output = Array.from(document.querySelectorAll(".log-line-text"), (line) => line.textContent).join("\n");
+    expect(output, "standard input").toContain(
       "Read the change before saying anything about it.",
     );
-    expect(wrote, "what the command reading its environment wrote").toContain(
+    expect(output, "ORDOS_PROMPT").toContain(
       "One paragraph, no more.",
     );
   });

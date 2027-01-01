@@ -35,7 +35,7 @@ export function callTitle({ key, query }: Call): string {
   return key || (query ? `“${query}”` : messages[currentLanguage()].allKeys);
 }
 
-// What the call addressed: memory and files are an element's or global.
+// Memory and files can belong to an element or the global context.
 export function callPlace({ resource, element }: Call): string {
   const text = messages[currentLanguage()];
   const layered = resource === "memory" || resource === "files";
@@ -154,8 +154,7 @@ export function CallDetails({
   );
 }
 
-// The versions the run's jobs met under the key of a call: the global ones and
-// the element's.
+// Show the global and element versions recorded for this key during the run.
 function RecordedVersions({
   run,
   call,
@@ -401,7 +400,7 @@ export const messages = defineMessages({
         knowledge: "Knowledge",
         files: "Files",
         scratch: "Temporary files",
-        attachments: "Files of knowledge",
+        attachments: "Knowledge attachments",
         input: "Inputs",
         output: "Outputs",
         resources: "Definition resources",
@@ -427,7 +426,7 @@ export const messages = defineMessages({
         ? "Refused: the job's access or roles do not allow this call."
         : contentRemoved
           ? "Not retained: the job's access does not allow this write."
-          : "Not retained: the job's access does not allow this write. It is kept here only.",
+          : "Not retained: the job's access does not allow this write. Only the activity log contains this write.",
     global: "Global",
     allKeys: "All keys",
     location: "Location",
@@ -442,14 +441,14 @@ export const messages = defineMessages({
       contentRemoved,
     }: Call): string => {
       if (contentRemoved)
-        return "The lifecycle deleted what this call sent.";
+        return "A lifecycle rule deleted the submitted content.";
       if (outcome === "refused") return "No content was recorded for this call.";
       return operation === "list" && resource === "input"
-        ? "This call read the inputs of the job."
+        ? "This call read the job's inputs."
         : operation === "list"
           ? "This call listed keys. It read no content."
           : resource === "output"
-            ? "The run's overview shows what its jobs added as outputs."
+            ? "The run overview shows job outputs."
             : "No content was recorded for this call.";
     },
     denied: "You do not have permission to read what this call recorded.",
@@ -465,7 +464,7 @@ export const messages = defineMessages({
     compare: "Compare",
     compareTitle: "Compare with the version shown",
     loading: "Loading…",
-    notKept: "The content of this version is no longer kept.",
+    notKept: "This version's content is no longer available.",
     recordedContent: "Recorded content",
     summary: "Summary",
     revision: "Revision",

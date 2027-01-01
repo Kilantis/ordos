@@ -195,7 +195,7 @@ func TestLifecycleDeletesRunsWithAllTheyLeft(t *testing.T) {
 	}
 }
 
-// mentions lists the columns that hold a text.
+// mentions lists the database columns containing the given text.
 func mentions(t *testing.T, s *server, text string) []string {
 	t.Helper()
 	var found []string
@@ -292,7 +292,7 @@ func TestLifecycleDeletesGlobalEntriesOnTheirOwnAge(t *testing.T) {
 	}
 	// The versions an element made stay with it.
 	if job.files(job.layer()) != 1 || !strings.Contains(string(definitionRequest(t, s, http.MethodGet, "/api/v1/contexts/ticket/one/memories", nil, http.StatusOK)), "lessons") {
-		t.Error("a rule on global entries reached an element's")
+		t.Error("a rule on global entries deleted element data")
 	}
 }
 
@@ -305,16 +305,16 @@ func TestScratchIsReadableUntilItsRuleDeletesIt(t *testing.T) {
 		t.Errorf("scratch file = %q", got)
 	}
 	if removed := after(t, s, 25*time.Hour, lifecycle.Rule{Kind: lifecycle.Scratch, RunEndedFor: new(daily), SizeOver: new(lifecycle.Size(1 << 10))}); removed != 0 {
-		t.Errorf("a small scratch was removed %d times", removed)
+		t.Errorf("removed scratch files for %d runs below the size threshold", removed)
 	}
 	if removed := after(t, s, 25*time.Hour, lifecycle.Rule{Kind: lifecycle.Scratch, RunEndedFor: new(daily)}); removed != 1 {
-		t.Errorf("%d scratches were removed", removed)
+		t.Errorf("removed scratch files for %d runs", removed)
 	}
 	if keys := listedKeys(t, definitionRequest(t, s, http.MethodGet, path, nil, http.StatusOK)); len(keys) != 0 {
 		t.Errorf("scratch after its rule: %v", keys)
 	}
 	if running.files(objects.Scratch(running.attempt.Spec.RunID)) != 1 {
-		t.Error("a running run lost its scratch files")
+		t.Error("an active run lost its scratch files")
 	}
 }
 
@@ -330,7 +330,7 @@ func TestLifecycleForgetsWhatUnretainedWritesSent(t *testing.T) {
 	job.output(2, "guess", `{"n":2}`, "guess.md")
 	rule := lifecycle.Rule{Kind: lifecycle.Unretained, RunEndedFor: new(30 * daily)}
 	if removed := after(t, s, 31*24*time.Hour, rule); removed != 0 {
-		t.Fatalf("%d running runs lost their unretained writes", removed)
+		t.Fatalf("%d active runs lost their unretained writes", removed)
 	}
 	job.finish()
 
@@ -356,7 +356,7 @@ func TestLifecycleForgetsWhatUnretainedWritesSent(t *testing.T) {
 			definitionRequest(t, s, http.MethodGet, fmt.Sprintf("/api/v1/runs/%s/activity%s%s/revisions/%d", run.ID, path, call.Version.Item, call.Version.Revision), nil, status)
 		}
 		if read != 3 {
-			t.Errorf("%d calls have a content, want the file, the memory and the file of the output", read)
+			t.Errorf("%d calls have content, want the file, memory entry and output file", read)
 		}
 	}
 	sent := activityOf(run.ID)

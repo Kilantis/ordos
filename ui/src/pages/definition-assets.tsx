@@ -29,8 +29,7 @@ import type { VersionParam } from "./definitions-versions";
 import { FileBrowser } from "./files";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 
-// The files published with the definitions shown, common to all their
-// workflows: those of the draft can change, a published version's cannot.
+// All workflows in a version share its assets. Only draft assets are editable.
 export function DefinitionAssets({
   version,
   prefix,
@@ -137,8 +136,7 @@ export function DefinitionAssets({
   );
 }
 
-// Import files, a folder or an archive into the draft's assets, under the
-// folder shown; download the assets shown as an archive.
+// Imports and downloads apply to the current folder.
 function AssetsActions({
   set,
   prefix = "",
@@ -175,8 +173,12 @@ function AssetsActions({
       }
       done++;
     }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["files"] }),
+      // A draft's assetsETag changes with its files.
+      queryClient.invalidateQueries({ queryKey: ["draft"] }),
+    ]);
     setState(text.uploaded(done));
-    await queryClient.invalidateQueries({ queryKey: ["files"] });
   }
   const chosen = (event: ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])];

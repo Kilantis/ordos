@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"code.kilantis.com/ordos/internal/access"
 )
@@ -55,7 +54,7 @@ func TestSetPasswordPreservesRoles(t *testing.T) {
 	server, identities := authenticationAPI(t)
 	roles := access.Everywhere(access.RoleViewer)
 	saveIdentity(t, identities, access.Identity{ID: "alice", Kind: "user", Roles: roles}, "old password for alice")
-	login, err := identities.Login(t.Context(), "alice", "old password for alice", time.Now())
+	login, err := identities.Login(t.Context(), "alice", "old password for alice", testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +62,7 @@ func TestSetPasswordPreservesRoles(t *testing.T) {
 	if response := authRequest(t, server, http.MethodGet, "/auth/me", "", sessionHeaders); response.Code != http.StatusOK {
 		t.Fatalf("initial session: %d %s", response.Code, response.Body)
 	}
-	response := authRequest(t, server, http.MethodPatch, "/iam/users/alice", `{"roles":[],"password":"new password for alice"}`, operatorHeaders())
+	response := authRequest(t, server, http.MethodPatch, "/iam/users/alice", `{"password":"new password for alice"}`, operatorHeaders())
 	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("password accepted by PATCH: %d %s", response.Code, response.Body)
 	}
@@ -79,7 +78,7 @@ func TestSetPasswordPreservesRoles(t *testing.T) {
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("old session accepted: %d", response.Code)
 	}
-	if _, err := identities.Login(t.Context(), "alice", "new password for alice", time.Now()); err != nil {
+	if _, err := identities.Login(t.Context(), "alice", "new password for alice", testTime); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,7 +90,7 @@ func TestPasswordPermissionIsSeparate(t *testing.T) {
 			server, _ := newTestServer(t, &testProject{authentication: identities, authenticated: true, permissions: []access.Permission{permission}})
 			path, method, body := "/iam/users/missing:resetPassword", http.MethodPost, `{"password":"new password for alice"}`
 			if permission == access.IAMUsersResetPassword {
-				path, method, body = "/iam/users/missing", http.MethodPatch, `{"roles":[]}`
+				path, method, body = "/iam/users/missing", http.MethodPatch, `{"name":"Alice"}`
 			}
 			response := authRequest(t, server, method, path, body, operatorHeaders())
 			if response.Code != http.StatusForbidden {

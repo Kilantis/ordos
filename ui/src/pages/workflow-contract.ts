@@ -148,7 +148,7 @@ const optional = (
   key: string,
   value: string | undefined,
 ): Record<string, string> => (value ? { [key]: value } : {});
-// Repeated roles stay: the server says which one to remove.
+// Preserve duplicates so the server can identify conflicting roles.
 const declaredRoles = (
   roles: Assignment[] | undefined,
 ): { roles?: Assignment[] } =>
@@ -518,14 +518,9 @@ const commandShape: Shape = {
 const jobShape: Shape = {
   ...defaultsShape,
   description: "string",
-  image: "string",
-  runnerTags: ["string"],
   commands: [commandShape],
   timeout: "string",
-  access: accessShape,
   roles: rolesShape,
-  env: { "*": "value" },
-  files: { "*": "file" },
 };
 const transitionShape: Shape = {
   end: "boolean",

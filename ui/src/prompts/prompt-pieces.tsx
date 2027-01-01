@@ -25,15 +25,12 @@ import {
 } from "../../../design-system/src/i18n";
 import "./prompts.css";
 
-// A number of characters, as the interface shows sizes.
 export function characters(text: string): string {
   return text.length.toLocaleString(currentLocale());
 }
 
-// Agent instructions in pieces, joined in order by a blank line: text, or a
-// prompt of the workflow or of the project, chosen by its name or by a
-// variable. Each piece is a row that moves by its handle or its arrows; rich
-// pieces of text are written in the Markdown editor.
+// Each row contributes one piece of the prompt. Agents receive the pieces
+// in the order shown, separated by a blank line.
 export function PromptPieces({
   label,
   value,
@@ -329,7 +326,7 @@ function PromptChoices({
   );
 }
 
-// The pieces of a context, named prompts by name and text by its start.
+// Show prompt names and a short preview of literal text.
 export function ContextSummary({
   pieces,
   label,
@@ -351,8 +348,7 @@ export function ContextSummary({
   );
 }
 
-// The context a step adds for its agents, after the inherited one unless it
-// starts again from its own.
+// A step can append to the inherited context or replace it.
 export function ContextField({
   inherited,
   value,
@@ -428,9 +424,9 @@ const messages = defineMessages({
     noVariable: "The definitions have no variable of this name.",
     experiment: (name: string) => `One prompt per arm of ${name}:`,
     choose: "Choose a prompt",
-    chooseHint: "Choose a prompt of the workflow or of the project.",
+    chooseHint: "Choose a workflow or project prompt.",
     unknown: (name: string) => `${name} (not found)`,
-    missing: "No prompt of the workflow or of the project has this name.",
+    missing: "No workflow or project prompt has this name.",
     empty: "This prompt is empty.",
     size: (count: string) => `${count} characters`,
     show: (n: number) => `Show all of piece ${n}`,

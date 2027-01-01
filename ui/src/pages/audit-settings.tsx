@@ -172,7 +172,7 @@ const messages = defineMessages({
     writesHint: "Requests that change something, even when they fail.",
     refusals: "Refusals",
     refusalsHint:
-      "Requests the caller had no permission for, and what jobs wrote to their context without the right to keep it.",
+      "Denied requests and job writes that ordos did not retain because the job lacked permission.",
     reads: "Reads",
     readsHint: "Every page an operator opens adds several records.",
     output: "Output",

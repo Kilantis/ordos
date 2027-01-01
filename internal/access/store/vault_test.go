@@ -39,7 +39,7 @@ func TestVaultEncryptsValuesAndPinsAttemptSecrets(t *testing.T) {
 			return err
 		}
 		if bytes.Contains(sealed, []byte("rotated-value")) {
-			t.Fatal("plaintext registry value")
+			t.Fatal("plaintext secret value")
 		}
 		if err := tx.QueryRowContext(ctx, "SELECT ciphertext FROM test_auth_attempt_secrets WHERE execution_id='attempt'").Scan(&sealed); err != nil {
 			return err

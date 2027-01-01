@@ -1,8 +1,8 @@
 // Package selftest describes an installation check that exercises the whole
 // execution chain: the server starts a real run of a reserved workflow, its
 // container downloads the worker, the worker calls back, reads the check
-// file from the project collection, uploads a run object, and a second job
-// reads it back.
+// file from global storage and writes to scratch storage. A second job
+// reads the scratch file back.
 //
 // The package owns the reserved definition and the shape of the report.
 // Running the check and removing its traces belong to the server, which
@@ -36,9 +36,7 @@ const DefaultImage = "busybox:latest"
 // non-root user, including a UID absent from the image's user database.
 const Workdir = "/tmp"
 
-// probeMarker identifies the check file. The probe job refuses content that
-// does not carry it, so an empty or truncated download fails the check
-// instead of passing silently.
+// probeMarker must appear in both the global check file and the scratch file.
 const probeMarker = "ordos-selftest-probe"
 
 // ProbeKey is the global file the probe job reads, and ProbeContent
@@ -60,16 +58,14 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 	}
 	spec := workflow.Spec[definitions.Job]{
 		Description: "Checks that jobs start and exchange files",
-		// A check never waits for another run of the same element, and its
-		// timeout bounds an ordos project whose runtime accepts containers but never
-		// starts them.
+		// Bound the wait if the runtime accepts containers but never starts them.
 		Timeout: workflow.Duration(10 * time.Minute),
 		Steps: []workflow.Step[definitions.Job]{{
 			Name:        ProbeStep,
 			Description: "Reads and writes files from a container",
 			Jobs: []workflow.Job[definitions.Job]{{
 				Name:        ProbeStep,
-				Description: "Reads the check file and publishes a copy",
+				Description: "Writes the check file marker and execution ID to scratch storage",
 				Timeout:     workflow.Duration(5 * time.Minute),
 				Spec: definitions.Job{
 					Image:   image,
@@ -91,7 +87,7 @@ func Definition(image string) workflow.Spec[definitions.Job] {
 			Description: "Reads the files from another container",
 			Jobs: []workflow.Job[definitions.Job]{{
 				Name:        VerifyStep,
-				Description: "Checks that the copy comes from the other container",
+				Description: "Checks the marker and verifies that another execution wrote the file",
 				Timeout:     workflow.Duration(5 * time.Minute),
 				Spec: definitions.Job{
 					Image:   image,

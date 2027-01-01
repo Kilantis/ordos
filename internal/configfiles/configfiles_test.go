@@ -123,9 +123,6 @@ func (m *memory) Get(context.Context) (configuration.Settings, error) { return m
 func (m *memory) Patch(_ context.Context, patch configuration.Patch) (configuration.Settings, error) {
 	m.writes = append(m.writes, "settings")
 	next, err := patch.Apply(m.settings)
-	if err == nil {
-		err = next.Check()
-	}
 	if err != nil {
 		return configuration.Settings{}, err
 	}

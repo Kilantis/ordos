@@ -107,8 +107,9 @@ func (l *Log) Records(ctx context.Context) ([]protocol.Record, error) {
 	return records, nil
 }
 
-// DeleteRecords deletes live records without changing progress. It succeeds if already
-// empty so archival cleanup can be retried after a partial failure.
+// DeleteRecords removes live records and preserves the archive offset.
+// For a bound log without an archive, it advances the offset past the deleted records.
+// Repeated cleanup succeeds even when the log is empty.
 func (l *Log) DeleteRecords(ctx context.Context) error {
 	return l.database.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE "+l.progress+" SET first_record = next_record WHERE job_run = ? AND run_id IS NOT NULL AND log_archived = 0", l.jobRun); err != nil {

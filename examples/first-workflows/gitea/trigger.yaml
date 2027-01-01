@@ -3,11 +3,11 @@ id: gitea
 definition:
   name: Gitea
   path: /api/v1/hooks/gitea
-  # Gitea signs each request with the secret of the webhook.
+  # Gitea signs each request with the webhook secret.
   proof: {type: hmac, header: x-gitea-signature, secret: gitea-hook}
   triggers:
     pull-request:
-      description: A pull request is opened, or receives commits. Forks and drafts start nothing.
+      description: A pull request is opened or receives commits. Forks and drafts start nothing.
       when: >-
         body.action in ['opened', 'reopened', 'synchronized'] && !body.pull_request.draft
         && body.pull_request.head.repo.full_name == body.repository.full_name

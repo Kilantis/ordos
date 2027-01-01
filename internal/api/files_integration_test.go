@@ -20,8 +20,8 @@ import (
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 )
 
-// fileBackend serves every set of files from one store. Its job is the one of
-// the corpus.
+// fileBackend serves all file sets from one store and uses the same job
+// permissions as the corpus backend.
 type fileBackend struct {
 	api.Files
 	store   *objectstore.Store

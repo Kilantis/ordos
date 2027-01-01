@@ -3,13 +3,8 @@ import { operationPermissions, trialPermissions } from "../api/contract";
 import type { OperationId } from "../api/contract";
 import { useApiQuery } from "./queries";
 
-/**
- * Whether the signed-in caller may call every given API operation, from the
- * permission the contract declares for each. Undefined until the identity is
- * read. Pages, controls and fields name the operations they call; the server
- * still checks every request. `onTrial` answers for the operations on a run that
- * is a trial.
- */
+// Return undefined while identity loads. For trials, use the operation's
+// trial permission when defined. The server still checks every request.
 export function useAllowed(onTrial = false) {
   const answer = useApiQuery(["identity"], identity, () => false);
   return (...operations: OperationId[]): boolean | undefined => {
@@ -25,21 +20,14 @@ export function useAllowed(onTrial = false) {
   };
 }
 
-/**
- * What opening a page requires: one operation, all of a set, any of a set, or
- * one operation on a run or on a trial.
- */
 export type PageAccess =
   | OperationId
   | { anyOf: OperationId[] }
   | { allOf: OperationId[] }
   | { runOrTrial: OperationId };
 
-/**
- * A route's access, declared once on the route: the navigation offers the
- * page and the page opens only when it is allowed. A route whose sections are
- * chosen by search parameters declares it from them.
- */
+// Navigation and direct page access share this rule. Routes with multiple
+// sections can select the rule from the search parameters.
 export interface RouteAccess {
   access?:
     PageAccess | ((search: Record<string, unknown>) => PageAccess | undefined);
@@ -49,7 +37,7 @@ declare module "@tanstack/react-router" {
   interface StaticDataRouteOption extends RouteAccess {}
 }
 
-/** Whether a page may open; true when it declares no access. */
+// Routes without an access rule are available to everyone.
 export function pageAllowed(
   can: ReturnType<typeof useAllowed>,
   declared: RouteAccess["access"],

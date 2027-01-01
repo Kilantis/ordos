@@ -33,7 +33,7 @@ const (
 	ByElementType ConditionField = "elementType"
 )
 
-// Covers reports whether everything other reaches satisfies the condition.
+// Covers reports whether all resources selected by other satisfy c.
 func (c Condition) Covers(other Condition) bool {
 	return strings.HasPrefix(other.Prefix, c.Prefix) &&
 		(c.ElementType == "" || c.ElementType == other.ElementType)
@@ -79,8 +79,7 @@ func (p Permission) ConditionFields() []ConditionField {
 	return []ConditionField{}
 }
 
-// LimitedBy lists the fields that can limit an assignment of the permissions
-// and still leave it one of them.
+// LimitedBy lists the condition fields supported by at least one permission.
 func LimitedBy(permissions []Permission) []ConditionField {
 	fields := []ConditionField{}
 	for _, field := range []ConditionField{ByPrefix, ByElementType} {
@@ -128,5 +127,5 @@ func reachesDefinitions(prefix string, paths ...string) bool {
 
 const workflowPaths = "workflows/"
 
-// definitionPaths begin the paths of the parts of the definitions.
+// definitionPaths lists directories and individual files that contain definitions.
 var definitionPaths = []string{workflowPaths, "variables/", "experiments/", "prompts/", "context", "triggers/", "elements/", "resources/"}

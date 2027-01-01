@@ -7,7 +7,8 @@ import (
 	"strconv"
 )
 
-// descendants returns the processes below one, whose parents have not ended.
+// descendants walks the current process tree below root. Reparented
+// processes are no longer part of that tree.
 func descendants(root int) map[int]bool {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {

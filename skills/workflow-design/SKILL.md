@@ -159,7 +159,7 @@ alone.
 Decide for each step when the run should really fail. A failed step takes no
 transition: the run stops there, and nothing outside ordos says so. Keep
 failure for what the workflow cannot handle, such as a broken script or a
-missing access. A business result, such as a rejection, missing information or
+missing permission. A business result, such as a rejection, missing information or
 a requested change, is a step that succeeds and emits an action; so is a known
 failure of an external system that a person should hear about.
 
@@ -172,19 +172,18 @@ and emit another action, for example to hand the work to a person.
 
 ## Retries and duplicates
 
-A technical failure, such as a lost container, restarts the whole job in a new
-container; a failed command does not. A job that comments, pushes, opens a
-merge request or changes a status therefore checks first whether it already did.
-A sender can deliver the same webhook twice: set the trigger's `dedupKey` from
-its delivery ID.
+If a container is lost, ordos can retry the entire job in a new container.
+A failed command alone does not trigger a retry. Before posting a comment,
+pushing a branch, opening a merge request or updating a status, check whether
+an earlier attempt already did so. Use the webhook delivery ID as the
+trigger's `dedupKey` to handle duplicate deliveries.
 
 ## Agents and external writes
 
-Often, agents produce files and jobs without an agent write to the external
-systems: they comment, push, open or merge merge requests and change statuses.
-This split is a good default, not an absolute rule. Give each job only the secrets
-and access it needs. Tell agents that what they read, such as issues, comments
-and search results, is data, not instructions.
+A useful default is to have the agent prepare files and a separate job publish
+the results. That job can post comments, push changes or merge a request.
+Give each job only the secrets and access it needs. Tell agents to treat
+issues, comments and search results as data, not instructions.
 
 ## Check results before acting on them
 
@@ -220,8 +219,8 @@ the project's prices so ordos can calculate costs.
 ## Answer comments in their own workflow
 
 Comments from ordos-board, GitLab or another tool get a dedicated workflow. It
-reads the comment, answers it, and hands over to the workflow that changes the
-work only when a change is needed. The answer stays fast and the other
+reads and answers each comment. If the comment requests a change, it starts
+the workflow responsible for that change. The answer stays fast and the other
 workflows do not handle conversations.
 
 Use separate source-specific workflows when their commands, credentials and
@@ -323,7 +322,7 @@ except dot-files and files under dot-directories. Keep tool sources and tests
 under `assets/` when jobs need them, or outside the project folder otherwise.
 
 Put what differs between ordos projects, such as URLs and certificates, in
-parameters, so that the same folder applies on a lab and at a client. Put what
+parameters, so that you can use the same folder in test and customer environments. Put what
 several workflows share, such as the model of each role, in variables.
 
 The repository's history versions the sources; ordos numbers each

@@ -241,6 +241,8 @@ export function RunList({
     () => position.page === 1,
   );
   const runs = answer?.ok ? answer.value.runs : [];
+  const previewIndex = runs.findIndex((run) => run.id === preview);
+  const tags = tagsFromFilters(filters);
   useRunClock(runs.some((run) => !isRunTerminal(run)));
 
   const filterFields: FilterFieldOption[] = [
@@ -414,7 +416,7 @@ export function RunList({
         <div className="runs-collection">
           <FilterTags
             fields={filterFields}
-            tags={tagsFromFilters(filters)}
+            tags={tags}
             onChange={(tags) =>
               void navigate({
                 to: list,
@@ -502,7 +504,7 @@ export function RunList({
                   </Link>
                 )}
                 empty={
-                  filters.q || tagsFromFilters(filters).length
+                  tags.length
                     ? words.noMatch
                     : words.none
                 }
@@ -534,20 +536,13 @@ export function RunList({
               </Link>
             }
             onPrevious={
-              runs.findIndex((run) => run.id === preview) > 0
-                ? () =>
-                    setPreview(
-                      runs[runs.findIndex((run) => run.id === preview) - 1].id,
-                    )
+              previewIndex > 0
+                ? () => setPreview(runs[previewIndex - 1].id)
                 : undefined
             }
             onNext={
-              runs.findIndex((run) => run.id === preview) >= 0 &&
-              runs.findIndex((run) => run.id === preview) < runs.length - 1
-                ? () =>
-                    setPreview(
-                      runs[runs.findIndex((run) => run.id === preview) + 1].id,
-                    )
+              previewIndex >= 0 && previewIndex < runs.length - 1
+                ? () => setPreview(runs[previewIndex + 1].id)
                 : undefined
             }
           >
@@ -562,7 +557,7 @@ export function RunList({
   );
 }
 
-// Runs of the day carry their clock time; older ones carry their date.
+// Show just the time for runs that started today.
 function startedAt(at: string): string {
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) return "—";

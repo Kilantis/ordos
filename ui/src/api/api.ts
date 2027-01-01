@@ -169,7 +169,7 @@ export interface RunFilters {
   element?: Element;
   /** Lists trials instead of runs. */
   trials?: boolean;
-  /** The draft the trials run. */
+  /** Restrict trials to this draft. */
   draft?: string;
 }
 
@@ -351,10 +351,9 @@ export async function definitions(): Promise<ApiResult<Definitions>> {
   return get<Definitions>("/definitions");
 }
 
-// A draft without its definitions, as the list of drafts gives it.
+// Draft listings omit the definitions.
 export type DraftSummary = DefinitionsDraftSummary;
 
-// The drafts, each with its starting point.
 export async function listDrafts(): Promise<ApiResult<DraftSummary[]>> {
   const answer = await get<DefinitionsDraftList>("/definitions/drafts");
   return answer.ok ? { ok: true, value: answer.value.items } : answer;
@@ -373,8 +372,8 @@ export async function getDraft(
     : answer;
 }
 
-// A new draft holding the definitions and assets of version `from`, the
-// current one when omitted.
+// Start empty or copy the definitions and assets from a published version.
+// By default, copy the current version.
 export async function createDraft(
   start: { name?: string; from?: number; empty?: boolean } = {},
 ): Promise<ApiResult<DefinitionsDraft>> {
@@ -385,21 +384,21 @@ export async function createDraft(
   return mutate<DefinitionsDraft>("POST", "/definitions/drafts", { body });
 }
 
-// Carry the draft's changes over the current published version. Conflicts
-// refuse the update until `resolutions` settles each of them.
+type DraftSnapshot = Pick<DefinitionsDraft, "id" | "etag" | "assetsETag">;
+
+// Retry with a resolution for each conflict and the same draft snapshot.
 export async function rebaseDraft(
-  id: string,
-  etag: string,
+  { id, etag, assetsETag }: DraftSnapshot,
   resolutions?: MergeResolution[],
 ): Promise<ApiResult<DefinitionsDraft>> {
   return mutate<DefinitionsDraft>(
     "POST",
     `/definitions/drafts/${encodeURIComponent(id)}:rebase`,
-    { body: { etag, ...(resolutions ? { resolutions } : {}) } },
+    { body: { etag, assetsETag, resolutions } },
   );
 }
 
-// The conflicts an update refusal reports, if it reports any.
+// Extract merge conflicts from a failed update.
 export function updateConflicts(error: ApiError): MergeConflict[] {
   return (error.details ?? []).flatMap((detail) => {
     const list = (detail as { conflicts?: unknown }).conflicts;
@@ -434,8 +433,7 @@ export async function importDraftArchive(
   );
 }
 
-// checkDraft runs the checks of a publication on a draft, without publishing
-// it, and says which roles the publication would change.
+// Validate the draft and preview role changes without publishing.
 export async function checkDraft(id: string): Promise<ApiResult<DraftCheck>> {
   return mutate<DraftCheck>(
     "POST",
@@ -443,12 +441,10 @@ export async function checkDraft(id: string): Promise<ApiResult<DraftCheck>> {
   );
 }
 
-// publishDraft publishes the draft read with etag and records a definitions
-// version carrying its short name and the metadata, when there are any.
-// A draft that did not start from the current version is refused unless
-// `asIs` publishes its contents as they are.
+// Publish the reviewed draft and assets. If its base version is out of date,
+// the server requires a rebase unless the caller explicitly sets `asIs`.
 export async function publishDraft(
-  { id, etag, assetsETag }: Pick<DefinitionsDraft, "id" | "etag" | "assetsETag">,
+  { id, etag, assetsETag }: DraftSnapshot,
   metadata: Record<string, string> = {},
   asIs = false,
   name = "",
@@ -485,7 +481,7 @@ export function definitionsVersion(
   return get<DefinitionsVersion>(`/definitions/versions/${version}`);
 }
 
-// Signal that this tab works on a draft and what it shows.
+// Report which part of the draft this tab is editing.
 export function signalDraftPresence(
   draft: string,
   tab: string,
@@ -501,7 +497,7 @@ export function signalDraftPresence(
   );
 }
 
-// The tabs working on a draft, by identity, the caller's included.
+// List active tabs by identity, including the caller's tabs.
 export function draftPresence(
   draft: string,
 ): Promise<ApiResult<DraftPresenceList>> {
@@ -511,13 +507,13 @@ export function draftPresence(
 }
 
 export async function discardDraft(
-  { id, etag }: Pick<DefinitionsDraft, "id" | "etag">,
+  { id, etag, assetsETag }: DraftSnapshot,
 ): Promise<ApiResult<void>> {
   return mutate<void>(
     "DELETE",
     `/definitions/drafts/${encodeURIComponent(id)}`,
     {
-      query: { etag },
+      query: { etag, assetsETag },
       responseFormat: "none",
     },
   );
@@ -636,8 +632,7 @@ export async function deleteAccount(
   });
 }
 
-// Role and permission catalogs: builtin roles plus any custom ones, and the
-// full permission list a role's permissions are picked from.
+// List built-in and custom roles.
 export async function roles(): Promise<ApiResult<RoleSummary[]>> {
   return get<RoleSummary[]>("/iam/roles");
 }
@@ -740,8 +735,7 @@ export async function federations(
   return get<Federation[]>("/federations", { query: { after, limit, name } });
 }
 
-// Every federation, for a name lookup or a select — not a list view, so it
-// follows the cursor to the end rather than stopping at one server page.
+// Name lookups and selection menus need all pages of federations.
 export async function allFederations(): Promise<ApiResult<Federation[]>> {
   const result: Federation[] = [];
   let cursor: string | undefined;
@@ -962,9 +956,7 @@ export function elementPage(
 export async function elements(
   search?: string,
 ): Promise<ApiResult<ElementSummary[]>> {
-  const answer = await get<ElementPage>("/elements", {
-    query: { search: search === "" ? undefined : search, limit: pageSize },
-  });
+  const answer = await elementPage(search, { limit: pageSize });
   return answer.ok ? { ok: true, value: answer.value.items } : answer;
 }
 
@@ -1041,7 +1033,7 @@ export function followLogs(
   id: string,
   from: number,
   onRecords: (records: LogRecord[], closed: boolean, removed: boolean) => void,
-  onError?: (error: import("./http").ApiError) => void,
+  onError?: (error: ApiError) => void,
 ): () => void {
   let cursor = from;
   let stopped = false;
@@ -1053,14 +1045,11 @@ export function followLogs(
     if (stopped) return;
     if (answer.ok) {
       cursor = answer.value.next;
-      onRecords(
-        answer.value.records,
-        answer.value.closed && answer.value.records.length === 0,
-        answer.value.removed,
-      );
-      if (answer.value.closed && answer.value.records.length === 0) return;
-    }
-    if (!answer.ok) {
+      const { records, closed, removed } = answer.value;
+      const finished = closed && records.length === 0;
+      onRecords(records, finished, removed);
+      if (finished) return;
+    } else {
       onError?.(answer.error);
       if (
         !["UNREACHABLE", "INTERNAL", "RATE_LIMITED"].includes(answer.error.code)
@@ -1092,7 +1081,7 @@ export async function resumeProject(): Promise<ApiResult<Status>> {
   return mutate<Status>("POST", "/project:resume");
 }
 
-// Starting a check answers while it runs; the page reads the report to follow it.
+// The self-test runs in the background. Poll selftest() for progress.
 export async function startSelftest(): Promise<ApiResult<SelftestReport>> {
   return mutate<SelftestReport>("POST", "/project:selftest");
 }
@@ -1261,7 +1250,7 @@ export async function signOut(): Promise<ApiResult<void>> {
   return result;
 }
 
-// Every session the account holds ends with the password, this one included.
+// Changing the password ends all sessions for this account, including this one.
 export async function changePassword(
   current: string,
   next: string,

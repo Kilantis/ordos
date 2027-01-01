@@ -76,7 +76,7 @@ test("an agent's instructions join named prompts and text in order", () => {
   expect(saved().prompt).toEqual([{ prompt: "security" }, "Then report."]);
 });
 
-test("an agent that speaks ACP can have its tokens counted", () => {
+test("token counting is available only for ACP agents", () => {
   render(<Editor />);
   const choose = (input: string) => {
     fireEvent.click(
@@ -98,12 +98,12 @@ test("an agent that speaks ACP can have its tokens counted", () => {
 test("the whole prompt joins the inherited context and the agent's pieces", () => {
   render(<Editor />);
   expect(screen.getByText(/does not count towards the 64 KiB limit/)).toBeDefined();
-  expect(screen.getByText("20 characters in all")).toBeDefined();
+  expect(screen.getByText("20 characters total")).toBeDefined();
   fireEvent.click(
     screen.getByRole("button", { name: "Show the whole prompt" }),
   );
   const whole = screen.getByRole("dialog", {
-    name: "Whole prompt of the agent",
+    name: "Full agent prompt",
   });
   expect(within(whole).getByText("Local instructions")).toBeDefined();
 });
@@ -153,14 +153,14 @@ test("an unknown prompt named constructor remains editable without crashing", ()
   render(<JobPrompt job={job} write={() => {}} />);
   expect(
     screen.getByText(
-      "No prompt of the workflow or of the project has this name.",
+      "No workflow or project prompt has this name.",
     ),
   ).toBeDefined();
   fireEvent.click(
     screen.getByRole("button", { name: "Show the whole prompt" }),
   );
   expect(
-    screen.getByRole("dialog", { name: "Whole prompt of the agent" }),
+    screen.getByRole("dialog", { name: "Full agent prompt" }),
   ).toBeDefined();
 });
 

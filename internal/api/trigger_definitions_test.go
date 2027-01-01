@@ -81,7 +81,7 @@ func TestDefinitionsTriggersAPI_ReadsPublishedDefinitions(t *testing.T) {
 		t.Fatalf("secret reference = %v", proof)
 	}
 	status, listed := requestJSON(t, server, http.MethodGet, "/api/v1/definitions/triggers?limit=1", "", operatorHeaders())
-	if status != http.StatusOK || len(listed["items"].([]any)) != 1 || listed["next"] == "" {
+	if next, _ := listed["next"].(string); status != http.StatusOK || len(listed["items"].([]any)) != 1 || next == "" {
 		t.Fatalf("list: %d, %v", status, listed)
 	}
 	if item := listed["items"].([]any)[0].(map[string]any); !reflect.DeepEqual(item["lastChange"], read["lastChange"]) {

@@ -1,8 +1,7 @@
 # Project features
 
-What ordos offers when designing workflows, with the page of the ordos
-repository's `docs/` that details it. `ordos <command> --help` describes each
-command.
+The references below point to guides in the `docs/` directory of the ordos
+repository. For command options, run `ordos <command> --help`.
 
 ## Starting work
 
@@ -34,8 +33,8 @@ command.
   `loopLimit`, a handover to another workflow (`emits`, `continue`) or the end.
   formats.md, Transitions; workflows.md, Transitions and loops.
 - **Concurrency**: runs of the same `concurrencyGroup` and element never
-  overlap; `maxConcurrentRuns`, `maxConcurrentGroupRuns` and `priority` order
-  the rest. workflows.md, Queue order and capacity.
+  overlap. `maxConcurrentRuns` and `maxConcurrentGroupRuns` limit active runs.
+  `priority` affects queue order. workflows.md, Queue order and capacity.
 - **Time limits**: per run, step and job. workflows.md, Time limits.
 - **Technical retries**: a project setting; the job restarts from its first
   command. workflows.md, States, retries and time limits.
@@ -55,7 +54,8 @@ command.
 - **Environment and files**: literal text, `{variable: name}`, `{parameter: name}`,
   `{secret: name}`, written before the commands. Files can also use prompts. formats.md,
   Environment and files.
-- **Access**: Files, scratch, inputs, outputs, memory and knowledge prefixes.
+- **Access**: Use booleans for files, scratch, inputs, outputs and memory.
+  Use key prefixes for knowledge.
   Jobs have no write access by default. formats.md, Resource access and job context.
 - **Roles**: `roles` on a workflow or a job let it use the API beyond its run with
   the `ordos` command, such as editing global memories. Reserve them for jobs
@@ -63,7 +63,7 @@ command.
 - **Brief**: ordos tells each agent its workflow, step, job, element, inputs and
   access before its prompt; `ordosw brief` prints it. formats.md, Agent brief.
 - **Context**: `ordosw context` prints the job's identity, its permissions and the
-  run's languages (the language used with people and those of the documents).
+  languages configured for communication and documents.
   configuration.md, Dynamic settings.
 - **Workload identity**: `ordosw identity-token --audience URL` returns a
   five-minute signed token for services that trust ordos. security.md,
@@ -132,4 +132,4 @@ command.
 - **Consumption**: `ordosw tokens` and `ordosw usage` report tokens and other
   measurements; statistics by workflow, element and model. reporting.md.
 - **Elements**: search elements and the states of their runs. reporting.md,
-  Find elements.
+  Elements.

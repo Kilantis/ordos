@@ -36,8 +36,7 @@ interface ProjectPrompts {
   context: PromptPiece[];
 }
 
-// The YAML documents of definitions: workflows, endpoints, variables and experiments, then
-// the project prompts.
+// The final project document groups prompts, context and element declarations.
 export function definitionsYAML(definitions: Definitions): string {
   const documents = [
     ...Object.keys(definitions.workflows)
@@ -99,7 +98,7 @@ export function readDefinitionsYAML(source: string): Definitions {
           string,
           unknown
         >;
-        const project = readPromptsYAML(stringify(promptFields));
+        const project = readPrompts(promptFields);
         if (elements !== undefined) {
           const declarations = readElementDeclarations(elements);
           for (const type of Object.keys(declarations)) {
@@ -214,7 +213,10 @@ export function promptsYAML(project: ProjectPrompts): string {
 export function readPromptsYAML(source: string): ProjectPrompts {
   const document = parseDocument(source, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length) throw document.errors[0];
-  const value = document.toJS({ maxAliasCount: 50 }) as unknown;
+  return readPrompts(document.toJS({ maxAliasCount: 50 }));
+}
+
+function readPrompts(value: unknown): ProjectPrompts {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("type: project");
   const fragment = value as {

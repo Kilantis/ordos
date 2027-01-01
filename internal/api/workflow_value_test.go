@@ -31,7 +31,7 @@ func TestWorkflowValueJSON(t *testing.T) {
 	}
 }
 
-func TestWorkflowValueSchema(t *testing.T) {
+func TestWorkflowSchema(t *testing.T) {
 	server, _ := newTestServer(t, &testProject{})
 	data, err := server.OpenAPI()
 	if err != nil {
@@ -41,6 +41,7 @@ func TestWorkflowValueSchema(t *testing.T) {
 		Components struct {
 			Schemas map[string]struct {
 				Properties map[string]struct {
+					MinItems             int `json:"minItems"`
 					AdditionalProperties struct {
 						OneOf []map[string]any `json:"oneOf"`
 					} `json:"additionalProperties"`
@@ -50,6 +51,10 @@ func TestWorkflowValueSchema(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
+	}
+	steps, ok := doc.Components.Schemas["WorkflowSpec"].Properties["steps"]
+	if !ok || steps.MinItems != 0 {
+		t.Fatal("workflow schema must allow empty steps in summaries and drafts")
 	}
 	choices := doc.Components.Schemas["WorkflowJob"].Properties["env"].AdditionalProperties.OneOf
 	if len(choices) != 4 || choices[0]["type"] != "string" {

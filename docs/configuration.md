@@ -277,6 +277,7 @@ set [`workdir`](formats.md#working-directory) to a writable path.
 | `master-key` | Required 32 random bytes encoded as base64. YAML `!!binary` is also accepted. |
 | `store.s3.access-key` | Required for S3. |
 | `store.s3.secret-key` | Required for S3. |
+| `database.squo` | Database credentials for builds with the squo driver. |
 
 Generate the master key before first startup:
 `openssl rand -base64 32`. It encrypts managed database secrets; keep it with
@@ -312,7 +313,8 @@ Example JSON file:
 ```
 
 Reading requires `settings.get`; updating requires the operator permission
-`settings.update`. Worker tokens cannot access these routes.
+`settings.update`. A job can use these routes only if its roles grant
+the corresponding permissions.
 
 Priority and capacity apply to subsequent scheduling decisions. A run captures
 its budget, grace and technical retry policy when it starts. Each attempt captures
@@ -364,9 +366,8 @@ Languages and indexing use the same settings API and partial updates:
 
 Language tags are normalized. `exchange` is the language used with people;
 `documentation` and `additional` describe the project's documents. Both primary
-languages default to `en`. Additional documentary languages must be distinct from each other and the primary
-documentation language, and may contain
-at most 64 entries. Each run captures languages at creation; later edits affect
+languages default to `en`. You can list up to 64 additional languages.
+Each must be unique and differ from the primary documentation language. Each run captures languages at creation; later edits affect
 new runs. ordos does not translate text.
 
 `indexConcurrency` is the number of entries the search index embeds at once, from
@@ -434,16 +435,16 @@ or cleanup of unreferenced data. Each rule needs at least one condition. A proje
 | `trials` | A [trial](workflows.md#trials), with the context it had. | `runEndedFor` |
 | `logs` | The logs of a run's jobs. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
 | `conversations` | A [conversation](conversations.md) that has ended, once its run has finished. | `entryUnchangedFor`, `elementClosedFor`, `elementOlderThan`, `sizeOver` |
-| `unretained` | What the jobs of a run sent in [unretained writes](files.md#run-activity): texts, files and data. | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
+| `unretained` | Text, files and other data submitted in [unretained writes](files.md#run-activity). | `runEndedFor`, `elementClosedFor`, `elementOlderThan` |
 | `audit` | A record of the [audit](security.md#audit). | `entryUnchangedFor` |
 
-| Condition | Meets it |
+| Condition | When it matches |
 |---|---|
 | `elementClosedFor` | An element closed for that long. An open element never does. |
-| `elementOlderThan` | An element ordos has known for that long. |
-| `runEndedFor` | Time since the recorded end of a run. With `0s`, no waiting period applies. A missing end time prevents a match. |
+| `elementOlderThan` | Time since ordos created the element. |
+| `runEndedFor` | Time since the run ended. If a finished run has no end time, ordos uses its creation time. `0s` means no waiting period. |
 | `entryUnchangedFor` | An entry or a file last written that long ago, a conversation whose last message is that old, or a record of that age. |
-| `sizeOver` | A content larger than that size. The size of a knowledge entry includes its files, and that of scratch adds up the run's files. |
+| `sizeOver` | Content exceeds the specified size. Knowledge entries include attachments. For scratch files, ordos compares the total size for the run. |
 
 Write a time as a whole number of days, hours, minutes or seconds, such as `30d`
 or `12h`, and a size with `B`, `KiB`, `MiB`, `GiB` or `TiB`, such as `5GiB`.
@@ -460,7 +461,7 @@ its logs.
   the outputs or the logs were deleted. A trial can no longer replay a run whose
   outputs it would need.
 - After an `unretained` rule, the run's activity still lists the calls, with
-  `contentRemoved`. What the jobs were allowed to write stays.
+  `contentRemoved`. Retained writes are unaffected.
 - Deleting a run removes its usage reports from the statistics. Replaying a
   webhook delivery after deleting its run can start another run.
 - A deleted run leaves its conversations. A deleted trial does not.
@@ -484,7 +485,7 @@ match at preview time.
 | `limits.memory.entryKiB` | 64 | Maximum text of a memory, in KiB of UTF-8; 1–65536. |
 | `limits.knowledge.entryKiB` | 1024 | Maximum text of a knowledge entry, in KiB of UTF-8; 1–65536. |
 | `limits.scratch.runGiB` | 10 | Maximum total size of the scratch files of a run, in GiB. ordos refuses a file that exceeds it. |
-| `limits.conversations.conversationMiB` | 16 | Maximum size of the texts of a conversation, in MiB; 1–64. What an agent says beyond it is left out, and a larger upload is refused. |
+| `limits.conversations.conversationMiB` | 16 | Maximum total message content per conversation (1–64 MiB). Once the limit is reached, ordos stops recording new messages. Oversized uploads are rejected. |
 
 Reducing a limit does not delete anything. The other bounds are fixed: a key has
 at most 200 bytes, a summary 300 characters, a search query 1,024 characters, and

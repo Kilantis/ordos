@@ -28,9 +28,7 @@ export function Shell({ children }: { children?: ReactNode }): ReactElement {
       <PageActionsProvider target={actions}>
         <AppShell
           brand="ordos"
-          renderNavigation={(compact) => (
-            <Navigation path={pathname} compact={compact} />
-          )}
+          renderNavigation={() => <Navigation path={pathname} />}
           breadcrumbs={<Breadcrumbs />}
           account={<AccountMenu />}
           actions={<div className="ds-page-actions page-actions" ref={setActions} />}

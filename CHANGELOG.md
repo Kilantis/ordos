@@ -14,18 +14,19 @@ directory and an empty database.
 
 ### Changed
 
-- Memory has a global part and, for each element, what its runs changed. A job
-  reads the global memories with its element's changes on top, and what it writes
-  stays with the element. `project`, `element`, `run` and `workflow` no longer
+- The interface checks for file changes before rebasing or discarding a draft.
+  API clients can request the same check by sending the draft's `assetsETag`.
+- Jobs read global memory with their element's changes applied. Writes stay
+  local to the element. `project`, `element`, `run` and `workflow` no longer
   scope memories or knowledge.
 - `access.read.memory` and `access.write.memory` are booleans.
-  `access.read.knowledge` and `access.write.knowledge` list the beginnings of the
-  keys a job may use. A write without the grant is recorded in the run's activity
+  `access.read.knowledge` and `access.write.knowledge` list the key prefixes
+  a job may use. A write without the grant is recorded in the run's activity
   and changes nothing, instead of failing the job.
-- `ordosw memory` and `ordosw knowledge` take the key as an argument: `list`,
-  `read`, `search`, `write` and `delete`. `ordosw search` covers both. `ordos`
-  has the same commands, and `ordos contexts` for what elements changed. `ordos
-  memories` no longer exists.
+- `ordosw memory` and `ordosw knowledge` support `list`, `read`, `search`,
+  `write` and `delete`. Use `ordosw search` to search both. The `ordos` CLI
+  offers the same commands, plus `ordos contexts` to inspect changes by
+  element. The old `ordos memories` command has been removed.
 - Entries have a one-line summary instead of a title, and keys are paths such as
   `docs/setup`. A search is hybrid by default.
 - The API has `/memories`, `/knowledge`, `/contexts` and `/searchIndex`, with the
@@ -54,7 +55,7 @@ directory and an empty database.
   and `/runs/{run}/outputs`. They replace the routes under `objects`. The
   permissions `files.*` and `contexts.*` replace `*.objects.*` and `objects.*`,
   and the `user` role no longer deletes an element's files. Update custom roles.
-- The activity of a run is one list of calls, with an outcome for each.
+- A run's activity log lists each call and its outcome.
 - `lifecycle.limits` and `indexConcurrency` replace the settings
   `memoryLimits`, `knowledgeLimits`, `memoryIndexConcurrency` and
   `knowledgeIndexConcurrency`.
@@ -69,8 +70,8 @@ directory and an empty database.
 - Workflow IDs can have several parts, such as `team/review`. Every ID uses
   lowercase letters, digits and single hyphens; an ID published with another
   syntax must change before the next publication.
-- Every workflow, step and job needs a `description`. Check and publication
-  refuse a missing one.
+- Validation and publication require a `description` for every workflow, step
+  and job.
 - The permissions that create, edit, delete and publish drafts can be limited to
   a prefix of the definition paths, such as `workflows/team/`. The limit covers
   every workflow a change affects. Validating a draft lists the affected paths.
@@ -96,7 +97,7 @@ directory and an empty database.
   SQLite 3.54.
 - Role assignments are objects: `{"role": "user"}`, with an optional
   `condition`. The routes under `/iam/bindings`, accounts and `GET /auth/me`
-  use this form. Removing an assignment the principal does not hold answers 404.
+  use this form. Removing a missing assignment returns 404.
 - `GET /iam/roles` requires `iam.roles.list` and returns `name`, `builtin` and
   `conditions` for each role. To read permissions, use `GET /iam/roles/{name}`
   with `iam.roles.get`. All built-in roles have both permissions.
@@ -133,7 +134,7 @@ directory and an empty database.
 - A settings document gives every setting of its type its declared value or its
   default. `POST /configuration:apply` replaces `POST /configuration:sync`, with
   `prune`, `patch` and `delete` instead of `replace`.
-- An import of definitions takes `prune` instead of `replace`, and answers one
+- Definition imports accept `prune` instead of `replace` and return a single
   list of `changes`. `ordos definitions sync` also sends the assets, and `ordos
   definitions assemble` replaces `ordos deploy --dry-run --output`.
 - The files given to `ordos workflow` and `ordos trigger` state their `type` and `id`.
@@ -143,9 +144,9 @@ directory and an empty database.
 
 ### Added
 
-- A change or a deletion can name the version it read, and is refused with 409 or
-  412 when the data changed since. Without a version, it applies to the data as
-  it is.
+- For the operations below, clients can send the version they read. If the
+  data has changed, the server returns 409 or 412. Omitting the version
+  applies the change to the current data.
 
   | Data | API | `ordos` |
   | --- | --- | --- |
@@ -153,8 +154,8 @@ directory and an empty database.
   | Identity federations | `If-Match` | sent by the command |
   | Roles, deletion of role assignments | `If-Match` | `--etag` |
   | Model prices | `If-Match` | |
-  | Publication of a draft, import of a folder into it | `assetsETag` | |
-  | Deletion of a draft | | `--etag` |
+  | Draft publication, rebase or folder import | `assetsETag` | |
+  | Draft deletion | `etag`, `assetsETag` | `--etag` |
   | Approval or refusal of an entry | `expectedVersion` | |
   | `POST /configuration:apply` | `expectedRevision` of a dry run | sent by the command |
 - `If-None-Match: *` with `allowMissing=true` creates a secret, a parameter,
@@ -166,40 +167,40 @@ directory and an empty database.
   deletes the objects they declare.
 - `POST /definitions/drafts/{id}:validate`, `ordos definitions check`, `ordos
   apply` and the publication dialog list the roles a publication changes. The
-  route answers 200 instead of 204.
+  endpoint returns 200 instead of 204.
 - A role assignment can be limited to the keys starting with a prefix or to one
   type of element, for memory, knowledge and files, and to the names of
   parameters starting with a prefix.
-- The audit records who made each request that changes something or is refused,
-  and optionally every read. The setting `audit` and the configuration file
-  `audit.yaml` choose what it records.
+- The audit log identifies who made each write or denied request. You can
+  also log reads. Configure auditing with `audit` or `audit.yaml`.
 - The settings `audit.stdout` and `logs.stdout` also write the audit and the logs
   of jobs to the server's standard output.
 - A knowledge entry can have files.
 - A run's page shows its inputs and outputs.
-- Trials run a workflow, a step or a job of a draft, with test events or the inputs
-  of a past run, and with some commands replaced. Their memory, files and entries
-  stay apart. Use **Try** in the definitions, `ordos trial` or `/trials`, with the
-  permissions `trials.*`.
+- Trials run a draft workflow, step or job with a private element context.
+  Commands can still affect external systems and the project through the API.
+  You can supply test events, reuse past inputs and override commands.
+  Use **Try** in the definitions, `ordos trial` or `/trials` with the
+  `trials.*` permissions.
 - Agent commands receive a brief before their prompt: the project, workflow,
   step, job and element, the inputs, and what the job may use. `ordosw brief`
   prints it, and `ordosw brief --workflow` lists the steps and jobs of the
   workflow.
-- Experiments give definitions variables one value per arm, spread over the
-  elements by weight. A variable can also choose a prompt, with
-  `{prompt: {variable: name}}`. Runs and elements show their arms, and
-  `groupBy=arm` with `experiment` compares them in the statistics.
+- Experiments assign elements to arms by weight. Each arm can set different
+  values for the same variables. Use `{prompt: {variable: name}}` to select
+  a prompt by variable. Runs and elements show their assigned arms. To compare
+  results, specify `experiment` and `groupBy=arm` in the statistics query.
 - An agent command with `input: acp` is instructed through the Agent Client
   Protocol, and ordos keeps the conversation. `ordos conversations`, the routes
   under `/conversations` and the interface list, read and upload conversations,
   with the permissions `conversations.*`. The lifecycle can delete them.
 - `tokens: true` on an agent that speaks the Agent Client Protocol counts the
   tokens it sends, by model.
-- `PATCH /definitions/drafts/{id}` sets or removes some workflows, triggers,
-  variables, experiments, prompts or element declarations of a draft and leaves
-  the others.
+- `PATCH /definitions/drafts/{id}` updates or removes individual workflows,
+  triggers, variables, experiments, prompts and element declarations.
+  Omitted definitions stay unchanged.
 
 ### Removed
 
-- `GET /definitions/drafts/{id}/revisions/{revision}`. Draft revisions still
-  number each saved change and refuse stale writes.
+- `GET /definitions/drafts/{id}/revisions/{revision}`. Each save still
+  increments the draft revision, and the server rejects stale writes.

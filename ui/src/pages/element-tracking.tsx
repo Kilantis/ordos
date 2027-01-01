@@ -498,7 +498,7 @@ const messages = defineMessages({
   en: {
     loading: "Loading…",
     other: "Other",
-    empty: "No entry yet. Workflows add them as the work goes.",
+    empty: "No entries yet. Workflows add entries as they run.",
     closedNote:
       "This element is closed: open entries no longer count as awaiting a person.",
     settled: (settled: number, total: number) =>
@@ -525,7 +525,7 @@ const messages = defineMessages({
     historyOf: (title: string) => `History of ${title}`,
     cancel: "Cancel",
     ordos: "ordos",
-    noHistory: "No recorded change.",
+    noHistory: "No changes recorded.",
     approved: (comment?: string) =>
       comment ? `approved — “${comment}”` : "approved",
     refusedChange: (comment?: string) =>
@@ -554,7 +554,7 @@ const messages = defineMessages({
       ({ person: "A person", ordos: "ordos" })[actor] ?? actor,
     refuseTitle: (title: string) => `Refuse “${title}”`,
     refuseHelp:
-      "The entry becomes refused. The reason appears beside it and in its history.",
+      "The entry will be marked as refused. The reason appears beside it and in its history.",
     reason: "Reason (optional)",
   },
   fr: {

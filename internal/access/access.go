@@ -20,8 +20,7 @@ import (
 // Refusal identifies a missing permission and the caller's roles. The API uses
 // these fields to render an actionable response.
 type Refusal struct {
-	// Want is the permission the route declared and the caller does not hold on
-	// what its request reaches.
+	// Want is the permission the caller lacks for the requested resources.
 	Want Permission
 	// Roles lists the caller's roles in their original order.
 	Roles []Assignment
@@ -59,9 +58,8 @@ var (
 	ErrExpired = errors.New("token expired")
 )
 
-// maxDiagnosticBytes limits untrusted values repeated in errors and logs. The 64-byte
-// preview retains an identifiable prefix without echoing arbitrarily large
-// origins or tokens; the exact length is a diagnostic policy.
+// maxDiagnosticBytes limits how much of an untrusted origin or token
+// appears in errors and logs.
 const maxDiagnosticBytes = 64
 
 // cutForRefusal truncates untrusted text for an error message.

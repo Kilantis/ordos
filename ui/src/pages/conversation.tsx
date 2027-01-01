@@ -49,7 +49,7 @@ export function ConversationPage({ id }: { id: string }): ReactElement {
   );
 }
 
-// What to call a conversation, or nothing when its agent gave no title.
+// For untitled conversations, prefer the step and job over the agent name.
 export const conversationName = (about: Conversation): string | undefined =>
   about.title ??
   (about.job ? `${about.step} · ${about.job}` : undefined) ??
@@ -352,8 +352,8 @@ const messages = defineMessages({
     input: "Input",
     output: "Output",
     noDetail: "The agent gave no detail.",
-    cut: "The end was left out for its size.",
-    none: "This conversation has no message.",
+    cut: "The message was truncated because it reached the size limit.",
+    none: "This conversation has no messages.",
     leftOut:
       "The conversation reached the project size limit. Later messages were omitted.",
     more: "Show the next messages",

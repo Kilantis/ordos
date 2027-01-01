@@ -21,7 +21,7 @@ type View struct {
 	// what a job must not see: it is the view of the element's jobs.
 	Overlay bool
 	// Layers selects every element's layer, narrowed by ElementType and
-	// ElementState. Those of trials need their type.
+	// ElementState. Trial layers require an explicit trial element type.
 	Layers       bool
 	ElementType  string
 	ElementState string

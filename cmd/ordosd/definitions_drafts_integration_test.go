@@ -108,8 +108,18 @@ func TestDefinitionsDrafts_RunInParallelAndUpdate(t *testing.T) {
 	if again := readJSON[api.DefinitionsDraft](t, s, "/api/v1/definitions/drafts/"+beta.ID); again.Revision != beta.Revision || again.BaseVersion != one {
 		t.Fatalf("a refused update changed the draft: %+v", again.DefinitionsDraftSummary)
 	}
+	pathBeta := "/api/v1/definitions/drafts/" + beta.ID
+	reviewed := readJSON[api.DefinitionsDraft](t, s, pathBeta)
+	resolution := api.DraftRebase{
+		ETag: reviewed.ETag, AssetsETag: reviewed.AssetsETag,
+		Resolutions: []api.MergeResolution{{Path: conflicts[0].Path, Take: "theirs"}},
+	}
+	putDraftAsset(t, s, beta, "shared.md", "later edit")
+	definitionRequest(t, s, http.MethodPost, update, resolution, http.StatusConflict)
+
+	resolution.AssetsETag = readJSON[api.DefinitionsDraft](t, s, pathBeta).AssetsETag
 	var updated api.DefinitionsDraft
-	body = definitionRequest(t, s, http.MethodPost, update, api.DraftRebase{ETag: beta.ETag, Resolutions: []api.MergeResolution{{Path: conflicts[0].Path, Take: "theirs"}}}, http.StatusOK)
+	body = definitionRequest(t, s, http.MethodPost, update, resolution, http.StatusOK)
 	if err := json.Unmarshal(body, &updated); err != nil {
 		t.Fatal(err)
 	}
@@ -236,4 +246,15 @@ func TestDraftVersionsAreOptional(t *testing.T) {
 	definitionRequest(t, s, http.MethodPost, drafts+published.ID+":publish?etag="+published.ETag, api.DraftPublication{AsIs: true}, http.StatusOK)
 	definitionRequest(t, s, http.MethodDelete, drafts+deleted.ID+"?etag=99", nil, http.StatusConflict)
 	definitionRequest(t, s, http.MethodDelete, drafts+deleted.ID, nil, http.StatusNoContent)
+}
+
+func TestDiscardDraftChecksReviewedAssets(t *testing.T) {
+	s := definitionServer(t)
+	draft := createDraft(t, s)
+	path := "/api/v1/definitions/drafts/" + draft.ID
+	putDraftAsset(t, s, draft, "notes.md", "later edit")
+	discard := path + "?etag=" + draft.ETag + "&assetsETag="
+	definitionRequest(t, s, http.MethodDelete, discard+draft.AssetsETag, nil, http.StatusConflict)
+	current := readJSON[api.DefinitionsDraft](t, s, path)
+	definitionRequest(t, s, http.MethodDelete, discard+current.AssetsETag, nil, http.StatusNoContent)
 }

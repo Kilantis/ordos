@@ -11,11 +11,11 @@ events and execution results are persisted for continued processing.
 | Definitions | Parallel drafts with revision checks, directory sync, separate published reads, atomic publication and dependency checks. Trials run a whole draft workflow, a step or a job, with test or past inputs. Experiments give each element one value of a variable among several. |
 | Scheduling | Before/jobs/after phases, action transitions, queue priorities, workflow/group run limits, group/element exclusion, independent retries and restart after forced standby. Run and step budgets exclude drained pauses and idle capacity waits. |
 | Inputs | Durable webhook admission, deduplication, aggregation, and inputs read on demand: the run's events and what its finished steps produced. |
-| Worker | Typed run/agent commands with attached prompts (stdin, env or Agent Client Protocol), logs, conversations of agents, actions, outcomes, usage reports and explicit file transfers. |
+| Worker | Typed run/agent commands with attached prompts (stdin, env or Agent Client Protocol), logs, agent conversations, actions, outcomes, usage reports and explicit file transfers. |
 | Reporting | Model tariffs with prices captured per report, exact historical costs, run/attempt usage, paginated period/group statistics and filtered element queries. |
 | Debugging | Historical workflow definition per run, its inputs and outputs, and job activity with outcomes and the file and text revisions used. |
 | Runtime | Docker and Kubernetes, container tracking and recovery after server restart. |
-| Files | Global files with each element's changes on top, scratch files of a run, files of knowledge entries and definitions, conditional writes, labels a listing filters on, on disk or S3-compatible storage, and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
+| Files | Global files with per-element changes, run scratch files, knowledge attachments and definition assets. Disk and S3-compatible storage support conditional writes, filtering by label and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
 | Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, roles limited to a prefix or an element type, roles for jobs, rotating job access JWTs with renewal, and webhook proofs. |
 | Retention | Lifecycle rules that delete contexts, runs, logs, conversations, trials, audit records and global entries by age, size or state, with a preview. |
 | Interface | Embedded operator interface: dashboard, runs and attempts, elements, statistics and costs, workflow and trigger editing, assets, settings and access management. |
@@ -51,8 +51,8 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
   kill can lose unsent output.
 - **Interface reads:** runs, hook calls, elements, run events and access-management
   and asset lists have server pagination. Run, hook and history filters apply before pagination.
-  Dashboard recent runs
-  show the ten newest completed runs in the selected period and use server aggregates for totals.
+  The dashboard shows the ten newest completed runs in the selected period
+  and uses server aggregates for totals.
   Attempt details and statistics tables still load all pages. The selected element
   count is calculated in SQL.
 - **Registry credentials:** one credential per host, managed by an operator

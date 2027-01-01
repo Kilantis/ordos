@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,27 +45,23 @@ func TestSecretsPutPreservesFileAndNeverPrintsValue(t *testing.T) {
 	}
 }
 
-func TestSigningKeyCommandsDoNotAcceptPrivateValue(t *testing.T) {
-	var requests []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.Method+" "+r.URL.RequestURI())
-		if r.Method == http.MethodPost {
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"id":"new-key","active":true}`))
-		} else {
-			w.WriteHeader(204)
-		}
-	}))
-	defer server.Close()
-	c := &client{server: server.URL, web: server.Client()}
-	var out, bad bytes.Buffer
-	for _, args := range [][]string{{"signing-keys", "rotate"}, {"signing-keys", "delete", "old-key", "--force"}} {
-		if err := run(t.Context(), c, args, &out, &bad); err != nil {
+func TestSigningKeyCommands(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"signing-keys", "rotate"}, "POST /api/v1/signingKeys:rotate"},
+		{[]string{"signing-keys", "delete", "old-key", "--force"}, "DELETE /api/v1/signingKeys/old-key?force=true"},
+		{[]string{"signing-keys", "workload", "rotate"}, "POST /api/v1/workloadKeys:rotate"},
+		{[]string{"signing-keys", "workload", "delete", "old-key"}, "DELETE /api/v1/workloadKeys/old-key"},
+	} {
+		transport, _, err := callOrdos(t, nil, tc.args...)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if len(requests) != 2 || requests[0] != "POST /api/v1/signingKeys:rotate" || requests[1] != "DELETE /api/v1/signingKeys/old-key?force=true" {
-		t.Fatalf("requests=%v", requests)
+		if got := calls(transport); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("%v sent %v, want %s", tc.args, got, tc.want)
+		}
 	}
 }
 
@@ -113,7 +110,7 @@ func TestParameterCommandsSendValuesAndRefuseMalformedArguments(t *testing.T) {
 		"GET /api/v1/parameters?after=&limit=10&name=reg&prefix=re",
 		"DELETE /api/v1/parameters/region",
 	}
-	if strings.Join(requests, "|") != strings.Join(want, "|") {
+	if !slices.Equal(requests, want) {
 		t.Fatalf("requests=%v", requests)
 	}
 	if !strings.Contains(out.String(), "eu-west") {

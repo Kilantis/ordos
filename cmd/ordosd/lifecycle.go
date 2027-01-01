@@ -50,8 +50,7 @@ func (s *server) applyLifecycle(ctx context.Context) {
 	}
 }
 
-// applyRule returns how many items it removed. An item that cannot be removed
-// does not keep the others.
+// applyRule counts successful deletions and continues after individual failures.
 func (s *server) applyRule(ctx context.Context, rule lifecycle.Rule, now time.Time) (int, error) {
 	count := 0
 	if rule.Kind == lifecycle.Audit {
@@ -86,8 +85,7 @@ func (s *server) applyRule(ctx context.Context, rule lifecycle.Rule, now time.Ti
 	}
 }
 
-// removeItem deletes an item if check, called in the transaction that deletes
-// it, still allows it.
+// removeItem rechecks eligibility in the deletion transaction.
 func (s *server) removeItem(ctx context.Context, kind lifecycle.Kind, item string, check func(context.Context, *sql.Tx) error) error {
 	switch kind {
 	case lifecycle.Context:
@@ -119,8 +117,8 @@ func (s *server) removeItem(ctx context.Context, kind lifecycle.Kind, item strin
 	return fmt.Errorf("the lifecycle cannot remove %s", kind)
 }
 
-// removeContext forgets what the runs of an element left to it. The runs stay,
-// with the list of their outputs.
+// removeContext deletes an element’s local memory and file changes and the
+// contents of finished runs’ outputs. The runs and output listings remain.
 func (s *server) removeContext(ctx context.Context, element string, check func(context.Context, *sql.Tx) error) error {
 	return s.database.Write(ctx, func(tx *sql.Tx) error {
 		if err := check(ctx, tx); err != nil {

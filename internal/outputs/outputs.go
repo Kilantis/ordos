@@ -1,5 +1,5 @@
-// Package outputs keeps what the jobs of a run add for the steps after them:
-// named items with inline data and files.
+// Package outputs stores named items with inline data and files that jobs
+// pass to later steps in the same run.
 package outputs
 
 import (
@@ -34,7 +34,7 @@ const (
 	// MaxDataBytes bounds an item's inline data, like that of an event. Files
 	// carry larger content.
 	MaxDataBytes = 64 << 10
-	// MaxItems bounds what one attempt adds: the inputs of a job are read whole.
+	// MaxItems limits outputs per attempt because jobs load all inputs at once.
 	MaxItems = 100
 
 	maxNameBytes = 200
@@ -192,8 +192,8 @@ func (s *Store) List(ctx context.Context, runID string) ([]Item, error) {
 	return items, err
 }
 
-// Finish releases incomplete uploads and discards outputs no later job may
-// read. The run keeps their names and states. Only activity keeps their content.
+// Finish removes incomplete uploads and discards data and files from failed
+// attempts and unretained outputs. The run keeps the output names and states.
 func (s *Store) Finish(ctx context.Context, tx *sql.Tx, jobRunID string, succeeded bool) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE ordos_outputs SET data='' WHERE job_run=? AND (NOT ? OR outcome=?)", jobRunID, succeeded, activity.Unretained); err != nil {
 		return err

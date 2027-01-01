@@ -30,8 +30,8 @@ permissions to manage prices or query statistics through the standard API.
 | `DELETE /models/{name}` | Remove the current tariff |
 
 A model name is opaque and may contain a provider prefix and slashes, so
-`{name}` carries its base64url encoding (RFC 4648 §5, unpadded) — the same
-addressing object, knowledge and memory keys use.
+encode it in `{name}` using unpadded base64url (RFC 4648 §5), just like
+file, knowledge and memory keys.
 
 Send `?allowMissing=true` with `If-None-Match: *` to create a tariff, or
 `If-Match` with its ETag to replace it. Supply this JSON body to PUT;
@@ -75,7 +75,7 @@ ordosw usage --count files=12 --count seconds=1.25
 ordosw usage --value coverage=78.4
 ```
 
-`input` includes `cached-input`, preserving the worker report contract. Billing
+`input` includes `cached-input`. Billing
 lines subtract the cached subset from ordinary input. In the first example,
 800,000 input tokens cost 1.60 USD, 200,000 cached tokens cost 0.10 USD and
 100,000 output tokens cost 0.40 USD: **2.10 USD** in total.
@@ -121,11 +121,9 @@ A usage summary has these fields:
 Quantities in summaries and monetary values are decimal strings so browser
 clients do not round large integers or currency calculations. Lines keep different
 prices separate, even for the same model and category. General measurement totals
-also use decimal strings: `{"files":"12","seconds":"1.25"}`. Raw reports retain
-their numeric `counts`; this change concerns aggregate responses.
-Missing prices and costs
-are omitted, not returned as zero. Run listings omit usage totals; use the detail
-or aggregate endpoints when needed.
+also use decimal strings, such as `{"files":"12","seconds":"1.25"}`. Raw reports
+keep numeric `counts`. Responses omit missing prices and costs. Run listings
+omit usage totals. Use the detail or aggregate endpoints for those totals.
 
 ## Aggregate queries
 

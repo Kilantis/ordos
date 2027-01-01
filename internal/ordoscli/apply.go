@@ -81,9 +81,9 @@ func deleteDocuments(ctx context.Context, c *client, out io.Writer, p *parser) e
 	return changeProject(ctx, c, out, p, api.DocumentsChange{Delete: true})
 }
 
-// changeProject brings the project to what documents declare. It compares and
-// checks everything first. The configuration changes before the definitions,
-// which use its parameters and secrets, and loses entries after them.
+// changeProject validates the plan before writing. It creates or updates
+// parameters and secrets before publishing definitions that may need them,
+// then deletes unused configuration entries.
 func changeProject(ctx context.Context, c *client, out io.Writer, p *parser, how api.DocumentsChange) error {
 	if !how.Patch && !how.Delete {
 		declarePrune(p, &how.Selection)
@@ -93,7 +93,7 @@ func changeProject(ctx context.Context, c *client, out io.Writer, p *parser, how
 	if !how.Delete {
 		envFile = p.flags.String("env-file", "", "read NAME=value lines from this `file`, before the environment")
 	}
-	dryRun := p.flags.Bool("dry-run", false, "show the changes, changing nothing")
+	dryRun := p.flags.Bool("dry-run", false, "preview changes without applying them")
 	draft := p.flags.Bool("draft", false, "save the definitions in a new draft instead of publishing them")
 	name := p.flags.String("name", "", "with --draft, name of the draft; the folder's name by default")
 	metadata := metadataFlag{}
@@ -277,8 +277,8 @@ func (a *application) validate(ctx context.Context, planned *projectPlan) (api.D
 	return check, err
 }
 
-// settleDeletions tells which entries can be deleted once the definitions are
-// published: those that neither they nor an unfinished run uses.
+// settleDeletions keeps entries that the new definitions or unfinished runs
+// still use and schedules the remaining deletions after publication.
 func (p *projectPlan) settleDeletions() {
 	for _, change := range p.configuration.Changes {
 		if change.Change != configfiles.Removed && len(change.UsedBy) == 0 {
@@ -444,7 +444,7 @@ func (a *application) run(ctx context.Context, planned *projectPlan, options pub
 		return writeLine(a.out, "configuration entries are deleted only when the definitions are published")
 	}
 	request := *a.configuration
-	// The values are written; sending them again would only repeat it.
+	// The first request already supplied the environment and file values.
 	request.Environment, request.Attachments = nil, nil
 	if revision == "" {
 		return errors.New("definitions published, but no configuration revision was returned for deletion")
@@ -471,11 +471,12 @@ func (a *application) planVersion(ctx context.Context, declared map[string]folde
 		return nil, err
 	}
 	var version api.DefinitionsVersion
-	assetPath := append(versionPath(base), "assets", "objects")
-	if base == 0 {
-		assetPath = nil
-	} else if err := a.call(ctx, http.MethodGet, versionPath(base), nil, nil, &version); err != nil {
-		return nil, err
+	var assetPath []string
+	if base != 0 {
+		if err := a.call(ctx, http.MethodGet, versionPath(base), nil, nil, &version); err != nil {
+			return nil, err
+		}
+		assetPath = append(versionPath(base), "assets", "objects")
 	}
 	planned, err := planDefinitions(ctx, a.client, version.Definitions, assetPath, a.folder, declared, a.how)
 	if err == nil {

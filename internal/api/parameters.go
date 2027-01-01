@@ -9,9 +9,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// Parameters manages non-secret configuration values. A parameter is not a
-// credential: readers receive its value, and listing returns metadata only
-// because values can be large, not to hide them.
+// Parameters manages non-secret configuration values. Lists include a preview
+// of each value. GetParameter returns the full text.
 type Parameters interface {
 	ListParameters(ctx context.Context, query access.CredentialQuery) ([]access.ParameterMetadata, error)
 	GetParameter(ctx context.Context, name string) (access.Parameter, error)

@@ -89,13 +89,13 @@ func (l *Log) OpenArchive(ctx context.Context) (io.ReadCloser, error) {
 	return result.stream, result.err
 }
 
-// Close interrupts an unfinished encoder and waits for its transaction to end.
 type archiveReader struct {
 	*io.PipeReader
 	done <-chan struct{}
 	stop func() bool
 }
 
+// Close interrupts an unfinished encoder and waits for its transaction to end.
 func (r *archiveReader) Close() error {
 	err := r.PipeReader.Close()
 	<-r.done

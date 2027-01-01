@@ -1,9 +1,8 @@
 # ordos documentation
 
-ordos runs workflows in containers. A request identifies an element, such as an
-issue or repository. The workflow processes it through steps, runs jobs, and
-uses their results to choose what happens next. Requests come from the CLI or
-a webhook.
+ordos runs workflows in containers. A webhook, an operator request or a
+change to a watched entry starts a run for an element, such as an issue or a
+repository. Each step runs jobs and uses their results to choose the next step.
 
 The Go engine handles scheduling and execution. Project declarations supply
 images, commands, resource permissions, secrets, and transitions. Docker and
@@ -41,7 +40,7 @@ or YAML files.
 | [From idea to delivery](delivery-flow.md) | An intent flow with ordos-board, its building blocks and guardrails |
 | [Is a project ready?](adoption.md) | Readiness criteria, preparing a project and roles day to day |
 | [Getting started](getting-started.md) | Prerequisites, building from source, creating an ordos project and running a job |
-| [Deploy your first workflows](first-workflows.md) | An agent on the events of GitHub, GitLab, Gitea or ordos-board |
+| [Deploy your first workflows](first-workflows.md) | How to run an agent when GitHub, GitLab, Gitea or ordos-board sends a webhook |
 | [Installation and updates](distribution.md) | Run a server distribution directly, with Docker Compose or Helm, and update it |
 | [Production checklist](production.md) | Access, TLS, exposure, backups, monitoring and upgrades |
 | [Configuration](configuration.md) | Server settings, backends, limits, and secrets |
@@ -55,7 +54,7 @@ or YAML files.
 | [Usage and statistics](reporting.md) | Model prices, historical costs, run statistics and element queries |
 | [Files, inputs and outputs](files.md) | What jobs exchange through ordos, versions, run activity and the build cache |
 | [Execution logs](logs.md) | What a job's log holds, its limits and how to read it |
-| [Conversations of agents](conversations.md) | Collecting them from jobs, uploading, reading and deleting them |
+| [Agent conversations](conversations.md) | How to collect, upload, read and delete conversations |
 | [Security](security.md) | Roles, tokens, webhook proofs, trust boundaries and the threat model for agent jobs |
 | [Connecting ordos-board](ordos-board.md) | Webhooks from the tracker, identities and job access to the board |
 | [Architecture](architecture.md) | Components, contracts, persistence, and runtime recovery |

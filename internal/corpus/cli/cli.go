@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -48,14 +49,14 @@ type Caller struct {
 	Notices io.Writer
 }
 
-// Versions holds the ETag of the entries a job read or wrote. An entry it does
-// not know has an empty one.
+// Versions stores the last ETag a job saw for each entry. Load returns an
+// empty string for an unknown entry.
 type Versions interface {
 	Load(collection corpus.Collection, key string) (string, error)
 	Save(collection corpus.Collection, key, etag string) error
 }
 
-// Codes of the API the commands explain.
+// API errors for which the CLI provides guidance.
 const (
 	notFound         = "NOT_FOUND"
 	alreadyExists    = "ALREADY_EXISTS"
@@ -178,7 +179,7 @@ func (c *command) declareFilters(flags *flag.FlagSet) {
 
 func declarePage(flags *flag.FlagSet, size *int, token *string) {
 	flags.IntVar(size, "page-size", 0, "entries per page")
-	flags.StringVar(token, "page-token", "", "nextPageToken of the previous page")
+	flags.StringVar(token, "page-token", "", "nextPageToken from the previous page")
 }
 
 func declareSearch(flags *flag.FlagSet, mode *string, limit *int) {
@@ -548,7 +549,7 @@ func (c *command) change(ctx context.Context, request Request, key string, out i
 	return err
 }
 
-// explain tells a job how to go past a precondition that failed.
+// explain tells the job how to retry a conflicting write.
 func (c *command) explain(err error, key string) error {
 	if code := c.caller.ErrorCode(err); c.caller.Job && (code == alreadyExists || code == revisionConflict) {
 		return fmt.Errorf("%w; read %s, then change that version, or use --force", err, key)
@@ -577,7 +578,8 @@ func (c *command) input(stdin io.Reader) (corpus.Document, error) {
 		if err != nil {
 			return document, err
 		}
-		return document, decodeDocument(data, &document)
+		err = decodeDocument(data, &document)
+		return document, err
 	case c.file != "":
 		data, err := readInput(c.file, stdin)
 		if err != nil {
@@ -614,10 +616,10 @@ func readInput(name string, stdin io.Reader) ([]byte, error) {
 	return data, err
 }
 
-// decodeDocument reads one JSON or YAML document through JSON, whose field
-// names the API uses, and refuses unknown fields.
+// decodeDocument converts YAML to JSON so both formats use the API field
+// names and reject unknown fields.
 func decodeDocument(data []byte, document *corpus.Document) error {
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var value map[string]any
 	if err := decoder.Decode(&value); err != nil {
 		return fmt.Errorf("reading the document: %w", err)
@@ -629,7 +631,7 @@ func decodeDocument(data []byte, document *corpus.Document) error {
 	if err != nil {
 		return fmt.Errorf("reading the document: %w", err)
 	}
-	strict := json.NewDecoder(strings.NewReader(string(encoded)))
+	strict := json.NewDecoder(bytes.NewReader(encoded))
 	strict.DisallowUnknownFields()
 	if err := strict.Decode(document); err != nil {
 		return fmt.Errorf("reading the document: %w", err)

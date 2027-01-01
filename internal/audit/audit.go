@@ -19,8 +19,7 @@ type Class string
 const (
 	Reads  Class = "reads"
 	Writes Class = "writes"
-	// Refusals are the requests a caller may not make, whether they read or
-	// write, and the writes of a job that are not retained.
+	// Refusals include denied requests and unretained job writes.
 	Refusals Class = "refusals"
 )
 
@@ -47,8 +46,7 @@ type Record struct {
 
 type requestKey struct{}
 
-// Request collects what the handler of a request knows and its path and method
-// do not say.
+// Request tracks changes that the HTTP method and path alone cannot identify.
 type Request struct {
 	mu       sync.Mutex
 	objects  []string

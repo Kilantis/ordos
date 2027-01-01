@@ -254,7 +254,7 @@ func (e *Engine[J]) StopStep(ctx context.Context, runID, stepName string, grace 
 	if err != nil {
 		return err
 	}
-	_, err = e.finishRun(ctx, run, ending)
+	_, err = e.finishRun(ctx, run.ID, ending)
 	return err
 }
 
@@ -354,16 +354,15 @@ func (e *Engine[J]) endRun(ctx context.Context, run Run, state RunState, result 
 	if err != nil {
 		return false, err
 	}
-	return e.finishRun(ctx, run, ending)
+	return e.finishRun(ctx, run.ID, ending)
 }
 
-func (e *Engine[J]) finishRun(ctx context.Context, run Run, ending RunEnding) (bool, error) {
+func (e *Engine[J]) finishRun(ctx context.Context, runID string, ending RunEnding) (bool, error) {
 	state, result, opening := ending.State, ending.Result, ending.Opening
-	current, err := e.store.GetRun(ctx, run.ID)
+	run, err := e.store.GetRun(ctx, runID)
 	if err != nil {
 		return false, err
 	}
-	run = current
 	cfg, err := e.runConfig(ctx, run.ID)
 	if err != nil {
 		return false, err
@@ -372,7 +371,7 @@ func (e *Engine[J]) finishRun(ctx context.Context, run Run, ending RunEnding) (b
 	if ending.StopGracePeriod != nil {
 		grace = ending.StopGracePeriod.AsDuration()
 	}
-	if cancelled, err := e.stopJobRuns(ctx, run.ID, "", grace); err != nil {
+	if cancelled, err := e.stopJobRuns(ctx, run.ID, grace); err != nil {
 		if cancelled > 0 && opening.Kind == HistoryStepStopped {
 			opening.At, opening.Step, opening.StepEntry = e.now(), run.Status.Step, run.Status.StepEntry
 			e.note(ctx, run.ID, opening)
@@ -402,11 +401,10 @@ func (e *Engine[J]) finishRun(ctx context.Context, run Run, ending RunEnding) (b
 }
 
 // stopJobRuns requests shutdown and records cancellation for unfinished attempts.
-// Empty stepName selects every step. Recording cancellation releases slots without
-// waiting for runtime completion reports. If a later attempt fails to stop, the
-// returned count preserves earlier successes so callers can report partial work.
-func (e *Engine[J]) stopJobRuns(ctx context.Context, runID, stepName string, grace time.Duration) (int, error) {
-	active, err := e.listActiveJobRuns(ctx, runID, stepName)
+// Cancellation releases slots without waiting for runtime completion reports.
+// If an attempt fails to stop, the count includes earlier cancellations.
+func (e *Engine[J]) stopJobRuns(ctx context.Context, runID string, grace time.Duration) (int, error) {
+	active, err := e.listActiveJobRuns(ctx, runID, "")
 	if err != nil {
 		return 0, err
 	}

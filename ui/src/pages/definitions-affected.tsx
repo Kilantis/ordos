@@ -3,8 +3,7 @@ import { Notice } from "../../../design-system/src/components/states";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import type { AffectedPath } from "../api/api";
 
-// What a publication affects, by path of the definitions, and the paths the
-// reader may not change.
+// List affected paths and flag any the publisher cannot change.
 export function AffectedPaths({
   paths,
 }: {
@@ -34,7 +33,7 @@ export function AffectedPaths({
 const messages = defineMessages({
   en: {
     title: "Affected paths",
-    what: "The workflows that will run differently, and the other changed parts.",
+    what: "Publishing this draft affects the following workflows and other definitions.",
     refused: (paths: string) =>
       `Your roles do not cover ${paths}, so you cannot publish the draft.`,
   },

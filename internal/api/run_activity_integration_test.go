@@ -25,8 +25,7 @@ func journal(t *testing.T) *corpusAPI {
 	return f
 }
 
-// calls follows the list to its end and returns the calls as resource and
-// operation, and the number of pages.
+// list returns each call's resource and operation and the number of pages read.
 func (f *corpusAPI) list(query string) ([]string, int) {
 	f.Helper()
 	calls, pages := []string{}, 0

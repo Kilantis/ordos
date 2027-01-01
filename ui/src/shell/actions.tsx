@@ -4,9 +4,7 @@ import { createPortal } from "react-dom";
 
 // Pages supply breadcrumbs and actions without owning the application frame.
 
-// One element of a whole trail a page supplies: a link when it has `onClick`,
-// a control such as a picker with `control`, otherwise plain text. The last
-// element is the page shown.
+// A breadcrumb can be a link, a control or plain text. The last item identifies the current page.
 export interface TrailItem {
   key: string;
   label: ReactNode;
@@ -16,7 +14,7 @@ export interface TrailItem {
 
 interface PageHeaderContext {
   trail: ReactNode;
-  // The whole trail, in place of the section and `trail`, when a page gives one.
+  // A custom trail replaces both the section and the page breadcrumb.
   items: TrailItem[] | null;
   onReturn?: () => void;
   setReturn: (callback: (() => void) | undefined) => void;
@@ -64,7 +62,7 @@ export function usePageTrailItems(): TrailItem[] | null {
   return useContext(HeaderContext).items;
 }
 
-// Give the whole trail while the page is shown.
+// Restore the default breadcrumbs when the page unmounts.
 export function useTrailItems(
   items: TrailItem[],
   dependencies: unknown[],

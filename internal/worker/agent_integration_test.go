@@ -350,7 +350,7 @@ func TestRun_ReportsTheTokensOfAStoppedAgent(t *testing.T) {
 	checkTokens(t, host)
 }
 
-func TestRun_AJobOutlivesItsTokens(t *testing.T) {
+func TestRun_MissingTokenReportsDoNotFailTheJob(t *testing.T) {
 	for name, test := range map[string]struct {
 		job     func(...string) protocol.Job
 		agent   string
@@ -358,8 +358,8 @@ func TestRun_AJobOutlivesItsTokens(t *testing.T) {
 		log     string
 	}{
 		"not asked": {agentJob, "calls", nil, ""},
-		"not sent":  {countingJob, "work", nil, "the agent did not send its token consumption\n"},
-		"refused":   {countingJob, "calls", ErrPermanentRejection, "the tokens of small may be missing: reporting usage: request permanently rejected\n"},
+		"not sent":  {countingJob, "work", nil, "the agent did not report token usage\n"},
+		"refused":   {countingJob, "calls", ErrPermanentRejection, "token usage for small may be missing: reporting usage: request permanently rejected\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())

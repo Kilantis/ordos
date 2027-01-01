@@ -80,7 +80,7 @@ func (s *Server) mountConversations(group huma.API) {
 		return access.Condition{ElementType: in.ElementType}, nil
 	}, huma.Operation{
 		OperationID: "list-conversations", Summary: "List conversations",
-		Description: "Return the conversations of agents, the latest first. Those of trials are left out unless the request names a run, a job run or an element type.",
+		Description: "List agent conversations, newest first. Trial conversations are included only when filtering by run, job run or element type.",
 		Method:      http.MethodGet, Path: "/conversations", Errors: refusals,
 	}, s.listConversations)
 	mountHolding(group, access.ConversationsCreate, huma.Operation{
@@ -100,7 +100,7 @@ func (s *Server) mountConversations(group huma.API) {
 	})
 	mountHolding(group, access.ConversationsGet, huma.Operation{
 		OperationID: "read-conversation-messages", Summary: "Read the messages of a conversation",
-		Description: "Return messages in order, fewer than limit when they are large. To follow an open conversation, ask again with the next of the last page until closed is true and a page is empty.",
+		Description: "Return messages in order. Large messages may reduce the page size. To follow a conversation, pass each page's next value as after until the server returns an empty page with closed set to true.",
 		Method:      http.MethodGet, Path: "/conversations/{conversation}/messages", Errors: refusals,
 	}, func(ctx context.Context, in *conversationMessagesInput) (*bodyOutput[messagePage], error) {
 		if _, err := s.conversation(ctx, in.ID); err != nil {

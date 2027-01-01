@@ -102,8 +102,8 @@ addresses and the CLI refer to it. See [Identifiers and names](#identifiers-and-
 | `roles` | Roles of every job of the workflow on the API; see [Roles of a job](#roles-of-a-job). |
 | `reopens` | `false` keeps a closed element closed when a run of this workflow is created for it, as for a workflow learning after a merge. Omission reopens it; see [Element status](workflows.md#element-status). |
 
-At the document root, `steps` is the ordered list whose order supplies the default
-next step; publication requires it to be nonempty. `jobs` maps local names to job
+By default, steps run in the order listed in `steps`. Publication requires
+at least one step. `jobs` maps local names to job
 declarations, and `prompts` optionally maps names to prompts; see
 [Prompts and context](#prompts-and-context).
 
@@ -112,7 +112,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `name` | Unique step name. |
 | `description` | What the step does; see [Descriptions](#descriptions). |
 | `before` | Optional local job name; must succeed before ordinary jobs start. |
-| `jobs` | Local job names eligible to run in parallel after before succeeds; may be empty. |
+| `jobs` | Jobs that can run in parallel once `before` succeeds. The list may be empty. |
 | `after` | Optional local job name, run only after all ordinary jobs succeed. |
 | `timeout` | Whole-step limit from entry; omission adds no limit. |
 | `transitions` | Rules overriding the default next step after success. |
@@ -138,7 +138,7 @@ An environment value is a string or an object referencing exactly one secret,
 variable or parameter.
 Reference names must be nonempty at publication; other object fields are rejected.
 Quote numeric or boolean literals in YAML, for example `RETRIES: "3"`. Explicit job limits cannot
-exceed ordos ceiling. Technical retries are configured on ordos, not on jobs.
+exceed the project limits. Configure retries at the project level.
 
 ### Descriptions
 
@@ -221,21 +221,21 @@ optional extension such as `.md`. Names at the same level must produce distinct
 files: `rules` and `rules.md` cannot coexist. Text is UTF-8, at most 64 KiB,
 without NUL.
 
-Wherever a prompt goes, it is text, `{prompt: name}`,
-`{prompt: {variable: name}}`, or a list of these, whose pieces are joined in
-order, separated by one blank line. With a variable, the value of a
-[definitions variable](#definitions-variables) names the prompt, which lets an
-[experiment](#experiments) choose it. These places take a prompt:
+A prompt can be literal text, `{prompt: name}`, `{prompt: {variable: name}}`
+or a list combining these forms. ordos joins list items in order with a blank
+line between them. A [definitions variable](#definitions-variables) can hold
+the prompt name so an [experiment](#experiments) can choose the prompt.
+You can use prompts in the following places.
 
 - an agent command's `prompt`;
 - `context`, on the project, a workflow, a step or a job;
-- a file of `files`, such as an agent's `AGENTS.md`.
+- a file declared in `files`, such as an agent's `AGENTS.md`.
 
 Every agent command receives the [brief](#agent-brief) of its job, the context it
 inherits, then its own prompt.
-The context adds up from the project to the workflow, the step and the
-job, and `inheritContext: false` starts from a layer's own context; every
-agent of a job receives the same one. A file holding prompts follows the
+All agents in a job share the same context. ordos combines the project,
+workflow, step and job contexts in that order. `inheritContext: false` discards
+the context inherited from earlier levels. A file holding prompts follows the
 inheritance of `files`: a step or job replaces it by declaring the same path.
 
 ```yaml
@@ -287,10 +287,9 @@ jobs:
             Write the test plan of the intent.
 ```
 
-In a project folder, a prompt is written in place or as `{file: path}`, a
-file relative to the directory of the file declaring it, inside
-the folder and outside `assets/`; its text is read when the folder is
-applied or imported. Validation reports unknown prompt references at their
+In a project folder, write the prompt inline or use `{file: path}`. The path is
+relative to the file that declares the prompt. It must stay inside the project
+folder and outside `assets/`. ordos reads the text during apply or import. Validation reports unknown prompt references at their
 declaration and rejects a joined prompt over 64 KiB. Publication resolves
 each job: its agents' prompts carry their context and named prompts as text,
 and its prompt files become text files.
@@ -357,13 +356,12 @@ commands:
   - run: echo "$ORDOS_WORKFLOW/$ORDOS_STEP/$ORDOS_JOB attempt $ORDOS_ATTEMPT for $ORDOS_ELEMENT_TYPE/$ORDOS_ELEMENT_ID"
 ```
 
-The assets published with the definitions are shared by every workflow of the
-version. A job receives those of its run's version in its
-[`files`](#resources-in-files), whatever is published later, or reads them on
-demand with `ordosw resources`.
+The names in this table are reserved. You cannot override them in `env` at the
+workflow, step or job level.
 
-The job variable names are reserved: `env` cannot declare them at any level,
-whatever gives their value.
+All workflows in a published version share its assets. A job can mount them
+through [`files`](#resources-in-files) or read them on demand with
+`ordosw resources`. Both use the version captured when the run started.
 
 ### Resource access and job context
 
@@ -391,7 +389,7 @@ access:
 | `files`, `scratch`, `memory` | `true` or `false` | All of it | None |
 | `input` | `true` or `false` | All of it | Not writable |
 | `output` | `true` | Not readable | None |
-| `knowledge` | Beginnings of keys, or `"*"` for all | All of it | None |
+| `knowledge` | Key prefixes, or `"*"` for all | All of it | None |
 | `secrets`, `variables`, `parameters` | Names | None | Not writable |
 | `cache` | `true` or `false` | None | None |
 
@@ -470,8 +468,7 @@ jobs:
 
 Besides the command shortcuts above, a command declares `run` or `agent`,
 containing the shell command to execute. An `agent` command also declares its prompt
-and how to receive it. Keeping these fields together preserves their association
-when commands are inserted or reordered, including in YAML.
+and how to receive it.
 
 ```yaml
 image: my-agent-image
@@ -672,7 +669,7 @@ delete the link in the same draft. Published definitions stay intact on failure.
 A trigger definition with `source: entries` starts workflows when the entries
 of elements change, instead of receiving webhooks. It declares no `path` or
 `proof`, and its triggers no `identifier`, `body`, `dedupKey` or `event`.
-Workflows subscribe to its triggers like to any other.
+Workflows subscribe by endpoint ID and trigger name, just as for webhooks.
 
 ```yaml
 type: trigger
@@ -1013,9 +1010,9 @@ an explicit CLI write failure returns a nonzero status.
 
 ## Parameters
 
-A parameter is a non-secret text of the project, such as a service URL, a CA
-certificate or SSH known hosts: what differs from one ordos to another, while
-the definitions stay the same. Create them in **Project → Parameters** or with
+Use parameters for non-secret text that varies between installations, such as
+a service URL, a CA certificate or SSH known hosts. This lets you reuse the
+same definitions across projects. Create them in **Project → Parameters** or with
 `ordos parameters`. Values are visible in the admin interface and are not masked
 in job logs.
 
@@ -1060,9 +1057,9 @@ variables:
     Check tests first.
 ```
 
-A job references them with `{variable: name}` in `env` and `files`. It reads
-with `ordosw variable get name` those it references or lists in
-`access.read.variables`:
+A job references them with `{variable: name}` in `env` and `files`. The command
+`ordosw variable get name` can read any variable the job references or lists
+in `access.read.variables`.
 
 ```yaml
 workflow:
@@ -1097,8 +1094,8 @@ variables:
     arms: {short: review, long: review-in-depth}
 ```
 
-Jobs use these variables like the others. A structural difference between arms
-is a test of the variable in a command.
+Jobs use these variables like the others. To run different commands for each arm,
+check the variable in a shell condition.
 
 ```yaml
 jobs:
@@ -1227,13 +1224,12 @@ above its limit and any amount above the project maximum. These rules apply to
 each executed job after the project defaults. The defaults and the maximum
 apply again when an attempt starts, so a later settings change affects new
 attempts of admitted runs: an amount above the maximum is lowered to it and a
-request above its limit is lowered to the limit, with a warning in ordos
-log.
+request above its limit is lowered to the limit, and ordos logs a warning.
 
 Kubernetes applies every amount; `disk` becomes `ephemeral-storage`. Docker
 applies the CPU and memory limits and uses the memory request as a soft
-reservation. It ignores the CPU request and both disk amounts, and ordos
-log names them when a job declares them.
+reservation. It ignores the CPU request and both disk amounts, and ordos logs
+which settings Docker ignored.
 
 ### Runner tags
 

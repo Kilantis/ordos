@@ -174,11 +174,9 @@ func inheritList(base, override []string) []string {
 	return slices.Clone(base)
 }
 
-// ResolvePrompts returns a copy of a resolved job whose agent commands carry
-// its context before their own prompt, and whose prompt files are text, with
-// references resolved from prompts, through variables for those they choose.
-// Unknown references remain for validation, so an incomplete draft can still be
-// saved and edited.
+// ResolvePrompts prepends the job context to each agent prompt and expands
+// references in commands and prompt files. Prompts selected by an experiment
+// wait for the run's arm. Unknown references remain for draft validation.
 func ResolvePrompts(job Job, prompts map[string]string, variables map[string]Variable) Job {
 	// Only agent commands receive context.
 	context := job.Context

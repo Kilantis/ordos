@@ -55,3 +55,18 @@ it("restores the last saved workflow when edits are cancelled", demoTimeout, () 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(kind.textContent).toContain("Script");
 });
+
+it("closes without asking to discard a role change that was undone", demoTimeout, () => {
+  render(<UsersDemo onActions={vi.fn()} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[0]!);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit access" }));
+  const role = screen.getByRole("combobox", { name: "Role" });
+  const original = role.textContent!;
+  fireEvent.click(role);
+  fireEvent.click(screen.getByRole("option", { name: "Reader" }));
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
+  fireEvent.click(role);
+  fireEvent.click(screen.getByRole("option", { name: original }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

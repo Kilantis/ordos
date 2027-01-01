@@ -139,7 +139,7 @@ test("a conversation shows its messages in order, tools and thoughts closed", as
   expect(tool.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(tool);
   expect(within(messages[2]).getByText("1 failed")).toBeDefined();
-  expect(within(messages[3]).getByText(/end was left out/)).toBeDefined();
+  expect(within(messages[3]).getByText(/message was truncated/)).toBeDefined();
   const facts = screen.getByRole("region", { name: "About this conversation" });
   expect(within(facts).getByText("Finished")).toBeDefined();
   expect(

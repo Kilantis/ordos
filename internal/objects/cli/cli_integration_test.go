@@ -393,6 +393,34 @@ func TestFolderDownloadChecksEveryPathFirst(t *testing.T) {
 	}
 }
 
+func TestBatchDownloadTreatsDashAsAFileName(t *testing.T) {
+	for name, args := range map[string][]string{
+		"folder":       {"docs", ".", "-r"},
+		"several keys": {"docs/-", "docs/a", "."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, true, map[string]string{"docs/-": "dash", "docs/a": "a"})
+			if out := f.run(append([]string{"files", "get"}, args...)...); out != "" {
+				t.Errorf("wrote file content to stdout: %q", out)
+			}
+			contains(t, "-", "dash")
+			contains(t, "a", "a")
+		})
+	}
+}
+
+func TestDashFileVersionsAreSeparateFromStdin(t *testing.T) {
+	f := newFixture(t, true, map[string]string{"docs/-": "original"})
+	f.run("files", "get", "docs/-", "./-")
+	f.stdin = "unrelated"
+	f.refuses("another version", "files", "put", "-", "docs/-")
+	for _, value := range []string{"first edit", "second edit"} {
+		write(t, "-", value)
+		f.run("files", "put", ".", "docs", "-r")
+		f.holds(map[string]string{"docs/-": value})
+	}
+}
+
 func TestFolderDownloadOmitsHiddenFiles(t *testing.T) {
 	f := newFixture(t, false, map[string]string{"docs/a": "a"})
 	f.files["docs/b"] = stored{Object: objects.Object{Key: "docs/b", Kind: objects.Hidden}}
@@ -434,14 +462,14 @@ func TestSync(t *testing.T) {
 				t.Fatal(err)
 			}
 			write(t, "source/new", "new")
-			writes := func() (keys []string) {
+			writes := func() (methods []string) {
 				for _, request := range f.requests {
 					if request.Method != http.MethodGet {
-						keys = append(keys, request.Method)
+						methods = append(methods, request.Method)
 					}
 				}
 				f.requests = nil
-				return keys
+				return methods
 			}
 			planned := f.run("files", "sync", "source", "site", "--delete", "--dry-run")
 			for _, line := range []string{
@@ -657,7 +685,7 @@ func TestListOptions(t *testing.T) {
 func TestWrongArguments(t *testing.T) {
 	for _, line := range []string{
 		"files", "files move a b", "files get a", "files list a b", "files put a", "files labels", "files labels a b", "files labels a --replace --remove b",
-		"files put . key", "files put . bundle --archive", "files put . bundle.tar --archive -r", "files put . -r --etag x",
+		"files put . key", "files put . bundle --archive", "files put . bundle.tar --archive -r", "files put . key -r --etag x",
 		"files get a b c --recursive", "files get a b c --extract", "files get a b c --length 4", "files get a b --recursive --extract", "files get a b --offset -1",
 		"files get a.tar b --extract --offset 1", "files get a.tar - --extract", "files get a.tar b --extract --max-archive-entries 0",
 		"files rename a b", "files get a b --element ticket/t-1", "resources put a b", "resources delete a", "knowledge get", "knowledge labels entry key",
@@ -672,6 +700,7 @@ func TestWrongArguments(t *testing.T) {
 		}
 	}
 	f := newFixture(t, false, nil)
+	f.refuses("--etag names the version of one file", "files", "put", ".", "key", "-r", "--etag", "x")
 	f.refuses("wrong arguments", "files", "rename", "a", "b", "--element", "ticket/t-1")
 }
 

@@ -31,15 +31,13 @@ type testHost struct {
 	batches  []protocol.Batch
 	accepted []protocol.Batch
 	outcomes []protocol.Outcome
-	// conversation holds the batches of agents. conversationFailure, when set,
-	// says what answers each one.
+	// Converse records accepted batches. ReportUsage records every attempt
+	// so tests can check retries after a lost response.
 	conversation        []conversations.Batch
 	conversationFailure func() error
-	// usage holds the reports received. usageFailure, when set, says what answers
-	// each one.
-	usage        []protocol.UsageReport
-	usageFailure func() error
-	// resources are the archives successive calls answer.
+	usage               []protocol.UsageReport
+	usageFailure        func() error
+	// Resources returns these archives in order.
 	resources [][]byte
 	// batchesBeforeOutcome checks outcome ordering relative to log delivery.
 	batchesBeforeOutcome int
@@ -479,13 +477,6 @@ func TestRun_SplitsLongUnterminatedLine(t *testing.T) {
 	}
 }
 
-// brokenStream simulates closed container stdout.
-type brokenStream struct{}
-
-func (brokenStream) Write([]byte) (int, error) {
-	return 0, errors.New("write /dev/stdout: broken pipe")
-}
-
 // Continue draining after a destination failure, otherwise a full pipe blocks
 // the command even though its log could still be delivered.
 func TestRun_BrokenOutputDoesNotBlockCommand(t *testing.T) {
@@ -493,7 +484,7 @@ func TestRun_BrokenOutputDoesNotBlockCommand(t *testing.T) {
 	outputBytes := 8 * protocol.MaxLineBytes
 	host := &testHost{}
 	job := testJob(fmt.Sprintf("head -c %d /dev/zero | tr '\\0' 'x'", outputBytes))
-	job.Out = brokenStream{}
+	job.Out = &countingBrokenStream{}
 
 	done := make(chan error, 1)
 	go func() { done <- runFixture(t.Context(), job, host) }()

@@ -1,7 +1,6 @@
-// Package driver registers the database engine built into the server, with
-// sqlite-vec's functions. The server and the tests that open a database import
-// it for this effect; the client and the worker, which share packages with the
-// server, do without its size.
+// Package driver registers SQLite and sqlite-vec for the server and database
+// tests. Keeping registration separate lets the client and worker share
+// server packages without linking the database engine.
 package driver
 
 import (

@@ -58,7 +58,7 @@ test("the activity is filtered by the server", async () => {
   });
 });
 
-test("an entry compares its text, and what describes it", async () => {
+test("entry comparisons include text and metadata", async () => {
   answer({
     [`${recorded}/entries/item-1/revisions/2`]: {
       summary: "Note",
@@ -79,7 +79,7 @@ test("an entry compares its text, and what describes it", async () => {
   });
 });
 
-test("a file compares its text when it has a short one", async () => {
+test("file comparisons include text only for short text files", async () => {
   const path = `${recorded}/files/item-1/revisions/2`;
   const about = { kind: "file", mode: "644", labels: { owner: "docs" } };
   answer({ [`${path}/labels`]: file, [path]: new Response("new") });

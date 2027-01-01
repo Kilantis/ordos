@@ -22,7 +22,7 @@ type Input struct {
 	Origin Origin           `json:"origin"`
 	Data   JSONValue        `json:"data,omitempty" doc:"Inline content: its value when it is JSON, a string otherwise."`
 	Files  []objects.Object `json:"files" doc:"Files to read with the item's ID."`
-	// Removed is true for what an output held before the lifecycle deleted it.
+	// Removed indicates that the lifecycle deleted the output's content.
 	Removed bool `json:"removed,omitempty" doc:"The project's lifecycle deleted the content of this output."`
 }
 
@@ -67,7 +67,7 @@ func InlineData(content string) JSONValue {
 // Output is an item one of the run's jobs added.
 type Output struct {
 	Input
-	State string `json:"state" enum:"available,pending,discarded,unretained,removed" doc:"available is an input of the later steps. pending waits for its job to succeed, and discarded is what a job that did not succeed left. unretained was added without the job's access granting it. removed was available until the lifecycle deleted its content."`
+	State string `json:"state" enum:"available,pending,discarded,unretained,removed" doc:"Later steps can read available outputs. Pending outputs become available if the job succeeds and are discarded otherwise. Unretained outputs come from jobs without write access. Removed outputs were available until the project's lifecycle deleted their content."`
 }
 
 const (
@@ -109,7 +109,7 @@ func (s *Server) mountRunInputs(group huma.API) {
 	})
 	mount(group, access.RunsGet, huma.Operation{
 		OperationID: "read-run-outputs", Method: http.MethodGet, Path: "/runs/{run}/outputs", Errors: refusals,
-		Summary: "Read what a run's jobs added for the later steps", Description: "Oldest first, whatever became of each item.",
+		Summary: "List the outputs of a run", Description: "Includes outputs in all states, oldest first.",
 	}, func(ctx context.Context, in *runInput) (*bodyOutput[outputList], error) {
 		items, err := s.opts.Files.RunOutputs(ctx, in.Run)
 		if err != nil {

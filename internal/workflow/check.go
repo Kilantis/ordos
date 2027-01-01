@@ -8,17 +8,10 @@ import (
 	"slices"
 )
 
-// CheckWorkflow validates a definition without writing it. AddWorkflow and
-// UpdateWorkflow use the same validation. Callers can validate a batch before
-// saving any definitions; all faults are returned together with field names.
+// CheckWorkflow validates a definition against project limits and stored
+// workflows without saving it. A *Refusal lists invalid fields. Other
+// errors indicate a store failure.
 func (e *Engine[J]) CheckWorkflow(ctx context.Context, id string, spec Spec[J]) error {
-	return e.check(ctx, id, spec)
-}
-
-// check validates internal consistency, project limits, and references to
-// stored workflows. Validation errors are *Refusal; other errors indicate
-// failed store access rather than an invalid definition.
-func (e *Engine[J]) check(ctx context.Context, id string, spec Spec[J]) error {
 	if err := checkWorkflow(ctx, id, spec, e.config().Limits, e.store.GetWorkflow); err != nil {
 		return err
 	}
@@ -286,23 +279,6 @@ func checkEmits(refusal *Refusal, where, id string, transition Transition) {
 	}
 }
 
-// checkRetry validates attempt counts and backoff limits.
-func checkRetry(refusal *Refusal, where string, retry RetryPolicy) {
-	if retry.Attempts < 1 {
-		refusal.refuse(where+".attempts", "at least one attempt", fmt.Sprint(retry.Attempts))
-	}
-	if retry.Delay < 0 {
-		refusal.refuse(where+".delay", "a nonnegative delay", retry.Delay.String())
-	}
-	if retry.MaximumDelay != nil && *retry.MaximumDelay < 0 {
-		refusal.refuse(where+".maximumDelay", "a nonnegative delay", retry.MaximumDelay.String())
-	}
-	if retry.MaximumDelay == nil && retry.Delay.AsDuration() > defaultMaximumDelay {
-		// Reject a delay the implicit maximum would silently truncate.
-		refusal.refuse(where+".delay", fmt.Sprintf("a delay of at most %s when maximumDelay is unset", Duration(defaultMaximumDelay)), retry.Delay.String())
-	}
-}
-
 // limit pairs a duration with the source description used in validation errors,
 // for example "at most 2h0m0s (project run limit)".
 type limit struct {
@@ -355,10 +331,19 @@ func quote(value string) string {
 
 // Check validates attempt counts and backoff limits.
 func (p RetryPolicy) Check() error {
-	refusal := Refusal{}
-	checkRetry(&refusal, "technicalRetry", p)
-	if len(refusal.Faults) > 0 {
-		return &refusal
+	var refusal Refusal
+	if p.Attempts < 1 {
+		refusal.refuse("technicalRetry.attempts", "at least one attempt", fmt.Sprint(p.Attempts))
 	}
-	return nil
+	if p.Delay < 0 {
+		refusal.refuse("technicalRetry.delay", "a nonnegative delay", p.Delay.String())
+	}
+	if p.MaximumDelay != nil && *p.MaximumDelay < 0 {
+		refusal.refuse("technicalRetry.maximumDelay", "a nonnegative delay", p.MaximumDelay.String())
+	}
+	if p.MaximumDelay == nil && p.Delay.AsDuration() > defaultMaximumDelay {
+		// Reject a delay the implicit maximum would silently truncate.
+		refusal.refuse("technicalRetry.delay", fmt.Sprintf("a delay of at most %s when maximumDelay is unset", Duration(defaultMaximumDelay)), p.Delay.String())
+	}
+	return refusal.err()
 }

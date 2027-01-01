@@ -38,38 +38,22 @@ export function JobEditor({
 }) {
   const text = useMessages(messages);
   const readOnly = useContext(ReadOnlyContext);
-  const [section, setSection] = useState("instructions");
+  const sections = ["instructions", "access", "roles", "runtime", "environment"] as const;
+  const [section, setSection] = useState<(typeof sections)[number]>("instructions");
   return (
     <>
       <div className="wl-editor-tabs" role="group" aria-label={text.settings}>
-        {[
-          ["instructions", text.instructions],
-          ["access", text.access],
-          ["roles", text.roles],
-          ["runtime", text.runtime],
-          ["environment", text.environment],
-        ].map(([id, label]) => (
+        {sections.map((id) => (
           <button
             key={id}
             aria-pressed={section === id}
             onClick={() => setSection(id)}
           >
-            {label}
+            {text[id]}
           </button>
         ))}
       </div>
-      <WorkflowSection
-        key={section}
-        title={
-          {
-            instructions: text.instructions,
-            access: text.access,
-            roles: text.roles,
-            runtime: text.runtime,
-            environment: text.environment,
-          }[section]!
-        }
-      >
+      <WorkflowSection key={section} title={text[section]}>
         {section === "instructions" && (
           <div className="wl-fields">
             <Text
@@ -186,13 +170,13 @@ const messages = defineMessages({
     jobName: "Job name",
     image: "Container image",
     imageRequired: "Required unless inherited",
-    imageHint: "Empty uses the step or workflow image.",
+    imageHint: "Leave blank to inherit the step or workflow image.",
     workdir: "Working directory",
     imageWorkdir: "The image's working directory",
     workdirHint:
-      "Absolute path, also used as HOME; it must be writable by the job's user. Empty uses the step or workflow directory, else the image's.",
+      "Enter an absolute path that the job user can write to. The job also uses it as HOME. Leave blank to use the directory from the step, workflow or image, in that order.",
     timeout: "Job timeout",
-    timeoutHint: "For example 30m; empty uses the project default.",
+    timeoutHint: "Enter a duration such as 30m. Leave blank to use the project default.",
     environmentLabel: "Environment",
     environmentName: "Environment name",
     files: "Files",

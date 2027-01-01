@@ -1,5 +1,4 @@
-// Package lifecycle holds the rules that delete what a project no longer
-// needs, and finds what they match.
+// Package lifecycle matches project data against deletion rules.
 package lifecycle
 
 import (
@@ -20,8 +19,8 @@ var ErrInvalid = errors.New("invalid lifecycle")
 type Kind string
 
 const (
-	// Context is what the runs of an element left to it: its versions of
-	// memories and files, and the outputs of its finished runs.
+	// Context includes local memory and file changes for an element and the
+	// output content of its finished runs.
 	Context Kind = "context"
 	// Memory, Knowledge and Files are global entries and files.
 	Memory    Kind = "memory"
@@ -29,19 +28,19 @@ const (
 	Files     Kind = "files"
 	// Scratch is the scratch files of one run.
 	Scratch Kind = "scratch"
-	// Runs and Trials are runs with all that belongs to them.
+	// Runs and Trials include the run and its associated data.
 	Runs   Kind = "runs"
 	Trials Kind = "trials"
-	// Logs are the logs of the jobs of one run.
+	// Logs covers all job logs for a single run.
 	Logs Kind = "logs"
 	// Conversations are those that have ended.
 	Conversations Kind = "conversations"
-	// Unretained is what the jobs of one run sent without the right to keep it.
+	// Unretained covers the content of writes recorded only in run activity.
 	Unretained Kind = "unretained"
 	Audit      Kind = "audit"
 )
 
-// conditions lists what each kind can be selected on.
+// conditions lists the filters available for each kind of data.
 var conditions = map[Kind][]string{
 	Context:       {elementOlderThan, elementClosedFor},
 	Memory:        {entryUnchangedFor, sizeOver},
@@ -67,11 +66,11 @@ const (
 // Rule deletes the items of a kind that meet all its conditions.
 type Rule struct {
 	Kind              Kind  `json:"kind" enum:"context,memory,knowledge,files,scratch,runs,trials,logs,conversations,unretained,audit"`
-	ElementOlderThan  *Age  `json:"elementOlderThan,omitempty" doc:"Time since ordos has known the element."`
+	ElementOlderThan  *Age  `json:"elementOlderThan,omitempty" doc:"Time since ordos first recorded the element."`
 	ElementClosedFor  *Age  `json:"elementClosedFor,omitempty" doc:"Time since the element was closed. An open element does not match."`
-	EntryUnchangedFor *Age  `json:"entryUnchangedFor,omitempty" doc:"Time since the entry, the file or the record was last written, or since the last message of the conversation."`
+	EntryUnchangedFor *Age  `json:"entryUnchangedFor,omitempty" doc:"Time since the last update to the entry, file, record or conversation. For knowledge entries, updates to attachments also count."`
 	RunEndedFor       *Age  `json:"runEndedFor,omitempty" doc:"Time since the run ended."`
-	SizeOver          *Size `json:"sizeOver,omitempty" doc:"Size of the content: of the entry with its files, of the file, of the conversation, or of all the scratch files of the run."`
+	SizeOver          *Size `json:"sizeOver,omitempty" doc:"Minimum size to exceed. Knowledge entries include their attachments. Scratch files are counted together per run."`
 }
 
 func (r Rule) given() []string {
@@ -111,7 +110,7 @@ func (r Rule) check() error {
 	return nil
 }
 
-// Rules are read as a whole: a list replaces the one it is read into.
+// Decoding a new list replaces all existing rules and their conditions.
 type Rules []Rule
 
 func (r *Rules) UnmarshalJSON(data []byte) error {
@@ -160,7 +159,7 @@ type ScratchLimit struct {
 }
 
 type ConversationLimit struct {
-	ConversationMiB int `json:"conversationMiB" minimum:"1" maximum:"64" doc:"Maximum size of a conversation, in MiB. What an agent says beyond it is left out."`
+	ConversationMiB int `json:"conversationMiB" minimum:"1" maximum:"64" doc:"Maximum total message content in MiB. Once the limit is reached, ordos stops recording new messages. Oversized uploads are rejected."`
 }
 
 const (
@@ -184,7 +183,7 @@ func (l Limits) check() error {
 }
 
 type Settings struct {
-	Rules  Rules  `json:"rules" maxItems:"100" doc:"What ordos deletes. An item that no rule matches is kept. Times are whole numbers of days, hours, minutes or seconds, such as 30d or 12h, and sizes are such as 500MiB or 5GiB."`
+	Rules  Rules  `json:"rules" maxItems:"100" doc:"Delete items matching any rule. Specify durations in whole days, hours, minutes or seconds (30d or 12h) and sizes with units (500MiB or 5GiB)."`
 	Limits Limits `json:"limits"`
 }
 

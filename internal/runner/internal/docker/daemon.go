@@ -99,9 +99,7 @@ func isPermanentError(err error) bool {
 }
 
 // pullImage reuses local images or pulls a missing image to completion.
-// A configured credential for the image's registry authenticates the pull;
-// without one the daemon pulls anonymously, as it did before credentials
-// could be configured.
+// The daemon pulls anonymously if no credential matches the image's registry.
 func pullImage(ctx context.Context, daemon *client.Client, within time.Duration, image string, registries []contract.Registry) error {
 	available, err := withRetries(ctx, within, func(ctx context.Context) (bool, error) {
 		_, err := daemon.ImageInspect(ctx, image)

@@ -101,10 +101,8 @@ type Driver struct {
 	Section []byte
 }
 
-// Read loads config.yaml and secrets.yaml under dir before any services
-// are opened. It returns validation faults from both files together. An I/O
-// error stops reading immediately and identifies the unavailable file; both
-// files are required; examples/ contains examples for manual setup.
+// Read loads config.yaml and secrets.yaml from dir and reports validation
+// faults from both files together. ReadFile follows the secrets-file setting.
 func Read(dir string) (Settings, error) {
 	config, err := os.ReadFile(filepath.Join(dir, configFile))
 	if err != nil {
@@ -134,7 +132,7 @@ func ReadFile(filename string) (Settings, error) {
 		}
 		return Settings{}, fmt.Errorf("reading secrets: %w", err)
 	}
-	result, err := read(config, secrets)
+	result, err := withSecrets(parsed, faults, secrets)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -147,6 +145,10 @@ func ReadFile(filename string) (Settings, error) {
 // read combines configuration and secrets after validating both documents.
 func read(config, secrets []byte) (Settings, error) {
 	settings, faults := readConfig(config)
+	return withSecrets(settings, faults, secrets)
+}
+
+func withSecrets(settings Settings, faults []Fault, secrets []byte) (Settings, error) {
 	credentials, more := readSecrets(secrets)
 	faults = append(faults, more...)
 	if settings.Database.Engine == Squo {

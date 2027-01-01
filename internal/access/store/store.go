@@ -34,11 +34,11 @@ func Schema(prefix string) (string, fs.FS, error) {
 }
 
 type Store struct {
-	federationCache                                  sync.Map
-	logins                                           loginLimit
-	database                                         *db.Database
-	identities, keys, sessions, assertions           string
-	customRoles, bindings, federations, workloadKeys string
+	federationCache                        sync.Map
+	logins                                 loginLimit
+	database                               *db.Database
+	identities, keys, sessions, assertions string
+	customRoles, bindings, federations     string
 }
 
 func New(database *db.Database, prefix string) (*Store, error) {
@@ -52,17 +52,16 @@ func New(database *db.Database, prefix string) (*Store, error) {
 		sessions:   prefix + "auth_sessions",
 		assertions: prefix + "auth_assertions",
 
-		customRoles:  prefix + "auth_custom_roles",
-		bindings:     prefix + "auth_bindings",
-		federations:  prefix + "auth_federations",
-		workloadKeys: prefix + "auth_workload_keys",
+		customRoles: prefix + "auth_custom_roles",
+		bindings:    prefix + "auth_bindings",
+		federations: prefix + "auth_federations",
 	}, nil
 }
 
 type Session = access.Session
 type Login = access.Login
 
-// CreateIdentity adds an account without roles; bindings give it some.
+// CreateIdentity creates an account. Assign roles separately through bindings.
 func (s *Store) CreateIdentity(ctx context.Context, identity access.Identity, password string) error {
 	if err := access.CheckIdentityID(identity.ID); err != nil {
 		return err

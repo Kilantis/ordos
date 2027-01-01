@@ -627,7 +627,7 @@ const messages = defineMessages({
     closeTitle: "Close this element",
     reopenTitle: "Reopen this element",
     closeHelp:
-      "Running workflows continue and entries stay as they are; open entries stop counting as awaiting a person.",
+      "Running workflows continue and entries keep their current state. Open entries no longer count as awaiting a person.",
     reopenHelp: "The element appears again among open elements.",
     closePlaceholder: "For example: merged into develop",
     note: "Note (optional)",

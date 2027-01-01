@@ -142,9 +142,8 @@ func (x *Index) clear(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// Reindex recomputes one entry's embeddings, or every entry's when entry is
-// empty. It returns the request Overview reports on; a request that is still
-// pending is returned again.
+// Reindex queues one entry for embedding, or all entries when entry is empty.
+// It returns the request ID for Overview, reusing any pending request.
 func (x *Index) Reindex(ctx context.Context, tx *sql.Tx, entry string) (string, error) {
 	var request string
 	var pending bool

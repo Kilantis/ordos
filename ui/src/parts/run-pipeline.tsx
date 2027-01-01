@@ -27,24 +27,15 @@ export function RunPipeline({
 }) {
   const text = useMessages(messages);
   if (steps.length === 0) return <span className="run-pipeline-empty">—</span>;
+  const label = current
+    ? terminal
+      ? text.lastStep(current)
+      : text.currentStep(current)
+    : text.noStep;
   return (
-    <span
-      className="run-pipeline"
-      tabIndex={0}
-      aria-label={
-        current
-          ? terminal
-            ? text.lastStep(current)
-            : text.currentStep(current)
-          : text.noStep
-      }
-    >
+    <span className="run-pipeline" tabIndex={0} aria-label={label}>
       <span className="run-pipeline__hint" role="tooltip">
-        {current
-          ? terminal
-            ? text.lastStep(current)
-            : text.currentStep(current)
-          : text.noStep}
+        {label}
       </span>
       {steps.map((step) => (
         <span

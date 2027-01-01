@@ -241,7 +241,7 @@ report without starting another check.
 
 A check ignores standby and runs in reserved capacity, so a paused or saturated
 project can still be verified. It does not bypass a workflow pause: if an
-operator pauses `ordos-selftest`, the check refuses and says so. Only one check
+operator pauses `ordos-selftest`, the check reports the pause and stops. Only one check
 runs at a time.
 
 After the check, the server deletes its run, attempts, logs and resources.
@@ -277,7 +277,7 @@ does with them, including the Kubernetes permissions it requires.
 
 A [project folder](formats.md#project-folders) holds the definitions of a
 project and its configuration as files that can be committed. `ordos apply`
-brings the project to what the folder declares:
+updates the project to match the files you supply.
 
 ```sh
 ordos apply ./project --dry-run
@@ -317,7 +317,7 @@ They work in this order:
 An invalid definition, a missing value or a refused permission found in step 2
 changes nothing. The later steps are not one transaction: when a publication
 fails, the configuration stays applied, and the command says so. The CLI then
-deletes the draft it created, unless someone else changed it meanwhile. If
+deletes the draft it created, unless its definitions changed meanwhile. If
 another version was published in the meantime, run the command again.
 
 | Option | Effect |
@@ -408,14 +408,18 @@ Files containing configuration documents total at most 8 MiB, including mixed fi
 
 ### Values of the configuration
 
-A parameter's value is text in the document, quoted when it looks like a number
-or a boolean, or `{env: NAME}` or `{file: path}`. A secret or a registry password
-is never written in a document: `{env: NAME}` reads an environment variable,
-`{file: path}` a file relative to the one holding the document, of at most
-64 KiB. Without either, the command reads the variable named after the entry in
-capitals, other characters becoming underscores: `gitlab-token` from
-`GITLAB_TOKEN`, and the password of `registry.gitlab.com` from
-`REGISTRY_GITLAB_COM_PASSWORD`. Only the values the documents reference are sent.
+Write parameter values as text. Quote values that look like numbers or booleans.
+For secrets and registry passwords, keep the value out of the document. Use
+either of these references for credentials or parameters:
+
+- `{env: NAME}` reads an environment variable.
+- `{file: path}` reads a file of up to 64 KiB, relative to the document.
+
+By default, the CLI converts the entry name to uppercase and replaces
+non-alphanumeric characters with underscores. Registry passwords also use
+the suffix `_PASSWORD`. For example, the CLI reads the secret `gitlab-token`
+from `GITLAB_TOKEN` and the password for `registry.gitlab.com` from
+`REGISTRY_GITLAB_COM_PASSWORD`. Only referenced values are sent.
 
 The lines of `--env-file` take precedence over the environment; keep that file
 out of version control. Single-quoted values are literal. Double-quoted values
@@ -447,8 +451,8 @@ Permissions on definitions can be [limited to some
 paths](security.md#limit-a-role). Applying parameters requires `parameters.list`
 and `parameters.get` without a condition, since the comparison covers every name;
 each configuration request checks all required write permissions before its first write.
-A person who may not publish a change can save it with `--draft` for someone who
-may.
+If you can edit drafts but cannot publish, use `--draft` to leave the changes
+for someone with publication rights.
 
 ## Publish definitions
 
@@ -505,8 +509,9 @@ ordos definitions save DRAFT --file draft.json
 ordos definitions delete DRAFT
 ```
 
-`ordos definitions delete` takes the `etag` of `ordos definitions read DRAFT`
-with `--etag`, and refuses a draft whose definitions changed since.
+To delete a draft only if its definitions are unchanged, pass the `etag` from
+`ordos definitions read DRAFT` to `ordos definitions delete DRAFT --etag ETAG`.
+File edits do not change this tag.
 
 `--file -` reads stdin. The file of a workflow or a trigger declares that object
 alone, with its `type` and `id`. Saving a complete draft accepts the output of
@@ -517,8 +522,9 @@ Definition requests are limited to 16 MiB, and each document to 1 MiB.
 
 Mutually dependent workflows can be introduced together. Removing a workflow
 requires removing or updating its remaining links in the same draft. Unfinished
-run snapshots also protect their workflows and transition targets. Assets
-are managed independently; publication does not require their keys to exist.
+run snapshots also protect their workflows and transition targets. Publication checks that each `resource` path or prefix declared in `files`
+matches a file in the draft. It cannot check paths in shell commands such as
+`ordosw resources get`.
 
 Publication or discard consumes a draft. Drafts survive server restarts. Existing runs retain their workflow snapshot; later runs and
 deliveries use the new definitions. Pause states
@@ -549,7 +555,7 @@ ordos trial list --draft DRAFT
 | Option | Effect |
 |---|---|
 | `--step`, `--job` | Run this step or this job alone. A job that several steps run needs both. |
-| `--element` with `--id` | Element the jobs are told they work on. Optional with `--replay`, which gives that of the past run. |
+| `--element` with `--id` | Select the element for the jobs. With `--replay`, the default is the original run's element. |
 | `--copy-context` | Start with the memory and files this element has now. |
 | `--event`, `--body` | Event the trial receives. |
 | `--arm EXPERIMENT=ARM` | Run in this arm of an [experiment](formats.md#experiments) instead of the element's or a drawn one. Repeat it for several experiments. |
@@ -562,8 +568,8 @@ ID of a trial. Starting one requires `trials.create`, which a role can limit to
 draft, and `iam.bindings.update` to assign
 [temporary roles](security.md#roles-of-a-trial).
 
-What the jobs do with their roles or outside ordos is real: replace the commands
-that publish, notify or change another system.
+Trial jobs can affect external systems. Use `--mock` to replace commands that
+publish, send notifications or modify another system.
 
 ### Parallel drafts
 
@@ -757,8 +763,8 @@ curl --fail --silent --show-error \
 [Knowledge and memory](knowledge-and-memory.md) explains how to use both. This
 section is the command reference.
 
-`ordos memory` works on global memory, and with `--element type/id` on what one
-element changed for itself. `ordos knowledge` works on knowledge. Inside a job,
+Use `ordos memory` for global memory or add `--element type/id` to manage one
+element’s changes. Use `ordos knowledge` for shared knowledge entries. Inside a job,
 `ordosw memory` and `ordosw knowledge` work on the job's context. A job
 with [roles](security.md#job-roles) can also use `ordos` within those roles.
 
@@ -904,7 +910,7 @@ snapshot preserves the index. Attachments live in the object store. Follow
 | Command | Effect |
 |---|---|
 | `ordos run stop <run>` | Cancel the run and stop active work |
-| `ordos run pause <run>` | Pause progression while engaged jobs finish |
+| `ordos run pause <run>` | Let active jobs finish before pausing the run |
 | `ordos run resume <run>` | Resume a paused run |
 | `ordos step stop <run> <step> [--grace <duration>]` | Stop unfinished work in the current step and fail its run without retries |
 | `ordos workflow pause <workflow>` | Pause progression while active jobs finish |
@@ -914,8 +920,8 @@ snapshot preserves the index. Attachments live in the object store. Follow
 | `ordos standby --force` | Interrupt active jobs, to restart them on resume |
 | `ordos resume` | Resume project scheduling |
 
-A cancelled run cannot resume. Pausing lets engaged jobs finish, then freezes
-run and step budgets. Time and global limits still apply during drainage.
+A cancelled run cannot resume. Pausing lets active jobs finish, then freezes
+the run and step timers. Time limits still apply while those jobs finish.
 Resume restores the remaining budgets and preserves historical dates.
 On resume, jobs interrupted by forced
 standby restart from the beginning with new execution IDs, without consuming

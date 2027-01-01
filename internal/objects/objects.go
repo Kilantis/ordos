@@ -1,8 +1,6 @@
-// Package objects is the model of the files an ordos project holds: an Address
-// pairs a namespace with a key, an Object describes the bytes at that address,
-// and Access declares what a job may read and write. Storing and serving the
-// bytes belongs to the store and cache subpackages; keeping them belongs to
-// blobstore.
+// Package objects defines project files, their addresses and job access.
+// An Address pairs a namespace with a key. An Object describes the content
+// at that address. The store and cache packages use blobstore for the bytes.
 package objects
 
 import (
@@ -126,8 +124,8 @@ type ListOptions struct {
 	Delimiter string
 	Cursor    string
 	Limit     int
-	// Sort names the column a page is ordered by and Order the direction. The
-	// default is by key, ascending. The key breaks the ties of the others.
+	// Sort selects the column. Order defaults to ascending for keys and
+	// descending for size or update time. Keys break ties in the same direction.
 	Sort  string
 	Order string
 	// Labels keeps the objects carrying each named label with exactly that
@@ -135,7 +133,7 @@ type ListOptions struct {
 	// empty value in Labels matches a label set to the empty string.
 	Labels        map[string]string
 	LabelPrefixes map[string]string
-	// Text keeps the objects whose key or a label's value contains it.
+	// Text matches a substring of the key, a label name or a label value.
 	Text          string
 	UpdatedAfter  time.Time
 	UpdatedBefore time.Time

@@ -22,8 +22,8 @@ test("logs group output by executed command", async () => {
   fireEvent.click(command);
   await waitFor(() =>
     expect(
-      (document.querySelector(".watch__body") as HTMLElement).textContent,
-      "what the job wrote",
+      document.querySelector(".watch__b")?.textContent,
+      "command output",
     ).toContain("pushing"),
   );
   expect(

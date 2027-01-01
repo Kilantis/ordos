@@ -21,9 +21,8 @@ func (s *Store) TrialGrantsTx(ctx context.Context, tx *sql.Tx, run, job string) 
 	return roles, grants, err
 }
 
-// TrialNeedsRoles reports whether the roles a draft declares for the jobs of a
-// workflow differ from those the jobs hold. declared gives the roles of each
-// job, with those of its workflow.
+// TrialNeedsRoles compares draft roles with current job bindings.
+// Each declared role list includes the roles inherited from the workflow.
 func (s *Store) TrialNeedsRoles(ctx context.Context, workflow string, declared map[string][]access.Assignment) (bool, error) {
 	var differ bool
 	err := s.database.Read(ctx, func(tx *sql.Tx) (err error) {

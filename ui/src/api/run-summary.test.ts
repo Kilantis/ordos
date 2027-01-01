@@ -18,60 +18,60 @@ const workflow: WorkflowSpec = {
   },
 };
 
-function made(
+function attempt(
   one: Partial<Attempt> & Pick<Attempt, "step" | "job" | "number" | "state">,
 ): Attempt {
   return { id: `${one.step}-${one.job}-${one.number}`, stepEntry: 1, ...one };
 }
 
-test("a step whose job was retried back to green has not failed", () => {
+test("a successful retry determines the job and step states", () => {
   const [build] = summarizeSteps(workflow, [
-    made({ step: "build", job: "compile", number: 1, state: "failed" }),
-    made({ step: "build", job: "compile", number: 2, state: "succeeded" }),
+    attempt({ step: "build", job: "compile", number: 1, state: "failed" }),
+    attempt({ step: "build", job: "compile", number: 2, state: "succeeded" }),
   ]);
 
   expect(build.state, "what the step did").toBe("succeeded");
-  expect(build.jobs[0].attempts.length, "the tries it took").toBe(2);
-  expect(build.jobs[0].last?.number, "the try its state is read from").toBe(2);
+  expect(build.jobs[0].attempts.length, "attempt count").toBe(2);
+  expect(build.jobs[0].last?.number, "latest attempt number").toBe(2);
   expect(build.jobs[0].state, "what the job did").toBe("succeeded");
 });
 
-test("a step whose attempts are all waiting is waiting", () => {
+test("a step is queued when all its jobs are queued", () => {
   const [, check] = summarizeSteps(workflow, [
-    made({ step: "check", job: "style", number: 1, state: "queued" }),
-    made({ step: "check", job: "tests", number: 1, state: "queued" }),
+    attempt({ step: "check", job: "style", number: 1, state: "queued" }),
+    attempt({ step: "check", job: "tests", number: 1, state: "queued" }),
   ]);
 
   expect(check.state, "what the step is doing").toBe("queued");
 });
 
-test("a step with one job still going is going", () => {
+test("a step stays active while one job is running", () => {
   const [, check] = summarizeSteps(workflow, [
-    made({ step: "check", job: "style", number: 1, state: "succeeded" }),
-    made({ step: "check", job: "tests", number: 1, state: "running" }),
+    attempt({ step: "check", job: "style", number: 1, state: "succeeded" }),
+    attempt({ step: "check", job: "tests", number: 1, state: "running" }),
   ]);
 
   expect(check.state, "what the step is doing").toBe("running");
 });
 
-test("a step the run has not reached stands on the chain with its jobs", () => {
+test("unreached steps still list their declared jobs", () => {
   const [, check] = summarizeSteps(workflow, [
-    made({ step: "build", job: "compile", number: 1, state: "succeeded" }),
+    attempt({ step: "build", job: "compile", number: 1, state: "succeeded" }),
   ]);
 
-  expect(check.state, "what a step nobody reached is in").toBe("not reached");
+  expect(check.state, "unreached step state").toBe("not reached");
   expect(check.entry, "the entry drawn for it").toBeUndefined();
   expect(
     check.jobs.map((job) => job.declared.name),
     "the jobs it declares",
   ).toStrictEqual(["style", "tests"]);
-  expect(check.jobs[0].last, "the try it has made").toBeUndefined();
+  expect(check.jobs[0].last, "latest attempt").toBeUndefined();
 });
 
-test("a step entered twice is drawn as its last entry", () => {
+test("the step summary shows the latest visit", () => {
   const [build] = summarizeSteps(workflow, [
-    made({ step: "build", job: "compile", number: 1, state: "failed" }),
-    made({
+    attempt({ step: "build", job: "compile", number: 1, state: "failed" }),
+    attempt({
       step: "build",
       job: "compile",
       number: 1,
@@ -82,7 +82,7 @@ test("a step entered twice is drawn as its last entry", () => {
 
   expect(build.entry, "the entry drawn").toBe(2);
   expect(build.state, "what that entry is doing").toBe("running");
-  expect(build.jobs[0].attempts.length, "the tries of that entry alone").toBe(
+  expect(build.jobs[0].attempts.length, "attempts on the latest visit").toBe(
     1,
   );
 });
@@ -97,7 +97,7 @@ test("failure summaries preserve the server failure kind and exit code", () => {
   );
   expect(
     failureSummary(undefined),
-    "something that ended well",
+    "no result",
   ).toBeUndefined();
 });
 
@@ -175,7 +175,7 @@ test("a closer variable declaration replaces an inherited public or secret sourc
 
 test("all loop visits and retries remain inspectable with summed visit duration", () => {
   const [build] = summarizeSteps(workflow, [
-    made({
+    attempt({
       step: "build",
       job: "compile",
       number: 1,
@@ -183,7 +183,7 @@ test("all loop visits and retries remain inspectable with summed visit duration"
       startedAt: "2026-01-01T00:00:00Z",
       endedAt: "2026-01-01T00:00:05Z",
     }),
-    made({
+    attempt({
       step: "build",
       job: "compile",
       number: 2,
@@ -191,7 +191,7 @@ test("all loop visits and retries remain inspectable with summed visit duration"
       startedAt: "2026-01-01T00:00:06Z",
       endedAt: "2026-01-01T00:00:10Z",
     }),
-    made({
+    attempt({
       step: "build",
       job: "compile",
       number: 1,
@@ -211,7 +211,7 @@ test("all loop visits and retries remain inspectable with summed visit duration"
 test("empty recorded visits and a current visit awaiting attempts remain visible", () => {
   const [step] = summarizeSteps(
     workflow,
-    [made({ step: "build", job: "compile", number: 1, state: "succeeded" })],
+    [attempt({ step: "build", job: "compile", number: 1, state: "succeeded" })],
     {
       step: "build",
       stepEntry: 5,
@@ -229,35 +229,35 @@ test("empty recorded visits and a current visit awaiting attempts remain visible
 
 test("execution order includes backtracks where they occurred, without counting job retries", () => {
   const steps = summarizeSteps(workflow, [
-    made({
+    attempt({
       step: "build",
       job: "compile",
       number: 1,
       state: "succeeded",
       stepEntry: 1,
     }),
-    made({
+    attempt({
       step: "check",
       job: "tests",
       number: 1,
       state: "succeeded",
       stepEntry: 2,
     }),
-    made({
+    attempt({
       step: "build",
       job: "compile",
       number: 1,
       state: "failed",
       stepEntry: 3,
     }),
-    made({
+    attempt({
       step: "build",
       job: "compile",
       number: 2,
       state: "succeeded",
       stepEntry: 3,
     }),
-    made({
+    attempt({
       step: "check",
       job: "tests",
       number: 1,

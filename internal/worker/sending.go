@@ -27,7 +27,7 @@ const maxBatchRecords = 100
 const defaultLogFlushInterval = 3 * time.Second
 
 // firstRetryWait starts backoff at 100 ms to retry brief outages promptly.
-// Later waits double up to ordos-supplied cap.
+// Each subsequent delay doubles up to the configured limit.
 const firstRetryWait = 100 * time.Millisecond
 
 // recorder serializes output collection from stdout and stderr and sends
@@ -39,7 +39,7 @@ type recorder struct {
 	host    Host
 	attempt int
 	mask    *mask
-	// longestMasked is the size of the longest value mask hides.
+	// longestMasked is the byte length of the longest masked value.
 	longestMasked int
 	errs          io.Writer
 	// maxRetryDelay is the project's retry backoff cap.
@@ -69,8 +69,7 @@ type recorder struct {
 	// logsRejected disables collection after the host permanently refuses a batch.
 	logsRejected bool
 
-	// transcripts are the conversations of the agent commands. Only the
-	// goroutine that runs the commands adds one, while no other sends them.
+	// Each agent command adds its transcript before periodic delivery starts.
 	transcripts []*transcript
 }
 
@@ -277,9 +276,9 @@ func (w *recorder) reportOutcome(outcome protocol.Outcome) {
 		func() error { return w.host.ReportOutcome(w.shutdownCtx, outcome) })
 }
 
-// reportTokens returns the error of each report that was not accepted. All of them
-// share the time that an unavailable host can take. It is shorter for a stopped
-// job, whose outcome comes next.
+// reportTokens returns an error for each outstanding report. All reports
+// share one deadline. After cancellation the worker retries with a shorter
+// deadline so it can still report the job outcome.
 func (w *recorder) reportTokens(consumed []protocol.TokenUsage) []error {
 	reports := make([]protocol.UsageReport, len(consumed))
 	for at := range consumed {
@@ -290,7 +289,7 @@ func (w *recorder) reportTokens(consumed []protocol.TokenUsage) []error {
 		for _, report := range reports {
 			err := CallWithRetries(ctx, "reporting usage", w.maxRetryDelay, func() error { return w.host.ReportUsage(ctx, report) })
 			if err != nil {
-				failures = append(failures, fmt.Errorf("the tokens of %s may be missing: %w", report.Tokens.Model, err))
+				failures = append(failures, fmt.Errorf("token usage for %s may be missing: %w", report.Tokens.Model, err))
 				refused = append(refused, report)
 			}
 		}

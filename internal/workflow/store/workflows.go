@@ -61,9 +61,9 @@ func (s *Store[J]) SetDefinitionsValidator(validate func(context.Context, *sql.T
 	s.validateDefinitions = validate
 }
 
-// SetRunCapture supplies the definition a new run keeps, from the one it is
-// created with. Configure it before serving requests. It runs before the run is
-// written, inside its admission transaction, and may complete the run.
+// SetRunCapture registers a callback that prepares the definition stored with
+// each new run. It runs inside the admission transaction before the store writes
+// the run. Configure it before serving requests.
 func (s *Store[J]) SetRunCapture(capture func(context.Context, *sql.Tx, *workflow.Run, workflow.Spec[J]) (workflow.Spec[J], error)) {
 	s.captureRun = capture
 }

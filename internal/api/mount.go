@@ -251,8 +251,8 @@ func (s *Server) mountWorkerAPI() {
 		Method:      http.MethodGet, Path: "/{jobRun}/context", Errors: refusals,
 	}, s.readJobContext)
 	huma.Register(group, huma.Operation{
-		OperationID: "read-job-brief", Summary: "Read what ordos tells the agents of a job",
-		Description: "Return the text that precedes the prompt of each agent command of the job: the project, workflow, step, job and element, the inputs and what the job may use.",
+		OperationID: "read-job-brief", Summary: "Read the job's agent brief",
+		Description: "Return the brief prepended to each agent prompt. It describes the project, workflow, step, job, element, inputs and available resources.",
 		Method:      http.MethodGet, Path: "/{jobRun}/brief", Errors: refusals,
 	}, s.readJobBrief)
 
@@ -268,7 +268,7 @@ func (s *Server) mountWorkerAPI() {
 	huma.Register(group, huma.Operation{
 		OperationID: "read-job-resources",
 		Summary:     "Read the resources a job declares",
-		Description: "Return one archive of the resources the files of the job name, by key, from the run's definitions version.",
+		Description: "Return an archive of the resources referenced by the job's files declaration, using the run's definitions version.",
 		Method:      http.MethodGet,
 		Path:        "/{jobRun}/manifest/resources",
 		Metadata:    auditedAs(unaudited),

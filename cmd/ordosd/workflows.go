@@ -136,8 +136,7 @@ func workflowJob(name string, job api.WorkflowJob) workflow.Job[definitions.Job]
 	return workflow.Job[definitions.Job]{Name: name, Description: job.Description, Timeout: job.Timeout, Spec: config}
 }
 
-// sources groups the values of environment or file destinations by what gives
-// them, as a job stores them.
+// sources groups environment variables or files by value source for storage.
 type sources struct {
 	literals, secrets, variables, parameters map[string]string
 }

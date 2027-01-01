@@ -182,8 +182,7 @@ func newTestIssuer(t *testing.T) *testIssuer {
 	return issuer
 }
 
-// sign builds a compact RS256 JWS with the given claims map, optionally
-// injecting raw (already-encoded) extra bytes to simulate a duplicate key.
+// sign builds a compact RS256 JWS. Use signRaw for duplicate claim keys.
 func (i *testIssuer) sign(t *testing.T, claims map[string]any) string {
 	t.Helper()
 	payload, err := json.Marshal(claims)
@@ -272,7 +271,7 @@ func TestFederation_VerificationSuccessAndGrantUnion(t *testing.T) {
 	}
 }
 
-func TestFederation_DistinctSubjectsSameAttributesGetDistinctCallerIDs(t *testing.T) {
+func TestFederation_DistinctSubjectsWithSameTeamGetDistinctCallerIDs(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
@@ -303,11 +302,21 @@ func TestFederation_DistinctSubjectsSameAttributesGetDistinctCallerIDs(t *testin
 	}
 }
 
+// Give the otherwise valid token a matching grant so a missing binding
+// cannot mask a failure to reject invalid credentials.
+func grantTestTeam(t *testing.T, s *authstore.Store) {
+	t.Helper()
+	if err := assign(t, s, "fed:test-federation:team:core", access.Assignment{Role: access.RoleViewer}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFederation_RejectsWrongAudience(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
+	grantTestTeam(t, s)
 	token := issuer.sign(t, baseClaims(issuer.url, "https://someone-else.example", time.Now()))
 	if _, err := s.Identify(ctx, token, ""); !errors.Is(err, access.ErrCredentials) {
 		t.Fatalf("wrong audience = %v, want ErrCredentials", err)
@@ -319,6 +328,7 @@ func TestFederation_RejectsWrongIssuer(t *testing.T) {
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
+	grantTestTeam(t, s)
 	claims := baseClaims(issuer.url, "https://ordos.example", time.Now())
 	claims["iss"] = "https://not-configured.example"
 	if _, err := s.Identify(ctx, issuer.sign(t, claims), ""); !errors.Is(err, access.ErrCredentials) {
@@ -331,6 +341,7 @@ func TestFederation_RejectsExpiredToken(t *testing.T) {
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
+	grantTestTeam(t, s)
 	claims := baseClaims(issuer.url, "https://ordos.example", time.Now().Add(-time.Hour))
 	if _, err := s.Identify(ctx, issuer.sign(t, claims), ""); !errors.Is(err, access.ErrCredentials) {
 		t.Fatalf("expired token = %v, want ErrCredentials", err)
@@ -342,6 +353,7 @@ func TestFederation_RejectsDisabledFederation(t *testing.T) {
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	federation := setupFederation(t, s, issuer, "https://ordos.example")
+	grantTestTeam(t, s)
 	federation.Enabled = false
 	if err := s.PutFederation(ctx, federation, access.Caller{Roles: access.Everywhere(access.RoleOperator)}); err != nil {
 		t.Fatal(err)
@@ -391,8 +403,7 @@ func TestFederation_RefusesAnUnscopedBinding(t *testing.T) {
 	}
 }
 
-// Binding the rendered identity grants one exact caller, and nobody else in
-// the federation, even with every mapped attribute in common.
+// A subject binding applies only to the named identity, even within a team.
 func TestFederation_SubjectBindingGrantsOneExactIdentity(t *testing.T) {
 	s, _ := authStore(t)
 	ctx := t.Context()
@@ -418,7 +429,7 @@ func TestFederation_SubjectBindingGrantsOneExactIdentity(t *testing.T) {
 	other := baseClaims(issuer.url, "https://ordos.example", time.Now())
 	other["repo"] = "org/other"
 	if _, err := s.Identify(ctx, issuer.sign(t, other), ""); !errors.Is(err, access.ErrCredentials) {
-		t.Fatalf("another identity sharing every attribute = %v, want ErrCredentials", err)
+		t.Fatalf("another identity on the same team = %v, want ErrCredentials", err)
 	}
 }
 
@@ -444,6 +455,7 @@ func TestFederation_RejectsHS256Token(t *testing.T) {
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
+	grantTestTeam(t, s)
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.HS256, Key: bytes.Repeat([]byte{7}, 32)}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -467,8 +479,9 @@ func TestFederation_RejectsDuplicateJSONClaimKey(t *testing.T) {
 	ctx := t.Context()
 	issuer := newTestIssuer(t)
 	setupFederation(t, s, issuer, "https://ordos.example")
+	grantTestTeam(t, s)
 	now := time.Now()
-	raw := []byte(`{"iss":"` + issuer.url + `","iss":"https://attacker.example","aud":"https://ordos.example","exp":` +
+	raw := []byte(`{"iss":"` + issuer.url + `","iss":"` + issuer.url + `","aud":"https://ordos.example","exp":` +
 		jsonInt(now.Add(5*time.Minute).Unix()) + `,"iat":` + jsonInt(now.Unix()) + `,"team":"core","repo":"org/name"}`)
 	token := issuer.signRaw(t, raw)
 	if _, err := s.Identify(ctx, token, ""); !errors.Is(err, access.ErrCredentials) {
@@ -553,9 +566,7 @@ func TestWorkloadKeys_IssueAndVerifyRoundtrip(t *testing.T) {
 		}
 	}
 
-	// A cannot-mint-for-another-execution guarantee: nothing in the token
-	// request accepts an execution ID, so the claims always describe the
-	// job passed by the server, never a caller-supplied identity.
+	// The same issuer and audience can serve different executions.
 	other := access.Job{Execution: "e-2", Run: "r-2", Workflow: "w-2", Element: "issue/2", Step: "test", Name: "run"}
 	tokenOther, _, err := v.IssueIdentityToken(ctx, "https://ordos.example", other, "sts.amazonaws.com", now)
 	if err != nil {

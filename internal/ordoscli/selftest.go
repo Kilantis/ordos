@@ -25,7 +25,7 @@ const defaultSelftestWait = 15 * time.Minute
 // each link of the chain. A failed check exits nonzero so scripts can branch on
 // it; a check that could not be started is an ordinary command failure.
 func startSelftest(ctx context.Context, c *client, out io.Writer, p *parser) error {
-	wait := p.flags.Duration("timeout", defaultSelftestWait, "how long to wait for the check before returning what it shows")
+	wait := p.flags.Duration("timeout", defaultSelftestWait, "how long to wait before showing the latest report")
 	noWait := p.flags.Bool("no-wait", false, "start the check and return its identifier without waiting")
 	if _, err := p.read(0); err != nil {
 		return err
@@ -85,9 +85,8 @@ func awaitSelftest(ctx context.Context, c *client, report api.SelftestReport, wa
 	return report, nil
 }
 
-// showSelftestResult displays a report and fails the command for a check that
-// did not pass, so a nonzero exit means a broken installation rather than a
-// broken request.
+// showSelftestResult succeeds only if the check passed. A check that is still
+// running after the timeout also returns a nonzero exit status.
 func showSelftestResult(out io.Writer, report api.SelftestReport) error {
 	if err := writeSelftest(out, report); err != nil {
 		return err

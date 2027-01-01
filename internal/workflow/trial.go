@@ -9,22 +9,20 @@ import (
 	"slices"
 )
 
-// TrialElementType is the type of the elements trials run on. No other run may
-// use it.
+// TrialElementType is reserved for trial runs.
 const TrialElementType = "trial"
 
-// Trial describes a run of a definition that is not published. Its run has an
-// element of its own, TrialElementType/<run ID>, so what its jobs keep for
-// their element reaches no other run. The engine does not interpret it.
+// Trial describes a run of a draft definition. Each trial stores memory and
+// files under its own element, trial/<run ID>, to isolate changes from other runs.
 type Trial struct {
 	Draft         string
 	DraftRevision int64
 	LaunchedBy    string
-	// Element is the one the jobs are told they work on.
+	// Element is the subject presented to the jobs.
 	Element Element
 	// Declaration captures the draft sections and counters for this element.
 	Declaration json.RawMessage `json:",omitempty"`
-	// Step and Job are what the trial is limited to, empty for a whole workflow.
+	// Step and Job restrict the trial. Leave both empty to run the whole workflow.
 	Step string `json:",omitempty"`
 	Job  string `json:",omitempty"`
 	// CopyContext starts the trial with the memory and files of Element.
@@ -53,10 +51,10 @@ const (
 	AllRuns       RunKind = "all"
 )
 
-// ForTrial returns what a trial of the workflow id runs: all of it, one step, or
-// one job, which keeps its place in its step. It joins no group or other run,
-// and starts no other workflow: where a transition would, the trial ends, or
-// goes on when the transition continues.
+// ForTrial prepares a workflow, a single step, or a single job in its original
+// step for a trial. Trials run independently of concurrency groups and other
+// runs. Transitions to other workflows end the trial unless Continue is set,
+// in which case the trial skips the transition.
 func (s Spec[J]) ForTrial(id, step, job string) (Spec[J], error) {
 	s.Triggers, s.ConcurrencyGroup, s.MaxConcurrentRuns, s.MaxConcurrentGroupRuns, s.Aggregate = nil, "", 0, 0, false
 	s.Steps = slices.Clone(s.Steps)
@@ -103,8 +101,7 @@ func (s Spec[J]) ForTrial(id, step, job string) (Spec[J], error) {
 	return s, nil
 }
 
-// StepJobs yields the jobs the steps run, by name. A job several steps run
-// comes once per step.
+// StepJobs yields each job and its name once per step that uses it.
 func (s Spec[J]) StepJobs() iter.Seq2[string, *Job[J]] {
 	return func(yield func(string, *Job[J]) bool) {
 		for at := range s.Steps {

@@ -80,8 +80,9 @@ func TestEndJobRun_RetryBackoff(t *testing.T) {
 	}
 }
 
-func TestEndJobRun_ExhaustedRetries(t *testing.T) {
+func TestEndJobRun_NonzeroExitIsNotRetried(t *testing.T) {
 	f := newProject(Config{MaxConcurrentJobs: 1})
+	f.retry(RetryPolicy{Attempts: 2})
 	spec := oneStep("compile", "one")
 	spec.Steps[0].Transitions = []Transition{{On: "again", Step: "compile"}}
 	f.declare(t, "build", spec)
@@ -198,15 +199,7 @@ func TestEndJobRun_OutputJobSelectsTransition(t *testing.T) {
 }
 
 func TestEndJobRun_WorkflowHandover(t *testing.T) {
-	f := newProject(Config{MaxConcurrentJobs: 1})
-	f.declare(t, "deploy", oneStep("push", "other"))
-	outputJob := job("one")
-	outputJob.SetsOutput = true
-	f.declare(t, "build", Spec[string]{Steps: []Step[string]{{
-		Name:        "compile",
-		Jobs:        []Job[string]{outputJob},
-		Transitions: []Transition{{On: "ship", Workflow: "deploy"}},
-	}}})
+	f := handover(t)
 	run := f.start(t, "build", "one")
 	f.round(t)
 	f.end(t, run.ID, "one", JobRunSucceeded, Result{Action: "ship", OutputContent: "the tag"})

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -61,13 +62,12 @@ func TestBatch_SequentialNumbersAndAttempt(t *testing.T) {
 	}
 }
 
-// retryingHost rejects initial requests and records attempts and accepted batches.
+// retryingHost records each attempt and rejects the first few.
 type retryingHost struct {
 	noResources
 	mu          sync.Mutex
 	rejectCount int
 	requests    []protocol.Batch
-	accepted    []protocol.Batch
 }
 
 // noResources stands for a job that declares none and has no agent.
@@ -90,7 +90,6 @@ func (h *retryingHost) Log(ctx context.Context, batch protocol.Batch) error {
 	if len(h.requests) <= h.rejectCount {
 		return errors.New("temporary delivery failure")
 	}
-	h.accepted = append(h.accepted, batch)
 	return nil
 }
 
@@ -109,25 +108,10 @@ func TestBatch_RetryPreservesBatch(t *testing.T) {
 	}
 	first := host.requests[0]
 	for _, batch := range host.requests[:3] {
-		if batch.Number != first.Number {
-			t.Errorf("original batch number = %d, retry number = %d",
-				first.Number, batch.Number)
-		}
-		if !slices.EqualFunc(batch.Records, first.Records, sameRecord) {
-			t.Errorf("batch %d retry records differ from original: retry count %d, original count %d",
-				batch.Number, len(batch.Records), len(first.Records))
+		if !reflect.DeepEqual(batch, first) {
+			t.Errorf("retried batch = %+v, want %+v", batch, first)
 		}
 	}
-}
-
-// sameRecord compares record identity and content, including timestamps and duration.
-func sameRecord(a, b protocol.Record) bool {
-	if (a.DurationMillis == nil) != (b.DurationMillis == nil) || a.DurationMillis != nil && *a.DurationMillis != *b.DurationMillis {
-		return false
-	}
-	return a.Type == b.Type && a.Command == b.Command && a.Stream == b.Stream && a.Text == b.Text &&
-		a.Attempt == b.Attempt && a.Started.Equal(b.Started) && a.At.Equal(b.At) &&
-		slices.Equal(a.Commands, b.Commands)
 }
 
 // cancelFirstLogHost blocks the first batch until cancellation, then accepts calls made
@@ -252,11 +236,11 @@ func TestBatch_ShutdownBacklogUsesBoundedBatches(t *testing.T) {
 			}
 		}
 	}
-	if want := shutdownLines / 100; biggest > want {
+	if want := maxBatchRecords; biggest > want {
 		t.Errorf("shutdown backlog of %d lines produced a batch of %d records, want at most %d",
 			shutdownLines, biggest, want)
 	}
-	if want := shutdownLines / 1000; len(batches) < want {
+	if want := shutdownLines / maxBatchRecords; len(batches) < want {
 		t.Errorf("batches = %d for %d shutdown lines, want at least %d", len(batches), shutdownLines, want)
 	}
 	if lines != shutdownLines {
@@ -301,10 +285,9 @@ func TestBatch_HostOutagePreservesLog(t *testing.T) {
 // backoffHost records request times and rejects enough requests to measure backoff.
 type backoffHost struct {
 	noResources
-	mu             sync.Mutex
-	requestTimes   []time.Time
-	sampleCount    int
-	sampleComplete chan struct{}
+	mu           sync.Mutex
+	requestTimes []time.Time
+	sampleCount  int
 }
 
 // Log recovers after the measured requests so the worker can complete shutdown.
@@ -312,11 +295,7 @@ func (h *backoffHost) Log(context.Context, protocol.Batch) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.requestTimes = append(h.requestTimes, time.Now())
-	switch {
-	case len(h.requestTimes) < h.sampleCount:
-		return errors.New("dial tcp: connect: connection refused")
-	case len(h.requestTimes) == h.sampleCount:
-		close(h.sampleComplete)
+	if len(h.requestTimes) <= h.sampleCount {
 		return errors.New("dial tcp: connect: connection refused")
 	}
 	return nil
@@ -344,7 +323,7 @@ const measuredRequests = 4
 
 func TestBatch_ExponentialBackoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		host := &backoffHost{sampleCount: measuredRequests, sampleComplete: make(chan struct{})}
+		host := &backoffHost{sampleCount: measuredRequests}
 		recorder := newRecorder(t.Context(), job{Job: protocol.Job{Attempt: 1, MaxRetryDelay: time.Second}}, host)
 		recorder.addRecord(protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "one"})
 		recorder.flush()

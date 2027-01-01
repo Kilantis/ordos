@@ -1,5 +1,4 @@
-// Package folder reads the definitions that the documents of a project folder
-// declare, and writes definitions as such a folder.
+// Package folder reads and writes workflow definitions in project folders.
 package folder
 
 import (
@@ -42,7 +41,7 @@ type Object struct {
 // declared once, except the context, whose parts are concatenated. The error
 // is a *documents.Error listing every problem.
 func Read(declared []documents.Document, read documents.Reader, partial bool) (map[string]Object, error) {
-	reading := reader{read: read, partial: partial, objects: map[string]Object{}, fragments: map[string][]fragment{}}
+	reading := reader{context: []any{}, read: read, partial: partial, objects: map[string]Object{}, fragments: map[string][]fragment{}}
 	for _, document := range declared {
 		if !slices.Contains(documents.Definitions, document.Type) {
 			continue
@@ -54,8 +53,12 @@ func Read(declared []documents.Document, read documents.Reader, partial bool) (m
 	for _, at := range slices.Sorted(maps.Keys(reading.fragments)) {
 		reading.assemble(at)
 	}
-	if len(reading.context.Places) > 0 {
-		reading.objects["context"] = reading.context
+	if len(reading.contextPlaces) > 0 {
+		value, err := encode(reading.context)
+		if err != nil {
+			return nil, err
+		}
+		reading.objects["context"] = Object{Value: value, Places: reading.contextPlaces}
 	}
 	if len(reading.problems) > 0 {
 		return nil, &documents.Error{Problems: reading.problems}
@@ -64,12 +67,13 @@ func Read(declared []documents.Document, read documents.Reader, partial bool) (m
 }
 
 type reader struct {
-	read      documents.Reader
-	partial   bool
-	objects   map[string]Object
-	context   Object
-	fragments map[string][]fragment
-	problems  []string
+	read          documents.Reader
+	partial       bool
+	objects       map[string]Object
+	context       []any
+	contextPlaces []string
+	fragments     map[string][]fragment
+	problems      []string
 }
 
 // fragment is what one document declares of a workflow or a trigger.
@@ -127,9 +131,12 @@ func (r *reader) add(document documents.Document) error {
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		switch key {
 		case "context":
-			if err := r.addContext(fields[key], document.Place); err != nil {
-				return err
+			parts, ok := fields[key].([]any)
+			if !ok {
+				parts = []any{fields[key]}
 			}
+			r.context = append(r.context, parts...)
+			r.contextPlaces = append(r.contextPlaces, document.Place)
 		case "elements":
 			if err := r.addElements(encoded, document.Place); err != nil {
 				return err
@@ -178,26 +185,6 @@ func (r *reader) addObject(at string, value json.RawMessage, place string) {
 		return
 	}
 	r.objects[at] = Object{Value: value, Places: []string{place}}
-}
-
-func (r *reader) addContext(value any, place string) error {
-	parts := []any{}
-	if r.context.Value != nil {
-		if err := json.Unmarshal(r.context.Value, &parts); err != nil {
-			return err
-		}
-	}
-	if list, isList := value.([]any); isList {
-		parts = append(parts, list...)
-	} else {
-		parts = append(parts, value)
-	}
-	encoded, err := encode(parts)
-	if err != nil {
-		return err
-	}
-	r.context = Object{Value: encoded, Places: append(r.context.Places, place)}
-	return nil
 }
 
 // addElements reads the element declarations from the encoded document, whose

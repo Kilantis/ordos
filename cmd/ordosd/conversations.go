@@ -13,8 +13,7 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// conversationsPort places the conversations in their runs. The store reads
-// them.
+// conversationsPort associates conversations with runs, jobs and elements.
 type conversationsPort struct {
 	*conversationstore.Store
 	server *server
@@ -38,7 +37,7 @@ func (p *conversationsPort) Receive(ctx context.Context, executionID string, bat
 			return conversations.Conversation{}, conversations.ErrClosed
 		}
 		job := jobIdentity(attempt)
-		origin := ofJob(job, attempt.Spec.Element)
+		origin := jobConversation(job, attempt.Spec.Element)
 		origin.Author = access.WorkflowPrincipal(job.Workflow, job.Name)
 		if onTrial(job) {
 			run, err := p.server.workflows.GetRunTx(ctx, tx, job.Run)
@@ -54,7 +53,7 @@ func (p *conversationsPort) Receive(ctx context.Context, executionID string, bat
 	return p.Append(ctx, origin, batch, p.server.operational().MaxConversationBytes())
 }
 
-func ofJob(job access.Job, element workflow.Element) conversations.Conversation {
+func jobConversation(job access.Job, element workflow.Element) conversations.Conversation {
 	return conversations.Conversation{ElementType: element.Type, ElementID: element.ID,
 		RunID: job.Run, Workflow: job.Workflow, Step: job.Step, Job: job.Name, JobRunID: job.Execution}
 }
@@ -84,7 +83,7 @@ func (p *conversationsPort) Place(ctx context.Context, caller access.Caller, upl
 		}
 		placed := conversations.Conversation{ElementType: run.Spec.Element.Type, ElementID: run.Spec.Element.ID, RunID: run.ID, Workflow: run.Spec.WorkflowID}
 		if caller.Proof == access.ByJobToken && caller.Job.Run == run.ID {
-			placed = ofJob(caller.Job, run.Spec.Element)
+			placed = jobConversation(caller.Job, run.Spec.Element)
 		}
 		placed.Title, placed.Agent = upload.Title, upload.Agent
 		upload = placed
@@ -101,7 +100,7 @@ func (p *conversationsPort) Place(ctx context.Context, caller access.Caller, upl
 
 func (p *conversationsPort) Upload(ctx context.Context, caller access.Caller, placed conversations.Conversation, messages []conversations.Message) (conversations.Conversation, error) {
 	_, running := p.server.standardCall(caller, nil)
-	// Deleting a trial deletes its conversations: none may arrive after.
+	// Check the run in the upload transaction so a deleted trial cannot receive new conversations.
 	exists := func(ctx context.Context, tx *sql.Tx) error {
 		if placed.RunID == "" {
 			return nil
@@ -112,8 +111,7 @@ func (p *conversationsPort) Upload(ctx context.Context, caller access.Caller, pl
 	return p.Add(ctx, allGuards(running, exists), placed, messages, p.server.operational().MaxConversationBytes())
 }
 
-// archiveConversations moves the messages of the conversations that have ended
-// out of the database.
+// archiveConversations moves messages from closed conversations out of the database.
 func (s *server) archiveConversations(ctx context.Context) {
 	if err := s.conversations.Archive(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		s.log.Error("archiving conversations failed", "reason", err)

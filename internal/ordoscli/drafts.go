@@ -90,8 +90,8 @@ func draftName(draft api.DefinitionsDraftSummary) string {
 	return ""
 }
 
-// onlyDraft returns the identifier of the only draft, refusing when there is
-// none or several, which it lists.
+// onlyDraft resolves an omitted draft ID. If several drafts exist, the error
+// lists them so the caller can pick one.
 func onlyDraft(ctx context.Context, c *client) (string, error) {
 	drafts, err := listDrafts(ctx, c)
 	if err != nil {
@@ -134,9 +134,8 @@ func rebaseDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *pa
 	return writeLine(out, fmt.Sprintf("draft %s revision %d starts from version %d", updated.ID, updated.Revision, updated.BaseVersion))
 }
 
-// rebaseDraft brings the draft read with etag up to the current version. The
-// conflicts are settled with prefer; without it, they are listed and refuse
-// the rebase.
+// rebaseDraft merges the current version into the draft identified by etag.
+// Without a preference, it lists conflicts and leaves the draft unchanged.
 func rebaseDraft(ctx context.Context, c *client, out io.Writer, id, etag, prefer string) (api.DefinitionsDraft, error) {
 	path := draftPath(id)
 	path[len(path)-1] += ":rebase"
@@ -345,8 +344,7 @@ func publishDraft(ctx context.Context, c *client, id, etag, name string, metadat
 	return version, err
 }
 
-// behindOf returns the refusal to publish a draft that started from another
-// version than the current one, nil for any other error.
+// behindOf returns the publication conflict for an outdated draft, or nil.
 func behindOf(err error) *api.Failure {
 	var failure *api.Failure
 	if errors.As(err, &failure) && failure.ErrorCode == api.Conflict && failure.Args["baseVersion"] != "" {
@@ -357,7 +355,7 @@ func behindOf(err error) *api.Failure {
 
 func deleteDefinitionsDraft(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	var etag string
-	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to delete any other revision of the draft than this one")
+	cliargs.NonEmptyString(p.flags, &etag, "etag", "only delete the draft if it still has this ETag")
 	named, err := p.read(1)
 	if err != nil {
 		return err

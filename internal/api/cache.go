@@ -24,8 +24,8 @@ type ResourceCache interface {
 	Get(ctx context.Context, key string) (content io.ReadCloser, size int64, found bool, err error)
 	// Put atomically replaces whatever was previously stored under key.
 	// Fails with blobstore.ErrNotFound unless the key already exists, or
-	// allowMissing is set to create it. What the job of a trial sends is
-	// accepted and not kept.
+	// allowMissing is set to create it. Trial uploads succeed without
+	// changing the cache.
 	Put(ctx context.Context, job access.Job, key string, content io.Reader, size int64, allowMissing bool) error
 }
 
@@ -59,7 +59,7 @@ func (s *Server) mountCache(group huma.API) {
 	huma.Register(group, huma.Operation{
 		OperationID: "job-read-cache",
 		Summary:     "Download a cache archive",
-		Description: "Download the whole archive stored under a job-composed cache key. A key nothing has been pushed under, or since evicted, is a clean miss (404), not a server error.",
+		Description: "Download the whole archive stored under a job-composed cache key. An absent or evicted key returns 404.",
 		Method:      http.MethodGet,
 		Path:        "/{jobRun}/cache/{key}",
 		Errors:      refusals,

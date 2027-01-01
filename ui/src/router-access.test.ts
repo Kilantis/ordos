@@ -12,7 +12,7 @@ function holding(permissions: string[]) {
     });
 }
 
-test("a definitions page requires reading the draft, the version or the current definitions its address shows", () => {
+test("definitions pages check permission for the draft or version in the URL", () => {
   const can = holding(["definitions.get"]);
   for (const path of [
     "/workflows",
@@ -31,7 +31,7 @@ test("a definitions page requires reading the draft, the version or the current 
   expect(pageAllowed(drafts, access, {})).toBe(false);
 });
 
-test("an administration section requires the read it shows", () => {
+test("each administration section checks its own read permission", () => {
   const access =
     router.routesByPath["/administration"].options.staticData?.access;
   const status = holding(["project.get"]);
@@ -62,14 +62,14 @@ test("every page of the application declares its access", () => {
   expect(undeclared).toEqual([]);
 });
 
-test("the page of files opens to who lists global files or elements", () => {
+test("the Files page accepts permission to list global files or contexts", () => {
   const access = router.routesByPath["/files"].options.staticData?.access;
   expect(pageAllowed(holding([]), access, {})).toBe(false);
   expect(pageAllowed(holding(["files.list"]), access, {})).toBe(true);
   expect(pageAllowed(holding(["contexts.list"]), access, {})).toBe(true);
 });
 
-test("current assets need the version list, a numbered version does not", () => {
+test("only current assets require permission to list versions", () => {
   const access =
     router.routesByPath["/definition-assets"].options.staticData?.access;
   const versions = holding(["definitions.versions.get"]);

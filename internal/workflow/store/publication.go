@@ -19,7 +19,8 @@ import (
 // neither replaced nor deleted, and a candidate naming one is refused so a
 // publication cannot take over the identifier.
 func (s *Store[J]) ReplaceDefinitionsTx(ctx context.Context, tx *sql.Tx, definitions map[string]workflow.Spec[J]) error {
-	for _, id := range slices.Sorted(maps.Keys(definitions)) {
+	ids := slices.Sorted(maps.Keys(definitions))
+	for _, id := range ids {
 		var reserved bool
 		err := tx.QueryRowContext(ctx, "SELECT reserved FROM "+s.tables.workflows+" WHERE id = ?", id).Scan(&reserved)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -47,7 +48,7 @@ func (s *Store[J]) ReplaceDefinitionsTx(ctx context.Context, tx *sql.Tx, definit
 	if err != nil {
 		return err
 	}
-	for _, id := range slices.Sorted(maps.Keys(definitions)) {
+	for _, id := range ids {
 		encoded, err := writeJSON(definitions[id])
 		if err != nil {
 			return err
@@ -74,7 +75,7 @@ func (s *Store[J]) ReplaceDefinitionsTx(ctx context.Context, tx *sql.Tx, definit
 			return err
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(definitions)) {
+	for _, id := range ids {
 		if err := s.checkDestinations(ctx, tx, id, definitions[id]); err != nil {
 			return err
 		}

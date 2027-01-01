@@ -15,8 +15,8 @@ documentation has the details of its
 [webhooks](https://github.com/Kilantis/ordos-board/blob/main/docs/configuration.md#webhooks)
 and of its [federation](https://github.com/Kilantis/ordos-board/blob/main/docs/security.md#outgoing-federation).
 
-The addresses below are examples: `https://ordos.example.net:8444` is the
-`api-url` of ordos, and `https://ordos-board.example.net` the one of the board.
+These examples use `https://ordos.example.net:8444` as the ordos `api-url`
+and `https://ordos-board.example.net` as the board's `api-url`.
 
 ## Shared network
 
@@ -34,9 +34,9 @@ names and ports. Keep the network name and `driver.docker.network` in ordos's
 
 ## Jobs calling the board
 
-Jobs sign in to the board with a token that ordos issues for each of them. There
-is no key to store. Do these steps before you publish the workflow: ordos refuses
-one whose parameters do not exist.
+Each job signs in to the board with a token issued by ordos. You don't need
+to store a key. Create the parameters below before publishing the workflow.
+ordos checks that they exist at publication time.
 
 1. In the board, under **IAM → Identity federations**, add a federation:
 
@@ -183,8 +183,8 @@ Declare the counters, sections and entries the element page shows under
 
 | Symptom | Check |
 |---|---|
-| An event starts nothing | **Process → Deliveries** on the board. No line: the webhook is disabled, or its trigger is another event. |
-| A delivery ends with HTTP 401 or 403 | The webhook uses **Federated token**, its audience is the one of the federation in ordos, and the role is assigned to the board's signing account. |
+| An event starts nothing | Check **Process → Deliveries** on the board. If no delivery appears, check that the webhook is enabled and listens for this event. |
+| A delivery ends with HTTP 401 or 403 | The webhook uses **Federated token**, its audience matches the federation in ordos, and the role is assigned to the board's signing account. |
 | A delivery succeeds but no run starts | **Received calls** in ordos: the body matches no trigger. |
 | A job gets HTTP 401 from the board | The issuer, the audience and the CA bundle of the federation `ordos` on the board. |
 | A job gets HTTP 403 from the board | The role assignment of the federation, and its role. |

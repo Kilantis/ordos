@@ -88,7 +88,7 @@ test("invalid YAML, unknown fields and wrong types are rejected without mutating
   }
 });
 
-test("the instructions stand in the file, against the command they are given to", () => {
+test("job YAML keeps the prompt with its agent command", () => {
   const d = sample();
   const selected = { what: "job", at: 0, job: 0 } as const;
   const source = selectionValue(d, selected) as JobSpec;
@@ -120,7 +120,7 @@ test("long instructions come back exactly as they were written", () => {
   expect(next.steps[0].jobs[0].timeout).toBe("1h");
 });
 
-test("removing the instructions makes the command an ordinary one", () => {
+test("switching from an agent to a shell command removes the prompt", () => {
   const d = sample();
   const selected = { what: "job", at: 0, job: 0 } as const;
   const source = selectionValue(d, selected) as JobSpec;
@@ -141,7 +141,7 @@ test("reordering jobs in a step keeps each one's instructions with it", () => {
   );
 });
 
-test("a command whose instructions are not written yet can still be read as a file", () => {
+test("editing job YAML preserves an empty agent prompt", () => {
   const d = sample();
   d.steps[0].jobs[0].sequence![1].prompt = [{ text: "" }];
   const selected = { what: "job", at: 0, job: 0 } as const;

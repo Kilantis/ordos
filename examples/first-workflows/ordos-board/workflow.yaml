@@ -1,4 +1,4 @@
-# Reads each new intent of ordos-board with Claude Code and asks what is missing.
+# Claude Code reads new intents in ordos-board and asks follow-up questions.
 type: workflow
 id: questions
 workflow:

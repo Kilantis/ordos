@@ -142,7 +142,7 @@ test("an unavailable destination workflow still allows its transition to be edit
   expect(write.mock.calls[0][0].transitions[0].destinationStep).toBeUndefined();
 });
 
-test("deleting a step lists and removes what leads to it", () => {
+test("deleting a step lists and removes its incoming transitions and triggers", () => {
   const draft = workflow();
   const write = panel(draft, 2);
   fireEvent.click(screen.getByRole("button", { name: "Delete the step" }));
@@ -197,7 +197,7 @@ test("deleting a job takes it out of every step", () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Delete the job" }));
   const dialog = screen.getByRole("dialog", { name: "Delete job report?" });
-  expect(dialog.textContent).toContain("It is removed from the steps build.");
+  expect(dialog.textContent).toContain("This also removes the job from build.");
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Delete the job" }),
   );

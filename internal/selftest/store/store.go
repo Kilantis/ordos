@@ -50,7 +50,7 @@ func New(database *db.Database, prefix string) (*Store, error) {
 }
 
 // Begin records a starting check, refusing a second one while the stored report
-// is still running. The conditional write arbitrates concurrent requests.
+// is still running. The read and write share one transaction.
 func (s *Store) Begin(ctx context.Context, report selftest.Report) error {
 	encoded, err := json.Marshal(report)
 	if err != nil {

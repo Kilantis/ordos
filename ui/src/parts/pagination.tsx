@@ -9,9 +9,8 @@ export const pageSizes = [20, 50, 100, 200] as const;
 
 const defaultPageSize = 50;
 
-// Store only server cursors, never a second copy of the result set. The page
-// size travels with the cursor stack, since mixing sizes across a cursor
-// chain is meaningless; changing it resets to page 1.
+// Keep cursors for the current filters and page size. Changing either
+// starts a new cursor history without caching the result rows.
 interface Position {
   scope: string;
   cursors: string[];

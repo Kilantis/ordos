@@ -24,17 +24,16 @@ import (
 // trialsPort runs drafts.
 type trialsPort struct{ server *server }
 
-// trialLaunch is what the transaction that creates a trial needs besides its
-// run.
+// trialLaunch carries draft and request data into the run creation transaction.
 type trialLaunch struct {
 	caller  access.Caller
 	prompts map[string]string
 	draft   string
-	// roles are those the draft declares for each job, with its workflow's.
+	// roles combines each job's roles with the workflow's roles.
 	roles map[string][]access.Assignment
-	// entries are those the draft declares for the element's type.
+	// entries lists the draft declarations for this element type.
 	entries []elementstore.DeclaredEntry
-	// arms are those the request chooses.
+	// arms records the choices in the trial request.
 	arms map[string]string
 }
 
@@ -359,7 +358,7 @@ func onTrial(job access.Job) bool {
 	return strings.HasPrefix(job.Element, workflow.TrialElementType+"/")
 }
 
-// subjectOf returns the element a job is told it works on.
+// subjectOf returns the element the job sees.
 func subjectOf(ctx context.Context, engine *workflow.Engine[definitions.Job], spec workflow.JobRunSpec[definitions.Job]) (workflow.Element, error) {
 	subject, _, err := subjectAndTrialRoles(ctx, engine, spec)
 	return subject, err

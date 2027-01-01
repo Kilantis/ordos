@@ -144,6 +144,9 @@ func triggerCallSummary(call api.TriggerCall) string {
 	var summaries []string
 	for _, result := range call.Triggered {
 		target := result.Workflow
+		if target == "" {
+			target = result.Trigger
+		}
 		if result.Element != nil {
 			target += " " + result.Element.Type + "/" + result.Element.ID
 		}

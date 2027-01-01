@@ -32,11 +32,12 @@ function withDefinitions(
 ): Definitions {
   const result = { ...definitions } as Record<string, unknown>;
   for (const collection of collections) {
-    const [held, more] = [definitions[collection], added[collection]];
-    if (!more) continue;
-    for (const name of Object.keys(more))
-      if (Object.hasOwn(held ?? {}, name)) throw refused(name);
-    result[collection] = { ...held, ...more };
+    const existing = definitions[collection];
+    const incoming = added[collection];
+    if (!incoming) continue;
+    for (const name of Object.keys(incoming))
+      if (Object.hasOwn(existing ?? {}, name)) throw refused(name);
+    result[collection] = { ...existing, ...incoming };
   }
   if (added.context !== undefined) {
     if (definitions.context !== undefined) throw refused("context");

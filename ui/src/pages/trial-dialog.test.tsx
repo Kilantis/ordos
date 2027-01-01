@@ -153,7 +153,7 @@ test("a job runs alone with the inputs of a past visit and a replaced command", 
   await choose("Command", "2. make test");
   type("Script to run instead", "true");
   await choose("What to run", /write/);
-  await choose("Inputs", "Those of a past run");
+  await choose("Inputs", "From a past run");
   await choose("Past run", /change\/7/);
   await choose("Visit to the step", "Visit 1");
   fireEvent.click(start());
@@ -223,7 +223,7 @@ test("a refusal stays in the dialog, and a past run is typed without the right t
       ),
     [],
   );
-  await choose("Inputs", "Those of a past run");
+  await choose("Inputs", "From a past run");
   fireEvent.change(await screen.findByLabelText("ID of the past run"), {
     target: { value: "run-1" },
   });

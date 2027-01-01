@@ -71,8 +71,7 @@ func TestLog_ExecutionIdentityAndOperatorBoundary(t *testing.T) {
 	}
 }
 
-// testExecutions answers by execution ID alone, exactly as the engine port
-// does: the run-scoping check belongs to the route, not to this dependency.
+// testExecutionStore looks up executions by ID alone. The route checks which run owns them.
 type testExecutionStore map[string]api.Execution
 
 func (e testExecutionStore) GetExecution(_ context.Context, id string) (api.Execution, error) {

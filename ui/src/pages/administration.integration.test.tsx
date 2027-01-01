@@ -11,7 +11,7 @@ test("administration links to a focused run list", async () => {
   expect(await screen.findByRole("button", {name:"Remove filter State:failed"})).toBeDefined();
 });
 
-test("the installation draws the components ordos reports", async () => {
+test("the health panel lists the components reported by ordos", async () => {
   renderPage("/administration");
   const health = await screen.findByRole("heading", {
     name: "Installation health",
@@ -54,7 +54,7 @@ test("an execution setting is changed on ordos and read back", async () => {
           name: "Stop grace period",
         }) as HTMLInputElement
       ).value,
-      "what ordos now holds",
+      "saved stop grace period",
     ).toBe(now),
   );
 
@@ -80,7 +80,7 @@ test("a setting ordos refuses is reported against its field", async () => {
 
   const refusal = await screen.findByRole("alert");
   expect(refusal.textContent, "the field ordos named").toContain("body");
-  expect(refusal.textContent, "what ordos would have taken").toContain(
+  expect(refusal.textContent, "expected field type").toContain(
     "a duration",
   );
 });
@@ -96,7 +96,7 @@ test("the installation check starts and shows its stages", async () => {
     within(card).getByRole("button", { name: /Check the installation/ }),
   );
 
-  // The check answers while it runs, so the report appears before its verdict.
+  // The server returns the initial report before the check finishes.
   await waitFor(
     () =>
       expect(

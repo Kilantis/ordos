@@ -24,7 +24,7 @@ import {
   stopRun,
 } from "../api/api";
 import type { ApiResult, Run } from "../api/api";
-import type { JobSummary, StepExecution } from "../api/run-summary";
+import type { AttemptedJob, StepExecution } from "../api/run-summary";
 import {
   summarizeSteps,
   executionSequence,
@@ -196,7 +196,7 @@ function RunDetails({
                   {
                     key: "pause",
                     label: run.state === "paused" ? text.resume : text.pause,
-                    disabled: !unfinished || busy,
+                    disabled: busy,
                     onSelect: () =>
                       void performAction(() =>
                         run.state === "paused"
@@ -211,7 +211,7 @@ function RunDetails({
               <Button
                 variant="danger"
                 type="button"
-                disabled={!unfinished || busy}
+                disabled={busy}
                 onClick={() => {
                   if (window.confirm(text.stopConfirm))
                     void performAction(() => stopRun(run.id));
@@ -574,38 +574,37 @@ function ExecutionDiagram({
               <Pill state={one.state} />
             </button>
             <div className="execution-diagram__jobs">
-              {one.jobs.map((job) =>
-                selectJob ? (
-                  <button
-                    type="button"
-                    key={job.declared.name}
-                    aria-pressed={selectedJob === job.last?.id}
-                    disabled={!job.last}
-                    onClick={() => job.last && selectJob(job.last.id)}
-                  >
+              {one.jobs.map((job) => {
+                const content = (
+                  <>
                     <span>{job.declared.name}</span>
                     <span
                       className={`execution-job-state execution-job-state--${stateColor(job.state)}`}
                       title={stateName(job.state)}
                       aria-label={stateName(job.state)}
                     />
+                  </>
+                );
+                return selectJob ? (
+                  <button
+                    type="button"
+                    key={job.declared.name}
+                    aria-pressed={selectedJob === job.last.id}
+                    onClick={() => selectJob(job.last.id)}
+                  >
+                    {content}
                   </button>
                 ) : (
                   <Link
                     key={job.declared.name}
                     to="/runs/$run/attempts/$attempt"
                     search={true}
-                    params={{ run, attempt: job.last!.id }}
+                    params={{ run, attempt: job.last.id }}
                   >
-                    <span>{job.declared.name}</span>
-                    <span
-                      className={`execution-job-state execution-job-state--${stateColor(job.state)}`}
-                      title={stateName(job.state)}
-                      aria-label={stateName(job.state)}
-                    />
+                    {content}
                   </Link>
-                ),
-              )}
+                );
+              })}
             </div>
           </section>
         </div>
@@ -614,16 +613,16 @@ function ExecutionDiagram({
   );
 }
 
-function JobRow({ run, job }: { run: string; job: JobSummary }): ReactElement {
+function JobRow({ run, job }: { run: string; job: AttemptedJob }): ReactElement {
   const text = useMessages(messages);
-  const elapsed = elapsedSeconds(job.last?.startedAt, job.last?.endedAt);
+  const elapsed = elapsedSeconds(job.last.startedAt, job.last.endedAt);
   const content = (
     <>
       <span>
         <span className="job__n">{job.declared.name}</span>{" "}
       </span>
       <span>
-        <Pill state={job.state} detail={failureSummary(job.last?.result)} />
+        <Pill state={job.state} detail={failureSummary(job.last.result)} />
       </span>
       <span className="job__metrics">
         <span className="job__i">
@@ -639,9 +638,6 @@ function JobRow({ run, job }: { run: string; job: JobSummary }): ReactElement {
       </span>
     </>
   );
-  if (job.last === undefined) {
-    return <span className="job">{content}</span>;
-  }
   return (
     <div>
       <Link

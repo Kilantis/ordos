@@ -77,8 +77,8 @@ type Options struct {
 	// Audit keeps the requests of authenticated callers. Optional: nil records
 	// nothing and disables the /audit route.
 	Audit Audit
-	// Conversations keeps what the agents of the jobs said. Optional: nil
-	// disables the /conversations routes and refuses those workers send.
+	// Conversations stores agent transcripts. A nil store disables the
+	// /conversations routes and rejects worker uploads.
 	Conversations Conversations
 	// Activity is the journal of the calls the runs' jobs make.
 	Activity *activity.Store
@@ -299,9 +299,8 @@ func mountReaching[I, O any](to huma.API, want access.Permission, reach func(*I)
 	})
 }
 
-// mountHolding registers an operator route the guard opens to callers holding
-// the permission on some resource. handle must refuse those whose roles do not
-// cover what the request reaches.
+// mountHolding checks whether the caller has the permission on any resource.
+// The handler must check that the permission covers the requested resources.
 func mountHolding[I, O any](to huma.API, want access.Permission, op huma.Operation, handle func(ctx context.Context, in *I) (*O, error)) {
 	if op.Metadata == nil {
 		op.Metadata = map[string]any{}

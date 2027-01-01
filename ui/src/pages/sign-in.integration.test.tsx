@@ -3,21 +3,19 @@ import { fireEvent, screen } from "@testing-library/react";
 import { renderPage } from "../testing/render";
 import { operator, password } from "../testing/live";
 
-test("the way in is drawn without the frame around it", async () => {
+test("the sign-in page omits application navigation", async () => {
   renderPage("/sign-in");
 
   expect(
     await screen.findByRole("button", { name: "Sign in" }),
-    "the way in",
   ).toBeDefined();
   expect(
     screen.queryByText("Waiting on a person"),
-    "the strip of the frame",
   ).toBeNull();
   expect(screen.queryByRole("navigation"), "the navigation").toBeNull();
 });
 
-test("a refused sign-in names neither of the two fields", async () => {
+test("failed sign-in does not reveal which credential was wrong", async () => {
   renderPage("/sign-in");
 
   fireEvent.change(await screen.findByLabelText("Username"), {
@@ -37,11 +35,11 @@ test("a refused sign-in names neither of the two fields", async () => {
   );
 });
 
-test("the account ordos holds is signed in", async () => {
-  const went: string[] = [];
+test("successful sign-in redirects to the home page", async () => {
+  const redirects: string[] = [];
   Object.defineProperty(window, "location", {
     configurable: true,
-    value: { ...window.location, assign: (to: string) => went.push(to) },
+    value: { ...window.location, assign: (to: string) => redirects.push(to) },
   });
   renderPage("/sign-in");
 
@@ -53,6 +51,6 @@ test("the account ordos holds is signed in", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-  await expect.poll(() => went, { timeout: 5000 }).toEqual(["/"]);
+  await expect.poll(() => redirects, { timeout: 5000 }).toEqual(["/"]);
   expect(screen.queryByRole("alert"), "a refusal").toBeNull();
 });

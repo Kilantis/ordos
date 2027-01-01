@@ -141,7 +141,6 @@ async function readResponse<T>(
   response: Response,
   format?: RequestOptions["responseFormat"],
 ): Promise<ApiResult<T>> {
-  if (!response.ok) return { ok: false, error: await readError(response) };
   if (format === "none" || response.status === 204)
     return { ok: true, value: undefined as T };
   try {

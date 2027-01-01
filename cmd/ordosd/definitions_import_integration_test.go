@@ -74,8 +74,7 @@ func zipFolder(t *testing.T, files map[string]string) []byte {
 	return content.Bytes()
 }
 
-// made writes changes as "created workflows/build".
-func made(changes []api.DefinitionChange) []string {
+func changeSummaries(changes []api.DefinitionChange) []string {
 	written := make([]string, len(changes))
 	for at, change := range changes {
 		written[at] = change.Change + " " + change.Path
@@ -107,7 +106,7 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 	draft := createDraft(t, s)
 	archive := zipFolder(t, importedFolder)
 	imported := importFolder(t, s, "test-operator", draft, draft.ETag, archive, http.StatusOK)
-	if got := made(imported.Changes); !slices.Equal(got, []string{"created triggers/source", "created workflows/build", "created resources/tools/check.sh"}) || imported.Revision != draft.Revision+1 {
+	if got := changeSummaries(imported.Changes); !slices.Equal(got, []string{"created triggers/source", "created workflows/build", "created resources/tools/check.sh"}) || imported.Revision != draft.Revision+1 {
 		t.Fatalf("summary = %+v", imported)
 	}
 	content := definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID+"/assets/objects/"+key64("tools/check.sh"), nil, http.StatusOK)
@@ -124,12 +123,12 @@ func TestDefinitionsImport_PublishesAnImportedFolder(t *testing.T) {
 		t.Fatalf("saved workflow = %+v", build)
 	}
 
-	// The same folder again changes no definition and keeps the draft version.
+	// Reimporting the same folder leaves the draft revision unchanged.
 	again := importFolder(t, s, "test-operator", saved, imported.ETag, archive, http.StatusOK)
-	if got := made(again.Changes); !slices.Equal(got, []string{"unchanged triggers/source", "unchanged workflows/build", "unchanged resources/tools/check.sh"}) || again.ETag != imported.ETag {
+	if got := changeSummaries(again.Changes); !slices.Equal(got, []string{"unchanged triggers/source", "unchanged workflows/build", "unchanged resources/tools/check.sh"}) || again.ETag != imported.ETag {
 		t.Fatalf("second import = %+v", again)
 	}
-	// The draft version it was read with is now stale.
+	// The original draft ETag is now stale.
 	importFolder(t, s, "test-operator", draft, draft.ETag, archive, http.StatusConflict)
 
 	draftAction(t, s, api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}, "validate", http.StatusOK)
@@ -156,7 +155,7 @@ func TestDefinitionsImport_AssetsGoToTheDraft(t *testing.T) {
 	s := definitionServer(t, func(options *api.Options) { options.Authenticator = draftEditor{} })
 	draft := createDraft(t, s)
 	imported := importFolder(t, s, "draft-editor", draft, draft.ETag, zipFolder(t, importedFolder), http.StatusOK)
-	if !slices.Contains(made(imported.Changes), "created resources/tools/check.sh") {
+	if !slices.Contains(changeSummaries(imported.Changes), "created resources/tools/check.sh") {
 		t.Fatalf("summary = %+v", imported)
 	}
 	definitionRequest(t, s, http.MethodGet, "/api/v1/files/"+key64("tools/check.sh"), nil, http.StatusNotFound)
@@ -200,7 +199,7 @@ func TestDefinitionsImport_ExampleFoldersPublish(t *testing.T) {
 			}
 			draft := createDraft(t, s)
 			imported := importFolder(t, s, "test-operator", draft, draft.ETag, zipFolder(t, readExample(t, folder)), http.StatusOK)
-			if got := made(imported.Changes); !slices.Equal(got, example.changes) {
+			if got := changeSummaries(imported.Changes); !slices.Equal(got, example.changes) {
 				t.Fatalf("summary = %+v", imported)
 			}
 			published := api.DefinitionsDraft{DefinitionsDraftSummary: api.DefinitionsDraftSummary{ID: draft.ID, ETag: imported.ETag}}

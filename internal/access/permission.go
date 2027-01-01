@@ -41,13 +41,13 @@ const (
 	ContextsUpdate Permission = "contexts.update"
 	ContextsDelete Permission = "contexts.delete"
 
-	// IndexGet gates reading the state of the search index, which covers
-	// memories, contexts and knowledge; IndexRebuild computing it again.
+	// IndexGet allows callers to inspect the search index for memories,
+	// contexts and knowledge. IndexRebuild allows them to rebuild it.
 	IndexGet     Permission = "index.get"
 	IndexRebuild Permission = "index.rebuild"
 
-	// Conversations are what the agents of the jobs said and did. Get covers the
-	// messages, and Create uploading one.
+	// Conversations record what job agents said and did. ConversationsGet
+	// allows reading messages and ConversationsCreate allows uploading a conversation.
 	ConversationsList   Permission = "conversations.list"
 	ConversationsGet    Permission = "conversations.get"
 	ConversationsCreate Permission = "conversations.create"
@@ -163,9 +163,9 @@ const (
 	DefinitionsDraftsDelete  Permission = "definitions.drafts.delete"
 	DefinitionsDraftsPublish Permission = "definitions.drafts.publish"
 
-	// Activity records the calls a run's jobs made. RunsActivityGet gates listing a run's activity and reading the
-	// revisions it observed; deleting activity releases versions retained only
-	// by that run.
+	// RunsActivityGet allows callers to list API calls made by a run's jobs and
+	// read the revisions those jobs saw. Deleting the activity releases versions
+	// retained only by that run.
 	RunsActivityGet    Permission = "runs.activity.get"
 	RunsActivityDelete Permission = "runs.activity.delete"
 

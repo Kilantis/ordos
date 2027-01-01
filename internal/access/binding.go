@@ -17,9 +17,9 @@ const ServicePrincipalPrefix = "sa:"
 // roles of every job of the workflow build, "wf:build:test" those of one job.
 const WorkflowPrincipalPrefix = "wf:"
 
-// TrialPrincipalPrefix begins the principals of the jobs of a trial whose draft
-// declares other roles than the published ones: "trial:<run>:<job>". They last
-// as long as the trial.
+// TrialPrincipalPrefix identifies temporary job principals of the form
+// "trial:<run>:<job>". A trial uses them when the draft's roles differ
+// from the published roles.
 const TrialPrincipalPrefix = "trial:"
 
 // Binding lists the roles assigned to a principal.
@@ -90,16 +90,15 @@ func ParseWorkflowPrincipal(principal string) (workflow, job string, err error) 
 	return workflow, job, nil
 }
 
-// TrialPrincipal names a job of a trial. An empty job gives the beginning of
-// the principals of all its jobs.
+// TrialPrincipal identifies a trial job. An empty job returns the prefix
+// shared by all jobs in the trial.
 func TrialPrincipal(run, job string) string { return TrialPrincipalPrefix + run + ":" + job }
 
-// TrialRoles are the roles a draft declares for the jobs of a trial, each with
-// those of its workflow.
+// TrialRoles lists each trial job's roles, including those inherited from its workflow.
 type TrialRoles struct {
 	Run, Workflow string
 	Jobs          map[string][]Assignment
-	// Own is set when they differ from the roles the published jobs hold.
+	// Own indicates that the trial roles differ from the published roles.
 	Own bool
 }
 

@@ -12,9 +12,7 @@ import (
 	"code.kilantis.com/ordos/internal/execution/protocol"
 )
 
-// Instructions are data, whichever way they arrive. A quotation mark, a dollar
-// or a backtick in what somebody wrote is text the command reads, not shell
-// source it runs.
+// Both input modes must preserve shell metacharacters in the prompt literally.
 func TestRun_APromptIsData(t *testing.T) {
 	for _, mode := range []string{"stdin", "env"} {
 		t.Run(mode, func(t *testing.T) {
@@ -56,8 +54,8 @@ func TestRun_APromptIsData(t *testing.T) {
 	}
 }
 
-// A job's commands each carry their own instructions after the job's brief, and
-// a command given none runs with none: the one before it does not leak into it.
+// Commands with a prompt receive the job brief first. Other commands must
+// never inherit the previous prompt.
 func TestRun_EachCommandReadsItsOwnPrompt(t *testing.T) {
 	t.Chdir(t.TempDir())
 	manifest := protocol.Job{
@@ -93,6 +91,6 @@ func TestRun_APromptMustFitTheCommands(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	if err := Run(t.Context(), manifest, IO{Out: &out, Errs: &errs}, &testHost{}); err == nil {
-		t.Fatal("ran a job whose prompt names no command of it")
+		t.Fatal("ran a job with a prompt for a nonexistent command")
 	}
 }

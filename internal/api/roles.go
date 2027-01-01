@@ -58,7 +58,7 @@ type permissionListOutput struct{ Body []access.PermissionDescriptor }
 func (s *Server) mountRoles(group huma.API) {
 	mount(group, access.IAMRolesList, huma.Operation{
 		OperationID: "list-roles", Summary: "List role names",
-		Description: "Names the builtin and custom roles, with what can limit their assignments; read one role for its permissions.",
+		Description: "List built-in and custom roles and the conditions each supports. Read an individual role to see its permissions.",
 		Method:      http.MethodGet, Path: "/iam/roles", Errors: refusals,
 	}, func(ctx context.Context, _ *struct{}) (*roleListOutput, error) {
 		items, err := s.opts.Roles.ListRoles(ctx)
@@ -143,10 +143,10 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.FilesGet:               "Read global files and their labels.",
 		access.FilesUpdate:            "Create, replace or label global files. Renaming one also needs files.delete.",
 		access.FilesDelete:            "Delete global files.",
-		access.ContextsList:           "List the elements that changed memory or files for themselves, and what they changed.",
-		access.ContextsGet:            "Read and search what elements changed in memory, and read what they changed in files.",
+		access.ContextsList:           "List elements with local changes to memories or files, along with those changes.",
+		access.ContextsGet:            "Read and search element-specific memories and read element-specific files.",
 		access.ContextsUpdate:         "Create, replace, exclude or include an element's memories, and create, replace or label its files.",
-		access.ContextsDelete:         "Drop what an element changed in memory or files.",
+		access.ContextsDelete:         "Remove an element's changes to memories or files.",
 		access.IndexGet:               "Read the state of the search index.",
 		access.IndexRebuild:           "Compute the search index again, for one entry or for all of them.",
 		access.ConversationsList:      "List the conversations of agents.",
@@ -157,7 +157,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.RunsPause:              "Pause a run.",
 		access.RunsResume:             "Resume a paused run.",
 		access.TrialsList:             "List trials.",
-		access.TrialsGet:              "Read a trial with its inputs, outputs, job executions, their output and its activity.",
+		access.TrialsGet:              "Read a trial's inputs, outputs, job executions, logs and activity.",
 		access.TrialsCreate:           "Try a workflow of a draft. Assigning temporary roles also needs iam.bindings.update.",
 		access.TrialsActivityDelete:   "Forget the recorded activity of a trial.",
 		access.TrialsStop:             "Stop, pause or resume a trial.",
@@ -165,7 +165,7 @@ func permissionCatalog() []access.PermissionDescriptor {
 		access.RunsActivityDelete:     "Delete a run's recorded activity.",
 		access.WorkflowsPause:         "Pause a workflow.",
 		access.WorkflowsResume:        "Resume a paused workflow.",
-		access.AuditList:              "List the requests recorded in the audit, whoever made them.",
+		access.AuditList:              "List all requests in the audit log.",
 		access.ProjectGet:             "Read the project status and the latest installation check.",
 		access.ProjectStandby:         "Stop accepting new work.",
 		access.ProjectResume:          "Resume accepting work.",

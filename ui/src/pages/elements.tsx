@@ -112,7 +112,7 @@ export function Elements({
       replace: true,
     });
   }
-  const back = listSearch({ ...filters, status: filters.status });
+  const back = listSearch(filters);
 
   const columns: Column<ElementRow>[] = [
     {
@@ -312,7 +312,7 @@ const messages = defineMessages({
     closed: "Closed",
     all: "All",
     running: "Running",
-    awaiting: "For a person",
+    awaiting: "Needs attention",
     awaitingCount: (count: number) =>
       count === 1
         ? "1 entry awaits a person"
@@ -321,7 +321,7 @@ const messages = defineMessages({
     lastActivity: "Last activity",
     searchElements: "Search by key or title…",
     loading: "Loading elements…",
-    noOpen: "No open element. Elements open with their first run.",
+    noOpen: "No open elements. Elements open with their first run.",
     noMatch: "No element matches these filters.",
     pages: "Element pages",
     queued: (count: number) => `+${count} queued`,

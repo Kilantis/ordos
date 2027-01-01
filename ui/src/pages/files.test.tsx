@@ -148,13 +148,13 @@ test("a file and a folder of the same name stay apart, and a preview is plain te
   expect(preview.querySelector("script")).toBeNull();
 });
 
-test("a reader is offered no change", async () => {
+test("read-only access allows downloads only", async () => {
   page(reader);
   expect(await actionsOn("notes")).toEqual(["Download"]);
   expect(screen.queryByRole("button", { name: "Upload file" })).toBeNull();
 });
 
-test("without the permission, nothing is asked of the server", async () => {
+test("the browser skips the file request without list permission", async () => {
   const { listed } = page([]);
   await screen.findByText("You do not have permission to list these files.");
   expect(listed()).toBe(false);
@@ -242,7 +242,7 @@ test("an element's file says it is behind, and an upload can take the global one
       { ...notes, key: "old", element: "ticket/a-1", kind: "hidden", size: 0 },
     ],
   });
-  await screen.findByText("The global file has changed since");
+  await screen.findByText("The global file has changed since this version was saved");
   await choose("notes", "Replace");
   const form = screen.getByRole("form", { name: "Replace notes" });
   attach(form);
@@ -269,7 +269,7 @@ test("a file an element deleted only offers to return to the global one", async 
   expect(await actionsOn("notes")).toEqual(["Return to the global file"]);
 });
 
-test("the elements that changed files lead to them", async () => {
+test("each element links to its file changes", async () => {
   page(["contexts.list"], { search: { view: "elements" } });
   const link = await screen.findByRole("link", { name: "ticket/a-1" });
   expect(link.getAttribute("href")).toBe("/files?element=ticket%2Fa-1");

@@ -449,9 +449,8 @@ func planEntry(ctx context.Context, store Store, kind string, one entry, value s
 	return "", nil
 }
 
-// readPrices reads the models of the prices documents: each has a currency and
-// the price per million tokens of each category. A patch keeps, from existing,
-// what a model does not state.
+// readPrices reads each model's currency and prices per million tokens.
+// A patch preserves any currency or category prices it omits.
 func readPrices(request Request, existing map[string]execution.ModelPrice) ([]execution.ModelPrice, error) {
 	found, err := ofType(request.Documents, PricesKind)
 	if err != nil {
@@ -653,9 +652,6 @@ func planSettings(ctx context.Context, store Settings, subjects []string, reques
 		return err
 	}
 	target, err := parsed.Apply(current)
-	if err == nil {
-		err = target.Check()
-	}
 	if err != nil {
 		return &documents.Error{Problems: []string{"settings: " + err.Error()}}
 	}

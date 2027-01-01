@@ -181,7 +181,7 @@ export interface Call {
   api: "context" | "standard";
   at: string;
   before?: ActivityVersion;
-  /** The lifecycle deleted what this unretained write sent. */
+  /** A lifecycle rule deleted the content of this unretained write. */
   contentRemoved?: boolean;
   element?: string;
   group?: Group;
@@ -190,8 +190,9 @@ export interface Call {
   key?: string;
   operation: "read" | "list" | "search" | "write" | "delete" | "label";
   /**
-   * unretained is a context write the job's access does not grant, kept in this record only.
-   * refused is any other call its access or its roles do not grant.
+   * A retained call took effect. An unretained write changed nothing and appears only in run
+   * activity: the job's access does not grant it, or it changes knowledge during a trial. A
+   * refused call is any other call the job's access or roles do not grant.
    */
   outcome: "retained" | "unretained" | "refused";
   /** The words of a search. */
@@ -250,7 +251,7 @@ export interface Command {
 }
 
 export interface CommandMock {
-  /** Place of the command in the job, from 1. */
+  /** One-based command index within the job. */
   command: number;
   job: string;
   /** Script to run instead. */
@@ -317,8 +318,8 @@ export interface ConfigurationApply {
    */
   archive?: string;
   /**
-   * Contents of the files {file: path} entries read, by path in the folder. The archive gives
-   * those it holds.
+   * File contents keyed by the paths referenced in {file: path} entries. These values override
+   * files in the archive.
    */
   attachments?: { [key: string]: string };
   /**
@@ -335,7 +336,7 @@ export interface ConfigurationApply {
   dryRun?: boolean;
   /** NAME=value lines, as in a .env file, taking precedence over environment. */
   envFile?: string;
-  /** Values of the environment variables entries read, by name. */
+  /** Environment variables referenced by entries, keyed by name. */
   environment?: { [key: string]: string };
   /**
    * Revision returned by the preview; a changed configuration is refused with 409 before any
@@ -360,8 +361,8 @@ export interface ConfigurationApply {
    */
   prefix?: string;
   /**
-   * Delete the parameters, secrets, registries and model prices no document declares, among the
-   * types the documents hold. A parameter or a secret still used is kept.
+   * Remove undeclared entries from the configuration types in the documents. Parameters and
+   * secrets still in use are kept.
    */
   prune?: boolean;
 }
@@ -501,11 +502,11 @@ export interface Conversation {
   agent?: string;
   /** Who added it, written as in a role assignment. */
   author: string;
-  /** Size of the texts of the messages. */
+  /** Total message content in bytes. */
   bytes: number;
   /** Whether no message will follow. */
   closed: boolean;
-  /** Index in the job of the command whose agent it is. */
+  /** Zero-based index of the agent command within the job. */
   command?: number;
   createdAt: string;
   elementId: string;
@@ -516,16 +517,16 @@ export interface Conversation {
   /** Number of messages. */
   messages: number;
   runId?: string;
-  /** acp was collected by a worker while the agent worked, upload was sent by a caller of the API. */
+  /** A worker collects acp conversations during a job. API clients submit upload conversations. */
   source: "acp" | "upload";
   step?: string;
   /**
-   * Why the agent stopped, such as end_turn or max_tokens. A closed one that a worker collected
-   * was interrupted when it has none.
+   * Why the agent stopped, such as end_turn or max_tokens. A closed ACP conversation without a
+   * stop reason indicates an interruption.
    */
   stopReason?: string;
   title?: string;
-  /** Whether messages were left out because the conversation reached the size the project keeps. */
+  /** Whether the conversation reached the project size limit and omitted later messages. */
   truncated: boolean;
   /** When the last message arrived. */
   updatedAt: string;
@@ -553,13 +554,16 @@ export interface ConversationLimitPatch {
 export interface ConversationMessage {
   /** When the message began. */
   at?: string;
-  /** user instructs the agent, agent is its answer, thought its reasoning and tool a call it made. */
+  /**
+   * Message role. The user supplies instructions, the agent replies, thought records reported
+   * reasoning, and tool records a tool call.
+   */
   role: "user" | "agent" | "thought" | "tool";
   /** Markdown. */
   text?: string;
-  /** The call, with the role tool. */
+  /** Tool call. Required only for the tool role. */
   tool?: ToolCall;
-  /** Whether the end of a text was left out for its size. */
+  /** Whether a text field was shortened to fit the size limit. */
   truncated?: boolean;
 }
 
@@ -567,13 +571,16 @@ export interface ConversationNumbered {
   /** When the message began. */
   at?: string;
   number: number;
-  /** user instructs the agent, agent is its answer, thought its reasoning and tool a call it made. */
+  /**
+   * Message role. The user supplies instructions, the agent replies, thought records reported
+   * reasoning, and tool records a tool call.
+   */
   role: "user" | "agent" | "thought" | "tool";
   /** Markdown. */
   text?: string;
-  /** The call, with the role tool. */
+  /** Tool call. Required only for the tool role. */
   tool?: ToolCall;
-  /** Whether the end of a text was left out for its size. */
+  /** Whether a text field was shortened to fit the size limit. */
   truncated?: boolean;
 }
 
@@ -689,8 +696,8 @@ export interface DefinitionsCandidate {
 
 export interface DefinitionsDraft {
   /**
-   * Identifies the asset keys, contents, kinds and permissions. Pass it with etag to refuse a
-   * change to assets modified since.
+   * Identifies the draft's file keys, contents, kinds and permissions. File edits change this tag
+   * without changing etag.
    */
   assetsETag?: string;
   /** Identity that saved this revision. Omitted for revisions saved before authors were recorded. */
@@ -917,8 +924,8 @@ export interface DraftCheck {
   /** Names of the parameters the definitions use, which cannot be deleted once they are published. */
   parameters: string[];
   /**
-   * Roles the publication gives to workflows and jobs or withdraws from them. Publishing needs the
-   * permission to update bindings only when there are some.
+   * Role assignments that publication would add or remove for workflows and jobs. Only changes
+   * require permission to update bindings.
    */
   roleChanges: RoleChange[];
   /** Names of the secrets the definitions use, which cannot be deleted once they are published. */
@@ -998,7 +1005,7 @@ export interface DraftPublication {
    * those of the current version.
    */
   asIs?: boolean;
-  /** assetsETag of the reviewed draft; the publication is refused if its assets changed since. */
+  /** Publish only if the draft assets still match this snapshot. */
   assetsETag?: string;
   /**
    * At most 32 entries. Keys have 1 to 64 characters among a-z, 0-9, '.', '-' and '_', starting
@@ -1013,9 +1020,11 @@ export interface DraftPublication {
 }
 
 export interface DraftRebase {
+  /** Rebase only if the draft assets still match this snapshot. */
+  assetsETag?: string;
   /** ETag read with the draft. */
   etag: string;
-  /** How to settle the conflicts a previous attempt reported. Every conflict needs one. */
+  /** One resolution for each conflict reported by the previous rebase attempt. */
   resolutions?: MergeResolution[];
 }
 
@@ -1029,9 +1038,9 @@ export interface Element {
 export interface ElementDeclaration {
   /** Counters shown as tiles, in display order. */
   counters?: CounterDeclaration[];
-  /** Entries each element of the type receives at a run, unless it already had them. */
+  /** Entries added on the next run. Previously deleted entries stay deleted. */
   entries?: EntryDeclaration[];
-  /** Sections of the tracking, in display order. */
+  /** Tracking sections in display order. */
   sections?: SectionDeclaration[];
 }
 
@@ -1644,7 +1653,10 @@ export interface LanguagesPatch {
 }
 
 export interface LifecycleConversationLimit {
-  /** Maximum size of a conversation, in MiB. What an agent says beyond it is left out. */
+  /**
+   * Maximum total message content in MiB. Once the limit is reached, ordos stops recording new
+   * messages. Oversized uploads are rejected.
+   */
   conversationMiB: number;
 }
 
@@ -1684,19 +1696,19 @@ export interface LifecyclePreviewOutputBody {
 export interface LifecycleRule {
   /** Time since the element was closed. An open element does not match. */
   elementClosedFor?: string;
-  /** Time since ordos has known the element. */
+  /** Time since ordos first recorded the element. */
   elementOlderThan?: string;
   /**
-   * Time since the entry, the file or the record was last written, or since the last message of
-   * the conversation.
+   * Time since the last update to the entry, file, record or conversation. For knowledge entries,
+   * updates to attachments also count.
    */
   entryUnchangedFor?: string;
   kind: "context" | "memory" | "knowledge" | "files" | "scratch" | "runs" | "trials" | "logs" | "conversations" | "unretained" | "audit";
   /** Time since the run ended. */
   runEndedFor?: string;
   /**
-   * Size of the content: of the entry with its files, of the file, of the conversation, or of all
-   * the scratch files of the run.
+   * Minimum size to exceed. Knowledge entries include their attachments. Scratch files are counted
+   * together per run.
    */
   sizeOver?: string;
 }
@@ -1709,8 +1721,8 @@ export interface LifecycleScratchLimit {
 export interface LifecycleSettings {
   limits: LifecycleLimits;
   /**
-   * What ordos deletes. An item that no rule matches is kept. Times are whole numbers of days,
-   * hours, minutes or seconds, such as 30d or 12h, and sizes are such as 500MiB or 5GiB.
+   * Delete items matching any rule. Specify durations in whole days, hours, minutes or seconds
+   * (30d or 12h) and sizes with units (500MiB or 5GiB).
    */
   rules: LifecycleRule[];
 }
@@ -1869,8 +1881,8 @@ export interface NewOutput {
 
 export interface NewTrial {
   /**
-   * Arm to run by experiment. The others take the arm the element already has, or draw one, which
-   * the element does not keep.
+   * Selected arm for each experiment. Omitted experiments reuse the element's assignment or draw a
+   * temporary arm for the trial.
    */
   arms?: { [key: string]: string };
   /** Starts the trial with the memory and files the element has now. */
@@ -1878,8 +1890,8 @@ export interface NewTrial {
   /** Draft to run. */
   draft: string;
   /**
-   * Element the jobs are told they work on. Required unless replay gives it. What they keep for
-   * their element goes to the trial's own element.
+   * Target element shown to the jobs. Required unless supplied by replay. The trial stores changes
+   * on a separate element.
    */
   element?: Element;
   /** ETag the draft must still have. */
@@ -1934,9 +1946,9 @@ export interface Output {
   /** The project's lifecycle deleted the content of this output. */
   removed?: boolean;
   /**
-   * available is an input of the later steps. pending waits for its job to succeed, and discarded
-   * is what a job that did not succeed left. unretained was added without the job's access
-   * granting it. removed was available until the lifecycle deleted its content.
+   * Later steps can read available outputs. Pending outputs become available if the job succeeds
+   * and are discarded otherwise. Unretained outputs come from jobs without write access. Removed
+   * outputs were available until the project's lifecycle deleted their content.
    */
   state: "available" | "pending" | "discarded" | "unretained" | "removed";
 }
@@ -2081,20 +2093,23 @@ export interface ReadAccess {
   cache?: boolean;
   /** Read the entries of the run's element. */
   entries?: boolean;
-  /** Read files: the global files with the changes of the run's element. Omission grants it. */
+  /** Read global files with the current element's changes applied. Enabled by default. */
   files?: boolean;
-  /** Read what started the run and what its finished steps produced. Omission grants it. */
+  /**
+   * Read the events that started the run and outputs from earlier phases and steps. Enabled by
+   * default.
+   */
   input?: boolean;
   /** Prefixes of the knowledge keys to read, or * for all of them. Omission grants all. */
   knowledge?: string[];
-  /** Read memory: the global entries with the changes of the run's element. Omission grants it. */
+  /** Read global memory with the current element's changes applied. Enabled by default. */
   memory?: boolean;
   /** Parameters the job reads on demand. */
   parameters?: string[];
-  /** Read the files the jobs of the run share. Omission grants it. */
+  /** Read scratch files shared by jobs in this run. Enabled by default. */
   scratch?: boolean;
   secrets?: string[];
-  /** Variables of the definitions the job reads on demand. */
+  /** Variables the job can read on demand from the run's definitions. */
   variables?: string[];
 }
 
@@ -2212,7 +2227,7 @@ export interface RoleSummary {
 }
 
 export interface Run {
-  /** Arm of each experiment that gave the run values of variables, by experiment. */
+  /** Selected arm for each experiment that supplied variables to the run. */
   arms?: { [key: string]: string };
   /** Prior cross-workflow transitions, oldest first. Omitted for directly requested runs. */
   cameFrom?: Transition[];
@@ -2223,7 +2238,10 @@ export interface Run {
    * Omitted for trials and the server's own runs.
    */
   definitionsVersion?: number;
-  /** Target element. For a trial, the one its jobs are told. */
+  /**
+   * Target element shown to the jobs. For a trial, see trial.element for the separate element that
+   * stores changes.
+   */
   element: Element;
   /** Completion time, omitted for unfinished runs. */
   endedAt?: string;
@@ -2337,8 +2355,8 @@ export interface RunTrial {
   job?: string;
   launchedBy: string;
   /**
-   * Whether its jobs have the roles the draft declares, under a principal that ends with the
-   * trial, instead of those of the published workflow.
+   * Whether the jobs use temporary principals with the roles declared in the draft. These bindings
+   * expire when the trial ends.
    */
   ownRoles?: boolean;
   replay?: TrialReplay;
@@ -2389,7 +2407,7 @@ export interface SecretMetadata {
 }
 
 export interface SectionDeclaration {
-  /** Section key entries name: lowercase letters, digits and single hyphens. */
+  /** Section key used by entries: lowercase letters, digits and single hyphens. */
   key: string;
   title: string;
 }
@@ -2805,7 +2823,7 @@ export interface ToolCall {
   /** Category the agent gave, such as read, edit, search or execute. */
   kind?: string;
   output?: string;
-  /** State the agent gave last, such as completed or failed. */
+  /** Last status reported by the agent, such as completed or failed. */
   status?: string;
   /** What the call does. */
   title: string;
@@ -2823,11 +2841,11 @@ export interface Transition {
 }
 
 export interface TrialReplay {
-  /** Run of a published workflow to take the inputs of. */
+  /** Published workflow run whose inputs the trial replays. */
   run: string;
   /**
-   * Visit to a step of that run whose inputs the trial receives. Omission selects its last visit
-   * to the step tried. Not allowed for a whole workflow, which receives what started the run.
+   * Step visit to replay. Defaults to the last visit to the selected step. Omit for a whole
+   * workflow, which replays the original events.
    */
   stepEntry?: number;
 }
@@ -2841,29 +2859,27 @@ export interface Trigger {
    * does not. Omission deduplicates identical requests.
    */
   dedupKey?: string;
-  /**
-   * Short text saying what the trigger reacts to: at most 200 characters of UTF-8 without NUL.
-   * Omit for none.
-   */
+  /** Optional description of what activates the trigger. Up to 200 UTF-8 characters, excluding NUL. */
   description?: string;
   /** Entries source: the element type whose entries the trigger watches. */
   elementType?: string;
-  /** Entries source: the key of the one entry the trigger watches; exclusive of section. */
+  /** Watch the entry with this key. Specify either section or entry for the entries source. */
   entry?: string;
   event?: string;
-  /** Webhook: expression returning the element as type/id; empty for the entries source. */
+  /** Expression that returns the element as type/id for webhooks. Leave empty for entries. */
   identifier: string;
   /**
-   * Entries source: all-done, when every selected entry with a state is done, failed or cancelled;
-   * any-failed, when one becomes failed; changed, at each creation, change, deletion, approval or
-   * refusal of a selected entry.
+   * For entries, all-done fires when all selected entries with a state reach a final state (done,
+   * failed or cancelled). At least one must have a state. Reopening and finishing an entry can
+   * fire it again. The any-failed condition fires when a selected entry enters the failed state.
+   * The changed condition fires on creation, update, deletion, approval or refusal.
    */
   on?: string;
-  /** Entries source: the section whose entries the trigger watches; exclusive of entry. */
+  /** Watch every entry in this section. Specify either section or entry for the entries source. */
   section?: string;
   /**
-   * Boolean expression selecting requests. For the entries source, optional: it reads the entry
-   * change as body and filters the changes the trigger's condition selects.
+   * Boolean expression that selects webhook requests. For entries, this optional filter reads the
+   * change as body after the on condition matches.
    */
   when: string;
 }
@@ -2945,8 +2961,8 @@ export interface UsageLine {
 
 export interface UsageOutputBody {
   /**
-   * Incremental reports in arrival order: counts for generic measurements, or tokens with model
-   * and category counts. Aggregate the two kinds separately; reports are not cumulative totals.
+   * Incremental reports in arrival order. Each report contains counts, values or token usage by
+   * model and category. Aggregate each kind separately.
    */
   items: UsageRecord[];
   /** Cursor for the next page; unchanged when no reports remain. */
@@ -3109,7 +3125,7 @@ export interface WorkflowJob {
     };
   })[] };
   image?: string;
-  /** false starts the context from this level's own, without the inherited one. */
+  /** Set to false to discard inherited context before adding this level's context. */
   inheritContext?: boolean;
   /**
    * Roles the job has on the standard API, in addition to those of its workflow. Publication
@@ -3194,7 +3210,7 @@ export interface WorkflowSpec {
     };
   })[] };
   image?: string;
-  /** false starts the context from this level's own, without the inherited one. */
+  /** Set to false to discard inherited context before adding this level's context. */
   inheritContext?: boolean;
   jobs: { [key: string]: WorkflowJob };
   /**
@@ -3214,9 +3230,9 @@ export interface WorkflowSpec {
   name?: string;
   priority?: number;
   /**
-   * Prompt text by name, replacing a prompt of the project of the same name. A name starts with a
-   * letter, followed by letters, digits or hyphens, and may end with an extension such as .md.
-   * Commands, contexts and files read one with {prompt: name} or {prompt: {variable: name}}. Saved
+   * Named prompts override project prompts with the same name. A name starts with a letter,
+   * followed by letters, digits or hyphens, and may end with an extension such as .md. Commands,
+   * contexts and files read one with {prompt: name} or {prompt: {variable: name}}. Saved
    * declarations preserve references; runs retain resolved copies.
    */
   prompts?: { [key: string]: string };
@@ -3235,6 +3251,7 @@ export interface WorkflowSpec {
    * lowercase letters, digits or hyphens each. The runner rejects tags it does not know.
    */
   runnerTags?: string[];
+  /** May be empty in drafts and summaries. Publication requires at least one step. */
   steps: WorkflowStep[];
   timeout?: string;
   /** Named triggers that start this workflow. */
@@ -3310,7 +3327,7 @@ export interface WorkflowStep {
     };
   })[] };
   image?: string;
-  /** false starts the context from this level's own, without the inherited one. */
+  /** Set to false to discard inherited context before adding this level's context. */
   inheritContext?: boolean;
   jobs?: string[];
   name: string;
@@ -3362,9 +3379,9 @@ export interface WriteAccess {
   knowledge?: string[];
   /** Change memory for the run's element. Global memory stays as it is. */
   memory?: boolean;
-  /** Add outputs, and set the step's action for the job that may. */
+  /** Add outputs. The job responsible for the step's action can also set it. */
   output?: boolean;
-  /** Change the files the jobs of the run share. */
+  /** Change scratch files shared by jobs in this run. */
   scratch?: boolean;
 }
 

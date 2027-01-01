@@ -28,16 +28,6 @@ import (
 
 type testPrices struct{ *executionstore.Store }
 
-type testExecutions map[string]api.Execution
-
-func (e testExecutions) GetExecution(_ context.Context, id string) (api.Execution, error) {
-	item, ok := e[id]
-	if !ok {
-		return api.Execution{}, api.Refuse(api.NotFound, "execution not found")
-	}
-	return item, nil
-}
-
 func (p testPrices) GetModelPrice(ctx context.Context, model string) (execution.ModelPrice, error) {
 	price, err := p.Store.GetModelPrice(ctx, model)
 	if errors.Is(err, executionstore.ErrNoModelPrice) {
@@ -131,7 +121,7 @@ func TestReporting_HTTPPricesPermissionsAndQueries(t *testing.T) {
 	server, signer := newTestServer(t, f, func(o *api.Options) {
 		o.ModelPrices = testPrices{prices}
 		o.Reporting = reports
-		o.Executions = testExecutions{"a-job": {Attempt: api.Attempt{ID: "a-job"}, Run: "a",
+		o.Executions = testExecutionStore{"a-job": {Attempt: api.Attempt{ID: "a-job"}, Run: "a",
 			Commands: []definitions.Command{{Agent: new("agent"), Input: "stdin", Prompt: definitions.Text("review this")}}}}
 	})
 	tariff := `{"model":"provider/model","currency":"USD","prices":{"input":"2","output":"4"}}`

@@ -44,7 +44,8 @@ func (s *Store) recorded(ctx context.Context, tx *sql.Tx, runID string, version 
 	if err != nil {
 		return entry, err
 	}
-	return entry, json.Unmarshal([]byte(data), &entry.Object)
+	err = json.Unmarshal([]byte(data), &entry.Object)
+	return entry, err
 }
 
 // Recorded describes a revision one of the run's calls read or changed.

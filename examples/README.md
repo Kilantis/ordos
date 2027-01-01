@@ -17,10 +17,10 @@ checkout, that guide is `docs/distribution.md`.
 
 ## Workflow examples in the source checkout
 
-The following examples are source files, not included in server archives.
+These examples are available only in the source checkout.
 
-`first-workflows/` runs an AI agent on the events of GitHub, GitLab, Gitea or
-ordos-board: one folder per tool, and the job image they share. Follow
+`first-workflows/` contains workflows for GitHub, GitLab, Gitea and
+ordos-board, plus a Dockerfile for the agent image they share. Follow
 [Deploy your first workflows](../docs/first-workflows.md).
 
 `workflows/resource-access.yaml` is a small workflow demonstrating explicit

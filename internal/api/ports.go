@@ -81,9 +81,8 @@ type Workers interface {
 	ReadWorker(ctx context.Context, arch string) ([]byte, error)
 }
 
-// CA supplies this project's generated root certificate. Read returns false
-// when there is none to distribute: https is disabled, or the certificate in
-// use came from the operator, whose trust is the operator's to distribute.
+// CA supplies the project's generated root certificate. Read returns false
+// when HTTPS is disabled or the operator supplies the certificate.
 type CA interface {
 	Read(ctx context.Context) (pem []byte, found bool)
 }
@@ -103,8 +102,7 @@ type Jobs interface {
 	ReadVariable(ctx context.Context, executionID, name string) (string, error)
 	// Context returns run identity, captured languages and grants without reading knowledge entries.
 	Context(ctx context.Context, executionID string) (corpus.JobContext, error)
-	// Brief returns what ordos tells the agents of the job about it, or about its
-	// whole workflow.
+	// Brief describes the job or its entire workflow to the job's agents.
 	Brief(ctx context.Context, executionID string, workflow bool) (string, error)
 	// RenewToken authenticates a separate refresh credential, without an access token.
 	RenewToken(ctx context.Context, executionID, refreshToken string) (protocol.JobToken, error)

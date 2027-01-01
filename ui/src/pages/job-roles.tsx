@@ -58,11 +58,11 @@ const messages = defineMessages({
   en: {
     title: "Roles on the ordos API",
     oneJob:
-      "With roles, the job can also call the ordos API with the ordos command. Publishing the definitions assigns them.",
+      "Publishing the definitions assigns these roles to the job so it can call the API with the ordos command.",
     everyJob:
-      "Every job of the workflow has these roles, in addition to its own. With roles, a job can also call the ordos API with the ordos command. Publishing the definitions assigns them.",
+      "Every job inherits these roles in addition to its own. Publishing the definitions assigns the roles so jobs can call the API with the ordos command.",
     fromWorkflow: "From the workflow",
-    own: "Of the job",
+    own: "Job-specific roles",
     allJobs: "every job",
     thisJob: "this job",
     none: "No role.",

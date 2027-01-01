@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 
 	"code.kilantis.com/ordos/internal/cliargs"
 )
@@ -18,7 +17,7 @@ const (
 	inputGetUsage = "ordosw input get ID/KEY DESTINATION"
 )
 
-// runInput prints the inputs of the job's step, or downloads a file of one.
+// runInput lists the current step's inputs or downloads an attached file.
 func runInput(ctx context.Context, h *host, args []string, out, errs io.Writer) int {
 	if len(args) > 0 && args[0] == "get" {
 		return getInput(ctx, h, args[1:], out, errs)
@@ -62,7 +61,7 @@ func (f inputFilter) accepts(raw json.RawMessage) (bool, error) {
 	return (f.name == "" || item.Name == f.name) && (f.step == "" || item.Origin.Step == f.step), err
 }
 
-// printInputs prints an array whatever the number of items.
+// printInputs always writes a JSON array, even when no inputs match.
 func printInputs(ctx context.Context, h *host, filter inputFilter, out io.Writer) error {
 	request, err := h.newRequest(ctx, http.MethodGet, "input", nil, nil)
 	if err != nil {
@@ -90,7 +89,7 @@ func printInputs(ctx context.Context, h *host, filter inputFilter, out io.Writer
 		}
 	}
 	if filter.last && len(selected) > 1 {
-		selected = slices.Clip(selected[len(selected)-1:])
+		selected = selected[len(selected)-1:]
 	}
 	return json.NewEncoder(out).Encode(selected)
 }

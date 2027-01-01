@@ -41,8 +41,8 @@ export const assetFiles = (
 ): FileSet =>
   "draft" in target ? draftAssets(target.draft) : versionAssets(target.version);
 
-// Address of the pack of the definitions shown, with their assets; with
-// `assets`, of their assets alone, under its prefix when it has one.
+// Export definitions with their assets by default. Pass `assets` to export
+// only files, optionally limited to a folder.
 export function exportUrl(
   target: { draft: string } | { version: number },
   assets?: { prefix?: string },
@@ -86,9 +86,7 @@ function useAssetCount(
   return nextPageToken ? `${countLimit}+` : String(items.length);
 }
 
-// The views of the definitions shown, each at its own address, which keeps
-// the version, then the bar of the view shown. A page showing one object,
-// such as a workflow, has only the bar.
+// Each tab preserves the selected draft or version in the URL.
 export function DefinitionsTabs({
   tab,
   version,
@@ -174,13 +172,11 @@ export function DefinitionsTabs({
   );
 }
 
-// The actions of the view shown: its own on the left, and on the right the
-// form or YAML of an editor that has one. The section bar saves a draft's
-// edits. The bar is hidden while it holds nothing.
+// Page actions appear on the left and the form/YAML switch on the right.
 export function DefinitionsTabBar({
   flush = false,
 }: {
-  // Without its rule below, for a page whose own line follows it.
+  // Hide the bottom border when the page supplies its own.
   flush?: boolean;
 }): ReactElement {
   const text = useMessages(messages);
@@ -237,8 +233,6 @@ const messages = defineMessages({
     display: "Display",
     form: "Form",
     noYaml: "YAML is unavailable for this selection. Correct any form errors first.",
-    cancel: "Cancel",
-    save: "Save to draft",
   },
   fr: {
     label: "Parties des définitions",
@@ -251,7 +245,5 @@ const messages = defineMessages({
     display: "Affichage",
     form: "Formulaire",
     noYaml: "YAML indisponible pour cette sélection. Corrigez les éventuelles erreurs du formulaire.",
-    cancel: "Annuler",
-    save: "Enregistrer",
   },
 });

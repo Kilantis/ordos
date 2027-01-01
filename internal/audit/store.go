@@ -45,7 +45,7 @@ func New(database *db.Database, settings func() Settings, output io.Writer) *Sto
 	return &Store{db: database, settings: settings, output: output}
 }
 
-// timeFormat keeps the order of times when their texts are compared.
+// Fixed-width UTC timestamps sort chronologically as text.
 const timeFormat = "2006-01-02T15:04:05.000000000Z"
 
 // Recorder saves a request after its handler has finished.
@@ -97,7 +97,7 @@ func (s *Store) add(ctx context.Context, record Record, settings Settings) error
 	return nil
 }
 
-// Filter selects records, newest first. Zero values select everything.
+// Filter selects records newest first. Only Limit is required.
 type Filter struct {
 	Class     Class
 	Principal string

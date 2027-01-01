@@ -158,9 +158,8 @@ func (c Caller) Allow(want Permission, reach Condition) error {
 	return refusal
 }
 
-// CheckCeiling refuses to let the author give away, under the condition, a
-// permission it does not hold itself. Permissions the condition does not grant
-// are left out.
+// CheckCeiling checks that the author holds every permission the assignment
+// would grant under the proposed condition.
 func CheckCeiling(author Caller, granted []Permission, under Condition) error {
 	for _, want := range granted {
 		if !want.Valid() {

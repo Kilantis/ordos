@@ -641,7 +641,7 @@ const messages = defineMessages({
     search: "Search federations…",
     add: "Add federation",
     filters: "Federation filters",
-    loading: "Reading federations.",
+    loading: "Loading federations…",
     caption: "Configured federations",
     open: (id: string) => `Open ${id}`,
     issuer: "Issuer",
@@ -654,8 +654,8 @@ const messages = defineMessages({
     noMatch: "No federation matches this name.",
     pages: "Federation pages",
     incompleteAttribute: "Enter a name and a value template for each attribute.",
-    issuerHttps: "The issuer must be an https:// URL.",
-    discoveryHttps: "The discovery URL must be an https:// URL, or left empty.",
+    issuerHttps: "The issuer must be an HTTPS URL.",
+    discoveryHttps: "Enter an HTTPS discovery URL or leave the field blank.",
     created: (id: string) => `Federation ${id} created.`,
     saved: (id: string) => `Federation ${id} saved.`,
     deleteConfirm: (id: string) =>
@@ -677,14 +677,14 @@ const messages = defineMessages({
     idHint:
       "Lowercase letters, digits and hyphens. Used in binding principals (fed:<id>:<attribute>:<value>) and cannot be changed later.",
     displayName: "Display name",
-    issuerHint: "Must be https://. Exactly matches the token's iss claim.",
-    discoveryHint: "Empty uses issuer + /.well-known/openid-configuration.",
-    audiencesHint: "Comma-separated. A token's aud must intersect this list.",
+    issuerHint: "Enter the HTTPS URL that exactly matches the token's iss claim.",
+    discoveryHint: "Leave blank to use /.well-known/openid-configuration under the issuer URL.",
+    audiencesHint: "Separate audiences with commas. The token's aud claim must include at least one of them.",
     extraCaBundle: "Extra trusted CA bundle",
     caHint:
       "Optional PEM certificate(s) for a privately hosted issuer. System roots are always trusted; TLS verification is never disabled.",
     subjectHint:
-      "What tells two callers of this federation apart, such as {{sub}} or {{repository}}:{{ref}}. A claim that is missing or not a scalar refuses the token.",
+      "Use claims such as {{sub}} or {{repository}}:{{ref}} to identify callers. ordos rejects tokens if a referenced claim is missing or is not a scalar.",
     valueTemplate: "Value template",
     removeAttribute: (name: string | number) => `Remove attribute ${name}`,
     remove: "Remove",

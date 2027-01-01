@@ -1,9 +1,10 @@
 # Deploy your first workflows
 
-This guide connects ordos to one of your tools and runs an AI agent on its
-events. You need a running server that starts jobs, and the `ordos` command
-signed in with the role `operator`. [Getting started](getting-started.md) covers
-both. Run the commands from a checkout of ordos.
+Use a webhook to start an AI agent whenever someone opens a pull request,
+opens a merge request or creates an intent. You need a server that can run
+jobs and the `ordos` CLI signed in with the `operator` role. Follow
+[Getting started](getting-started.md) to set up both. Run the commands below
+in Bash from the root of your ordos checkout.
 
 ## Choose an example
 
@@ -17,10 +18,9 @@ tool:
 | Gitea | [`gitea`](../examples/first-workflows/gitea/) | `review`: reads each pull request and comments on it |
 | ordos-board | [`ordos-board`](../examples/first-workflows/ordos-board/) | `questions`: reads each new intent and asks what is missing from it |
 
-Each folder is written for its tool and holds two files: `trigger.yaml` says
-which events start a run, and `workflow.yaml` says what the job does. They are a
-starting point: copy the one you need into a repository of yours, then change
-it.
+Each folder contains two files. `trigger.yaml` selects the events that start a
+run. `workflow.yaml` defines the job. Copy the folder for your tool so you can
+edit the example. The commands below use GitHub.
 
 ```sh
 cp -r examples/first-workflows/github ../my-workflows
@@ -29,13 +29,14 @@ cp -r examples/first-workflows/github ../my-workflows
 For GitLab or Gitea, set the address of your server in `workflow.yaml`
 (`GITLAB_URL` or `GITEA_URL`).
 
-The tool must reach ordos, and the jobs must reach the tool. GitHub.com and
-GitLab.com need a public address for ordos.
+Your tool must be able to send webhooks to ordos, and the job containers must
+be able to call the tool's API. GitHub.com and GitLab.com need a public HTTPS
+address for ordos.
 
 ## Build the job image
 
-The jobs run Claude Code with its Agent Client Protocol adapter, plus Git, curl
-and jq. Build the image on the Docker host of ordos:
+Build the image on the Docker host that runs your jobs. It includes Git,
+curl, jq and Claude Code with its Agent Client Protocol adapter.
 
 ```sh
 docker build -t first-workflows-agent:1 examples/first-workflows/agent
@@ -47,27 +48,30 @@ With Kubernetes, push the image to your registry and set its name as `image` in
 ## Store the secrets
 
 The agent needs an [Anthropic API key](https://console.anthropic.com/settings/keys).
-Give it a spending limit. `read -rs` keeps what you paste out of the screen and
-of the shell history:
+Set a spending limit. Run this command, paste the key and press Enter.
+Bash's `read -rs` hides the key as you type and keeps it out of shell history.
 
 ```sh
 read -rs VALUE && printf '%s' "$VALUE" | ordos secrets put anthropic-api-key --file -
 ```
 
-For ordos-board, continue with [Connecting ordos-board](ordos-board.md): it lets
-the jobs call the board and the board call ordos, and tells you when to deploy
-the workflow. Then come back to [Watch the first run](#watch-the-first-run).
+For ordos-board, follow [Connecting ordos-board](ordos-board.md) to configure
+authentication in both directions and deploy the workflow. Then return to
+[Watch the first run](#watch-the-first-run).
 
-A forge needs two more secrets: a token, with which the job reads the code and
-writes its comment, and a password shared with the webhook.
+For GitHub, GitLab or Gitea, store two more secrets. The job uses an API token
+to read the repository and post its review. ordos uses a shared secret to
+authenticate the webhook.
 
-| Forge | Token | Its secret | Webhook secret |
+| Forge | Required token permissions | Token secret name | Webhook secret name |
 |---|---|---|---|
 | GitHub | A fine-grained token limited to the repository, with **Contents** (read) and **Pull requests** (read and write) | `github-token` | `github-hook` |
 | GitLab | A project access token, or the token of a dedicated account, with the scope `api` | `gitlab-token` | `gitlab-hook` |
 | Gitea | The token of a dedicated account, with **repository** (read) and **issue** (read and write) | `gitea-token` | `gitea-hook` |
 
-For GitHub:
+Run the first command, paste your token and press Enter. For GitLab or
+Gitea, substitute the secret names from the table. Copy the generated webhook
+secret for the next step.
 
 ```sh
 read -rs VALUE && printf '%s' "$VALUE" | ordos secrets put github-token --file -
@@ -78,20 +82,22 @@ echo "$HOOK_SECRET"    # to paste in the webhook
 
 ## Deploy the workflow
 
-ordos refuses a workflow whose secrets do not exist yet. Look at what changes,
-then publish:
+All referenced secrets must exist before ordos can publish the workflow.
+Preview the changes, then apply them.
 
 ```sh
 ordos apply ../my-workflows --dry-run
 ordos apply ../my-workflows
 ```
 
-ordos now receives the events of your tool. Run `ordos apply` again after each
-change of the files. The other workflows of the project stay as they are.
+The endpoint is now ready to receive webhooks. Run `ordos apply` again after
+editing the files. Other workflows with different IDs stay unchanged.
 
 ## Add the webhook
 
-In the repository's settings, add a webhook:
+In the repository settings, add a webhook for your forge. Replace
+`https://ordos.example.net` with your server's public address, including the
+port if needed.
 
 | Forge | Address | Secret | Events |
 |---|---|---|---|
@@ -101,24 +107,26 @@ In the repository's settings, add a webhook:
 
 ## Watch the first run
 
-Open a pull request, or create an intent on the board. In ordos:
+Open a non-draft pull or merge request from a branch in the same repository,
+or create an intent on the board. Follow the event in ordos.
 
-- **Runs** shows the run, its log and its cost when the model has a
-  [price](reporting.md#model-prices).
-- **Conversations** shows what the agent was told, said and did, while it works.
-- **Elements** groups the runs of the same pull request or intent.
-- **Received calls** shows each event and the trigger it matched.
+- **Received calls** shows the event and which trigger matched it.
+- **Runs** shows the run, its log and its cost if you configured a
+  [model price](reporting.md#model-prices).
+- **Conversations** shows the agent's instructions, replies and tool calls as
+  it works.
+- **Elements** groups runs for the same pull request, merge request or intent.
 
-The comment then appears in your tool. A new commit on the pull request starts
-another review.
+When the job finishes, look for its comment on the request or intent. Push
+another commit to the source branch to start a new review.
 
-| Symptom | Check |
+| Symptom | What to check |
 |---|---|
-| **Received calls** stays empty | The webhook's address, and its delivery history in your tool. An answer 403 means that the secrets differ. A self-managed GitLab or Gitea refuses private addresses until its administrator allows them. |
-| The tool refuses the certificate of ordos | The tool must trust the [generated CA](security.md#trusting-the-generated-ca), or ordos needs a certificate from a public authority. |
-| A call is received but starts nothing | Drafts, and pull requests from a fork, start nothing. The conditions are in `trigger.yaml`. |
-| The run fails before the agent starts | Its log: the job must reach the tool, and the token must read the repository. |
-| The run fails on the agent | The key, its credit, and the name of the model in `ANTHROPIC_MODEL`. |
+| **Received calls** stays empty | Check the webhook URL and delivery history. HTTP 403 means authentication failed. For private addresses, check whether your GitLab or Gitea administrator allows webhook deliveries to that network. |
+| The sender rejects the ordos certificate | Configure the sender to trust the [generated CA](security.md#trusting-the-generated-ca) or use a publicly trusted certificate for ordos. |
+| A call arrives but no run starts | Check the conditions in `trigger.yaml`. The review examples skip drafts and requests from forks. |
+| The run fails before the agent starts | Check the job log for connection errors and confirm that the token grants read access to the repository. |
+| The agent fails | Check the API key, available credit and model name in `ANTHROPIC_MODEL`. |
 
 ## Make it yours
 
@@ -126,14 +134,15 @@ another review.
   what matters in your code. See [Writing agent instructions](agent-instructions.md).
 - **Try a change first.** A [trial](operations.md#try-a-draft) runs a draft on a
   past event, without publishing it. Its job can still write to your tool.
-- **Limit the agent.** It reads what other people wrote and holds the token of
-  the forge. Keep that token to one repository, and read the
-  [threat model](security.md#threat-model-for-agent-jobs) before you accept
-  changes from people you do not know.
-- **Use several forges or repositories.** The three `review` workflows have the
-  same `id`: rename it to keep two of them. The run's element is the repository's
-  name and the number, in at most 40 characters. When two repositories have the
-  same name, add the owner in `identifier`.
+- **Limit the agent's access.** The agent reads contributions while it has
+  access to your token. Restrict the token to one repository and read the
+  [threat model](security.md#threat-model-for-agent-jobs) before reviewing
+  untrusted contributions.
+- **Use several forges or repositories.** All three review workflows use
+  `id: review`. Give each workflow a unique ID before deploying them together.
+  The examples combine the repository name and request number into an element
+  ID. If repositories share a name, include the owner in `identifier`. Keep the
+  normalized ID within 40 characters or the trigger will reject it.
 - **Connect another tool.** Any tool that sends webhooks can start a workflow:
   see [Triggers](formats.md#triggers). The job calls the tool's API with a token
   you store as a secret.

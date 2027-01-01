@@ -123,16 +123,21 @@ size before installation: changing StatefulSet volume templates is not an online
 resize operation. Configuration changes restart the pod. After replacing a Secret,
 run `kubectl -n ordos rollout restart statefulset/ordos`.
 
-For a quick connection without an Ingress:
+For a local installation without an Ingress, set `apiURL: https://localhost:8444`
+before installing so the generated certificate covers that address. Keep the
+port forward running in one terminal.
 
 ```sh
 kubectl -n ordos port-forward service/ordos 8444:8444
-ordos profile add local --server https://localhost:8444
-ordos -p local login --fetch-ca
 ```
 
-For this local configuration, set `apiURL: https://localhost:8444` so the generated
-certificate covers the address. Verify the CA before accepting it. Runner images
+In another terminal, sign in and verify the CA fingerprint before accepting it.
+
+```sh
+ordos login -p local --server https://localhost:8444
+```
+
+Runner images
 need a shell and `curl` or `wget`; `ordos project selftest --help` describes the check
 that exercises the worker and job lifecycle.
 

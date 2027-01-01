@@ -12,8 +12,8 @@ import (
 	"code.kilantis.com/ordos/internal/corpus/index"
 )
 
-// Mode selects how a search ranks entries. The default is Hybrid, or Text while
-// the index has no embeddings to rank by meaning.
+// Mode selects how a search ranks entries. The default is Hybrid, with a
+// fallback to Text when vector search is unavailable.
 type Mode string
 
 const (
@@ -145,8 +145,7 @@ func (s *Store) searchCalls(q SearchQuery, matches []corpus.Match) []activity.Ca
 	return calls
 }
 
-// Reindex computes one entry's embeddings again and returns the request
-// Overview reports on.
+// Reindex queues an entry for embedding and returns its request ID.
 func (s *Store) Reindex(ctx context.Context, view View, key string) (string, error) {
 	var request string
 	if err := checkTarget(view, key); err != nil {
@@ -166,7 +165,7 @@ func (s *Store) Reindex(ctx context.Context, view View, key string) (string, err
 	return request, err
 }
 
-// ReindexAll computes every entry's embeddings again.
+// ReindexAll queues every entry for embedding.
 func (s *Store) ReindexAll(ctx context.Context) (string, error) {
 	var request string
 	err := s.change(ctx, func(tx *sql.Tx) (err error) {

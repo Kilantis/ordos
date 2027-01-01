@@ -40,8 +40,7 @@ function sideOf(value: string): Side {
   return undefined;
 }
 
-// What the definitions shown change by default: a draft against the version it
-// started from, a published version against the one before it.
+// Compare a draft with its base version and a published version with its predecessor.
 function defaultSides(view: DefinitionsView): [Side, Side] | undefined {
   if (view.choice === "draft" && view.draft)
     return [
@@ -80,15 +79,14 @@ function useSide(
   if (side === undefined)
     return { ok: true, value: { workflows: {}, triggers: {} } };
   if (shownDraft)
-    return { ok: true, value: definitionsOf(view.draft!.definitions) };
+    return { ok: true, value: view.draft!.definitions };
   if (draftId !== undefined) {
     if (draft === undefined || !draft.ok) return draft;
     return draft.value === undefined
       ? { ok: false, error: { code: "NOT_FOUND", message: "" } }
-      : { ok: true, value: definitionsOf(draft.value.definitions) };
+      : { ok: true, value: draft.value.definitions };
   }
-  if (version === undefined || !version.ok) return version;
-  return { ok: true, value: definitionsOf(version.value) };
+  return version;
 }
 
 // Compare two sets of definitions, each a draft or a published version; the
@@ -243,18 +241,6 @@ function sideOptions(
   return options;
 }
 
-function definitionsOf(value: Definitions): Definitions {
-  return {
-    workflows: value.workflows,
-    triggers: value.triggers,
-    ...(value.elements ? { elements: value.elements } : {}),
-    ...(value.variables ? { variables: value.variables } : {}),
-    ...(value.experiments ? { experiments: value.experiments } : {}),
-    ...(value.prompts ? { prompts: value.prompts } : {}),
-    ...(value.context !== undefined ? { context: value.context } : {}),
-  };
-}
-
 function Sections({
   before,
   after,
@@ -263,11 +249,9 @@ function Sections({
   after: Definitions;
 }): ReactElement {
   const text = useMessages(messages);
-  // The definitions come from the query cache: their parts keep their identity.
   const sections = useMemo(
     () => diffSections(before, after),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [before?.workflows, before?.triggers, after.workflows, after.triggers],
+    [before, after],
   );
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Few sections start open; many start folded to keep the page scannable.

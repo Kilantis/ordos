@@ -10,9 +10,7 @@ import { changePassword } from "../api/api";
 import { errorMessage } from "../api/errors";
 import { Drawer, confirmDiscard } from "../parts/drawer";
 
-// Self-service password change for the signed-in account. Every session it
-// holds, this one included, ends once the server accepts the new password,
-// so success signs this browser out rather than leaving a stale session.
+// The server revokes the current session on success, so return to sign-in.
 export function ChangePasswordDrawer({
   close,
 }: {
@@ -139,7 +137,7 @@ const messages = defineMessages({
     current: "Current password",
     next: "New password",
     confirm: "Confirm new password",
-    hint: "Changing the password ends every session it holds, including this one.",
+    hint: "Changing your password ends all your sessions, including this one.",
     saving: "Saving…",
     change: "Change password",
     cancel: "Cancel",

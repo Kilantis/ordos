@@ -68,7 +68,7 @@ export function EntryCard({
   );
 }
 
-// Keep one readable line of prose: no markup, no line breaks, no partial word.
+// Flatten common Markdown formatting and truncate near a word boundary when possible.
 const previewChars = 800;
 export function previewText(content: string, limit = previewChars): string {
   const flat = content

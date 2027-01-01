@@ -24,9 +24,9 @@ Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
 | `internal/execution/protocol` | Shared worker/server messages and wire validation, without local I/O. |
 | `internal/{api,definitions,settings,configuration,repository}` | API, declarations, installation readers, runtime settings and cross-domain persistence. |
 | `internal/{workflow,execution,definitions,access,configuration,objects,corpus,conversations,elements,selftest}/store/schema`, `internal/{activity,audit,outputs}/schema`, `internal/repository/hooks/schema` | Embedded SQL migrations. |
-| `internal/pages` | The operator interface as the server serves it. Its generated `dist/` bundle is ignored by Git. |
+| `internal/pages` | Serves the embedded operator interface. Its generated `dist/` bundle is ignored by Git. |
 | `native/corpus` | The Rust search library linked by native builds. |
-| `ui/` | The operator interface: its sources, its tools and its tests. |
+| `ui/` | Source code, tools and tests for the operator interface. |
 | `design-system/` | A copy of Sienna, the shared design system. Change Sienna, not this copy. |
 | `skills/`, `agents/` | Project skills and agent roles kept as source material. |
 | `examples/` | Configuration and secrets templates. |
@@ -186,8 +186,8 @@ permission names of its own (`ui/src/shell/permissions.ts`):
   `router-access.test.ts` fails when an application page declares none.
 - A control is shown when the caller may call the operation it triggers.
 - A section that needs another read is left out when that read is refused.
-- A form that needs a read to be filled in, such as the roles to choose from,
-  requires that read as well as its write.
+- A form that loads options, such as a list of roles, requires permission to
+  read those options as well as permission to save the form.
 
 `useAllowed()` answers for one or more operations, all required; combine
 answers with `&&` and `||`.
@@ -352,7 +352,8 @@ checks recorded filenames and content digests, and applies pending files.
 `Schema(prefix)` and require the same prefix in `New`. Their prefixes apply to
 tables, indexes and migration namespaces. The server passes `ordos_`; this is a Go
 composition choice, not a deployment configuration field. `corpus/store`,
-`activity`, `outputs` and `objects/store` use fixed names, and their `Schema()` takes no prefix.
+`conversations/store`, `activity`, `audit`, `outputs`, `repository/hooks` and
+`objects/store` use fixed names and call `Schema()` without a prefix.
 
 1. Add a new ordered file to the owning adapter's `schema/` directory.
 2. Keep previously applied files byte-for-byte unchanged, including comments.

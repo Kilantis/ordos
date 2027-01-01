@@ -200,7 +200,7 @@ test("a call that is not retained says so, and still shows what it wrote", async
   serve(entry("own-1/revisions/1", "attempted"));
   details({ ...call, outcome: "unretained", before: undefined });
   await screen.findByText("attempted");
-  expect(screen.getByText(/It is kept here only/)).toBeDefined();
+  expect(screen.getByText(/Only the activity log contains this write/)).toBeDefined();
 });
 
 test("an unretained write whose content was deleted says so", async () => {
@@ -211,8 +211,8 @@ test("an unretained write whose content was deleted says so", async () => {
     version: undefined,
     contentRemoved: true,
   });
-  await screen.findByText("The lifecycle deleted what this call sent.");
-  expect(screen.queryByText(/It is kept here only/)).toBeNull();
+  await screen.findByText("A lifecycle rule deleted the submitted content.");
+  expect(screen.queryByText(/Only the activity log contains this write/)).toBeNull();
 });
 
 test("a call without content says why", async () => {
@@ -241,11 +241,11 @@ test("a deletion shows what it removed", async () => {
 test("content that is no longer kept is announced without an error", async () => {
   serve({});
   details(written);
-  await screen.findByText("The content of this version is no longer kept.");
+  await screen.findByText("This version's content is no longer available.");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("the versions of a key are the global one and the element's", async () => {
+test("version history distinguishes global and element revisions of the same key", async () => {
   serve({
     [activity]: () => ({ items: [call] }),
     ...entry("own-1/revisions/1", "new text"),

@@ -5,7 +5,7 @@ import {
   defineMessages,
 } from "../../../design-system/src/i18n";
 
-// A variable is a text, or one text per arm of an experiment.
+// A variable has a single text value or one per experiment arm.
 export type Variables = NonNullable<Definitions["variables"]>;
 export type Variable = Variables[string];
 // Experiments by name, each with the weight of its arms.
@@ -210,7 +210,7 @@ export function sameSet(a: VariableSet, b: VariableSet): boolean {
 
 const maxWeight = 1_000_000;
 
-// The weight a text writes, undefined when the server would refuse it.
+// Parse an integer weight within the server’s allowed range.
 export function armWeight(text: string): number | undefined {
   if (!/^\d{1,7}$/.test(text.trim())) return undefined;
   const weight = Number(text);

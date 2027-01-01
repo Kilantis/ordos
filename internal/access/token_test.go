@@ -293,8 +293,7 @@ func TestToken_RejectsOversizedInputBeforeDecoding(t *testing.T) {
 }
 
 func TestToken_IssueAndParseShareSizeLimit(t *testing.T) {
-	// Previously Issue could return oversized tokens that Parse rejected on every
-	// job request. The largest issuable token must remain parseable.
+	// Parse must accept the largest token Issue can produce.
 	signer := signer(t)
 	jobWithName := func(count int) access.Job {
 		declaration := job()

@@ -33,8 +33,7 @@ const resources: Call["resource"][] = [
 ];
 const outcomes: Call["outcome"][] = ["retained", "unretained", "refused"];
 
-// What a run's jobs, or one of them, did to memory, knowledge and files. A
-// command that transferred several files is one row, which opens its calls.
+// Group multi-file transfers by command. Open a row to inspect individual calls.
 export function RunResources({
   trial = false,
   run,
@@ -265,7 +264,7 @@ const messages = defineMessages({
     loadingPermissions: "Loading permissions…",
     denied: "You do not have permission to read this activity.",
     loading: "Loading activity…",
-    none: "No matching call.",
+    none: "No matching calls.",
     pages: "Activity pages",
     back: "Back to activity",
     filters: "Filter the activity",

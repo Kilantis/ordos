@@ -161,11 +161,9 @@ func checkVariableValue(refusal *Refusal, field, value string) {
 	}
 }
 
-// Experiments returns the experiments a captured workflow reads a variable of,
-// until InArms applies the arms of a run.
+// Experiments returns the experiments used by the workflow's executable jobs.
+// Call it before InArms replaces their variables with the selected values.
 func Experiments(spec workflow.Spec[Job]) map[string]Experiment {
-	// Declarations are validated even when no step uses them. Only executable
-	// jobs participate in the experiment.
 	if len(spec.Defaults.Experiments) == 0 {
 		return nil
 	}

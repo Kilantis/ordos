@@ -13,7 +13,7 @@ import { useAllowed } from "../shell/permissions";
 import { useApiQuery } from "../shell/queries";
 import { draftLabel } from "./definitions-drafts";
 
-// What a trial runs of its workflow, empty for all of it.
+// A blank label means the trial runs the entire workflow.
 export function trialPart(trial: RunTrial): string {
   const text = messages[currentLanguage()];
   return [
@@ -24,8 +24,6 @@ export function trialPart(trial: RunTrial): string {
     .join(" · ");
 }
 
-// What sets a trial apart from a run: its draft, its inputs, and where its
-// jobs keep their memory, files and entries.
 export function TrialFacts({
   run,
   trial,
@@ -122,7 +120,7 @@ const messages = defineMessages({
   en: {
     trial: "Trial",
     notice:
-      "This run tries a draft. Its memory, files and entries stay in its own context, and it changes neither knowledge nor cache. What its jobs do through the standard API or outside ordos is real.",
+      "This trial runs a draft in its own context for memory, files and entries. Knowledge and the cache stay unchanged. Jobs can still make real changes through the standard API or outside ordos.",
     draft: "Draft",
     deleted: "Deleted draft",
     revision: (revision: number) => `revision ${revision}`,
@@ -137,8 +135,8 @@ const messages = defineMessages({
     ownContext: "Context of the trial",
     copied: (element: string) => `copied from ${element}`,
     roles: "Roles",
-    draftRoles: "Those of the draft",
-    publishedRoles: "Those of the published workflow",
+    draftRoles: "From the draft",
+    publishedRoles: "From the published workflow",
   },
   fr: {
     trial: "Essai",

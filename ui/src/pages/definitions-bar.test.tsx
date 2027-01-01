@@ -44,11 +44,10 @@ const draft = {
   },
 };
 
-// The server answers the publication with the given response, and reads of
-// the draft with `current`, the page's draft by default. The view carries no
-// version list, as without permission to list versions.
+// The operator cannot list versions. By default, the server returns the
+// same draft the page already shows.
 function setup(
-  refusal: () => Response,
+  publishResponse: () => Response,
   setVersion: (version: unknown) => void = () => {},
   current: () => DefinitionsDraft = () => draft,
   // The answer to the draft's validation; without one, the page may not ask.
@@ -94,7 +93,7 @@ function setup(
               ? undefined
               : JSON.parse(String(options.body)),
         });
-        return refusal();
+        return publishResponse();
       }
       throw new Error(
         `Unexpected request ${options?.method} ${target.pathname}`,
@@ -131,7 +130,7 @@ function setup(
   return Object.assign(publications, { reads });
 }
 
-// The button once the permissions it waits for are read.
+// Wait for the operator's permissions to load.
 async function enabledButton(name: string): Promise<HTMLButtonElement> {
   const button = (await screen.findByRole("button", {
     name,
@@ -237,7 +236,7 @@ test("publication lists the roles jobs gain and lose", async () => {
   );
   fireEvent.click(await enabledButton("Publish draft"));
   const roles = within(
-    await screen.findByRole("region", { name: "Roles of the jobs" }),
+    await screen.findByRole("region", { name: "Job roles" }),
   );
   expect(
     roles.getAllByRole("heading", { level: 4 }).map((one) => one.textContent),
@@ -395,7 +394,7 @@ test("without the version list, the trail's selector offers the drafts and the c
       .getAllByRole("button")
       .map((item) => item.textContent),
   ).toEqual([
-    "Releasefrom no version",
+    "Releaseno base version",
     "Current version",
     "Details of all drafts and versions…",
   ]);

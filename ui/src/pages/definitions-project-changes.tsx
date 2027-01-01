@@ -4,7 +4,7 @@ import {
   defineMessages,
   useMessages,
 } from "../../../design-system/src/i18n";
-import { sameDefinition } from "./definitions-draft";
+import { compareNamedDefinitions, sameDefinition } from "./definitions-draft";
 
 // Shared by the comparison page and publication confirmation.
 export function ProjectChanges({
@@ -80,24 +80,15 @@ function NamedChanges({
   before: Record<string, unknown>;
   after: Record<string, unknown>;
 }): ReactElement | null {
-  const added = Object.keys(after).filter(
-    (name) => !Object.hasOwn(before, name),
-  );
-  const changed = Object.keys(after).filter(
-    (name) =>
-      Object.hasOwn(before, name) && !sameDefinition(before[name], after[name]),
-  );
-  const removed = Object.keys(before).filter(
-    (name) => !Object.hasOwn(after, name),
-  );
-  if (added.length + changed.length + removed.length === 0) return null;
+  const { added, modified, removed } = compareNamedDefinitions(before, after);
+  if (added.length + modified.length + removed.length === 0) return null;
   return (
     <section className="dc-kind" aria-label={title}>
       <h3>{title}</h3>
       {(
         [
           [labels[0], added],
-          [labels[1], changed],
+          [labels[1], modified],
           [labels[2], removed],
         ] as const
       ).map(
@@ -106,7 +97,7 @@ function NamedChanges({
             <div key={label} className="dc-assets">
               <h4>{label}</h4>
               <ul>
-                {names.sort().map((name) => (
+                {names.map((name) => (
                   <li key={name}>
                     <code>{name}</code>
                   </li>

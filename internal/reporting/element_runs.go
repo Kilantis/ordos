@@ -9,16 +9,23 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"sort"
 	"time"
 )
 
-// originSQL selects, for the run aliased r, the fields its origin derives
-// from: its first input event and the element of that event's source run.
-func (s *Store) originSQL(r string) string {
-	event := "json_extract(" + r + ".events,'$[0]"
-	return "coalesce(" + event + ".Source.Kind')||'',''),coalesce(" + event + ".Name')||'',''),coalesce(" + event + ".Source.ID')||'',''),coalesce(" + event + ".Source.Path')||'',''),coalesce(" + event + ".Source.Endpoint')||'',''),coalesce(" + event + ".Source.Trigger')||'',''),coalesce(" + event + ".Source.WorkflowID')||'',''),coalesce(" + event + ".Source.RunID')||'',''),coalesce(" + event + ".Source.Step')||'','')," +
-		"coalesce((SELECT json_array(src.element_type,src.element_id) FROM " + s.runs + " src WHERE src.id=" + event + ".Source.RunID')),'')"
+// originSQL reads the first input event of run r and the source run's element.
+// Keep the columns in the same order as originFields.targets.
+func (s *Store) originSQL() string {
+	return `coalesce(json_extract(r.events,'$[0].Source.Kind'),''),
+		coalesce(json_extract(r.events,'$[0].Name'),''),
+		coalesce(json_extract(r.events,'$[0].Source.ID'),''),
+		coalesce(json_extract(r.events,'$[0].Source.Path'),''),
+		coalesce(json_extract(r.events,'$[0].Source.Endpoint'),''),
+		coalesce(json_extract(r.events,'$[0].Source.Trigger'),''),
+		coalesce(json_extract(r.events,'$[0].Source.WorkflowID'),''),
+		coalesce(json_extract(r.events,'$[0].Source.RunID'),''),
+		coalesce(json_extract(r.events,'$[0].Source.Step'),''),
+		coalesce((SELECT json_array(src.element_type,src.element_id)
+			FROM ` + s.runs + ` src WHERE src.id=json_extract(r.events,'$[0].Source.RunID')),'')`
 }
 
 // originFields receives the columns of originSQL.
@@ -53,8 +60,8 @@ func (o originFields) origin() *RunOrigin {
 	return &RunOrigin{Kind: "request"}
 }
 
-// activeRuns returns the queued, running and paused runs of the elements of
-// set, started ones first, then queued ones, each oldest first.
+// activeRuns groups unfinished runs by element. Runs that have started come
+// first, followed by those still waiting. Each group is ordered by creation time.
 func (s *Store) activeRuns(ctx context.Context, tx *sql.Tx, set string, args []any) (map[elementKey][]ActiveRun, error) {
 	type activeRow struct {
 		key     elementKey
@@ -63,7 +70,7 @@ func (s *Store) activeRuns(ctx context.Context, tx *sql.Tx, set string, args []a
 		started sql.NullString
 		origin  originFields
 	}
-	rows, err := queryRows(ctx, tx, "SELECT r.element_type,r.element_id,r.id,r.workflow,r.group_name,r.state,r.step,r.created_at,r.started_at,"+s.originSQL("r")+
+	rows, err := queryRows(ctx, tx, "SELECT r.element_type,r.element_id,r.id,r.workflow,r.group_name,r.state,r.step,r.created_at,r.started_at,"+s.originSQL()+
 		" FROM "+s.runs+" r WHERE (r.element_type,r.element_id) IN "+set+" AND r.state IN ('queued','running','paused')"+
 		" ORDER BY r.started_at IS NULL,r.created_at,r.id", args, func(rows *sql.Rows) (activeRow, error) {
 		var row activeRow
@@ -226,7 +233,7 @@ func (s *Store) ElementRuns(ctx context.Context, typ, id, after string, limit in
 			started, ended sql.NullString
 			origin         originFields
 		}
-		rows, err := queryRows(ctx, tx, "SELECT r.id,r.workflow,r.group_name,r.state,r.step,r.created_at,r.started_at,r.ended_at,"+s.originSQL("r")+
+		rows, err := queryRows(ctx, tx, "SELECT r.id,r.workflow,r.group_name,r.state,r.step,r.created_at,r.started_at,r.ended_at,"+s.originSQL()+
 			" FROM "+s.runs+" r WHERE r.element_type=? AND r.element_id=? AND (?='' OR (r.created_at,r.id)<(?,?)) ORDER BY r.created_at DESC,r.id DESC LIMIT ?",
 			[]any{typ, id, after, createdBefore, idBefore, limit + 1}, func(rows *sql.Rows) (runRow, error) {
 				var row runRow
@@ -386,7 +393,7 @@ type CounterValue struct {
 	Value string `json:"value"`
 }
 
-// ElementStatistics break an element's consumption and durations down.
+// ElementStatistics summarizes usage, timing and run states for one element.
 type ElementStatistics struct {
 	ByWorkflow []WorkflowFigures `json:"byWorkflow"`
 	ByModel    []ModelFigures    `json:"byModel"`
@@ -544,7 +551,7 @@ func (s *Store) stepDurations(ctx context.Context, tx *sql.Tx, typ, id string) (
 	result := []StepDurations{}
 	for _, key := range order {
 		durations := samples[key]
-		sort.Float64s(durations)
+		slices.Sort(durations)
 		n := len(durations)
 		median := (durations[(n-1)/2] + durations[n/2]) / 2
 		p95 := durations[(95*n+99)/100-1]

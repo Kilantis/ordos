@@ -57,7 +57,7 @@ export function readDraftParam(value: unknown): string | undefined {
     : undefined;
 }
 
-// The parameter the address search holds: `draft` names a draft first.
+// A draft takes precedence if both query parameters are present.
 export function definitionsParam(search: {
   draft?: string;
   version?: number | "published";
@@ -65,7 +65,7 @@ export function definitionsParam(search: {
   return search.draft !== undefined ? { draft: search.draft } : search.version;
 }
 
-// The address search for a parameter.
+// Keep the selected draft or version in the URL.
 export function versionSearch(param: VersionParam | undefined): {
   draft?: string;
   version?: number | "published";

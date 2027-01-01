@@ -711,7 +711,7 @@ const messages = defineMessages({
     trial: "Trial",
     trialJob: (run: string, job: string) => `Trial ${run} · ${job}`,
     ofTrial:
-      "The draft it runs declares these roles. They are removed when the trial ends.",
+      "The draft defines these roles for the trial. They are removed when the trial ends.",
     principal: "Principal",
     principalPlaceholder: "principal:value",
     role: "Role",
@@ -723,7 +723,7 @@ const messages = defineMessages({
     removed: "Role assignment removed.",
     add: "Add role assignment",
     filters: "Role assignment filters",
-    loading: "Reading the role assignments.",
+    loading: "Loading role assignments…",
     caption: "Role assignments",
     editRolesOf: (label: string) => `Edit roles of ${label}`,
     noRole: "No role",
@@ -739,9 +739,9 @@ const messages = defineMessages({
     chooseAttribute: "Choose an attribute",
     value: "Value",
     valueHint:
-      "What the attribute's template must render to, such as org/name:refs/heads/main. Exactly one attribute scopes a federated assignment.",
+      "Enter the exact value the attribute template must produce, such as org/name:refs/heads/main. Each assignment matches one attribute.",
     noAttribute:
-      "This federation maps no attribute yet: only its identity can be required. Add attributes on the federations page.",
+      "This federation has no attribute mappings yet. You can only match its subject. Add attributes on the federations page.",
     userId: "User identifier",
     serviceId: "Service account identifier",
     mustExist: "Enter an existing account ID without a sa:, fed:, wf: or trial: prefix.",

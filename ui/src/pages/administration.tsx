@@ -179,7 +179,7 @@ const shortcuts = {
 
 const messages = defineMessages({
   en: {
-    reading: "Reading the installation.",
+    reading: "Loading installation status…",
     health: "Installation health",
     needsAttention: "Needs attention",
     available: "Available",

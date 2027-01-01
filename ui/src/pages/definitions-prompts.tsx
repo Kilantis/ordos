@@ -59,6 +59,14 @@ function withProject(
   };
 }
 
+// The usage list and the saved draft must agree on pending prompt renames.
+function applyRenames(base: Definitions, renames: Project["renames"]): Definitions {
+  return renames.reduce(
+    (definitions, [name, next]) => renameProjectPrompt(definitions, name, next),
+    base,
+  );
+}
+
 function renameContext(
   context: PromptPiece[],
   name: string,
@@ -86,9 +94,8 @@ function nameProblems(prompts: Record<string, string>): boolean {
   );
 }
 
-// The prompts of the project, which every workflow of the draft or
-// version shown reads unless it declares one of the same name, and the
-// project context that agent commands inherit by default.
+// Workflows inherit project prompts unless they declare a prompt with the
+// same name. Agent commands inherit the project context by default.
 export function DefinitionsPrompts({
   version,
 }: {
@@ -98,7 +105,7 @@ export function DefinitionsPrompts({
   const can = useAllowed();
   const view = useDefinitionsView(version);
   const navigate = useNavigate();
-  // The project being edited; undefined while the one shown is kept.
+  // Use the saved project until the first local edit.
   const [edits, setEdits] = useState<Project>();
   const [yamlShown, setYamlShown] = useState(false);
   const [source, setSource] = useState<{ text: string; error: string }>();
@@ -141,6 +148,11 @@ export function DefinitionsPrompts({
     : view.shown;
   const shown = projectOf(current);
   const project = edits ?? shown;
+  const renames = edits?.renames;
+  const renamed = useMemo(
+    () => (current && renames ? applyRenames(current, renames) : current),
+    [current, renames],
+  );
   const dirty =
     edits !== undefined &&
     JSON.stringify([edits.prompts, edits.context]) !==
@@ -163,10 +175,11 @@ export function DefinitionsPrompts({
     if (project === undefined)
       return withProject(base, base.prompts ?? {}, piecesOf(base.context));
     if (blockedRef.current) throw new Error(blockedRef.current);
-    let renamed = base;
-    for (const [name, next] of project.renames)
-      renamed = renameProjectPrompt(renamed, name, next);
-    return withProject(renamed, project.prompts, project.context);
+    return withProject(
+      applyRenames(base, project.renames),
+      project.prompts,
+      project.context,
+    );
   }
   useLayoutEffect(() => {
     if (!editable) return;
@@ -300,7 +313,7 @@ export function DefinitionsPrompts({
     setMessage(undefined);
   }
 
-  const definitions = current ?? view.shown;
+  const definitions = renamed ?? view.shown;
   return (
     <>
       {leaveGuard}
@@ -452,8 +465,7 @@ export function DefinitionsPrompts({
   );
 }
 
-// The workflows, steps and jobs that do not keep the inherited context, so
-// that their agents do not receive the project's.
+// List the workflows, steps and jobs that disable context inheritance.
 function ContextExceptions({
   workflows,
 }: {
@@ -486,10 +498,10 @@ const messages = defineMessages({
     prompts: "Project prompts",
     context: "Project context",
     contextHint:
-      "Every agent command of every workflow receives this context before its own prompt, unless a workflow, step or job does not keep the inherited context.",
+      "Agent commands receive this context before their own prompts unless the workflow, step or job disables context inheritance.",
     yaml: "YAML of the project prompts",
     notReceivedBy: (places: string) =>
-      `Not received by: ${places}, which do not keep the inherited context.`,
+      `Context inheritance is disabled for ${places}.`,
     wholeWorkflow: (name: string) => `the workflow ${name}`,
     stepOf: (step: string, workflow: string) => `step ${step} (${workflow})`,
     jobOf: (job: string, workflow: string) => `job ${job} (${workflow})`,

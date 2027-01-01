@@ -73,3 +73,30 @@ test("the arms of an experiment are compared by run", async () => {
     asked.every((url) => url.searchParams.get("experiment") === "tone"),
   ).toBe(true);
 });
+
+test("duration bars distinguish missing measurements from zero seconds", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    const { pathname } = new URL(url, "http://localhost");
+    if (pathname === "/api/v1/auth/me")
+      return Response.json({ permissions: ["statistics.runs.get", "statistics.jobs.get"] });
+    if (pathname === "/api/v1/statistics/jobs")
+      return Response.json({
+        items: [
+          { key: "install", state: "running", count: 1, retries: 0 },
+          { key: "prepare", state: "succeeded", count: 1, retries: 0, groupMedianDurationSeconds: 0 },
+        ],
+      });
+    return Response.json({ items: [] });
+  });
+  render(
+    withRouter(
+      <QueryClientProvider client={new QueryClient()}>
+        <Statistics window="7 days" workflow="build" />
+      </QueryClientProvider>,
+    ),
+  );
+  for (const [step, expected] of [["prepare", "0s"], ["install", "—"]]) {
+    const label = await screen.findByText(step, { selector: ".stats-bar__l" });
+    expect(label.parentElement?.querySelector(".stats-bar__v")?.textContent).toBe(expected);
+  }
+});

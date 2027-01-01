@@ -4,10 +4,7 @@ import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import { Note } from "../parts/note";
 import { pageAllowed, useAllowed } from "./permissions";
 
-/**
- * The page, or a refusal when the caller may not open it. The innermost route
- * that declares an access decides.
- */
+// Use the innermost route that declares an access rule.
 export function PageAccess({ children }: { children: ReactNode }): ReactNode {
   const text = useMessages(messages);
   const can = useAllowed();

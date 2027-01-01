@@ -1,6 +1,5 @@
 // Package store keeps memories and knowledge, their revisions and their search
-// index. It does not authorize callers: they select what a caller may read or
-// write.
+// index. Callers must check permissions before selecting a view.
 package store
 
 import (
@@ -102,8 +101,7 @@ func (s *Store) guardedWrite(ctx context.Context, change func(*sql.Tx) error) er
 	})
 }
 
-// observe reads, in the same transaction as the record of the call when a job
-// makes it.
+// observe records a job's read in the same transaction as the read itself.
 func (s *Store) observe(ctx context.Context, read func(*sql.Tx) error) error {
 	if s.caller.IsJob() {
 		return s.guardedWrite(ctx, read)

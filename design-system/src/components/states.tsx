@@ -34,7 +34,7 @@ export function EmptyState({
 export interface LoadingStateProps {
   /** Distinguish the first load from a refresh of data already on screen. */
   label?: string;
-  /** A refresh keeps the previous data visible and only marks the region busy. */
+  /** Use refresh alongside existing data to show a compact loading indicator. */
   variant?: "initial" | "refresh";
 }
 

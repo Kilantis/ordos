@@ -197,7 +197,7 @@ export function VersionFacts({
   );
 }
 
-// What the publication confirmation read: the draft as it will be published.
+// The publication preview shows the saved revision that will be published.
 type PublicationCheck =
   | { reading: true }
   | { failed: string }
@@ -371,11 +371,11 @@ export function DefinitionsBar({
       return;
     }
     queryClient.setQueryData(["definitions"], publishedNow);
-    // A draft that left was published or deleted: the page follows.
+    // Refresh the page if someone has published or deleted the draft.
     if (!current.value) await refreshPublished(queryClient);
     if (draft) queryClient.setQueryData(["draft", draft.id], current);
     const latest = versions?.ok ? versions.value.items[0] : undefined;
-    // What the versions published since the draft's start changed.
+    // Compare the draft's base version with the latest publication.
     let base: Definitions | undefined;
     const start = current.value?.baseVersion;
     if (latest && start && start !== latest.version) {
@@ -383,7 +383,7 @@ export function DefinitionsBar({
       if (request !== publicationRead.current) return;
       if (read.ok) base = read.value;
     }
-    // After the draft is read: publication refuses a draft saved since.
+    // Publication checks the revision, so any edits after this read will cause a conflict.
     let checks: DraftCheck | undefined;
     if (current.value && can("validate-definitions-draft")) {
       const answer = await checkDraft(current.value.id);
@@ -466,8 +466,13 @@ export function DefinitionsBar({
     try {
       if (draft) {
         const removed = await discardDraft(draft);
-        if (!removed.ok && removed.error.code !== "NOT_FOUND")
+        if (!removed.ok && removed.error.code !== "NOT_FOUND") {
+          // The next attempt needs the current tags.
+          await queryClient.invalidateQueries({
+            queryKey: ["draft", draft.id],
+          });
           throw new Error(draftErrorMessage(removed.error, me));
+        }
         queryClient.removeQueries({ queryKey: ["draft", draft.id] });
       }
       await queryClient.invalidateQueries({ queryKey: ["drafts"] });
@@ -509,7 +514,7 @@ export function DefinitionsBar({
     check.checks !== undefined &&
     (check.checks.affected.some((one) => one.refused) ||
       check.checks.roleChanges.some((one) => one.refused !== undefined));
-  // The pack of the definitions shown, with their assets.
+  // Export the selected definitions and their assets together.
   const exported =
     (editingDraft
       ? can("read-definitions-draft")
@@ -1241,28 +1246,11 @@ const messages = defineMessages({
       `Version ${version} published ${at}, read only.`,
     versionNoticeShort: (version: number) => `Version ${version}, read only.`,
     bar: "Definitions version",
-    shown: "Version shown",
-    draft: "Draft",
-    unpublished: "Unpublished changes",
-    publishedVersions: "Published versions",
-    current: "Current published version",
-    older: "Show older versions",
-    loadingVersions: "Loading versions…",
-    noVersion: "No published version",
-    by: (author: string) => `by ${author}`,
-    migration: "recorded at upgrade",
-    count: (count: number) =>
-      count === 0
-        ? "no changes"
-        : count === 1
-          ? "1 change"
-          : `${count} changes`,
-    revision: (revision: number) => `revision ${revision}`,
     publishedBy: (at: string, author: string) => `Published ${at} by ${author}`,
     recorded: (at: string) =>
       `Recorded ${at} at upgrade, from the definitions already published`,
     metadataOf: (version: number) => `Metadata of version ${version}`,
-    allMetadata: (count: number) => `Show all ${count} metadata`,
+    allMetadata: (count: number) => `Show all ${count} metadata entries`,
     lessMetadata: "Show less",
     saveFirst: "Save or cancel the changes on this page before publishing.",
     try: "Try",
@@ -1275,14 +1263,11 @@ const messages = defineMessages({
     noCreateRight: "You cannot create a draft to import into.",
     noEditRight: "You cannot change the draft.",
     nothingToExport: "Nothing to export yet.",
-    noEdits: "No changes on this page.",
-    saveHint: "Save the changes on this page to the draft.",
     save: "Save to draft",
     noPublishRight: "You cannot publish the draft.",
     noDraft: "Choose or create a draft to publish.",
     viewChanges: "Compare",
     notices: "Draft notices",
-    fromNothing: "from nothing",
     export: "Export",
     discard: "Delete the draft",
     publish: "Publish draft",
@@ -1292,8 +1277,6 @@ const messages = defineMessages({
     newDraftTitle: "New draft",
     importLabel: "Import",
     more: "More actions",
-    drafts: "Drafts",
-    since: (version: number) => `since v${version}`,
     behindNotice: (base: number | undefined, current: number) =>
       `${
         !base
@@ -1353,7 +1336,7 @@ const messages = defineMessages({
     resolve: "Resolve",
     readingDraft: "Reading the current draft…",
     checksUnknown:
-      "Listing the paths and roles this publication changes needs the permission to edit drafts.",
+      "You need permission to edit drafts to see which paths and roles will change.",
     changedSince: (author: string | undefined, when: string) =>
       `${author ? `Changed by ${author}` : "Changed"}${when ? ` ${when}` : ""} since you last loaded it.`,
     changedInOtherTab: (when: string) =>
@@ -1368,7 +1351,7 @@ const messages = defineMessages({
       } v${version} ${when}. This draft no longer exists.`,
     copyEdits: "This draft was published or deleted. Copy your edits before leaving.",
     draftGone:
-      "The draft no longer exists: it was published or deleted meanwhile.",
+      "This draft has been published or deleted.",
     published: "Draft published.",
     discarded: "Draft deleted. Published versions are unchanged.",
     noChanges: "No workflow or endpoint changed.",
@@ -1402,23 +1385,6 @@ const messages = defineMessages({
       `Version ${version} publiée le ${at}, en lecture seule.`,
     versionNoticeShort: (version) => `Version ${version}, en lecture seule.`,
     bar: "Version des définitions",
-    shown: "Version affichée",
-    draft: "Brouillon",
-    unpublished: "Modifications non publiées",
-    publishedVersions: "Versions publiées",
-    current: "Version publiée actuelle",
-    older: "Afficher des versions plus anciennes",
-    loadingVersions: "Chargement des versions…",
-    noVersion: "Aucune version publiée",
-    by: (author) => `par ${author}`,
-    migration: "enregistrée à la mise à niveau",
-    count: (count) =>
-      count === 0
-        ? "aucune modification"
-        : count === 1
-          ? "1 modification"
-          : `${count} modifications`,
-    revision: (revision) => `révision ${revision}`,
     publishedBy: (at, author) => `Publiée le ${at} par ${author}`,
     recorded: (at) =>
       `Enregistrée le ${at} à la mise à niveau, depuis les définitions déjà publiées`,
@@ -1432,8 +1398,6 @@ const messages = defineMessages({
     noCreateRight: "Vous ne pouvez pas créer de brouillon où importer.",
     noEditRight: "Vous ne pouvez pas modifier le brouillon.",
     nothingToExport: "Rien à exporter pour le moment.",
-    noEdits: "Aucune modification en cours sur cette page.",
-    saveHint: "Enregistrer dans le brouillon les modifications de cette page.",
     save: "Enregistrer",
     noPublishRight: "Vous ne pouvez pas publier le brouillon.",
     try: "Essayer",
@@ -1445,7 +1409,6 @@ const messages = defineMessages({
     noDraft: "Choisissez ou créez un brouillon pour publier.",
     viewChanges: "Comparer",
     notices: "Avis sur le brouillon",
-    fromNothing: "partie de zéro",
     export: "Exporter",
     discard: "Supprimer le brouillon",
     publish: "Publier",
@@ -1455,8 +1418,6 @@ const messages = defineMessages({
     newDraftTitle: "Nouveau brouillon",
     importLabel: "Importer",
     more: "Autres actions",
-    drafts: "Brouillons",
-    since: (version) => `depuis v${version}`,
     behindNotice: (base, current) =>
       `${
         !base

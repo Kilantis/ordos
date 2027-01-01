@@ -69,20 +69,11 @@ func (f *project) run(t *testing.T, id string) Run {
 // attempt returns the last-created attempt for a job or fails if none exists.
 func (f *project) attempt(t *testing.T, runID, jobName string) JobRun[string] {
 	t.Helper()
-	page, err := f.engine.ListJobRuns(t.Context(), JobRunQuery{RunID: runID, Limit: maxPage})
-	if err != nil {
-		t.Fatalf("reading the job runs of %s: %v", runID, err)
-	}
-	var found JobRun[string]
-	for _, attempt := range page.Items {
-		if attempt.Spec.JobName == jobName {
-			found = attempt
-		}
-	}
-	if found.ID == "" {
+	attempts := f.attempts(t, runID, jobName)
+	if len(attempts) == 0 {
 		t.Fatalf("run %s has no attempt for job %s", runID, jobName)
 	}
-	return found
+	return attempts[len(attempts)-1]
 }
 
 // attempts returns a job's attempts, oldest first, within the test's single page.

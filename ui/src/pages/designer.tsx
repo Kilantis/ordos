@@ -97,7 +97,7 @@ const messages = defineMessages({
     execution: "Execution",
     concurrencyGroup: "Concurrency group",
     concurrencyGroupHint:
-      "Runs in the same group never overlap on one element. Empty uses the workflow identifier.",
+      "Runs in the same group never overlap on one element. Leave blank to use the workflow identifier.",
     maxRuns: "Maximum concurrent workflow runs",
     maxRunsHint: "Across all elements. Zero or empty is unlimited.",
     maxGroupRuns: "Maximum concurrent group runs",
@@ -111,7 +111,7 @@ const messages = defineMessages({
     priority: "Priority",
     priorityHint: "Default run priority. Higher values are scheduled first.",
     sharedSettings: "Shared job settings",
-    roles: "Roles of the jobs",
+    roles: "Job roles",
   },
   fr: {
     execution: "Exécution",

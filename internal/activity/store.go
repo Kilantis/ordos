@@ -95,8 +95,8 @@ func (s *Store) Add(ctx context.Context, caller Caller, calls ...Call) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.Record(ctx, tx, caller, calls...) })
 }
 
-// Cited is the SQL condition that a call cites the revision named by two
-// column expressions. Stores keep the revisions it holds for.
+// Cited builds a SQL condition that matches revisions referenced by run activity.
+// Stores retain matching revisions until those references expire.
 func Cited(item, revision string) string {
 	return "(EXISTS(SELECT 1 FROM ordos_activity a WHERE a.item=" + item + " AND a.revision=" + revision + ")" +
 		" OR EXISTS(SELECT 1 FROM ordos_activity a WHERE a.before_item=" + item + " AND a.before_revision=" + revision + "))"
@@ -215,8 +215,8 @@ func UnretainedContent(row string) string {
 	return row + ".outcome='" + string(Unretained) + "' AND (" + row + ".item<>'' OR " + row + ".submitted<>'')"
 }
 
-// RemoveUnretainedTx drops what the run's unretained writes sent. Their calls
-// stay.
+// RemoveUnretainedTx clears the content of unretained writes while preserving
+// the run's activity records.
 func (s *Store) RemoveUnretainedTx(ctx context.Context, tx *sql.Tx, runID string) error {
 	_, err := tx.ExecContext(ctx, "UPDATE ordos_activity AS a SET item='',revision=0,submitted='',content_removed=1 WHERE a.run_id=? AND "+UnretainedContent("a"), runID)
 	return err

@@ -31,7 +31,7 @@ type usageQuery struct {
 
 type usageOutput struct {
 	Body struct {
-		Items []reporting.UsageRecord `json:"items" doc:"Incremental reports in arrival order: counts for generic measurements, or tokens with model and category counts. Aggregate the two kinds separately; reports are not cumulative totals."`
+		Items []reporting.UsageRecord `json:"items" doc:"Incremental reports in arrival order. Each report contains counts, values or token usage by model and category. Aggregate each kind separately."`
 		Next  int64                   `json:"next" doc:"Cursor for the next page; unchanged when no reports remain."`
 	}
 }

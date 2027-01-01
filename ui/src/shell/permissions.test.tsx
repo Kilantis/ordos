@@ -80,7 +80,7 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
-test("operations are allowed from the permissions the contract declares for them", async () => {
+test("operation checks use the permissions in the API contract", async () => {
   signedIn(["runs.list"]);
   const { result } = renderHook(() => useAllowed(), { wrapper });
   expect(result.current("list-runs")).toBeUndefined();
@@ -92,7 +92,7 @@ test("operations are allowed from the permissions the contract declares for them
   expect(result.current("current-identity")).toBe(true);
 });
 
-test("a trial answers to its own permissions", async () => {
+test("trial permissions apply only to trials", async () => {
   signedIn(["trials.get"]);
   const { result } = renderHook(
     () => ({ can: useAllowed(), canOnTrial: useAllowed(true) }),
@@ -110,7 +110,7 @@ test("a trial answers to its own permissions", async () => {
   expect(pageAllowed(can, "read-run", {}, canOnTrial)).toBe(false);
 });
 
-test("a page access is one operation, one of several, or chosen by its search", async () => {
+test("page access checks a single operation, alternatives or a rule based on search parameters", async () => {
   signedIn(["contexts.list"]);
   const { result } = renderHook(() => useAllowed(), { wrapper });
   const memories = {
@@ -134,7 +134,7 @@ test("a page access is one operation, one of several, or chosen by its search", 
   expect(pageAllowed(result.current, undefined, {})).toBe(true);
 });
 
-test("navigation offers only the pages whose route may open", async () => {
+test("navigation hides pages the user cannot open", async () => {
   signedIn(["runs.list", "registries.list"]);
   render(<Navigation path="/" />, { wrapper });
   const navigation = await screen.findByRole("navigation", {
@@ -158,7 +158,7 @@ test("navigation offers only the pages whose route may open", async () => {
   ).toBeNull();
 });
 
-test("a page opened by its address without its access shows a refusal", async () => {
+test("direct navigation to a restricted page shows a permission error", async () => {
   signedIn(["runs.list"]);
   routing.matches = [
     { staticData: {} },
@@ -176,7 +176,7 @@ test("a page opened by its address without its access shows a refusal", async ()
   expect(screen.queryByText("user list")).toBeNull();
 });
 
-test("a page opens when its access is allowed or when it declares none", async () => {
+test("pages open when the access rule passes or no rule is set", async () => {
   signedIn(["registries.list"]);
   routing.search = { section: "registries" };
   routing.matches = [

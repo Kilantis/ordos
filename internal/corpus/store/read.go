@@ -295,5 +295,6 @@ func (s *Store) version(ctx context.Context, tx *sql.Tx, version activity.Versio
 		return content, err
 	}
 	content.Text = text.String
-	return content, json.Unmarshal([]byte(state), &content.Entry)
+	err = json.Unmarshal([]byte(state), &content.Entry)
+	return content, err
 }

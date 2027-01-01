@@ -93,7 +93,7 @@ test("a trial says what it runs and follows the permissions of trials", () => {
     "lea",
     "past · step entry 3",
     "trial/run · copied from issue/1",
-    "Those of the draft",
+    "From the draft",
   ])
     expect(facts).toContain(fact);
   expect(screen.queryByRole("button", { name: "Stop this run" })).toBeNull();

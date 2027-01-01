@@ -64,8 +64,7 @@ func readJSON[T any](text string) (T, error) {
 	return value, nil
 }
 
-// maxPage mirrors the hooks API's 200-item policy. Enforce it here too so direct
-// repository callers cannot load unbounded history, including request bodies.
+// maxPage matches the hooks API's limit on call summaries per page.
 const maxPage = 200
 
 // checkLimit requires an explicit bounded page size; zero is not unlimited.

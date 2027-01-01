@@ -25,7 +25,7 @@ Each pass creates and removes its own instance.
   ORDOS_SMOKE_STORE       stores to test                   "disk s3"
   ORDOS_SMOKE_DRIVER      container runtime                docker
   ORDOS_SMOKE_ACTS        test operator actions            yes
-  ORDOS_SMOKE_REPLAY      test technical retry policy              yes
+  ORDOS_SMOKE_REPLAY      test technical retry policy     yes
   ORDOS_SMOKE_QUEUE       test queuing and capacity        yes
   ORDOS_SMOKE_KUBECONFIG  existing cluster configuration   create a test cluster
 
@@ -587,8 +587,7 @@ install() {
 	note "$(cd "$work" && find . -type d | sort | tr '\n' ' ')"
 }
 
-# Prepare storage before configuring the server. The server requires an existing
-# directory or bucket; MinIO uses a port distinct from the server's planned port.
+# The S3 bucket must exist before startup. Give MinIO its own port.
 openStore() {
 	case "$store" in
 	disk)
@@ -2291,7 +2290,7 @@ scenarioDescription() {
 scenarioSummary() {
 	case "$scenario" in
 	path)
-		echo "$store passed: draft publication, asset tools.tar.gz, webhook inputs, 65 MiB object round-trip, shared project file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
+		echo "$store passed: draft publication, kit/marker asset, archive extraction, webhook inputs, 65 MiB object round-trip, global file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
 		;;
 	acts)
 		echo "operator actions passed: step stop prevented retries, standby prevented launches, resume started queued work, and no duplicate attempts or step entries"

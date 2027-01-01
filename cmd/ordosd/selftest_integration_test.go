@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,6 +191,9 @@ func TestSelftest_PassesAndRemovesItsRun(t *testing.T) {
 
 	report := settleCheck(t, s)
 
+	if stage, _ := started.Stage(selftest.StageProbeJob); stage.State != selftest.Pending {
+		t.Errorf("the watcher changed the initial report: %+v", stage)
+	}
 	if report.State != selftest.Passed {
 		t.Fatalf("check state = %s, want passed; stages: %+v", report.State, report.Stages)
 	}
@@ -201,7 +205,7 @@ func TestSelftest_PassesAndRemovesItsRun(t *testing.T) {
 	if !report.Removed || report.RemovalDetail != "" {
 		t.Errorf("removal: removed=%t detail=%q, want a complete removal", report.Removed, report.RemovalDetail)
 	}
-	if want := []string{selftest.ProbeStep, selftest.VerifyStep}; len(runtime.started) != len(want) {
+	if want := []string{selftest.ProbeStep, selftest.VerifyStep}; !slices.Equal(runtime.started, want) {
 		t.Errorf("started steps = %v, want %v", runtime.started, want)
 	}
 	if _, err := s.engine.GetRun(t.Context(), report.RunID); err == nil {

@@ -1,9 +1,9 @@
 # Overview
 
-ordos runs project workflows in containers. A webhook, an operator or a change
-on an element starts a run. Each step of the run launches jobs in containers,
-and the jobs' results choose the next step. Jobs can be scripts, builds or AI
-agents that read and write shared project resources.
+ordos runs project workflows in containers. A webhook, an operator request or
+a change to a watched entry starts a run. Each step launches jobs and uses
+their results to choose the next step. Jobs can be scripts, builds or AI agents
+that read and write shared project resources.
 
 ordos is for teams that automate work on their projects, such as reviewing
 merge requests, implementing tracked work items or publishing reports, and want
@@ -81,7 +81,7 @@ flowchart LR
 | Workflow | Steps and transitions applied to an element |
 | Run | One execution of a workflow for an element |
 | Trial | A run of a draft, kept apart from the runs of published workflows |
-| Experiment | Choices, called arms, spread over the elements to compare their results |
+| Experiment | A comparison of alternatives, called arms, with each element assigned to one arm |
 | Step | A stage containing jobs and rules for the next stage |
 | Job | Commands executed in a container with scoped resource access |
 | Context | What a job sees and changes through its element: the global memory and files with the element's changes on top, knowledge, inputs, outputs and scratch files |

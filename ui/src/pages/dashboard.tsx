@@ -861,7 +861,7 @@ export function countStates(rows: StateStatistic[]): StateCounts {
   };
 }
 
-/** Succeeded share of runs that succeeded or failed; cancelled runs are left out. */
+/** The success rate excludes cancelled runs. */
 export function successRate(counts: StateCounts): number | undefined {
   const decided = counts.succeeded + counts.failed;
   return decided === 0 ? undefined : counts.succeeded / decided;
@@ -892,14 +892,16 @@ export function trendPoints(
   );
   return bucketKeys(range).map((key) => {
     const at = new Date(hourly ? `${key}:00` : `${key}T00:00`);
-    const runs = runsOverTime.filter((row) => row.key === key);
+    const { succeeded, failed } = countStates(
+      runsOverTime.filter((row) => row.key === key),
+    );
     const usage = usageOverTime.find((group) => group.key === key);
     return {
       key,
       label: axisDate.format(at),
       title: tooltipDate.format(at),
-      succeeded: countStates(runs).succeeded,
-      failed: countStates(runs).failed,
+      succeeded,
+      failed,
       tokens: Number(usage?.usage.tokens ?? 0),
     };
   });
@@ -965,7 +967,7 @@ const messages = defineMessages({
     hourly: "Hourly trend",
     latest: "Latest active workflow",
     openRun: "View run",
-    noRuns: "No run yet.",
+    noRuns: "No runs yet.",
     created: (ago: string) => `Created ${ago}`,
     started: (ago: string) => `Started ${ago}`,
     duration: (duration: string) => `Duration ${duration}`,

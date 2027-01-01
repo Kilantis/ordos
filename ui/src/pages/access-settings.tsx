@@ -697,6 +697,7 @@ function AccountDrawer({
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }): ReactElement {
+  const cache = useQueryClient();
   const can = useAllowed();
   const frame = useRef<HTMLDialogElement>(null);
   const [password, setPassword] = useState("");
@@ -724,6 +725,7 @@ function AccountDrawer({
         return;
       }
       setPassword("");
+      await cache.invalidateQueries({ queryKey: ["sessions", kind, account.id] });
       await onSaved(text.accountSaved(account.id));
     } finally {
       setBusy(false);
@@ -744,6 +746,8 @@ function AccountDrawer({
         return;
       }
       setSavedDetails({ name, enabled });
+      if (savedDetails.enabled && !enabled)
+        await cache.invalidateQueries({ queryKey: ["sessions", kind, account.id] });
       await onSaved(text.accountUpdated(account.id));
     } finally {
       setBusy(false);
@@ -815,24 +819,22 @@ function AccountDrawer({
             }}
           >
             <fieldset disabled={busy}>
-              {kind === "users" && (
-                <div className="fld">
-                  <label className="fld__k" htmlFor={`${account.id}-password`}>
-                    {text.newPassword}
-                  </label>
-                  <input
-                    id={`${account.id}-password`}
-                    type="password"
-                    autoComplete="new-password"
-                    value={password}
-                    aria-describedby={`${account.id}-password-n`}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                  <span className="fld__n" id={`${account.id}-password-n`}>
-                    {text.passwordRevokes}
-                  </span>
-                </div>
-              )}
+              <div className="fld">
+                <label className="fld__k" htmlFor={`${account.id}-password`}>
+                  {text.newPassword}
+                </label>
+                <input
+                  id={`${account.id}-password`}
+                  type="password"
+                  autoComplete="new-password"
+                  value={password}
+                  aria-describedby={`${account.id}-password-n`}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <span className="fld__n" id={`${account.id}-password-n`}>
+                  {text.passwordRevokes}
+                </span>
+              </div>
               <div className="admin-actions">
                 <Button
                   variant="primary"
@@ -1032,7 +1034,10 @@ function Keys({
         return;
       }
       setMessage(text.keyRemoved(key));
-      await cache.invalidateQueries({ queryKey: ["keys", id] });
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["keys", id] }),
+        cache.invalidateQueries({ queryKey: ["sessions", "serviceAccounts", id] }),
+      ]);
     } finally {
       setBusy(undefined);
     }
@@ -1545,7 +1550,7 @@ function SecretDrawer({
 }: {
   replacing?: string;
   etag?: string;
-  // Reads the list again: a retry needs the current version of the entry.
+  // Refresh the list but keep the original ETag until the editor reopens.
   onRefused: () => Promise<void>;
   onClose: () => void;
   onSaved: (text: string) => Promise<void>;
@@ -1922,7 +1927,7 @@ function RegistryDrawer({
 }: {
   host?: string;
   etag?: string;
-  // Reads the list again: a retry needs the current version of the entry.
+  // Refresh the list but keep the original ETag until the editor reopens.
   onRefused: () => Promise<void>;
   username?: string;
   onClose: () => void;
@@ -2463,7 +2468,7 @@ const messages = defineMessages({
     name: "Name",
     searchName: "Search name…",
     removeAccountConfirm: (id: string) =>
-      `Remove ${id}? Its sessions, and any keys it holds, stop working.`,
+      `Remove ${id}? Its sessions and keys will stop working.`,
     accountRemoved: (id: string) => `Account ${id} removed.`,
     actionsFor: (name: string) => `Actions for ${name}`,
     viewItem: (name: string) => `View ${name}`,
@@ -2477,7 +2482,7 @@ const messages = defineMessages({
     password: "Password",
     ed25519Key: "Ed25519 key",
     backTo: (label: string) => `← Back to ${label.toLowerCase()}`,
-    readingAccounts: "Reading the accounts.",
+    readingAccounts: "Loading accounts…",
     accountAdded: (id: string) => `Account ${id} added.`,
     accountTitle: (id: string) => `Account ${id}`,
     filters: (label: string) => `${label} filters`,
@@ -2519,7 +2524,7 @@ const messages = defineMessages({
     downloaded:
       "Check that your credentials file downloaded. You cannot retrieve the private key again.",
     removeKeyConfirm: (key: string) =>
-      `Remove key ${key}? Access obtained through it stops.`,
+      `Remove key ${key}? Sessions created with this key will end.`,
     keyRemoved: (key: string) => `Key ${key} removed.`,
     keys: "Keys",
     loadingKeys: "Loading keys…",
@@ -2563,7 +2568,7 @@ const messages = defineMessages({
     secretReplaced: (key: string) => `Secret ${key} replaced.`,
     addSecretTitle: "Add a secret",
     replace: (name: string) => `Replace ${name}`,
-    secretNameHint: "Choose an unused name. Jobs and hooks refer to the secret by it.",
+    secretNameHint: "Choose an unused name for jobs and hooks to reference.",
     secretReplaceHint: "Saving replaces the value used by jobs and hooks.",
     value: "Value",
     newValue: "New value",
@@ -2601,11 +2606,11 @@ const messages = defineMessages({
       "Password, access token or JSON key. Required again when editing.",
     saveRegistry: "Save registry",
     removeRegistryConfirm: (name: string) =>
-      `Remove ${name}? Its images are then pulled anonymously, and private ones fail.`,
+      `Remove ${name}? Anonymous pulls will fail for private images.`,
     registryRemoved: (name: string) => `Registry ${name} removed.`,
     registries: "Registries",
     registriesIntro:
-      "Credentials used to pull job images. Images from a host without one are pulled anonymously. Passwords cannot be read back.",
+      "Credentials used to pull job images. Without credentials, ordos pulls images anonymously. Passwords cannot be read back.",
     addRegistry: "Add registry",
     loadingRegistries: "Loading registries…",
     configuredRegistries: "Configured registries",

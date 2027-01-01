@@ -304,8 +304,8 @@ func (p *runsPort) CreateRun(ctx context.Context, request hooks.RunRequest, deli
 	}
 	defer release()
 	ctx = workflowstore.WithAdmissionInput(ctx, publish)
-	// Hooks owns delivery identity. In particular, a selected key may identify
-	// a retry with changed payload bytes; the first admitted input stays intact.
+	// The hooks package identifies deliveries by key. A retry can carry
+	// different bytes, but the first admitted input stays intact.
 	spec := workflow.RunRequest{
 		WorkflowID: request.Workflow,
 		StartStep:  request.Step,

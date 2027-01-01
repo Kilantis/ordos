@@ -101,16 +101,9 @@ func hashPassword(_ context.Context, _ *client, out io.Writer, p *parser) error 
 	if _, err := p.read(0); err != nil {
 		return err
 	}
-	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 75))
+	password, err := readPassword(os.Stdin)
 	if err != nil {
 		return err
-	}
-	if len(raw) > 74 {
-		return fmt.Errorf("password must contain 12 to 72 bytes")
-	}
-	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
-	if len(password) < 12 || len(password) > 72 {
-		return fmt.Errorf("password must contain 12 to 72 bytes")
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -152,6 +145,7 @@ func (i identityCommands) path() []string {
 	}
 	return []string{"iam", "serviceAccounts"}
 }
+
 func (i identityCommands) save(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	name := p.flags.String("name", "", "display name")
 	enabled := p.flags.Bool("enabled", true, "allow the account to authenticate")
@@ -187,13 +181,19 @@ func (i identityCommands) save(ctx context.Context, c *client, out io.Writer, p 
 	}
 	return c.call(ctx, method, append(i.path(), named[0]), nil, body, nil)
 }
+
 func readPasswordFile(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, 75))
+	return readPassword(file)
+}
+
+// Allow up to 72 password bytes, a CRLF and one byte to detect excess input.
+func readPassword(input io.Reader) (string, error) {
+	raw, err := io.ReadAll(io.LimitReader(input, 75))
 	if err != nil {
 		return "", err
 	}
@@ -229,6 +229,7 @@ func (i identityCommands) list(ctx context.Context, c *client, out io.Writer, p 
 	}
 	return callDefinition(ctx, c, out, http.MethodGet, i.path(), url.Values{"name": {*name}, "after": {*after}, "limit": {strconv.Itoa(*limit)}}, nil)
 }
+
 func (i identityCommands) delete(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	named, err := p.read(1)
 	if err != nil {
@@ -269,6 +270,7 @@ func generateServiceKey(ctx context.Context, c *client, out io.Writer, p *parser
 	_, err = fmt.Fprintln(out, *output)
 	return err
 }
+
 func registerServiceKey(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	path := p.flags.String("file", "", "public Ed25519 PEM file")
 	named, err := p.read(1)
@@ -295,6 +297,7 @@ func registerServiceKey(ctx context.Context, c *client, out io.Writer, p *parser
 	}
 	return callDefinition(ctx, c, out, http.MethodPost, []string{"iam", "serviceAccounts", named[0], "keys"}, nil, map[string]string{"mode": "register", "publicKey": string(raw)})
 }
+
 func listServiceKeys(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	after := p.flags.String("after", "", "last key from previous page")
 	limit := p.flags.Int("limit", 50, "maximum keys per page")
@@ -304,6 +307,7 @@ func listServiceKeys(ctx context.Context, c *client, out io.Writer, p *parser) e
 	}
 	return callDefinition(ctx, c, out, http.MethodGet, []string{"iam", "serviceAccounts", named[0], "keys"}, url.Values{"after": {*after}, "limit": {strconv.Itoa(*limit)}}, nil)
 }
+
 func deleteServiceKey(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	named, err := p.read(2)
 	if err != nil {

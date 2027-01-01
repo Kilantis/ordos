@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderPage } from "../testing/render";
 
-test("a run is listed under what it acted on, how it went and how long it took", async () => {
+test("a run row shows its element, workflow and state", async () => {
   renderPage("/runs");
 
   const row = await rowOf("tag/v2-4-0");
@@ -38,7 +38,7 @@ test("a compact run card opens the full detail on a narrow screen", async () => 
   expect(screen.getByRole("link", { name: /Back to runs/ })).toBeDefined();
 });
 
-test("desktop background opens a preview and its title opens the full page", async () => {
+test("clicking a row on desktop opens a preview and View opens the full page", async () => {
   const width = vi
     .spyOn(HTMLElement.prototype, "clientWidth", "get")
     .mockReturnValue(1400);
@@ -109,7 +109,7 @@ test("narrowing the list keeps the selection and drops the rest", async () => {
   ).toBeDefined();
 });
 
-test("the list narrows to the runs ordos is holding back", async () => {
+test("the paused filter shows paused runs", async () => {
   renderPage("/runs?state=paused");
 
   const row = await screen.findByText("change/1843", {
@@ -122,7 +122,7 @@ test("the list narrows to the runs ordos is holding back", async () => {
   ).toBeDefined();
 });
 
-test("the list offers the workflows the installation declares", async () => {
+test("the workflow filter lists published workflows", async () => {
   renderPage("/runs");
   await screen.findByText("tag/v2-4-0", {
     selector: ".run-element",
@@ -152,12 +152,11 @@ test("the list offers the workflows the installation declares", async () => {
   ).toBeDefined();
 });
 
-test("a narrowing that keeps nothing says so", async () => {
+test("the list explains when no runs match the filter", async () => {
   renderPage("/runs?workflow=nothing-at-all");
 
   expect(
     await screen.findByText("No runs match this search."),
-    "the sentence",
   ).toBeDefined();
 });
 

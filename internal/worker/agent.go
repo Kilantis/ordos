@@ -16,23 +16,23 @@ import (
 	"code.kilantis.com/ordos/internal/worker/internal/acp"
 )
 
-// maxAgentLine bounds what the worker keeps of one message of an agent, which
-// can hold a whole file.
+// maxAgentLine limits the size of one agent message, which can include a
+// whole file.
 const maxAgentLine = 32 << 20
 
-// agentExitGrace is how long an agent that answered its prompt has to end once
-// its input is closed, and then once it is asked to stop. Tests shorten it.
+// agentExitGrace is the wait between closing stdin, sending SIGTERM and
+// sending SIGKILL after the agent answers. Tests shorten it.
 var agentExitGrace = 10 * time.Second
 
-// agentCommand instructs an agent on the standard streams of its command.
-// Writing to it is receiving the command's output.
+// agentCommand exchanges ACP messages with an agent over stdin and stdout.
+// Its Write method receives the agent’s stdout.
 type agentCommand struct {
 	log    *recorder
 	index  int
 	prompt string
-	// tokens reports the consumption that the agent sends.
+	// tokens enables token usage reporting.
 	tokens bool
-	// shown receives what the log shows of the command.
+	// shown writes the agent's text and tool summaries to the job log.
 	shown      *commandStream
 	transcript *transcript
 	turn       *acp.Turn
@@ -44,8 +44,7 @@ type agentCommand struct {
 	closed   chan struct{}
 	close    sync.Once
 
-	// rest is an incomplete line, and skipping says that its beginning was
-	// dropped for its size.
+	// rest holds a partial line. After an oversized line, skip to the next newline.
 	rest     []byte
 	skipping bool
 }
@@ -123,9 +122,9 @@ func (a *agentCommand) closeInput() {
 	})
 }
 
-// stopWhenAnswered ends an agent that answered: closing its input tells it that
-// nothing follows, and what then stays is stopped. ended is closed when the
-// command has ended.
+// stopWhenAnswered closes stdin after the agent answers, then signals any
+// remaining processes started by the command. The shell closes ended when
+// the command exits.
 func (a *agentCommand) stopWhenAnswered(shell int, earlier map[int]bool, ended <-chan struct{}) {
 	select {
 	case <-ended:
@@ -155,7 +154,7 @@ func (a *agentCommand) Write(p []byte) (int, error) {
 		p = rest
 		if !a.skipping && len(a.rest)+len(part) > maxAgentLine {
 			a.skipping, a.rest = true, nil
-			a.show(fmt.Sprintf("[ordos] left out a message of the agent of more than %d MiB\n", maxAgentLine>>20))
+			a.show(fmt.Sprintf("[ordos] skipped an agent message larger than %d MiB\n", maxAgentLine>>20))
 		}
 		if !a.skipping {
 			a.rest = append(a.rest, part...)
@@ -180,14 +179,13 @@ func (a *agentCommand) receive() {
 		return
 	}
 	if len(bytes.TrimSpace(line)) > 0 && !a.turn.Receive(line) {
-		// What starts the agent may write before it does.
+		// A wrapper may print its own output before starting the agent.
 		a.show(string(line) + "\n")
 	}
 }
 
-// end completes the conversation once the output has been read. It returns the
-// status of the command: success is an agent that finished its work, however
-// its process ended.
+// end finalizes the conversation. A completed ACP turn counts as success
+// regardless of the process exit status.
 func (a *agentCommand) end(errs io.Writer, status int) int {
 	a.turn.End()
 	a.shown.flushPartialLine()
@@ -211,12 +209,12 @@ func (a *agentCommand) end(errs io.Writer, status int) int {
 	return 0
 }
 
-// reportTokens reports what the agent consumed, even when it failed or was
-// stopped. The job goes on without the reports that ordos does not accept.
+// reportTokens sends usage even if the agent failed or was stopped.
+// A rejected report does not fail the job.
 func (a *agentCommand) reportTokens(errs io.Writer, answered bool) {
 	consumed := a.turn.Tokens()
 	if len(consumed) == 0 && answered {
-		a.log.writeDiagnostic(errs, a.index, "the agent did not send its token consumption")
+		a.log.writeDiagnostic(errs, a.index, "the agent did not report token usage")
 	}
 	for _, err := range a.log.reportTokens(consumed) {
 		a.log.writeDiagnostic(errs, a.index, err.Error())

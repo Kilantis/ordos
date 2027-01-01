@@ -242,9 +242,12 @@ func TestTurn_CutsLongTexts(t *testing.T) {
 
 func TestDifference(t *testing.T) {
 	for name, test := range map[string]struct{ before, after, want string }{
-		"new file": {"", "a\nb", "f\n+a\n+b"},
-		"removed":  {"a\nb\nc", "a\nc", "f\n-b"},
-		"same":     {"a", "a", "f"},
+		"new file":                    {"", "a\nb", "f\n+a\n+b"},
+		"empty a file":                {"a\nb", "", "f\n-a\n-b"},
+		"new file with leading blank": {"", "\na\n", "f\n+\n+a"},
+		"delete only blank line":      {"\n", "", "f\n-"},
+		"removed":                     {"a\nb\nc", "a\nc", "f\n-b"},
+		"same":                        {"a", "a", "f"},
 	} {
 		if got := difference("f", test.before, test.after); got != test.want {
 			t.Errorf("%s: %q, want %q", name, got, test.want)

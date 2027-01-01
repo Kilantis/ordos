@@ -25,8 +25,8 @@ import (
 const chunkThreshold = 64 << 10
 
 // Match the production defaults when sizing fixtures in this external package.
-const defaultChunkThreshold = 8 << 20 // chunks.go: defaultChunkThreshold
-const chunkAverageTarget = 2 << 20    // chunks.go: nominal 2^chunkAverageBits
+const defaultChunkThreshold = objects.ChunkThreshold
+const chunkAverageTarget = 1 << objects.ChunkAverageBits
 
 func blobKeyFor(etag string) string { return "resources/blob/sha256/" + etag }
 
@@ -303,11 +303,11 @@ func TestChunkRetention(t *testing.T) {
 	if n := collect(t, s); n != 0 {
 		t.Fatalf("collected a referenced chunked object: %d", n)
 	}
-	if _, _, err := files.Read(t.Context(), manifest); err != nil {
+	if _, _, err := files.Stat(t.Context(), manifest); err != nil {
 		t.Fatalf("manifest missing while referenced: %v", err)
 	}
 	for _, row := range rows {
-		if _, _, err := files.Read(t.Context(), row.blob); err != nil {
+		if _, _, err := files.Stat(t.Context(), row.blob); err != nil {
 			t.Fatalf("chunk %s missing while referenced: %v", row.blob, err)
 		}
 	}
@@ -385,11 +385,9 @@ func TestCleanupDuringChunkedUpload(t *testing.T) {
 	if n := collect(t, s); n != 0 {
 		t.Fatalf("collected a published chunk from an in-flight upload: %d", n)
 	}
-	// Every blob published before the pause must still be exactly as
-	// published: an in-flight upload's own chunk leases are what protect
-	// them, with no catalog row or attribution yet to do it instead.
+	// Only the upload leases protect these chunks until the catalog commit.
 	for key := range published {
-		if _, _, err := files.Read(t.Context(), key); err != nil {
+		if _, _, err := files.Stat(t.Context(), key); err != nil {
 			t.Fatalf("published chunk %s did not survive: %v", key, err)
 		}
 	}

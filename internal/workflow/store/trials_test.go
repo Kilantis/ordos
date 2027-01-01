@@ -11,11 +11,10 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// queuedTrial builds a queued trial told to work on issue/told.
-func queuedTrial(id, workflowID, draft, told string) workflow.Run {
+func queuedTrial(id, workflowID, draft, subjectID string) workflow.Run {
 	run := queuedRun(id, workflowID, "", 0)
 	run.Spec.Element = workflow.Element{Type: workflow.TrialElementType, ID: id}
-	run.Spec.Trial = &workflow.Trial{Draft: draft, DraftRevision: 3, LaunchedBy: "lea", Element: workflow.Element{Type: "issue", ID: told}}
+	run.Spec.Trial = &workflow.Trial{Draft: draft, DraftRevision: 3, LaunchedBy: "lea", Element: workflow.Element{Type: "issue", ID: subjectID}}
 	return run
 }
 
@@ -40,14 +39,14 @@ func TestStore_TrialsAreListedApart(t *testing.T) {
 		query workflow.RunQuery
 		want  []string
 	}{
-		"runs":         {workflow.RunQuery{}, []string{"run-one"}},
-		"element":      {workflow.RunQuery{Element: one}, []string{"run-one"}},
-		"trials":       {workflow.RunQuery{Kind: workflow.TrialRuns}, []string{"trial-one", "trial-two"}},
-		"told element": {workflow.RunQuery{Kind: workflow.TrialRuns, Element: one}, []string{"trial-one"}},
-		"draft":        {workflow.RunQuery{Kind: workflow.TrialRuns, Draft: "draft-b"}, []string{"trial-two"}},
-		"text":         {workflow.RunQuery{Kind: workflow.TrialRuns, Text: "issue/one"}, []string{"trial-one"}},
-		"sorted":       {workflow.RunQuery{Kind: workflow.TrialRuns, Sort: "element", Order: "desc"}, []string{"trial-two", "trial-one"}},
-		"everything":   {workflow.RunQuery{Kind: workflow.AllRuns}, []string{"run-one", "trial-one", "trial-two"}},
+		"runs":          {workflow.RunQuery{}, []string{"run-one"}},
+		"element":       {workflow.RunQuery{Element: one}, []string{"run-one"}},
+		"trials":        {workflow.RunQuery{Kind: workflow.TrialRuns}, []string{"trial-one", "trial-two"}},
+		"trial subject": {workflow.RunQuery{Kind: workflow.TrialRuns, Element: one}, []string{"trial-one"}},
+		"draft":         {workflow.RunQuery{Kind: workflow.TrialRuns, Draft: "draft-b"}, []string{"trial-two"}},
+		"text":          {workflow.RunQuery{Kind: workflow.TrialRuns, Text: "issue/one"}, []string{"trial-one"}},
+		"sorted":        {workflow.RunQuery{Kind: workflow.TrialRuns, Sort: "element", Order: "desc"}, []string{"trial-two", "trial-one"}},
+		"everything":    {workflow.RunQuery{Kind: workflow.AllRuns}, []string{"run-one", "trial-one", "trial-two"}},
 	} {
 		tc.query.Limit = 10
 		page, err := store.ListRuns(t.Context(), tc.query)
@@ -80,7 +79,7 @@ func TestStore_TrialsIgnoreThePublishedWorkflow(t *testing.T) {
 	if err := store.StartRun(t.Context(), "first", began); err != nil {
 		t.Fatal(err)
 	}
-	// A trial takes none of the runs the workflow may have.
+	// Trials do not count toward the published workflow's concurrency limit.
 	if err := store.CreateRun(t.Context(), queuedRun("run", "build", "one", 0), spec); err != nil {
 		t.Fatal(err)
 	}

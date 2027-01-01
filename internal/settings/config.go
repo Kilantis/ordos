@@ -126,9 +126,9 @@ func (r *configReader) required(node *yaml.Node, where, want string) string {
 	return value
 }
 
-// readIdentifier validates ordos label's syntax at its configuration
-// field. The runner rejects an omitted ID when opened. Projects sharing a
-// runtime need distinct IDs to avoid reconciling each other's containers.
+// readIdentifier checks the project ID used in runtime labels. The runner
+// rejects an omitted ID when opened. Projects on the same runtime need distinct
+// IDs to avoid reconciling each other's containers.
 func (r *configReader) readIdentifier(node *yaml.Node, where string) string {
 	want := "at most " + strconv.Itoa(maxIdentifierLetters) + " ASCII letters"
 	before := len(r.faults)
@@ -178,11 +178,9 @@ func (r *configReader) readAPIURL(node *yaml.Node) string {
 	return origin
 }
 
-// readWorkerAPIURL selects the optional origin job containers reach this
-// server on. Absent, api-url also serves this purpose — the common case, and
-// the only one most installations need. A separate value matters when
-// containers cannot reach api-url's address, such as a Docker bridge IP on a
-// machine whose api-url is a public hostname.
+// readWorkerAPIURL reads an optional origin for containers that cannot reach
+// api-url. For example, workers can use a Docker bridge address while users
+// connect through a public hostname.
 func (r *configReader) readWorkerAPIURL(node *yaml.Node) string {
 	address := r.readText(node, "worker-api-url", "an HTTP or HTTPS URL")
 	if address == "" {
@@ -232,9 +230,7 @@ func (r *configReader) readTLS(node *yaml.Node) TLS {
 	return TLS{Enabled: true, CertificateFile: cert, KeyFile: key}
 }
 
-// readWait defaults missing and zero values to defaultLockTimeout. The key database
-// interprets zero as waiting forever, so this setting cannot express an
-// immediate lock attempt and must not pass zero through.
+// readWait uses the disk store's default timeout for missing or zero values.
 func (r *configReader) readWait(node *yaml.Node, where string) time.Duration {
 	wait := r.readDuration(node, where)
 	if wait == 0 {

@@ -30,8 +30,8 @@ func filesOf(items []inputItem, id string) (string, error) {
 	return items[at].namespace, nil
 }
 
-// eventInputs returns the events that started a run, each named by its place.
-// An event another run's step sent comes with what that step produced.
+// eventInputs numbers the events that started a run. Events from another run
+// include the outputs of the step that sent them.
 func (s *server) eventInputs(ctx context.Context, events []workflow.Event) ([]inputItem, error) {
 	var items []inputItem
 	for i, event := range events {
@@ -52,7 +52,8 @@ func (s *server) eventInputs(ctx context.Context, events []workflow.Event) ([]in
 	return items, nil
 }
 
-// runInputs returns the events of a run, then what a trial replays.
+// runInputs lists the run’s events followed by any inputs replayed for a
+// trial.
 func (s *server) runInputs(ctx context.Context, run workflow.Run) ([]inputItem, error) {
 	items, err := s.eventInputs(ctx, run.Spec.Events)
 	if err != nil {
@@ -62,8 +63,8 @@ func (s *server) runInputs(ctx context.Context, run workflow.Run) ([]inputItem, 
 	return append(items, replayed...), err
 }
 
-// jobInputs returns the inputs of an attempt: those of the run, then what the
-// jobs before it produced. A retry reads the same inputs.
+// jobInputs combines the run inputs with outputs from earlier phases and
+// steps. Retries use the same inputs.
 func (s *server) jobInputs(ctx context.Context, attempt workflow.JobRun[definitions.Job]) ([]inputItem, error) {
 	definition, err := s.engine.GetRunWorkflow(ctx, attempt.Spec.RunID)
 	if err != nil {
@@ -95,8 +96,7 @@ func (s *server) inputsForJob(ctx context.Context, attempt workflow.JobRun[defin
 	return append(items, earlier...), err
 }
 
-// jobPlace orders the jobs of a run: by visit to a step, then by phase of the
-// step, then as declared.
+// jobPlace orders jobs by step visit, phase and declaration order.
 type jobPlace struct{ entry, phase, order int }
 
 func (p jobPlace) compare(other jobPlace) int {
@@ -126,8 +126,7 @@ func placeOf(spec workflow.Spec[definitions.Job], attempt workflow.JobRun[defini
 	return place, false
 }
 
-// phaseOf is 0 for the job before the others of its step, 2 for the one after
-// them, and 1 for the others.
+// phaseOf orders the before job, parallel jobs and after job as 0, 1 and 2.
 func phaseOf(step workflow.Step[definitions.Job], job string) int {
 	switch {
 	case step.Prepare != nil && step.Prepare.Name == job:
@@ -138,8 +137,8 @@ func phaseOf(step workflow.Step[definitions.Job], job string) int {
 	return 1
 }
 
-// produced returns what the selected jobs of a run added, for those that
-// succeeded, with the actions they set when asked.
+// produced lists retained outputs from the selected successful jobs,
+// optionally including their actions.
 func (s *server) produced(ctx context.Context, runID string, actions bool, selected func(jobPlace) bool) ([]inputItem, error) {
 	definition, err := s.engine.GetRunWorkflow(ctx, runID)
 	if err != nil {

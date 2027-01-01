@@ -398,6 +398,7 @@ function ComparisonTable({
       <tbody>
         {keys.map((key) => {
           const groupRows = rows.filter((row) => row.key === key);
+          const median = groupMedian(groupRows);
           return (
             <tr key={key}>
               <td>{key === "" ? text.unnamed : title(key)}</td>
@@ -411,9 +412,7 @@ function ComparisonTable({
                 {groupRows.reduce((all, row) => all + row.retries, 0)}
               </td>
               <td className="r" data-label={text.medianDuration}>
-                {groupMedian(groupRows) === undefined
-                  ? "—"
-                  : formatDuration(groupMedian(groupRows) ?? 0)}
+                {median === undefined ? "—" : formatDuration(median)}
               </td>
             </tr>
           );
@@ -428,7 +427,7 @@ function ComparisonTable({
   );
 }
 
-// What the runs of each arm did, cost and counted, on average per run.
+// Compare outcomes, duration, cost and counters for each experiment arm.
 function ArmTable({ statistics }: { statistics: ArmStatistics }): ReactElement {
   const text = useMessages(messages);
   const usageOf = new Map(
@@ -605,11 +604,11 @@ function stepDurationBars(rows: StateStatistic[]): DurationBar[] {
   return keys
     .map((key) => {
       const groupRows = rows.filter((row) => row.key === key);
-      const seconds = groupMedian(groupRows) ?? 0;
+      const seconds = groupMedian(groupRows);
       return {
         label: key === "" ? messages[currentLanguage()].unnamed : key,
-        amount: seconds,
-        formatted: formatDuration(seconds),
+        amount: seconds ?? 0,
+        formatted: seconds === undefined ? "—" : formatDuration(seconds),
       };
     })
     .sort((first, second) => second.amount - first.amount);
@@ -699,14 +698,14 @@ const messages = defineMessages({
     partiallyPriced: "partially priced",
     noUsage: "No reported usage in this period.",
     runs: "Runs",
-    onElements: (count: number) => `on ${count} elements`,
+    onElements: (count: number) => count === 1 ? "on 1 element" : `on ${count} elements`,
     succeeded: "Succeeded",
     noRunsPeriod: "No runs in this period",
     ofRuns: (percent: string) => `${percent} of runs`,
     failed: "Failed",
     tokens: "Tokens",
     noModel: "no model reported",
-    acrossModels: (count: number) => `across ${count} models`,
+    acrossModels: (count: number) => count === 1 ? "across 1 model" : `across ${count} models`,
     workflowRuns: "Workflow runs",
     workflowColumn: "workflow",
     attemptsPerStep: "Attempts per step",

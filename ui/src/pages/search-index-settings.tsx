@@ -79,7 +79,7 @@ export function SearchIndexSettings() {
   );
 }
 
-// The index's overview, polled while it has work in flight.
+// Poll the index while a rebuild or indexing request is pending.
 function useIndexOverview() {
   const can = useAllowed();
   const cache = useQueryClient();
@@ -405,9 +405,9 @@ function bytes(size: number) {
 const messages = defineMessages({
   en: {
     title: "Search index",
-    empty: "There is no memory and no knowledge to index yet.",
+    empty: "There are no memory or knowledge entries to index yet.",
     rebuildConfirm:
-      "Rebuild the search index? Until it is rebuilt, a search by meaning misses the entries not indexed yet.",
+      "Rebuild the search index? During the rebuild, semantic search returns only entries already indexed.",
     refresh: "Refresh index status",
     loadingPermissions: "Loading permissions…",
     noPermission: "You do not have permission to read this index.",
@@ -441,7 +441,7 @@ const messages = defineMessages({
     additionalLanguages: "Additional documentation languages",
     languageTags: "Language tags separated by commas, for example en, fr.",
     unsupported: (languages: string) =>
-      `The model does not cover: ${languages}. Knowledge entries and memories in these languages remain available through text search.`,
+      `The model does not support ${languages}. Knowledge entries and memories in these languages remain available through text search.`,
     save: "Save search settings",
     bytes: "B",
     kib: "KiB",

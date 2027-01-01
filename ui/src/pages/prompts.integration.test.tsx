@@ -16,8 +16,7 @@ async function openJob(): Promise<void> {
   await screen.findByRole("region", { name: "Job style" });
 }
 
-// The style job as its YAML holds it, the job being the one shown.
-function written() {
+function selectedJobYaml() {
   const button = screen.getByRole("button", { name: "YAML" });
   if (button.getAttribute("aria-pressed") !== "true") fireEvent.click(button);
   return parse(
@@ -25,14 +24,14 @@ function written() {
   );
 }
 
-test("instructions are written in the job and carried beside the command they belong to", async () => {
+test("the job YAML stores each prompt with its agent command", async () => {
   await openJob();
   expect(screen.queryByRole("link", { name: "Prompts" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /AI agent/ }));
   const command = screen.getByRole("textbox", {
     name: "Agent launch command",
   }) as HTMLInputElement;
-  expect(command.value, "the command the job opens on").toBe(
+  expect(command.value, "initial command").toBe(
     'echo "no style to speak of"',
   );
   expect(screen.queryByRole("textbox", { name: "Command 1" })).toBeNull();
@@ -40,7 +39,7 @@ test("instructions are written in the job and carried beside the command they be
     target: { value: "# Mission\nRead the code and write a plan.\n" },
   });
 
-  const spec = written();
+  const spec = selectedJobYaml();
   expect(
     spec.commands[0].agent,
     "the command the instructions were written for",
@@ -51,7 +50,7 @@ test("instructions are written in the job and carried beside the command they be
   });
 });
 
-test("the environment carries instructions where the command asks for them there", async () => {
+test("environment input preserves the prompt placeholder in the command", async () => {
   await openJob();
   fireEvent.click(screen.getByRole("button", { name: /AI agent/ }));
   fireEvent.change(screen.getByRole("textbox", { name: "Prompt document" }), {
@@ -72,10 +71,10 @@ test("the environment carries instructions where the command asks for them there
     },
   );
 
-  const spec = written();
+  const spec = selectedJobYaml();
   expect(
     spec.commands[0].agent,
-    "the marker stands in the command, unquoted",
+    "unquoted prompt placeholder",
   ).toBe("analyse {{prompt}}");
   expect(spec.commands[0]).toMatchObject({
     input: "env",
@@ -181,10 +180,10 @@ test("a job mixes multiple agents and shell commands with independent editable i
         name: "Prompt document",
       }) as HTMLTextAreaElement
     ).value,
-    "the instructions of the agent that was there first",
+    "the first agent's prompt after reordering",
   ).toBe("First agent");
 
-  // Saving writes the design where the other screens read it from.
+  // Verify the command order in the saved draft.
   fireEvent.click(screen.getByRole("button", { name: "Save to draft" }));
   await waitFor(() =>
     expect(screen.getByRole("status").textContent).toContain(

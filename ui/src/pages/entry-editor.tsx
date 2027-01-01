@@ -379,11 +379,11 @@ const messages = defineMessages({
       `Only the runs of ${element} will see this version.`,
     conflict: "Edit conflict",
     conflictHint:
-      "Someone changed this entry while you were editing. Here is what your version changes in theirs; edit it below, then save.",
+      "Someone changed this entry while you were editing. Review the differences below, then confirm that you want to replace the latest revision before saving.",
     replace: (revision: number) => `Replace revision ${revision}`,
     global: "Difference with global memory",
     globalHint:
-      "Global memory has changed since this version was written. Here is what this version changes in it. Saving records that you have taken it into account.",
+      "Global memory has changed since this version was saved. Review the differences below. Saving marks this version as up to date with global memory.",
     key: "Key",
     keyHint:
       "Lowercase letters, digits and hyphens. Use / to group entries, as in guides/deployment.",

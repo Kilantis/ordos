@@ -57,9 +57,8 @@ func listedKeys(t *testing.T, data []byte) []string {
 	return keys
 }
 
-// Assets travel with the definitions: the draft holds its own, publication
-// gives them to the version, a job of a run of that version reads them as its
-// resources, and export and import carry them both ways.
+// Publishing a draft makes its assets available to jobs as versioned
+// resources. Exporting and reimporting the version preserves those assets.
 func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	s := definitionServer(t)
 	draft := createDraft(t, s)
@@ -107,8 +106,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	}
 	job.want(http.StatusMethodNotAllowed, http.MethodPut, "/resources/"+key64("skills/SKILL.md"), "changed", anyVersion)
 
-	// A new draft starts with the version's assets; changing them leaves the
-	// version and the run unchanged until the next publication.
+	// A new draft gets its own copy of the published assets.
 	draft = createDraft(t, s)
 	draftAssets = "/api/v1/definitions/drafts/" + draft.ID + "/assets/objects"
 	if keys := listedKeys(t, definitionRequest(t, s, http.MethodGet, draftAssets, nil, http.StatusOK)); len(keys) != 1 || keys[0] != "skills/SKILL.md" {
@@ -158,7 +156,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	if err := json.Unmarshal(rawRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+restored.ETag, "application/zip", exported, http.StatusOK), &imported); err != nil {
 		t.Fatal(err)
 	}
-	if got := made(imported.Changes); !slices.Equal(got, []string{"created variables/channel", "created variables/notes", "created workflows/build", "created resources/skills/SKILL.md"}) {
+	if got := changeSummaries(imported.Changes); !slices.Equal(got, []string{"created variables/channel", "created variables/notes", "created workflows/build", "created resources/skills/SKILL.md"}) {
 		t.Fatalf("import of the export = %+v", imported)
 	}
 	var after api.DefinitionsDraft
@@ -196,7 +194,7 @@ func TestDefinitionsAssets_TravelWithTheVersion(t *testing.T) {
 	if err := json.Unmarshal(rawRequest(t, s, http.MethodPost, "/api/v1/definitions/drafts/"+draft.ID+":import?etag="+after.ETag, "application/zip", assetsOnly, http.StatusOK), &imported); err != nil {
 		t.Fatal(err)
 	}
-	if got := made(imported.Changes); !slices.Equal(got, []string{"created resources/skills/SKILL.md"}) {
+	if got := changeSummaries(imported.Changes); !slices.Equal(got, []string{"created resources/skills/SKILL.md"}) {
 		t.Fatalf("import of the assets alone = %+v", imported)
 	}
 	if err := json.Unmarshal(definitionRequest(t, s, http.MethodGet, "/api/v1/definitions/drafts/"+draft.ID, nil, http.StatusOK), &after); err != nil {

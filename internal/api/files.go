@@ -25,7 +25,7 @@ const (
 	// SharedFiles are the global files. A job sees them with the changes of its
 	// element, and changes them for its element.
 	SharedFiles FileKind = "files"
-	// ContextFiles are what one element changed, for people.
+	// ContextFiles expose an element's changes through the standard API.
 	ContextFiles FileKind = "context"
 	// KnowledgeFiles belong to a knowledge entry.
 	KnowledgeFiles FileKind = "knowledge"
@@ -81,10 +81,9 @@ type FileSession struct {
 	AllowResources func(...string) error
 	Files          FileStore
 	Namespace      string
-	// Reads and Writes are what the job's access grants. The permission of the
-	// route already decided for people.
+	// Reads and Writes apply to jobs. Standard API routes check permissions directly.
 	Reads, Writes bool
-	// Outcome is what the job's writes come to, Retained by default.
+	// Outcome reports whether the run retains the job's output files.
 	Outcome activity.Outcome
 }
 
@@ -92,10 +91,9 @@ func (s FileSession) at(key string) objects.Address {
 	return objects.Address{Namespace: s.Namespace, Key: key}
 }
 
-// Files opens the sets of files requests address.
+// Files provides access to file sets and recorded versions.
 type Files interface {
-	// Open serves a request on the standard API. The request of a job may
-	// belong to a command that makes several.
+	// Open serves the standard API. A job can group several requests under one command.
 	Open(context.Context, access.Caller, FileSet, *activity.Group) (FileSession, error)
 	// OpenForJob serves a job's request on its context, which may belong to a
 	// command. It refuses a job that has ended.
@@ -229,9 +227,8 @@ type fileRequest[I any] interface {
 	reach(fileFamily) (access.Condition, error)
 }
 
-// FileRequest is what every request on files has: the path of its family, read
-// from the request, the body and, for a job, the command it belongs to. Only the
-// routes of a job's context document the command.
+// FileRequest captures path parameters, the body and an optional job command.
+// Only job context routes document the command parameters.
 type FileRequest struct {
 	GroupID        string `query:"groupId" hidden:"true"`
 	GroupOperation string `query:"groupOperation" hidden:"true"`
@@ -526,11 +523,11 @@ func binaryRequestBody() *huma.RequestBody {
 	return &huma.RequestBody{Required: true, Content: binaryMediaType}
 }
 
-// labelBodyBytes bounds a label request: the setting bounds the names and
-// values, this the JSON carrying them.
+// labelBodyBytes limits the entire JSON request. The configured label limit
+// applies only to the names and values.
 const labelBodyBytes = 2 << 20
 
-const labelDescription = "Labels belong to the key: replacing the content keeps them, and changing them keeps the content's ETag. Their names and values together must fit fileLabelsKiB; larger labels answer 413."
+const labelDescription = "Replacing file content preserves labels. Changing labels preserves the content's ETag. The server returns 413 if the combined size of label names and values exceeds fileLabelsKiB."
 
 func (s *Server) mountFiles(group huma.API, families []fileFamily) {
 	if s.opts.Files == nil {
@@ -1030,7 +1027,7 @@ func strongETag(value string) (string, error) {
 // precondition requires an explicit creation or replacement policy.
 func precondition(ifMatch, ifNoneMatch, noun string) (create bool, etag string, err error) {
 	switch {
-	case ifMatch != "" && ifNoneMatch != "" || ifNoneMatch != "" && ifNoneMatch != "*":
+	case ifNoneMatch != "" && (ifMatch != "" || ifNoneMatch != "*"):
 		return false, "", Refuse(InvalidArgument, "use either If-Match or If-None-Match: *")
 	case ifNoneMatch != "":
 		return true, "", nil

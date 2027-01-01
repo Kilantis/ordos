@@ -45,8 +45,8 @@ export function RoleChanges({
 
 const messages = defineMessages({
   en: {
-    title: "Roles of the jobs",
-    when: "These changes also apply to runs already started.",
+    title: "Job roles",
+    when: "These changes also apply to runs already in progress.",
     everyJob: (workflow: string) => `${workflow} · every job`,
     added: (role: string) => `Gains ${role}`,
     removed: (role: string) => `Loses ${role}`,

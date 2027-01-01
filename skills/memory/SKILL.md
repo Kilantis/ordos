@@ -5,17 +5,16 @@ description: Keep your own working notes across jobs and runs on one element wit
 
 # Memory
 
-Memories are notes agents write for the agents that come after them. Nothing
-writes them for you: decide what to consult and what to record. People read,
-correct or exclude them.
+Use memory to leave notes for later jobs. Nothing writes them for you: decide
+what to consult and what to record. People can read, correct or exclude these
+notes.
 
 ## What you see and what you change
 
-With `ordosw` you see the global entries, which every element shares, with the
-changes made for your element (intent, topic…) on top. What you write or delete
-belongs to your element. Its later runs see it, whatever their workflow; other
-elements do not. People or a consolidation job with the appropriate roles
-choose what becomes global.
+`ordosw` shows global entries with your element's changes applied. Any edits
+or deletions affect only this element, such as an intent or topic. Later runs
+for the same element see those changes across workflows. People or a
+consolidation job with the appropriate roles decide what becomes global.
 
 `ordosw brief` shows whether this job may read and write memory. A write that
 prints `"outcome": "unretained"` appears only in run activity. The job lacks
@@ -30,11 +29,10 @@ ordosw memory search "deployment history"
 ordosw search "booking rules"
 ```
 
-The list gives each entry's key and summary: read those that concern your task.
-Search when the subject may have been met elsewhere; `ordosw search` also covers
-knowledge. Memories are hints from earlier work: the code, the request and
-explicit human instructions take precedence. When a memory turns out to be
-wrong, correct it.
+Use the keys and summaries to choose which entries to read. Search for
+related work with `ordosw memory search`, or use `ordosw search` to include
+knowledge. Check earlier notes against the code, the current request and
+explicit instructions. Correct outdated entries.
 
 ## Recording
 
@@ -50,12 +48,11 @@ ordosw memory write decisions --summary "Design decisions and their reasons" --f
   reviewer asked and how you answered.
 - Use a stable key that names the subject. Group keys with slashes, as in
   `conventions/dates`. They use lowercase letters, digits and single hyphens.
-- The summary says in one line what the entry holds: readers choose from it.
-  A write replaces it with the text, so give it every time.
-- Update an entry rather than creating a near-duplicate. Read it, merge your
-  change and write it back: the write replaces the version you read. When it is
-  refused with `REVISION_CONFLICT`, someone changed the entry since: read it
-  again and merge. Do not use `--force` to get past it.
+- Include a one-line summary with each write. It replaces the previous summary
+  and helps readers decide whether to open the entry.
+- Update an existing entry when it covers the same subject. Read it, merge your
+  changes and write it back. If another job updated it first, the command returns
+  `REVISION_CONFLICT`. Read the new version and merge again. Avoid `--force`.
 - Write short Markdown that stands alone: the rule or fact, why, and where it
   came from (the run, comment or review).
 - When a person contradicts a memory, rewrite it at once and cite their comment.

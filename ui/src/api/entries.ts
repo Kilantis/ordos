@@ -18,8 +18,7 @@ import type {
 
 export type Collection = "memory" | "knowledge";
 
-// Where an entry lives: the global entries of a collection, or what one
-// element, named type/id, changed in memory.
+// Entries are global unless an element (type/id) selects its local memory.
 export interface EntryLocation {
   collection: Collection;
   element?: string;
@@ -83,7 +82,7 @@ function entryPath(location: EntryLocation, key: string): string {
   return `${collectionPath(location)}/${encodeBase64Url(key)}`;
 }
 
-// The interface's page of an entry.
+// Link to an entry, preserving its element context.
 export function entryRoute({ collection, element }: EntryLocation, key: string) {
   return {
     to: collection === "memory" ? "/memories/$key" : "/knowledge/$key",

@@ -77,7 +77,7 @@ export function importLines(changes: DefinitionChange[]): string[] {
   return lines;
 }
 
-// A refusal because the draft changed names who changed it and when.
+// For draft conflicts, include the author and save time when available.
 function importError(error: ApiError, me?: string): ImportResult {
   const change = refusedRevision(error);
   return {
@@ -106,17 +106,14 @@ async function importArchive(
     : importError(imported.error, me);
 }
 
-// The draft name an import gives a new draft: the file name without its
-// extensions.
+// Name a new draft after a single imported file, without extensions.
 function draftName(files: File[]): string {
   const name = files[0]?.name.replace(/(\.[A-Za-z0-9]+)+$/, "") ?? "";
   return files.length === 1 ? name.slice(0, 100) : "";
 }
 
-// ArchiveImport imports the archive of a project folder into `draft`: its assets
-// and definitions are saved together. Without `draft`, it
-// creates a draft from the current version, named after the file, and
-// `onDraft` shows it. Publication stays separate.
+// Import an archive or definition files into a draft without publishing.
+// If no draft is open, create one from the current version and notify onDraft.
 export function ArchiveImport({
   draft,
   onDraft,
@@ -131,7 +128,8 @@ export function ArchiveImport({
   disabled?: boolean;
   // Why the import is unavailable.
   reason?: string;
-  // Given, the import has no button of its own: calling it chooses the files.
+  // When supplied, the parent opens the file picker through this ref and
+  // ArchiveImport hides its own button.
   opener?: RefObject<(() => void) | null>;
 }) {
   const text = useMessages(messages);
@@ -154,13 +152,13 @@ export function ArchiveImport({
       }
       let target = draft;
       if (!target) {
-        const made = await createDraft({ name: draftName(files) });
-        if (!made.ok) {
-          setOutcome(importError(made.error, me));
+        const created = await createDraft({ name: draftName(files) });
+        if (!created.ok) {
+          setOutcome(importError(created.error, me));
           return;
         }
-        rememberDraft(cache, made.value);
-        target = made.value;
+        rememberDraft(cache, created.value);
+        target = created.value;
         onDraft?.(target.id);
       }
       const id = target.id;

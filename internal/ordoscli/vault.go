@@ -53,6 +53,7 @@ func (v vaultCommands) list(ctx context.Context, c *client, out io.Writer, p *pa
 	}
 	return callDefinition(ctx, c, out, http.MethodGet, []string{v.resource}, url.Values{"after": {*after}, "limit": {strconv.Itoa(*limit)}}, nil)
 }
+
 func deleteSecret(ctx context.Context, c *client, _ io.Writer, p *parser) error {
 	var etag string
 	cliargs.NonEmptyString(p.flags, &etag, "etag", "refuse to change any other version than this one")
@@ -62,13 +63,15 @@ func deleteSecret(ctx context.Context, c *client, _ io.Writer, p *parser) error 
 	}
 	return c.callWithHeaders(ctx, http.MethodDelete, []string{"secrets", named[0]}, nil, nil, nil, matching(etag))
 }
-func rotateSigningKey(ctx context.Context, c *client, out io.Writer, p *parser) error {
+
+func (v vaultCommands) rotateKey(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	if _, err := p.read(0); err != nil {
 		return err
 	}
-	return callDefinition(ctx, c, out, http.MethodPost, []string{"signingKeys:rotate"}, nil, nil)
+	return callDefinition(ctx, c, out, http.MethodPost, []string{v.resource + ":rotate"}, nil, nil)
 }
-func deleteSigningKey(ctx context.Context, c *client, _ io.Writer, p *parser) error {
+
+func (v vaultCommands) deleteKey(ctx context.Context, c *client, _ io.Writer, p *parser) error {
 	force := p.flags.Bool("force", false, "revoke a retired key even if its tokens have not expired")
 	named, err := p.read(1)
 	if err != nil {
@@ -78,23 +81,5 @@ func deleteSigningKey(ctx context.Context, c *client, _ io.Writer, p *parser) er
 	if *force {
 		query.Set("force", "true")
 	}
-	return c.call(ctx, http.MethodDelete, []string{"signingKeys", named[0]}, query, nil, nil)
-}
-func rotateWorkloadKey(ctx context.Context, c *client, out io.Writer, p *parser) error {
-	if _, err := p.read(0); err != nil {
-		return err
-	}
-	return callDefinition(ctx, c, out, http.MethodPost, []string{"workloadKeys:rotate"}, nil, nil)
-}
-func deleteWorkloadKey(ctx context.Context, c *client, _ io.Writer, p *parser) error {
-	force := p.flags.Bool("force", false, "revoke a retired key even if its tokens have not expired")
-	named, err := p.read(1)
-	if err != nil {
-		return err
-	}
-	query := url.Values{}
-	if *force {
-		query.Set("force", "true")
-	}
-	return c.call(ctx, http.MethodDelete, []string{"workloadKeys", named[0]}, query, nil, nil)
+	return c.call(ctx, http.MethodDelete, []string{v.resource, named[0]}, query, nil, nil)
 }

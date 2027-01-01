@@ -29,7 +29,7 @@ compatibility:
 | --- | --- | --- |
 | Resource paths | Nest resources under their owner. Collection segments are plural camelCase: `serviceAccounts`, `jobRuns`. Singletons such as `project` and `settings` have no ID segment. | [AIP-122](https://google.aip.dev/122) |
 | Standard operations | Use `list`, `get`, `create`, `update`, `delete` in permissions. GET reads a collection or resource; POST creates; PATCH updates selected fields; PUT replaces; DELETE removes. | [AIP-131–135](https://google.aip.dev/131) |
-| Optional creation on update | `allowMissing=true` permits creation at a caller-selected address. Without it, an absent resource answers 404. Creating a role, a model tariff, a secret, a registry credential or a parameter needs it. | [AIP-134](https://google.aip.dev/134#create-or-update) |
+| Optional creation on update | `allowMissing=true` permits creation at a caller-selected address. Without it, a missing resource returns 404. Creating a role, a model tariff, a secret, a registry credential or a parameter needs it. | [AIP-134](https://google.aip.dev/134#create-or-update) |
 | Resource actions | Only for what a standard operation cannot express. Use a camelCase verb suffix such as `:resetPassword`, `:publish` or `:rename`, never a standard verb such as `:update`. Mutating actions use POST. | [AIP-136](https://google.aip.dev/136) |
 | Permissions | `<resource>.<verb>`, named after the operation. Operations on the same data share a permission. Callers receive permissions through roles only. | [IAM](https://cloud.google.com/iam/docs/overview), [AIP-211](https://google.aip.dev/211) |
 | Collections | Filter and sort on the server before pagination, with a stable tie-breaker. Document limits and continuation fields. | [AIP-132](https://google.aip.dev/132) |
@@ -118,12 +118,12 @@ dependency is not wired in `Options`.
 | Route | Purpose | Permission |
 |---|---|---|
 | `POST /runs` | Start a run for an element whose type and ID are [slugs](workflows.md#starting-runs-and-collecting-events). | `runs.create` |
-| `GET /runs` | Page matching runs; `endedFrom` (inclusive) and `endedTo` (exclusive) select runs by end time. Cursor is bound to filters. Listed runs omit their events: read a run for them. | `runs.list` |
+| `GET /runs` | List matching runs by page. `endedFrom` (inclusive) and `endedTo` (exclusive) select runs by end time. Cursor is bound to filters. Listed runs omit their events: read a run for them. | `runs.list` |
 | `GET /runs/{run}` | Read current run state and result, plus a `workflow` field summarizing what the run executed: step entries in chronological order, repeated visits included, each with its jobs, their status and attempt IDs. | `runs.get` |
 | `GET /runs/{run}/events` | Page engine events oldest-first: run and step entries, transitions, job-run lifecycle, timeouts and operator pause/resume/cancel. No job output. | `runs.get` |
 | `GET /runs/{run}/workflow` | Read the workflow definition captured for a run. | `runs.get` |
 | `GET /runs/{run}/input` | Read [what started the run](files.md#inputs): its events and, when another run's step handed over to it, what that step produced. | `runs.get` |
-| `GET /runs/{run}/outputs` | Read [what the run's jobs added](files.md#outputs), whatever became of each item: `available`, `pending`, `discarded`, `unretained` or `removed`. | `runs.get` |
+| `GET /runs/{run}/outputs` | List [job outputs](files.md#outputs) in all states: `available`, `pending`, `discarded`, `unretained` or `removed`. | `runs.get` |
 | `HEAD`/`GET /runs/{run}/input/{item}/files/{key}`, `/runs/{run}/outputs/{item}/files/{key}` | Read a file of one of these items. | `runs.get` |
 | `GET /runs/{run}/scratch`, `HEAD`/`GET /runs/{run}/scratch/{key}` | List and read the [scratch files](files.md#scratch) of a run, as long as the lifecycle keeps them. | `runs.get` |
 | `POST /runs/{run}:stop` | Cancel an unfinished run. | `runs.stop` |
@@ -140,14 +140,13 @@ dependency is not wired in `Options`.
 | `GET /runs/{run}/jobs/{job}/logs` | Page job output by record offset. | `runs.jobs.logs.get` |
 | `GET /runs/{run}/jobs/{job}/usage` | Page the raw incremental usage reports in arrival order, which are not the summary embedded in the job execution. | `runs.get` |
 
-A job execution belongs to exactly one run: naming it under another run answers
-404 rather than reading across runs.
+A job execution belongs to one run. Requesting it under another run returns 404.
 
 ### Trials
 
 | Route | Purpose | Permission |
 |---|---|---|
-| `POST /trials` | Run a workflow, a step or a job of a [draft](#drafts). Answers 201 with the run. | `trials.create` |
+| `POST /trials` | Run a workflow, a step or a job of a [draft](#drafts). Returns 201 with the run. | `trials.create` |
 | `GET /trials` | Page matching trials, with the filters of `GET /runs` and `draft`. | `trials.list` |
 
 ```json
@@ -165,21 +164,21 @@ A job execution belongs to exactly one run: naming it under another run answers
 }
 ```
 
-- `draft` and `workflow` are required. With `etag`, the draft must still have it;
-  the trial is refused with 409 otherwise.
-- `element` is required without `replay`, which otherwise gives that of the past
-  run. Only a run of a published workflow can supply replay inputs.
-  `events` and `replay` exclude each other. `events` takes those of
-  `POST /runs`.
-- `arms` names the arm to run in some [experiments](formats.md#experiments). In the
-  others, the trial takes the arm the element has, or draws one. It never changes
-  the element's.
-- `replay.stepEntry` selects a visit of the past run to a step, by default its
-  last visit to the step tried. A whole workflow refuses it.
-- The answer and the lists add a `trial` field to the run: its draft and revision,
-  who started it, what it runs, its own `element`, and `ownRoles` when its jobs
-  have the [roles of the draft](security.md#roles-of-a-trial). The run's `element`
-  is the one the jobs are told.
+- Supply `draft` and `workflow`. If you include an `etag` and the draft revision
+  has changed, the server returns 409.
+- Supply `element` unless you use `replay`, which defaults to the original run's
+  element. You can only replay runs of published workflows.
+- Use either `events` or `replay`. The `events` format matches `POST /runs`.
+- Use `arms` to choose an arm for specific [experiments](formats.md#experiments).
+  For each remaining experiment, the trial uses the element's assigned arm or
+  draws one. Trials never change the element's assignments.
+- `replay.stepEntry` selects which visit to the step to replay. It defaults to
+  the last visit. Omit it when replaying the entire workflow.
+
+Run responses and listings include a `trial` field with the draft and revision,
+who started the trial, what it runs, and its own `element`. The `ownRoles` flag
+indicates whether jobs use the [draft's roles](security.md#roles-of-a-trial).
+Jobs receive the run's `element`.
 
 The routes under `/runs/{run}` also serve a trial. `trials.get` then replaces
 `runs.get`, `runs.jobs.logs.get` and `runs.activity.get`, and `trials.stop`
@@ -213,7 +212,7 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `PUT /definitions/drafts/{id}` | Replace draft contents using the last read `etag`; stale writes return 409. | `definitions.drafts.update` |
 | `PATCH /definitions/drafts/{id}` | Set or remove some workflows, triggers, variables, experiments, project prompts or element declarations, by name, and leave the others; see [patching a draft](#patching-a-draft). | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:import?etag=…&assetsETag=…` | Apply the definitions and assets of a project folder's archive to that draft version; see [importing a folder](#importing-a-folder). | `definitions.drafts.update` |
-| `POST /definitions:validate` | Validate definitions as a publication replacing the current version would, without a draft. The body holds the `definitions`, the keys of their `resources`, the `changedResources` among them, and the `secrets` and `parameters` about to be created. The response is that of `:validate` on a draft. | `definitions.drafts.update` |
+| `POST /definitions:validate` | Validate definitions as a publication replacing the current version would, without a draft. The body holds the `definitions`, the keys of their `resources`, the `changedResources` among them, and the `secrets` and `parameters` about to be created. The response matches draft validation. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:restore` | Replace the definitions and assets of the draft revision named by `etag` in the body with those of `version`, as a new revision. The draft keeps the version it started from, so publishing it brings `version` back. Nothing is published. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:rebase` | Bring the draft up to the current version; see [rebasing a draft](#rebasing-a-draft). | `definitions.drafts.update` |
 | `GET /definitions/drafts/{id}:export` | Download the draft as a project folder ZIP archive, `project-draft.zip`, with its assets; `assetsOnly` and `prefix` narrow it to assets as for a version. | `definitions.drafts.get` |
@@ -222,13 +221,13 @@ requires `trials.activity.delete`. `GET /runs` never lists a trial.
 | `PUT`/`DELETE /definitions/drafts/{id}/assets/objects/{key}`, `POST …/{key}:rename` | Create, replace, delete or rename a draft asset, with the [conditions of files](#memory-knowledge-and-files-conditional-writes). A change to the draft revision during the transfer returns 409. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:validate` | Validate a draft without publishing it. A successful response (200) lists the [paths](security.md#definition-paths) its publication affects in `affected`, with `refused: true` on those the caller may not publish, and the `roleChanges` it would make to [workflows and jobs](security.md#job-roles), with the reason in `refused` when the caller may not make one. `secrets` and `parameters` name those the definitions use. | `definitions.drafts.update` |
 | `POST /definitions/drafts/{id}:publish?etag=…` | Publish exactly the saved draft revision; a stale revision returns 409, and so does a draft that started from another version than the current one unless the body sets `asIs`. Consumes the draft, leaves the other drafts, and records a definitions version, with optional metadata in the body; the response describes that version: `version`, `publishedAt`, `author`, `name` and `metadata`. Role changes also need `iam.bindings.update`. | `definitions.drafts.publish` |
-| `DELETE /definitions/drafts/{id}` | Discard a draft. With `etag`, a changed revision returns 409 and the draft is kept. | `definitions.drafts.delete` |
+| `DELETE /definitions/drafts/{id}` | Discard a draft. The optional query parameters `etag` and `assetsETag` check the revision and files respectively. A mismatch returns 409 and keeps the draft. | `definitions.drafts.delete` |
 
 | Route | Purpose | Permission |
 |---|---|---|
 | `GET /triggers/calls` | Page received trigger call metadata and trigger results, without bodies/headers. | `triggers.calls.list` |
 | `GET /triggers/calls/{id}` | Read one received trigger call's full details, including body and headers. | `triggers.calls.get` |
-| `POST /hooks/...` | Public webhook receiver; path suffix is per-trigger configured. Own auth realm outside operator/job guards, kept under `/api/v1` for consistency. | (hook auth) |
+| `POST /hooks/...` | Receive a webhook at the configured path. The endpoint verifies the sender using its own proof settings. | (hook auth) |
 | `GET /project/status` | Admission state and execution counts. | `project.get` |
 | `POST /project:standby` | Stop admitting new work (`force` also stops active work). | `project.standby` |
 | `POST /project:resume` | Resume admission. | `project.resume` |
@@ -268,8 +267,8 @@ Save requests contain `definitions` and the `etag` read with the edited
 revision. A successful save returns a new revision. Publication takes `etag`
 as a query parameter and checks it within the publication transaction.
 
-A draft whose `baseVersion` is not the current version was overtaken by
-another publication. Publishing it returns 409 with the versions in `args`:
+If another draft has been published since this draft's `baseVersion`,
+publication returns 409 with both versions in `args`.
 
 ```json
 {
@@ -279,17 +278,20 @@ another publication. Publishing it returns 409 with the versions in `args`:
 }
 ```
 
-Either [rebase it](#rebasing-a-draft) first, or publish it with
-`{"asIs": true}` in the body: its contents then replace the current version's,
-which undoes the changes published since its `baseVersion`.
+[Rebase the draft](#rebasing-a-draft) to merge the published changes.
+To replace the current version with the draft, send `{"asIs": true}` in
+the request body. This undoes any changes published since `baseVersion`
+that the draft does not contain.
 
-With the optional `assetsETag` of the draft in the body, the publication is
-refused with 409 when its assets changed since you read it.
+You can also include the draft's `assetsETag` in the request body. If its
+files have changed since you read them, publication returns 409.
 
 #### Rebasing a draft
 
-`POST /definitions/drafts/{id}:rebase` with `{"etag": "…"}` merges changes
-published since the draft's `baseVersion`:
+`POST /definitions/drafts/{id}:rebase` takes the draft's `etag` in the request body.
+Include the optional `assetsETag` from the same draft to reject changes to its
+files since you read it (409). The server merges changes published since
+the draft's `baseVersion`:
 
 - Objects merge field by field; jobs, prompts, triggers, variables, experiments and
   arms match by key.
@@ -302,7 +304,7 @@ based on that version is returned unchanged. The merged definitions must fit
 the same 16 MiB expanded-job limit as a save.
 
 When both sides changed the same value or file differently, nothing is saved
-and the answer is 409 with a `merge_conflicts` detail:
+and the server returns 409 with a `merge_conflicts` detail:
 
 ```json
 {
@@ -315,23 +317,23 @@ and the answer is 409 with a `merge_conflicts` detail:
 }
 ```
 
-A path names object keys, `{"step": name}` for a step of a workflow's steps,
+A path uses object keys, `{"step": name}` for a workflow step,
 or `["assets", key]` for an asset, whose values contain `etag` and `mode`
 (the numeric Unix permissions, such as 420 for `0644`). Absent values are
 omitted. `order: true` marks steps both sides reordered differently; the
-values are then the step names in order. Send the update again with one
+values are then the step names in order. Retry with the same tags and one
 resolution per conflict, `mine` to keep the draft's value or `theirs` to take
 the published value:
 
 ```json
-{"etag": "7", "resolutions": [
+{"etag": "7", "assetsETag": "asset-snapshot", "resolutions": [
   {"path": ["workflows", "build", "steps", {"step": "test"}, "timeout"], "take": "mine"},
   {"path": ["assets", "skills/review/SKILL.md"], "take": "theirs"}
 ]}
 ```
 
-A draft asset that changes while the update runs makes it fail with 409;
-update again.
+If a file changes during the rebase, the server returns 409. Reload the draft
+and review the changes before retrying.
 
 A draft may hold incomplete definitions; validation and publication check them
 and return 400 with one field violation per problem. They check the
@@ -352,8 +354,7 @@ revision has none:
 
 Never fetch a fresh ETag merely to overwrite an edit conflict. Reconcile the
 definitions instead: read the current draft, merge the edit into it, then save
-with the current `etag`. A `PATCH` that names only the definitions an edit
-changed leaves the others to whoever changed them.
+with the current `etag`. Use `PATCH` to update only the definitions you edited.
 
 #### Patching a draft
 
@@ -378,10 +379,11 @@ Use the exact field names shown below, including their capitalization.
 
 #### Importing a folder
 
-An import sends a [project folder](formats.md#project-folders) as the request
-body, a ZIP or gzip-compressed tar archive, with the draft's `etag` and,
-optionally, its `assetsETag` as query parameters. Its configuration documents are
-ignored. The declared objects are created or replaced and the others are kept:
+Send the [project folder](formats.md#project-folders) as a ZIP or
+gzip-compressed tar archive in the request body. Pass the draft's `etag`
+and optional `assetsETag` as query parameters. The server ignores configuration
+documents. By default, it creates or replaces the objects in the archive and
+keeps all others.
 
 | Query parameter | Effect |
 |---|---|
@@ -391,7 +393,7 @@ ignored. The declared objects are created or replaced and the others are kept:
 | `ignore` | Leave this object path unchanged. Repeat for multiple paths. |
 
 The server checks archive paths, size limits and permissions before saving.
-It stages file contents, then checks both tags and commits the definitions,
+It stages file contents, then checks the supplied tags and commits the definitions,
 file replacements and removals in one transaction. A rejected import leaves
 the draft unchanged. A successful change creates one revision, including
 when only files changed. Publication is a separate request.
@@ -417,29 +419,30 @@ workflow snapshots and run history are independent.
 
 #### Definitions assets
 
-Each draft and each published version hold the files published with the
-definitions, shared by all their workflows. A new draft starts with the assets
-of the version it copies; publication makes the draft's assets those of the new
-version and removes the draft's. A version's assets never change: writing to
-them returns 405. Files are copied by reference, so an unchanged file costs no storage.
+All workflows in a draft or published version share its files. A new draft
+inherits the files of its base version. Publishing moves the draft's files into
+the new version. Published files are read-only (405). Unchanged files share the
+same stored content.
 
-The worker places the [resources declared in files](formats.md#resources-in-files)
-before running commands. Jobs can also read any resource of their run's version
-with [`ordosw resources`](files.md#resources).
+Before running commands, the worker places [declared resources](formats.md#resources-in-files)
+at their configured paths. Jobs can also read any resource from the run's
+version with [`ordosw resources`](files.md#resources).
 
-An export is a ZIP archive of a project folder: a directory per workflow,
-`workflows/<id>/`, with its settings, steps and jobs in separate files and its
-prompt texts in `prompts/`, a file per trigger, `triggers/<id>.yaml`, the
-variables and experiments in `variables.yaml`, the project prompts in `project.yaml` with
-their texts in `prompts/`, and the assets under
-`assets/`, symbolic links aside. Importing it into a draft gives back the same
-definitions and assets. Imports and exports use asset permissions of `0644`
-plus the original executable bits.
+An export is a ZIP archive that you can import into a draft. It contains:
+
+- `workflows/<id>/` for each workflow, with separate files for settings, steps
+  and jobs, and a `prompts/` directory for prompt text.
+- `triggers/<id>.yaml` for each trigger.
+- `variables.yaml` for variables and experiments.
+- `project.yaml` for context, element declarations and project prompts, with
+  the prompt text in `prompts/`.
+- `assets/` for files. Exports omit symbolic links. Imports and exports use
+  permissions of `0644` plus the original executable bits.
 
 #### Draft presence
 
-An interface tab signals every 30 seconds that it works on a draft, with
-`PUT /definitions/drafts/{id}/presence` and a body such as:
+While a draft is open, each browser tab sends a `PUT` request to
+`/definitions/drafts/{id}/presence` every 30 seconds. Example body:
 
 ```json
 {"tab": "5f0c1d7e-2b8a-4c55-9a51-0f3e7d2c9b14", "open": "workflow:build"}
@@ -449,8 +452,8 @@ An interface tab signals every 30 seconds that it works on a draft, with
 digits, underscores or hyphens. `open` optionally says what the tab shows, such
 as `workflow:build` or `triggers`: up to 200 characters without control
 characters, chosen by the interface. Each signal replaces the previous one for
-the same caller and tab, so a tab works on one draft at a time, and answers 204;
-a draft that does not exist answers 404.
+the same caller and tab. The server returns 204 on success or 404 if the draft
+does not exist.
 
 `GET /definitions/drafts/{id}/presence` lists the tabs working on that draft:
 `items`, one per identity in
@@ -459,8 +462,8 @@ alphabetical order, each with `identity`, `lastSeenAt` (its latest signal) and
 caller's own tabs are included. A tab without a signal for 75 seconds is no
 longer listed, which tolerates one missed signal.
 
-The server keeps presence in memory: a restart forgets it until the next
-signals. It keeps at most 256 tabs; a new tab beyond that replaces the tab with
+The server stores presence in memory. After a restart, tabs reappear
+as their signals arrive. It keeps at most 256 tabs; a new tab beyond that replaces the tab with
 the oldest signal. Signalling requires `definitions.drafts.update` and listing
 `definitions.drafts.get`.
 
@@ -480,10 +483,10 @@ them as version 1, with the author `migration` and the startup time. Without
 published definitions, the first publication records version 1.
 
 `GET /definitions/versions` pages versions from the most recent, with `limit`
-(1 to 200, default 50) and `cursor`. It answers `items`, each with `version`,
+(1 to 200, default 50) and `cursor`. It returns `items`, each with `version`,
 `publishedAt`, `author`, `name` when the version has one, and `metadata`, and
 `next` while more versions remain.
-`GET /definitions/versions/{version}` answers the same fields plus `workflows`,
+`GET /definitions/versions/{version}` returns the same fields plus `workflows`,
 `triggers`, `variables`, `experiments`, `prompts`, `context` and `elements`, in the shape of
 `GET /definitions`. An unknown number returns 404.
 
@@ -518,14 +521,14 @@ runs omit it. The run still executes the workflow definition it captured.
 
 ### Memory and knowledge
 
-A memory or a knowledge entry has a key, a one-line summary, a text, and
+Memory and knowledge entries have a key, a one-line summary, text and
 optional references. Knowledge also names the source it copies. Three families
 have the same routes; read `{family}` as one of these paths:
 
 | Family | Path | Holds |
 |---|---|---|
 | Global memory | `/memories` | What every element sees. |
-| An element's memory | `/contexts/{type}/{id}/memories` | What one element changed for itself. |
+| An element's memory | `/contexts/{type}/{id}/memories` | Local changes for one element. |
 | Knowledge | `/knowledge` | Copies of external material. |
 
 `{key}` is base64url (RFC 4648 §5, unpadded).
@@ -538,7 +541,7 @@ have the same routes; read `{family}` as one of these paths:
 | `DELETE /{family}/{key}` | Delete an entry. An element whose entry is deleted sees the global one again. | `.delete` |
 | `POST /{family}/{key}:exclude`, `:include` | Take an entry out of searches and job contexts, or put it back. Rewriting an excluded entry does not include it. | `.update` |
 | `GET /{family}/{key}/revisions` | List an entry's changes, latest first. | `.get` |
-| `GET /{family}/{key}/revisions/{revision}` | Read an entry as one change left it. A replaced text stays readable while a run's activity cites it. | `.get` |
+| `GET /{family}/{key}/revisions/{revision}` | Read an earlier revision. Its text remains available while a run's activity references it. | `.get` |
 | `POST /{family}/{key}:reindex` | Compute an entry's embeddings again. | `index.rebuild` |
 
 The permissions of a family begin with `memories`, `contexts` or `knowledge`,
@@ -562,13 +565,13 @@ Jobs use these routes with their job token, under `/api/v1/jobRuns`:
 | `PUT /{jobRun}/knowledge/{key}`, `DELETE /{jobRun}/knowledge/{key}` | Change knowledge. | `access.write.knowledge` |
 | `POST /{jobRun}/search` | Search both, or the collections named in `in`. | Read access to what it searches |
 
-A read without the grant answers 403. A change without it answers 200 with the
-outcome `unretained` and changes nothing. The run's activity records both.
+Without read access, a read returns 403. Without write access, a write returns
+200 with the outcome `unretained` and leaves the entry unchanged. The run's activity records both.
 A job with write access alone receives only the outcome of a deletion.
 
 ### Files
 
-A [file](files.md) has a key, a content and labels. Each family has the same
+A [file](files.md) has a key, content and labels. Each family has the same
 routes; read `{family}` as one of these paths:
 
 | Family | Path | Permissions | Also has |
@@ -588,17 +591,17 @@ knowledge.
 | Route | Purpose | Permission |
 |---|---|---|
 | `GET /{family}` | List files with their labels. Filters: `prefix`, `q` (part of the key or of a label name or value), repeatable `label=name=value` and `labelPrefix=name=value`, `updatedAfter`, `updatedBefore`. `delimiter=/` lists each folder once, in `prefixes`. `orderBy` is `key`, `updated` or `size`; only `key` accepts the delimiter. | `.list` |
-| `GET /{family}/{key}` | Read the content, or a part of it with `offset` and `length`. The headers give its `ETag`, `X-Object-Size`, `X-Object-Kind` and `X-Object-Mode`. `HEAD` answers the headers alone. | `.get` |
+| `GET /{family}/{key}` | Read the content, or a part of it with `offset` and `length`. The headers give its `ETag`, `X-Object-Size`, `X-Object-Kind` and `X-Object-Mode`. `HEAD` returns only the headers. | `.get` |
 | `PUT /{family}/{key}` | Create or replace the file; see [Conditional writes](#memory-knowledge-and-files-conditional-writes). `kind=symlink` takes the link's target as the body, and `mode` sets the permission bits, in decimal. For an element, `base` names the ETag of the global file its version now accounts for, or `none` when there is no global file; without it, the version keeps the one it started from. | `.update` |
 | `DELETE /{family}/{key}` | Delete the file. An element whose file is deleted sees the global one again. | `.delete` |
 | `GET /{family}/{key}/labels` | Read the file's attributes and labels as JSON. | `.get` |
 | `PUT /{family}/{key}/labels` | Replace every label: `{"labels": {…}}`. | `.update` |
-| `PATCH /{family}/{key}/labels` | Set the labels of `labels`, remove those of `remove`, keep the others. | `.update` |
+| `PATCH /{family}/{key}/labels` | Apply `labels` and delete the keys in `remove`. Other labels stay unchanged. | `.update` |
 | `POST /{family}/{key}:rename` | Move the file to a free key: `{"key": "new/key"}`, as text. The content, ETag and labels stay. | `.update` and `.delete` |
 
-Labels belong to the key, and changing them keeps the ETag: `If-Match` detects a
-changed content, not a concurrent label change. Labels over the `fileLabelsKiB`
-setting answer 413, as does a content over `artifactMaxMiB`.
+`If-Match` checks file content. Updating labels leaves the ETag unchanged.
+The server returns 413 if labels exceed `fileLabelsKiB` or file content exceeds
+`artifactMaxMiB`.
 
 Jobs use these routes with their job token, under `/api/v1/jobRuns`:
 
@@ -611,8 +614,8 @@ Jobs use these routes with their job token, under `/api/v1/jobRuns`:
 | `GET /{jobRun}/input`, `GET /{jobRun}/input/{item}/files/{key}` | The inputs of the job's step, and their files. | `access.read.input` |
 | `PUT /{jobRun}/outputs/{id}/files/{key}`, then `POST /{jobRun}/outputs` | Send the files of an output under an ID the job chooses, then add the item, which closes its files. Adding the same item again changes nothing. | `access.write.output` |
 
-As for memory, a read without the grant answers 403, and a change without it
-answers 200 with the outcome `unretained`. The requests of one command can share
+As with memory, a read without permission returns 403. A write without
+permission returns 200 with the outcome `unretained`. The requests of one command can share
 `groupId`, `groupOperation` and `groupRoot`, which the run's activity uses to
 show them together.
 
@@ -734,8 +737,8 @@ a principal.
 {"add": [{"role": "user", "condition": {"prefix": "docs/billing/"}}]}
 ```
 
-`condition` accepts `prefix` and `elementType`. Removing an assignment needs the
-condition it was given with; one the principal does not hold answers 404. See
+`condition` accepts `prefix` and `elementType`. To remove an assignment, supply
+the same condition used to grant it. A missing assignment returns 404. See
 [Limit a role](security.md#limit-a-role).
 
 When a role gives the permission only within a limit the request exceeds, the
@@ -771,7 +774,7 @@ For secrets, registries and parameters, `PUT` replaces an entry, and
 
 | Route | Purpose | Permission |
 |---|---|---|
-| `GET /parameters` | Page parameter names, previews and last-change. `name` keeps the names that contain a text and `prefix` those that start with it. | `parameters.list` |
+| `GET /parameters` | List parameter names, value previews and last changes. Filter names by substring with `name` or by starting text with `prefix`. | `parameters.list` |
 | `GET /parameters/{name}` | Read a parameter's full value. | `parameters.get` |
 | `PUT /parameters/{name}` | Create (`?allowMissing=true` required) or replace a parameter. | `parameters.update` |
 | `DELETE /parameters/{name}` | Delete a parameter (refused while referenced). | `parameters.delete` |
@@ -814,7 +817,7 @@ period. `operation` is an operation's identifier in the OpenAPI document.
 | `GET /settings` | Read effective runtime settings. | `settings.get` |
 | `PATCH /settings` | Merge validated changes; last update of a field wins under concurrency. | `settings.update` |
 | `POST /settings:previewLifecycle` | Count what each [lifecycle rule](configuration.md#lifecycle) of the body matches now, without deleting or saving. | `settings.get` |
-| `GET /configuration/files?subject=…` | Write parameters with their values, secret names, registries without passwords, model prices and settings as the documents `ordos apply` reads, those of the types given in `subject`, all by default. | The read permission of each subject: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
+| `GET /configuration/files?subject=…` | Export configuration documents for `ordos apply`. Use `subject` to select types. By default the export includes parameter values, secret names, registries without passwords, model prices and settings. | The read permission of each subject: `parameters.list` and `parameters.get`, `secrets.list`, `registries.list`, `models.list`, `settings.get` |
 | `GET /configuration:export` | Every configuration file in a ZIP archive. | The read permissions of every subject |
 | `POST /configuration:apply` | Apply the [configuration documents](operations.md#configuration-documents) sent as `files`, by path, or as a ZIP or tar.gz `archive` of a project folder, whose definitions are ignored; see [applying configuration](#applying-configuration). | The read permissions of the types the documents hold, and the update and delete permissions of the changes |
 | `GET /models` | List current model tariffs. | `models.list` |
@@ -832,8 +835,8 @@ list. A failed condition returns 412.
 
 #### Applying configuration
 
-`POST /configuration:apply` gives each declared entry its declared value, and
-each declared settings type its declared fields and the defaults of the others.
+By default, `POST /configuration:apply` sets each entry to the supplied value.
+For each settings type present, omitted fields reset to their defaults.
 
 | Field | Meaning |
 |---|---|
@@ -846,7 +849,7 @@ each declared settings type its declared fields and the defaults of the others.
 | `dryRun` | Report the changes without making them. |
 | `expectedRevision` | The `revision` returned by a dry run or a successful request with `deferDeletes`. When the configuration has changed since, the request is refused with 409 before any write. |
 
-The answer lists `changes`, with `usedBy` on a parameter or a secret kept because
+The response lists `changes`, with `usedBy` on a parameter or a secret kept because
 something still uses it, and `missing`, the entries whose value was found neither
 in the request nor in ordos. Nothing is applied while one is missing. The server
 applies one request at a time and validates every entry first, but the changes are
@@ -891,9 +894,7 @@ See [Cache behavior](#cache-behavior) for authorization and replacement semantic
 
 ### Worker protocol routes
 
-These are not resource CRUD; they are the job execution protocol, confined to
-one execution by the job token and documented alongside job behavior rather
-than here. Listed for completeness:
+The job token restricts these routes to the current execution.
 
 | Route | Purpose |
 |---|---|
@@ -906,7 +907,7 @@ than here. Listed for completeness:
 | `POST /{jobRun}/conversations` | Add numbered messages to the [conversation](conversations.md) of a command. |
 | `POST /{jobRun}/output/action` | Submit the step action, output body and optional successor element type or ID; the resulting element must be a slug. |
 | `POST /{jobRun}/outcome` | Report command exit status or an execution fault. |
-| `POST /{jobRun}/usage` | Report incremental counts, values or token consumption; the answer lists `warnings` for counters the element type does not declare in that mode. |
+| `POST /{jobRun}/usage` | Report incremental counts, values or token consumption; the response lists `warnings` for counters the element type does not declare in that mode. |
 | `PATCH /{jobRun}/element` | Set the title or link of the run's element. Requires `access.write.element`. |
 | `POST /{jobRun}/element:close`, `:open` | Close or reopen the run's element with an optional `note`. Requires `access.write.element`. |
 | `GET /{jobRun}/entries` | Read the tracking of the run's element, as `GET /elements/{type}/{id}/entries`. Requires `access.read.entries` or `access.write.entries`. |
@@ -962,18 +963,14 @@ Retry safety follows each route's contract. ordos has no general
   file with identical bytes can leave its ETag unchanged. These conditions
   prevent unintended replacement but are not request deduplication: after an
   uncertain response, read the resource before deciding whether to retry.
-- Cache `PUT` is unconditional by design: repeating it with the same bytes
-  reproduces the same stored state, so it is naturally idempotent without any
-  version machinery, but a retry racing a different writer can still lose to
-  last-writer-wins (see [Cache behavior](#cache-behavior)).
+- Retrying a cache `PUT` can overwrite an intervening write. The last write
+  wins (see [Cache behavior](#cache-behavior)).
 - Element writes converge: an entry put that changes nothing, and closing a
   closed element or opening an open one, record nothing. A repeated approval or
   refusal returns 409, since the entry no longer awaits a person.
-- The worker job protocol has its own narrower, purpose-built dedup, separate
-  from this: log batches retain their numbered identity on retry (see
-  [execution logs](logs.md)), and usage reports are
-  refused if resubmitted with different contents for an ID already accepted.
-  These are job-protocol mechanisms, not a general API convention.
+- Workers reuse the same batch number when retrying [log uploads](logs.md).
+  The server rejects a usage report if a previous report with the same ID
+  had different contents.
 
 ## Errors
 

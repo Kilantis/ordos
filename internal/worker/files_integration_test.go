@@ -91,8 +91,11 @@ func TestRunSecretFileFailureWarnsAndContinues(t *testing.T) {
 		mode os.FileMode
 	}{{"key", 0600}, {"region", 0644}, {".gitconfig", 0644}, {"empty", 0644}} {
 		info, err := os.Stat(filepath.Join(root, file.name))
-		if err != nil || info.Mode().Perm() != file.mode {
-			t.Fatalf("%s mode = %v, want %v (%v)", file.name, info.Mode().Perm(), file.mode, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != file.mode {
+			t.Fatalf("%s mode = %v, want %v", file.name, info.Mode().Perm(), file.mode)
 		}
 	}
 	warnings := map[string]bool{}

@@ -140,8 +140,8 @@ func TestSelftestStatus_ReadsWithoutStarting(t *testing.T) {
 }
 
 func TestSelftestNoWaitHonorsImmediateFailure(t *testing.T) {
-	_, out, err := callOrdos(t, []answer{{status: 202, body: `{"id":"check","state":"failed"}`}}, "project", "selftest", "--no-wait")
-	if err == nil || strings.Contains(out, "started") {
+	_, out, err := callOrdos(t, []answer{{status: 202, body: `{"id":"check","state":"failed","startedAt":"2026-09-08T12:00:00Z"}`}}, "project", "selftest", "--no-wait")
+	if err == nil || strings.Contains(out, "check check started") {
 		t.Errorf("immediate failure: %q, %v", out, err)
 	}
 }

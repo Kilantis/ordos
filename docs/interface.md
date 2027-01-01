@@ -63,7 +63,7 @@ automatically.
 | **Import** / **Export** | Import definitions or download a [project folder](formats.md#project-folders) with assets. Import never publishes. |
 | **Try** | Run the draft without publishing it; see [Trying a draft](#trying-a-draft). |
 | **Publish** | Read the draft again, review its changes and publish a new version. Save or cancel local edits first. |
-| **… → Delete the draft** | Delete the draft and its assets after confirmation, unless its definitions changed meanwhile. Published versions and other drafts remain. |
+| **… → Delete the draft** | Delete the draft and its assets after confirmation, unless someone changed its definitions or assets since the page last read it. Published versions and other drafts remain. |
 
 Publication accepts an optional name of at most 24 characters and up to 32
 metadata entries. Keys use 1–64 letters `a`–`z`, digits, `.`, `-` or `_`,
@@ -96,7 +96,7 @@ trial if you have `trials.get` and shows its ID otherwise.
 |---|---|
 | **Workflow**, **What to run** | A whole workflow, one step or one job. |
 | **Inputs** | An event you write, or those of a past run. For a step or a job, choose the visit to replay. |
-| **Element** | The element the jobs are told. A past run gives its own when the field is empty. |
+| **Element** | The element shown to the jobs. Their changes go to a separate element. Leave this blank to reuse the element from the run you replay. |
 | **Start with the element's memory and files** | Copy what the element has now, instead of starting empty. |
 | **Arm of** an experiment | The arm to run, for each experiment the trial uses. By default, the element's own, or one drawn for the trial. |
 | **Replaced commands** | Scripts to run instead of some commands, such as those that publish or notify. |
@@ -104,17 +104,16 @@ trial if you have `trials.get` and shows its ID otherwise.
 **Trials can change external systems and the project through the standard API.**
 Replace commands that would publish, deploy or send notifications.
 
-A trial has the page of a run. It also says which draft and revision it runs, and
-where its jobs keep what they write. Dashboard → **Trials** lists them, by draft
+The trial page shows the usual run details, the draft and revision under test,
+and where the jobs store their changes. Dashboard → **Trials** lists them, by draft
 if needed.
 
 ### Importing definitions
 
-**Import** in the Definitions bar takes either files of definitions or the archive
-of a whole project folder. One or more YAML or JSON files, each holding one or more
-[documents](formats.md#project-folders), are added to the draft shown, which is never published by an import. While a published version is
-shown, an import first creates a draft from the current version, named after
-the file, and shows it. Existing names and duplicate
+Use **Import** in the Definitions bar to add YAML or JSON files to the open
+draft. Each file can contain several [documents](formats.md#project-folders).
+If you are viewing a published version, ordos first creates a draft from the
+current version, names it after the file and opens it. Existing names and duplicate
 names within the selected files are rejected without replacing their contents.
 Correct malformed files before retrying the import.
 
@@ -143,9 +142,9 @@ Each tab keeps the selected draft or version in its address.
 
 An open workflow or endpoint uses the breadcrumb and **Back** rather than the
 section tabs. An open workflow has four views, **Diagram**, **Jobs**, **Prompts**
-and **Triggers**, with **Form** / **YAML** on the right. **YAML** then shows
-the part of the workflow the view shows: the open step, the chosen job, the
-prompts or the triggers, otherwise the whole workflow. Elsewhere, **Form** / **YAML** switches the whole
+and **Triggers**, with **Form** / **YAML** on the right. **YAML** shows
+the selected step, job, prompts or triggers. With nothing selected, it shows
+the whole workflow. Elsewhere, **Form** / **YAML** switches the whole
 editor. Valid YAML updates the form; invalid YAML remains editable and prevents
 saving. After a save, the form shows the definitions as the server stored them,
 such as `45m0s` for `45m`. Published versions disable editing while allowing
@@ -154,7 +153,7 @@ inspection.
 **View all as YAML** (`/definition-source`) shows workflows, endpoints,
 variables, experiments and project prompts as YAML documents. Saving replaces the
 draft's definitions, leaving its assets unchanged. Invalid documents are reported by
-number. A concurrent draft change refuses the save rather than overwriting it.
+number. If the draft changes while you edit the YAML, the server rejects the save.
 
 ### Workflows and jobs
 
@@ -191,9 +190,8 @@ renaming a trigger requires updating its subscriptions before publication.
 The prompt library lists names, export files, sizes and uses, with search,
 **New**, **Rename** and **Delete**. Selecting a prompt opens its Markdown text
 and links to its uses. Deletion is unavailable while it is used. Renaming updates
-references and refuses names that would redirect a use to another prompt. It is
-unavailable for a prompt that the value of a variable names: add a prompt, then
-change the variable.
+references and refuses names that would redirect a use to another prompt. If a variable selects the prompt by name,
+create a new prompt and update the variable instead.
 
 The project library starts with its context. The workflow library shows its
 own prompts and inherited project prompts; **Replace in this workflow**
@@ -253,7 +251,7 @@ The complete YAML editor instead requires the draft revision it started from
 to remain current.
 
 Presence indicators show other people viewing the draft and their open views.
-Signals stop after two minutes hidden. Sending a signal requires `definitions.drafts.update`. Reading the list requires
+The browser stops sending presence updates after two minutes in a hidden tab. Sending a signal requires `definitions.drafts.update`. Reading the list requires
 `definitions.drafts.get`.
 The last publication of each workflow or endpoint appears with its author and
 time when the corresponding listing permission is available.
@@ -333,7 +331,7 @@ include token categories, prices and other reported measurements.
 
 Job logs group output under expandable commands and open the current command.
 Following starts enabled and can be paused; attempts have separate tabs.
-Log following ends after closure and consumption of the final records.
+The view stops following a closed log once it displays the last record.
 Quantities and prices remain decimal strings; different tariffs stay separate,
 and amounts in different currencies are not added. See [reporting](reporting.md).
 
@@ -370,14 +368,14 @@ Edit element declarations in the definitions' global YAML view, under
 
 ## Conversations
 
-Dashboard → Conversations lists the conversations of agents, newest first, with
+Dashboard → Conversations lists agent conversations, newest first, with
 filters for the element, run, job run and origin. Text search covers the title,
 agent, step and job. The conversation page shows messages in order and follows
 the agent while it works. Thoughts, tool calls and long instructions start
 collapsed. The pages of a job, a run and an element show their own conversations.
 
 **Upload a conversation** attaches one kept elsewhere to an element or a run. See
-[Conversations of agents](conversations.md).
+[Agent conversations](conversations.md).
 
 ## Installation check
 
@@ -453,9 +451,9 @@ imports share an 8 MiB limit for uncompressed configuration files. See
 
 ## Assets
 
-Definitions → **Assets** shows the files of the definitions shown, common to
-all their workflows: those of the draft can be imported, replaced, renamed and
-deleted; those of a published version are read-only. **Import** takes files or
+Definitions → **Assets** lists the files shared by all workflows in the selected
+draft or version. You can import, replace, rename and delete files in a draft.
+Published files are read-only. **Import** takes files or
 a folder, placed under the folder shown, or an archive made by **Download
 all**. **Download all**, or **Download this folder** in a folder, downloads
 the files shown as a ZIP archive whose entries sit under `assets/`, so that
@@ -539,6 +537,8 @@ asks for confirmation.
 
 Markdown is rendered without active HTML or automatic image loads.
 
+## Run activity
+
 The **Resources** tab of a run shows the workflow diagram above the calls its
 jobs made to their context and the standard API, latest first. Select the run, a
 visit to a step or a job to narrow the list. Its field finds text in keys and
@@ -555,6 +555,8 @@ current one instead.
 What people read does not appear there. Listing the calls and reading what they
 cite require `runs.activity.get`. See [Run activity](files.md#run-activity).
 
+## Search index
+
 **Configuration → Search index** (`/administration?section=search-index`) shows
-state of the index of memory and knowledge: counts, model, size and rebuild
-progress. It also edits languages and indexing concurrency. Available actions follow the permissions returned by the server.
+the number of indexed memories and knowledge entries, the model, the size of
+the index and rebuild progress. It also edits languages and indexing concurrency. Available actions follow the permissions returned by the server.

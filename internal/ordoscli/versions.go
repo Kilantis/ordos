@@ -99,9 +99,8 @@ func listDefinitionsVersions(ctx context.Context, c *client, out io.Writer, p *p
 	return writeNext(out, "", page.Next)
 }
 
-// restoreDefinitionsVersion copies the definitions and assets of a version
-// into a draft without publishing them: the named draft, or a new draft that
-// starts from the current version, so publishing it brings the version back.
+// restoreDefinitionsVersion copies a version and its assets into the named
+// draft or a new draft based on the current version. Publication is a separate step.
 func restoreDefinitionsVersion(ctx context.Context, c *client, out io.Writer, p *parser) error {
 	into := p.flags.String("draft", "", "`draft` to restore the version into instead of a new draft")
 	named, err := p.read(1)

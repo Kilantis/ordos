@@ -12,7 +12,7 @@ from a small worker inside each container.
 | `ordos` | Call the operator API. |
 | `ordosw` | Execute commands and report results; expose resource commands to jobs. |
 
-1. An operator request or webhook selects a workflow and an element.
+1. An operator request, webhook or change to a watched entry selects a workflow and an element.
 2. The server prepares incoming payloads, then atomically creates or joins a run
    and records its event. The run keeps a snapshot of its workflow definition.
 3. The scheduler admits eligible attempts within concurrency and capacity limits.
@@ -33,20 +33,20 @@ and work that has become eligible without another notification.
 | `workflow/store` | Workflow definitions, snapshots, admission, scheduling state and history in SQL. |
 | `worker` | Local commands, resource transfers, masking and record delivery. |
 | `execution` | Server-side progress and log archival contracts. |
-| `objects` | What a job's access grants, and files: keys, versions, labels and listing. |
+| `objects` | Job access grants and file metadata, including keys, versions and labels. |
 | `objects/store` | The file catalog, element layers, conditional writes and the cleanup of unused content. |
 | `objects/cli` | The file commands `ordos` and `ordosw` share. |
-| `outputs` | The items jobs hand over to the later steps. |
-| `brief` | The text that introduces a job to its agents. |
-| `layers` | The elements that changed memory or files. |
-| `conversations` and `conversations/store` | What agents said and did, their messages in SQL and then in files. |
-| `activity` | The calls the jobs of a run made, with their outcome and the versions they cite. |
+| `outputs` | Results that jobs pass to later steps. |
+| `brief` | The brief prepended to each agent prompt. |
+| `layers` | Summaries of local changes to memory and files by element. |
+| `conversations` and `conversations/store` | Agent transcripts, live message storage and archives. |
+| `activity` | Job requests, their outcomes and the revisions they reference. |
 | `corpus` | Memory and knowledge: their entries, limits and validation, and the engine that embeds them. |
 | `corpus/store` | Entries, element layers, revisions and the views jobs and people read. |
 | `corpus/index` | Full-text index, passages, embeddings and search ranking, beside the entries. |
 | `corpus/cli` | The memory, knowledge and search commands `ordos` and `ordosw` share. |
 | `audit` | The recorded requests to the API. |
-| `lifecycle` | The rules that delete what a project no longer needs, and what they match. |
+| `lifecycle` | Retention rules and the queries that select data for deletion. |
 | `execution/store` | Live log batches, outcomes, actions, usage, model prices and archival state. |
 | `reporting` | Read-only aggregation of run states, attempt durations and usage across component stores. |
 | `execution/protocol` | Shared manifests, records, actions, outcomes and wire validation. |
@@ -127,10 +127,9 @@ cycle stays valid. `ordos-selftest` is the reserved workflow behind
 [installation checks](operations.md#check-the-installation); its run is removed
 after the check, leaving only its report.
 
-A job reads files as they are when it reads them, so a change reaches running
-jobs. Files that must remain fixed belong to a definitions version. Publication
-keeps the draft's assets with that version, and jobs read those of their run's
-version. Copies add catalog rows, not duplicate bytes: contents remain while any
+A running job sees changes to a file the next time it reads that file.
+To keep a file fixed for the duration of a run, include it as a draft asset.
+Publication saves the assets with the definitions version that the run uses. Copies add catalog rows, not duplicate bytes: contents remain while any
 reference needs them.
 
 The server stores a webhook body before making its run available. It then saves
@@ -156,8 +155,7 @@ engine. A slow image pull does not block a scheduling round.
 
 Reserved workflows use slot zero, outside the configured `maxConcurrentJobs`,
 so a check neither waits for nor consumes ordinary capacity. Only one reserved
-attempt can run at a time. ordos pause does not stop them, so checks can
-run on standby. A workflow's own pause still applies.
+attempt can run at a time. Checks can run even when ordos is on standby. A workflow's own pause still applies.
 
 The engine owns capacity, retry eligibility and workflow deadlines. The driver
 owns container operations and runtime communication retries. The worker's

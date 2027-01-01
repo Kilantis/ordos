@@ -102,16 +102,17 @@ test("ordos serves the interface, and a person signs in and reads a run", async 
   ).toBe(1);
 }, 60000);
 
-test("an address the interface routes is answered with the document", async () => {
+test("a direct request for a client route returns the application HTML", async () => {
   const answer = await page.request.get(`${served}/statistics`);
-  expect(
-    answer.status(),
-    "what ordos answers for a page of the interface",
-  ).toBe(200);
-  expect(
-    (await answer.text()).includes('<div id="root">'),
-    "whether it is the document the interface is drawn into",
-  ).toBe(true);
+  expect(answer.status()).toBe(200);
+  expect(await answer.text()).toContain('<div id="root">');
+});
+
+test("narrow call details explain when no workflow was triggered", async () => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${served}/received`);
+  await page.getByRole("button", { name: /forge.*No run/ }).first().click();
+  await page.getByText("No workflows triggered.", { exact: true }).waitFor();
 });
 
 test("files upload and download through the browser", async () => {
@@ -308,7 +309,7 @@ test("memories can be edited, searched and excluded in the native interface", as
   }
 }, 120000);
 
-test("a browser whose session has ended is sent to the way in", async () => {
+test("a revoked browser session redirects to sign-in", async () => {
   await page.goto(`${served}/runs`);
   await page
     .getByRole("main")

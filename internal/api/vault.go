@@ -45,7 +45,7 @@ type WorkloadKeys interface {
 	DeleteWorkloadKey(context.Context, string, bool) error
 }
 
-type secretListInput struct {
+type signingKeyListInput struct {
 	After string `query:"after"`
 	Limit int    `query:"limit" default:"50" minimum:"1" maximum:"200"`
 }
@@ -156,7 +156,7 @@ func (s *Server) mountVault() {
 		}
 		return nil, s.vaultError(ctx, s.opts.Registries.DeleteRegistry(ctx, in.Host))
 	})
-	mount(group, access.SigningKeysList, huma.Operation{OperationID: "list-signing-keys", Method: http.MethodGet, Path: "/signingKeys", Errors: refusals}, func(ctx context.Context, in *secretListInput) (*signingListOutput, error) {
+	mount(group, access.SigningKeysList, huma.Operation{OperationID: "list-signing-keys", Method: http.MethodGet, Path: "/signingKeys", Errors: refusals}, func(ctx context.Context, in *signingKeyListInput) (*signingListOutput, error) {
 		items, err := s.opts.SigningKeys.ListSigningKeys(ctx, in.After, in.Limit)
 		return &signingListOutput{Body: items}, s.vaultError(ctx, err)
 	})
@@ -171,7 +171,7 @@ func (s *Server) mountVault() {
 		return nil, s.vaultError(ctx, s.opts.SigningKeys.DeleteSigningKey(ctx, in.ID, in.Force))
 	})
 	if s.opts.WorkloadKeys != nil {
-		mount(group, access.WorkloadKeysList, huma.Operation{OperationID: "list-workload-keys", Summary: "List workload identity signing keys", Method: http.MethodGet, Path: "/workloadKeys", Errors: refusals}, func(ctx context.Context, in *secretListInput) (*signingListOutput, error) {
+		mount(group, access.WorkloadKeysList, huma.Operation{OperationID: "list-workload-keys", Summary: "List workload identity signing keys", Method: http.MethodGet, Path: "/workloadKeys", Errors: refusals}, func(ctx context.Context, in *signingKeyListInput) (*signingListOutput, error) {
 			items, err := s.opts.WorkloadKeys.ListWorkloadKeys(ctx, in.After, in.Limit)
 			return &signingListOutput{Body: items}, s.vaultError(ctx, err)
 		})
@@ -197,9 +197,7 @@ func (s *Server) vaultError(ctx context.Context, err error) error {
 		return Refuse(InvalidArgument, "secret key must contain 1 to 200 bytes without surrounding whitespace; value must contain 1 to 65536 bytes")
 	case errors.Is(err, access.ErrInvalidRegistry):
 		return Refuse(InvalidArgument, "registry host, username and password must each contain 1 to 512 bytes without surrounding whitespace, and the host must not contain a slash")
-	case errors.Is(err, access.ErrNoRegistry):
-		return Refuse(NotFound, err.Error())
-	case errors.Is(err, access.ErrNoSecret), errors.Is(err, access.ErrNoSigningKey):
+	case errors.Is(err, access.ErrNoRegistry), errors.Is(err, access.ErrNoSecret), errors.Is(err, access.ErrNoSigningKey):
 		return Refuse(NotFound, err.Error())
 	case errors.Is(err, access.ErrSecretInUse):
 		return refuseUsed(ctx, err)

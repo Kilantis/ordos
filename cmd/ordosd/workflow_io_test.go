@@ -155,8 +155,8 @@ func TestWorkflowRunnerTagsRoundTrip(t *testing.T) {
 	}
 }
 
-// Compute amounts survive the public representation at every layer, and each
-// job resolves them amount by amount.
+// Jobs inherit each request and limit independently. The API preserves the
+// original settings at each level.
 func TestWorkflowComputeRoundTrip(t *testing.T) {
 	original := api.WorkflowSpec{
 		WorkflowDefaults: api.WorkflowDefaults{Compute: compute.Resources{Limits: compute.Amounts{CPU: "2", Memory: "4Gi"}}},

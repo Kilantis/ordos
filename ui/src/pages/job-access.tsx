@@ -255,7 +255,7 @@ function NameList({
 export const messages = defineMessages({
   en: {
     intro:
-      "By default, jobs read files, memory, knowledge, inputs and temporary files, and write only what is allowed here. A write that is not allowed is kept in the run's activity only. To revoke an inherited write, remove it where it was allowed; for knowledge, choose other prefixes here.",
+      "By default, jobs can read files, memory, knowledge, inputs and temporary files. Writes require permission. Denied writes appear only in the run's activity. To revoke inherited write access, remove it where it was granted. For knowledge, you can override the prefixes here.",
     resource: (name: Granted): string =>
       ({
         cache: "Build cache",
@@ -280,10 +280,10 @@ export const messages = defineMessages({
         cache: "Build archives shared across the project.",
         entries: "Entries of this run’s element. Write access includes reading and deleting entries.",
         element: "Change the element’s title or link, close it or reopen it.",
-        scratch: "Files the jobs of the run share.",
+        scratch: "Files shared by jobs in this run.",
         input: "What started the run, and what its finished steps produced.",
         output:
-          "What the later steps read. The step's After job, or its only job when it has none, also chooses the step's action.",
+          "Outputs for later steps. The After job also chooses the step's action. If there is no After job, the step's only job chooses the action.",
       })[name],
     operation: (operation: Operation): string =>
       operation === "read" ? "Read" : "Write",
@@ -292,7 +292,7 @@ export const messages = defineMessages({
     allowed: "Allowed",
     denied: "Denied",
     knowledgeHint:
-      "Each prefix grants the entries whose key starts with it. * grants every entry.",
+      "Each prefix grants access to entries whose keys start with it. Use * for all entries.",
     chosenPrefixes: "Chosen prefixes",
     prefix: (operation: Operation, n: number) =>
       `Knowledge ${operation} prefix ${n}`,

@@ -180,7 +180,7 @@ func entryView(entry elements.Entry, triggers []elements.Trigger) api.EntryView 
 	return view
 }
 
-// watchers describes the triggers selected chooses.
+// watchers lists the matching triggers and their subscribing workflows.
 func watchers(triggers []elements.Trigger, selected func(elements.Trigger) bool) []api.Watcher {
 	result := []api.Watcher{}
 	for _, trigger := range triggers {
@@ -281,8 +281,8 @@ func (p *elementsPort) JobElement(ctx context.Context, executionID string) (api.
 	}, nil
 }
 
-// nameHookOrigin names the endpoint and trigger of a hook origin recorded
-// before run inputs named them, from the webhook call that admitted the run.
+// nameHookOrigin looks up the original webhook call when a run input
+// omits the endpoint and trigger names.
 func (s *server) nameHookOrigin(ctx context.Context, runID string, origin *reporting.RunOrigin) {
 	if origin == nil || origin.Kind != "hook" || origin.Call == "" || s.receiver == nil {
 		return
@@ -309,10 +309,8 @@ func (s *server) nameHookOrigin(ctx context.Context, runID string, origin *repor
 	}
 }
 
-// deliverElementEvents delivers the entry changes their trigger definitions
-// must receive, as webhook calls: each call is recorded with the result of
-// each trigger. A call is attempted again only after a transient failure, at
-// growing intervals, until maxCallAge after the change.
+// deliverElementEvents records each trigger result in the webhook call history.
+// If another delivery is in progress, entriesDue asks it to check again.
 func (s *server) deliverElementEvents(ctx context.Context) {
 	if s.elementRecords == nil || s.receiver == nil {
 		return
@@ -364,8 +362,8 @@ func retryDelay(attempts int) time.Duration {
 	return min(time.Minute<<min(attempts, 6), time.Hour)
 }
 
-// entriesEndpoints compiles the published entries trigger definitions, by
-// ID, or keeps the refusal of one that does not compile.
+// entriesEndpoints compiles each published entries endpoint independently
+// so a failure affects only calls to that endpoint.
 func (s *server) entriesEndpoints(ctx context.Context) (map[string]compiledEntries, error) {
 	var definitions []definitions.HookEndpoint
 	var subscriptions []definitionsstore.EntriesSubscription
@@ -398,8 +396,8 @@ type compiledEntries struct {
 	err      error
 }
 
-// deliverEntryCall delivers one call. A definition removed or failing to
-// compile since the change records the call with that fault.
+// deliverEntryCall records a fault if the trigger definition has been
+// removed or no longer compiles.
 func (s *server) deliverEntryCall(ctx context.Context, endpoints map[string]compiledEntries, call elementstore.TriggerCall) (retry bool, err error) {
 	received := hooks.EntriesCall{
 		ID: call.ID, Endpoint: call.Endpoint, Element: hooks.Element{Type: call.ElementType, ID: call.ElementID},

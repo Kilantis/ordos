@@ -15,9 +15,9 @@ import (
 var ErrBatchOrder = errors.New("log batches must arrive in sequence")
 
 // BindRun associates an attempt with the run's shared retention budget. Rebinding
-// an open attempt updates the run policy; a closed attempt never changes it.
-// An attempt cannot change runs. Existing live
-// batches initialize offsets. Previously archived content remains untouched.
+// an open attempt updates the policy. Rebinding a closed attempt leaves it
+// unchanged. An attempt cannot change runs. The first binding uses existing
+// live batches to initialize offsets and skips archived logs.
 func (s *Store) BindRun(ctx context.Context, executionID, runID string, maxBytes int64) error {
 	if executionID == "" || runID == "" || maxBytes <= 0 {
 		return errors.New("log retention requires execution, run and positive byte limit")

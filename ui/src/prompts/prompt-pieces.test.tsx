@@ -51,7 +51,7 @@ test("a variable chooses a prompt, one per arm of its experiment", async () => {
   ).toEqual([
     "ashort9 characters",
     "blong19 characters",
-    "clostNo prompt of the workflow or of the project has this name.",
+    "clostNo workflow or project prompt has this name.",
   ]);
   expect(second.textContent).toContain("no variable of this name");
 
@@ -94,7 +94,7 @@ test("the whole prompt is shown for the arm chosen", async () => {
   };
   expect(whole()).toEqual(["Be brief.", "Be brief.", "Review."]);
   fireEvent.click(
-    screen.getByRole("combobox", { name: "Shown for the arm of review" }),
+    screen.getByRole("combobox", { name: "Preview arm for review" }),
   );
   fireEvent.click(await screen.findByRole("option", { name: "b" }));
   expect(whole()).toEqual(["Explain every step.", "", "Review."]);

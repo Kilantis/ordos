@@ -69,17 +69,16 @@ type DefinitionChange struct {
 	Change string `json:"change" enum:"created,updated,unchanged,removed"`
 }
 
-// resource is the key of the file a change of the resources concerns.
+// resource returns the asset key without the resources/ prefix.
 func (c DefinitionChange) resource() string { return strings.TrimPrefix(c.Path, "resources/") }
 
-// Changed reports whether changes hold more than unchanged objects.
+// Changed reports whether any object was created, updated or removed.
 func Changed(changes []DefinitionChange) bool {
 	return slices.ContainsFunc(changes, func(one DefinitionChange) bool { return one.Change != ObjectUnchanged })
 }
 
-// ChangeDefinitions applies declared objects, by path, to definitions, and
-// reports what happens to each object the change concerns. A declaration the
-// definitions cannot hold is a Failure listing each problem with its documents.
+// ChangeDefinitions applies declarations by path and reports the result for each
+// selected object. Invalid declarations return a Failure with document locations.
 func ChangeDefinitions(current Definitions, declared map[string]folder.Object, how DocumentsChange) (Definitions, []DefinitionChange, error) {
 	before, err := definitionObjects(current)
 	if err != nil {
@@ -96,13 +95,13 @@ func ChangeDefinitions(current Definitions, declared map[string]folder.Object, h
 	maps.Copy(next.Experiments, current.Experiments)
 	maps.Copy(next.Prompts, current.Prompts)
 	maps.Copy(next.Elements, current.Elements)
-	var concerned []string
+	var selectedPaths []string
 	var violations []FieldViolation
 	for _, at := range slices.Sorted(maps.Keys(declared)) {
 		if how.Ignores(at) {
 			continue
 		}
-		concerned = append(concerned, at)
+		selectedPaths = append(selectedPaths, at)
 		if how.Delete {
 			next.remove(at)
 			continue
@@ -117,7 +116,7 @@ func ChangeDefinitions(current Definitions, declared map[string]folder.Object, h
 	for _, at := range slices.Sorted(maps.Keys(before)) {
 		if _, kept := declared[at]; !kept && how.Prunes(at) {
 			next.remove(at)
-			concerned = append(concerned, at)
+			selectedPaths = append(selectedPaths, at)
 		}
 	}
 	after, err := definitionObjects(next)
@@ -125,7 +124,7 @@ func ChangeDefinitions(current Definitions, declared map[string]folder.Object, h
 		return Definitions{}, nil, err
 	}
 	changes := []DefinitionChange{}
-	for _, at := range concerned {
+	for _, at := range selectedPaths {
 		if change := changeOf(before[at], after[at]); change != "" {
 			changes = append(changes, DefinitionChange{Path: at, Change: change})
 		}
@@ -133,8 +132,7 @@ func ChangeDefinitions(current Definitions, declared map[string]folder.Object, h
 	return next, changes, nil
 }
 
-// changeOf compares two states of an object, nil when absent. It is empty when
-// both are.
+// changeOf returns an empty string if the object is absent from both versions.
 func changeOf(before, after json.RawMessage) string {
 	switch {
 	case before == nil && after == nil:

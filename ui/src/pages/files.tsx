@@ -48,7 +48,7 @@ import {
 } from "./file-panels";
 import "./files.css";
 
-// What the URL of the page of files carries.
+// File browser filters and view options stored in the URL.
 export interface FilesSearch extends FileFilters, ContextFilters {
   // The elements that changed files, instead of the global files.
   view?: "elements";
@@ -320,6 +320,8 @@ export function FileBrowser({
     close();
     void cache.invalidateQueries({ queryKey: ["files"] });
     void cache.invalidateQueries({ queryKey: ["contexts"] });
+    // A draft's assetsETag changes with its files.
+    void cache.invalidateQueries({ queryKey: ["draft"] });
   };
   const prefix = filters.prefix ?? "";
   const actions = (file: StoredFile): MenuItem[] => {
@@ -558,9 +560,9 @@ const messages = defineMessages({
     views: "File views",
     global: "Global",
     byElement: "By element",
-    changedBy: "What the runs of this element changed in files:",
+    changedBy: "File changes for",
     elementIntro:
-      "What this element's runs changed in files. The other files they read are the global ones.",
+      "This list shows file changes for this element. Its runs use global files for all other keys.",
     filter: "Search and filter files",
     filterElements: "Filter the elements",
     contains: "Contains",
@@ -580,13 +582,13 @@ const messages = defineMessages({
     loading: "Loading files…",
     none: "No files yet.",
     noMatch: "Nothing matches.",
-    nothingChanged: "The runs of this element changed no file.",
+    nothingChanged: "No file changes for this element.",
     withoutFolders: "Every matching file is listed, without folders.",
     folderShown: "Folder shown",
     root: "Root",
     clearPrefix: "Back to the root",
     folder: "Folder",
-    stale: "The global file has changed since",
+    stale: "The global file has changed since this version was saved",
     refresh: "Refresh",
     upload: "Upload file",
     download: "Download",

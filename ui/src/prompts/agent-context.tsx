@@ -7,7 +7,7 @@ import { Checkbox } from "../parts/field";
 import { ReadOnlyContext } from "../parts/read-only";
 import { OriginTag, type Origin } from "./origin";
 import { characters, PromptPieces } from "./prompt-pieces";
-import { pieceName, pieceVariables, type PromptPiece } from "./pieces";
+import { joinPromptText, pieceName, pieceVariables, type PromptPiece } from "./pieces";
 import { usePromptVariables } from "./project";
 import {
   currentLocale,
@@ -33,7 +33,7 @@ export interface PromptLinks {
 
 export const PromptLinksContext = createContext<PromptLinks>({});
 
-// The limit of a prompt as a command receives it, in bytes.
+// The job brief is separate from the prompt limit.
 const maxPromptBytes = 65536;
 
 interface Chunk {
@@ -43,9 +43,7 @@ interface Chunk {
   text: string;
 }
 
-// The prompt after the brief, from the project's context to the agent's own
-// instructions: inherited layers read only, the job's context and the
-// agent's instructions edited in place, and the whole prompt on demand.
+// Inherited context is read-only here. Edit the job context and agent instructions in place.
 export function AgentContext({
   layers,
   job,
@@ -76,10 +74,9 @@ export function AgentContext({
   const [whole, showWhole] = useState(false);
   const id = useId();
   const variables = usePromptVariables();
-  // The arm shown of each experiment that chooses prompts, the first unless
-  // another is picked.
+  // Preview the first arm of each experiment until the user picks another.
   const [picked, pick] = useState<Record<string, string>>({});
-  // Each layer is received unless a later one starts from its own.
+  // Disabling inheritance at any level drops all earlier layers.
   const stepKeeps = layers.step?.keep ?? true;
   const received = {
     project: keep && stepKeeps && layers.workflow.keep,
@@ -144,25 +141,20 @@ export function AgentContext({
     ...context.map((piece) => chunk("job", piece, job)),
     ...instructions.map((piece) => chunk("agent", piece)),
   ];
-  const full = chunks
-    .map((one, at) =>
-      at < chunks.length - 1 ? `${one.text.replace(/\n+$/, "")}\n\n` : one.text,
-    )
-    .join("");
+  const full = joinPromptText(chunks.map((chunk) => chunk.text));
   const bytes = new TextEncoder().encode(full).length;
 
   const inherited = (
     origin: Origin,
     pieces: PromptPiece[],
     isReceived: boolean,
-    why: string,
     edit?: () => void,
     name?: string,
   ): ReactNode => (
     <div className="agent-context__layer">
       <div className="agent-context__head">
         <OriginTag origin={origin} name={name} />
-        <span>{isReceived ? text.inherited : why}</span>
+        <span>{isReceived ? text.inherited : text.dropped}</span>
         {edit && !readOnly && (
           <Button variant="quiet" onClick={edit}>
             {text.edit}
@@ -194,14 +186,12 @@ export function AgentContext({
         "project",
         layers.project,
         received.project,
-        text.dropped,
         links.project,
       )}
       {inherited(
         "workflow",
         layers.workflow.pieces,
         received.workflow,
-        text.dropped,
         links.workflow,
       )}
       {layers.step &&
@@ -209,7 +199,6 @@ export function AgentContext({
           "step",
           layers.step.pieces,
           received.step,
-          text.dropped,
           links.step && (() => links.step!(layers.step!.name)),
           layers.step.name,
         )}
@@ -335,21 +324,21 @@ const messages = defineMessages({
     brief:
       "ordos introduces the job in English before the prompt. This brief covers the workflow, step, element, inputs and access. It does not count towards the 64 KiB limit.",
     inherited: "inherited",
-    dropped: "not received: a later level does not keep the inherited context",
+    dropped: "excluded because a later layer disables inheritance",
     edit: "Edit",
     nothing: "nothing",
     textPiece: "text",
     size: (count: string) => `${count} characters`,
-    jobContext: "context of the job, for all its agents",
+    jobContext: "shared context for all agents in this job",
     jobContextLabel: (job: string) => `Context of job ${job}`,
     keep: "Keep the inherited context",
-    ownInstructions: "its instructions, in order",
+    ownInstructions: "instructions in prompt order",
     instructions: "Instructions",
-    total: (count: string) => `${count} characters in all`,
+    total: (count: string) => `${count} characters total`,
     limit: (kib: string) => `${kib} KiB of 64 KiB`,
-    arm: (experiment: string) => `Shown for the arm of ${experiment}`,
+    arm: (experiment: string) => `Preview arm for ${experiment}`,
     whole: "Show the whole prompt",
-    wholeTitle: "Whole prompt of the agent",
+    wholeTitle: "Full agent prompt",
     wholeHint:
       "The agent receives this text after the job brief. A blank line separates the pieces.",
     copy: "Copy the text",

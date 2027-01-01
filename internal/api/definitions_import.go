@@ -163,8 +163,7 @@ func (s *Server) importDraft(ctx context.Context, in *importDraftInput) (*draftI
 	return &draftImportOutput{Body: result}, nil
 }
 
-// checkImportAssets refuses assets the object
-// store would refuse, before anything is uploaded.
+// checkImportAssets validates asset paths and sizes before uploading any files.
 func (s *Server) checkImportAssets(ctx context.Context, assets map[string]archive.File) error {
 	if len(assets) == 0 {
 		return nil
@@ -194,24 +193,21 @@ func (s *Server) planImportAssets(ctx context.Context, session FileSession, asse
 	if len(assets) == 0 && (!how.Prune || how.Ignores("resources")) {
 		return nil, nil
 	}
-	stored := map[string]objects.Object{}
+	current := map[string]Resource{}
 	for cursor := ""; ; {
 		page, err := session.Files.List(ctx, session.Namespace, objects.ListOptions{Cursor: cursor, Limit: 1000})
 		if err != nil {
 			return nil, s.fileError(ctx, err)
 		}
 		for _, object := range page.Items {
-			stored[object.Key] = object
+			current[object.Key] = ResourceOf(object)
 		}
 		if page.Next == "" {
 			break
 		}
 		cursor = page.Next
 	}
-	current, declared := map[string]Resource{}, map[string]Resource{}
-	for key, object := range stored {
-		current[key] = ResourceOf(object)
-	}
+	declared := map[string]Resource{}
 	for key, file := range assets {
 		etag, err := objects.ContentETag(bytes.NewReader(file.Data))
 		if err != nil {
@@ -220,13 +216,13 @@ func (s *Server) planImportAssets(ctx context.Context, session FileSession, asse
 		declared[key] = Resource{ETag: etag, Executable: file.Mode&0o111 != 0}
 	}
 	changes := ChangeResources(current, declared, how)
-	var concerned []string
+	var changedKeys []string
 	for _, change := range changes {
 		if change.Change != ObjectUnchanged {
-			concerned = append(concerned, change.resource())
+			changedKeys = append(changedKeys, change.resource())
 		}
 	}
-	if err := s.allowDraftFiles(ctx, session, concerned...); err != nil {
+	if err := s.allowDraftFiles(ctx, session, changedKeys...); err != nil {
 		return nil, err
 	}
 	return changes, nil

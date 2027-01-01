@@ -28,13 +28,13 @@ type ConfigurationApply struct {
 	ExpectedRevision string            `json:"expectedRevision,omitempty" doc:"Revision returned by the preview; a changed configuration is refused with 409 before any writes."`
 	Files            map[string]string `json:"files,omitempty" doc:"YAML or JSON files by path in their folder. Each holds one or more documents, whose type tells what they declare; definition documents are ignored."`
 	Archive          []byte            `json:"archive,omitempty" doc:"A ZIP or gzip-compressed tar archive of a project folder, whose documents are read in addition to files."`
-	Environment      map[string]string `json:"environment,omitempty" doc:"Values of the environment variables entries read, by name."`
+	Environment      map[string]string `json:"environment,omitempty" doc:"Environment variables referenced by entries, keyed by name."`
 	EnvFile          string            `json:"envFile,omitempty" doc:"NAME=value lines, as in a .env file, taking precedence over environment."`
-	Attachments      map[string]string `json:"attachments,omitempty" doc:"Contents of the files {file: path} entries read, by path in the folder. The archive gives those it holds."`
+	Attachments      map[string]string `json:"attachments,omitempty" doc:"File contents keyed by the paths referenced in {file: path} entries. These values override files in the archive."`
 	Patch            bool              `json:"patch,omitempty" doc:"Change only the fields the documents declare, as a JSON merge patch. Otherwise the settings a document leaves out return to their defaults."`
 	Delete           bool              `json:"delete,omitempty" doc:"Delete the entries the documents declare, and return the settings of the types they hold to their defaults. A parameter or a secret still used is kept."`
 	DeferDeletes     bool              `json:"deferDeletes,omitempty" doc:"Leave entry deletions for a later request after publication. Return the resulting revision for that request."`
-	Prune            bool              `json:"prune,omitempty" doc:"Delete the parameters, secrets, registries and model prices no document declares, among the types the documents hold. A parameter or a secret still used is kept."`
+	Prune            bool              `json:"prune,omitempty" doc:"Remove undeclared entries from the configuration types in the documents. Parameters and secrets still in use are kept."`
 	Prefix           string            `json:"prefix,omitempty" doc:"Limits prune to the entries whose path starts with it, such as secrets/ or parameters/gitlab., whether or not the documents hold that type."`
 	Ignore           []string          `json:"ignore,omitempty" maxItems:"1000" doc:"Types, or type/name entries and type/dotted.path settings, left unchanged."`
 	DryRun           bool              `json:"dryRun,omitempty" doc:"Report the changes without making them."`
@@ -75,7 +75,7 @@ var configurationZip = map[string]*huma.Response{"200": {
 func (s *Server) mountConfigurationFiles(group huma.API) {
 	mountAuthenticated(group, huma.Operation{
 		OperationID: "read-configuration-files", Summary: "Read the configuration as files",
-		Description: "Write project parameters with their values, secret names, registries without their passwords, model prices and runtime settings as the configuration documents that applying reads. Each subject requires the permission that lists it; parameters also require parameters.get.",
+		Description: "Export parameters and their values, secret names, registry accounts without passwords, model prices and runtime settings in the format accepted by /configuration:apply. Each subject requires its read permissions. Parameters require both parameters.list and parameters.get.",
 		Method:      http.MethodGet, Path: "/configuration/files", Errors: refusals,
 	}, s.readConfigurationFiles)
 	mountAuthenticated(group, huma.Operation{
@@ -85,8 +85,8 @@ func (s *Server) mountConfigurationFiles(group huma.API) {
 	}, s.exportConfiguration)
 	mountAuthenticated(group, huma.Operation{
 		OperationID: "apply-configuration", Summary: "Apply configuration documents",
-		Description: "Give each entry the documents declare its declared value, and each settings document its declared state; undeclared entries stay unchanged unless prune is set. A secret or registry password is read from the request's values and sent each time it is found; without a value, an entry ordos has is kept, and one it lacks is reported missing, in which case nothing changes. " +
-			"Every type the documents hold requires its read permission, and the changes require the matching update or delete permission. Send the preview revision as expectedRevision to refuse concurrent changes before applying.",
+		Description: "Apply the declared entries and settings. Undeclared entries stay unchanged unless prune is set. If a secret or registry password is omitted, ordos keeps the stored value. If no stored value exists, ordos reports the missing entry and applies no changes. " +
+			"Each configuration type requires read access. Writes require the corresponding update or delete permission. Send the preview revision as expectedRevision to reject changes made since the preview.",
 		Method: http.MethodPost, Path: "/configuration:apply", MaxBodyBytes: maxConfigurationBytes, Errors: refusals,
 	}, s.applyConfiguration)
 }
@@ -292,7 +292,7 @@ func (s *Server) readConfiguration(ctx context.Context, request ConfigurationApp
 	return found, values, nil
 }
 
-// What visibleUses answers for the users a caller cannot read.
+// Placeholders for references the caller cannot inspect.
 const (
 	hiddenDefinitions = "definitions"
 	hiddenRuns        = "runs/*"
@@ -349,7 +349,7 @@ func (s *Server) applyConfiguration(ctx context.Context, in *configurationApplyI
 		return nil, Refuse(InvalidArgument, "patch cannot be combined with prune")
 	}
 	if request.Delete && (request.Patch || request.Prune) {
-		return nil, Refuse(InvalidArgument, "delete applies neither with patch nor with prune")
+		return nil, Refuse(InvalidArgument, "delete cannot be combined with patch or prune")
 	}
 	err := wanted.Check()
 	if err != nil {

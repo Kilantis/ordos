@@ -62,7 +62,7 @@ func agentAttempt(t *testing.T, s *server, run workflow.Run, step, name string) 
 	return startJob(t, s, run, step, 1, name, definitions.Job{Image: "agent", Commands: []definitions.Command{{Agent: new("agent"), Input: "acp", Prompt: definitions.Text("Fix it.")}, {Run: new("true")}}})
 }
 
-func TestConversations_AWorkerFillsThoseOfItsJob(t *testing.T) {
+func TestConversations_WorkerAppendsToItsJobConversation(t *testing.T) {
 	s := lifecycleServer(t, func(o *api.Options) { o.Authenticator = roleCallers{} })
 	job := agentAttempt(t, s, startRun(t, s, "build", "one"), "work", "code")
 	for range 2 {
@@ -94,7 +94,7 @@ func TestConversations_AWorkerFillsThoseOfItsJob(t *testing.T) {
 		t.Fatalf("failed close: %v", err)
 	}
 	job.want(http.StatusOK, "POST", "/conversations", turn)
-	// The end of the container ends what the worker left open.
+	// Closing the execution log also closes any open conversations.
 	s.launcher = &launcher{lifetime: t.Context(), engine: s.engine, executions: s.executions, files: s.launcher.files, conversations: s.conversations,
 		maxRunLogBytes: 1 << 20, log: s.log, wake: func() {}}
 	s.launcher.closeLog(job.attempt.ID)
@@ -204,7 +204,7 @@ func TestConversations_FollowTheLifecycle(t *testing.T) {
 	call(t, s, "operator", "GET", "/api/v1/conversations/"+found.ID, nil, http.StatusNotFound)
 }
 
-func TestConversations_OfATrialGoWithIt(t *testing.T) {
+func TestConversations_DeletingATrialDeletesItsConversations(t *testing.T) {
 	s, draft := trialServer(t)
 	trial := try(t, s, draft, nil)
 	run, err := s.engine.GetRun(t.Context(), trial.ID)

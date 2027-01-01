@@ -109,12 +109,12 @@ const messages = defineMessages({
   en: {
     sharedSettings: "Shared job settings",
     intro:
-      "Jobs inherit these values. A more specific image or destination replaces the inherited value; each permission list replaces the inherited list.",
+      "Jobs inherit these settings. A step or job can override the image and individual destinations. Each permission list replaces the entire inherited list.",
     image: "Default container image",
-    imageHint: "Empty keeps any inherited image.",
+    imageHint: "Leave blank to inherit the image.",
     workdir: "Default working directory",
     workdirHint:
-      "Absolute path, also used as HOME; it must be writable by the job's user. Empty keeps any inherited directory, else the image's.",
+      "Enter an absolute path that the job user can write to. The job also uses it as HOME. Leave blank to use the inherited directory or the image default.",
     environment: "Environment",
     environmentName: "Environment name",
     files: "Files",

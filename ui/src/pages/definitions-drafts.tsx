@@ -277,18 +277,18 @@ export function useDraftUpdate(
   const [panel, setPanel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  // The draft revision whose conflicts the panel shows.
-  const reviewed = useRef("");
+  // Keep the snapshot that produced the conflicts even if the draft refreshes.
+  const reviewed = useRef(draft);
   // The server's path of each conflict, by conflict key.
   const serverPaths = useRef(new Map<string, unknown[]>());
 
   async function run(resolutions?: MergeResolution[]): Promise<void> {
-    if (!draft || busy) return;
+    const snapshot = resolutions ? reviewed.current : draft;
+    if (!snapshot || busy) return;
     setBusy(true);
     setFailure("");
     try {
-      const etag = resolutions ? reviewed.current : draft.etag;
-      const answer = await rebaseDraft(draft.id, etag, resolutions);
+      const answer = await rebaseDraft(snapshot, resolutions);
       if (answer.ok) {
         rememberDraft(queryClient, answer.value);
         setConflicts([]);
@@ -298,7 +298,7 @@ export function useDraftUpdate(
       }
       const found = updateConflicts(answer.error);
       if (found.length > 0) {
-        reviewed.current = etag;
+        reviewed.current = snapshot;
         serverPaths.current = new Map();
         setConflicts(
           found.map((one) => {
@@ -320,6 +320,8 @@ export function useDraftUpdate(
       }
       setPanel(false);
       setConflicts([]);
+      // The next attempt needs the current tags.
+      await queryClient.invalidateQueries({ queryKey: ["draft", snapshot.id] });
       const change = refusedRevision(answer.error);
       setFailure(
         change

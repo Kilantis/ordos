@@ -118,8 +118,8 @@ func TestChange_Paths(t *testing.T) {
 
 func TestChange_PathsBeyondAPublication(t *testing.T) {
 	base, draft, published, merged := sharedDefinitions(), sharedDefinitions(), sharedDefinitions(), sharedDefinitions()
-	// The draft changed region, a publication changed model and region, and the
-	// draft gave its own region up.
+	// The draft adopts both published values. Only region overwrites a draft
+	// edit, so only deploy should require permission.
 	draft.Variables["region"] = definitions.Plain("us")
 	published.Variables["model"], published.Variables["region"] = definitions.Plain("small"), definitions.Plain("asia")
 	merged.Variables["model"], merged.Variables["region"] = definitions.Plain("small"), definitions.Plain("asia")

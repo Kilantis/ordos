@@ -255,31 +255,6 @@ func (s *idleTimeoutBody) Close() error {
 	return err
 }
 
-// sendMissable behaves like send, except a 404 response is reported as a
-// clean miss (nil response, nil error) instead of an error. Callers that can
-// themselves distinguish "nothing here" from a real failure, such as a cache
-// pull, use this instead of send.
-func (h *host) sendMissable(request *http.Request) (*http.Response, error) {
-	ctx, cancel := context.WithCancel(request.Context())
-	response, err := h.client.Do(request.WithContext(ctx))
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("calling project API: %w", err)
-	}
-	response.Body = newIdleTimeoutBody(response.Body, h.idleTimeout, cancel)
-	if response.StatusCode == http.StatusNotFound {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxRefusalBytes))
-		response.Body.Close()
-		cancel()
-		return nil, nil
-	}
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		defer response.Body.Close()
-		return nil, refusalOf(response, strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "), h.refreshToken)
-	}
-	return response, nil
-}
-
 // finish closes a response whose body the caller does not need.
 func (h *host) finish(response *http.Response, err error) error {
 	if err != nil {

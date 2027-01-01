@@ -116,12 +116,12 @@ func pullCache(ctx context.Context, h *host, key, destination string, limits arc
 	if err != nil {
 		return false, err
 	}
-	response, err := h.sendMissable(request)
+	response, err := h.send(request)
+	if isNotFound(err) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
-	}
-	if response == nil {
-		return false, nil
 	}
 	defer response.Body.Close()
 	if err := files.CheckParents(destination); err != nil {

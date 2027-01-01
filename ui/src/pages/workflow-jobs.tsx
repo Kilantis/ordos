@@ -72,30 +72,20 @@ export function JobsPanel({
   const [removing, setRemoving] = useState<string>();
   const jobs = jobsByName(draft);
   const used = uses(draft);
-  const order = [
-    ...new Set([
-      ...draft.steps.flatMap((one) =>
-        orderedJobs(one).map(({ job }) => job.name),
-      ),
-      ...jobs.keys(),
-    ]),
-  ].filter((name) => jobs.has(name));
+  // List jobs in order of first use, followed by unused declarations.
+  const order = [...new Set([...used.keys(), ...jobs.keys()])];
   const name =
     selected !== undefined && jobs.has(selected) ? selected : order[0];
   const job = name === undefined ? undefined : jobs.get(name);
   const stepIndex = step ?? used.get(name ?? "")?.[0]?.at;
 
   function create(): void {
-    const made = emptyJob(nextJobName(draft));
-    const jobDefinitions = { ...(draft.jobDefinitions ?? {}) };
-    Object.defineProperty(jobDefinitions, made.name, {
-      value: made,
-      enumerable: true,
-      configurable: true,
-      writable: true,
+    const newJob = emptyJob(nextJobName(draft));
+    write({
+      ...draft,
+      jobDefinitions: { ...draft.jobDefinitions, [newJob.name]: newJob },
     });
-    write({ ...draft, jobDefinitions });
-    select(made.name);
+    select(newJob.name);
   }
   function remove(removed: string): void {
     const keep = (one: JobDraft | undefined) =>
@@ -212,7 +202,7 @@ export function JobsPanel({
           (used.get(removing ?? "") ?? []).length > 0
             ? text.removeUsed(
                 (used.get(removing ?? "") ?? [])
-                  .map((use) => use.text.split(" · ")[0])
+                  .map((use) => draft.steps[use.at].name)
                   .join(", "),
               )
             : text.removeUnused
@@ -240,7 +230,7 @@ const messages = defineMessages({
     remove: "Delete the job",
     keep: "Keep the job",
     removeTitle: (name: string) => `Delete job ${name}?`,
-    removeUsed: (steps: string) => `It is removed from the steps ${steps}.`,
+    removeUsed: (steps: string) => `This also removes the job from ${steps}.`,
     removeUnused: "No step uses it.",
     failed: "Unable to change the job.",
   },

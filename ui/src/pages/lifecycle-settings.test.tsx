@@ -77,7 +77,7 @@ const button = (name: string) =>
 const patches = (calls: ReturnType<typeof draw>) =>
   calls.filter((call) => call.method === "PATCH").map((call) => call.body);
 
-test("each rule says what it deletes and how much it matches", async () => {
+test("each rule shows what it deletes and how many items match", async () => {
   draw();
   const scratch = await screen.findByRole("listitem", {
     name: "Temporary files",
@@ -91,9 +91,9 @@ test("each rule says what it deletes and how much it matches", async () => {
 test("a new rule that matches something is confirmed before it is saved", async () => {
   const calls = draw();
   fireEvent.click(await button("Add rule"));
-  const age = screen.getByRole("textbox", { name: "Run ended for" });
+  const age = screen.getByRole("textbox", { name: "Time since the run ended" });
   fireEvent.change(age, { target: { value: "90" } });
-  screen.getByText("Write a whole number followed by d, h, m or s.");
+  screen.getByText("Enter a whole number followed by d, h, m or s.");
   const save = await button("Save lifecycle");
   expect(save.disabled).toBe(true);
   fireEvent.change(age, { target: { value: "60d" } });
@@ -121,7 +121,7 @@ test("a new rule that matches something is confirmed before it is saved", async 
   ]);
 });
 
-test("another kind keeps only the conditions it accepts", async () => {
+test("changing the rule type keeps only supported conditions", async () => {
   draw();
   const context = await screen.findByRole("listitem", {
     name: "Element contexts",
@@ -130,22 +130,22 @@ test("another kind keeps only the conditions it accepts", async () => {
   fireEvent.click(within(context).getByRole("combobox", { name: "Delete" }));
   fireEvent.click(await screen.findByRole("option", { name: "Knowledge" }));
   const knowledge = await screen.findByRole("listitem", { name: "Knowledge" });
-  within(knowledge).getByText("Give at least one condition.");
+  within(knowledge).getByText("Specify at least one condition.");
   within(knowledge).getByRole("textbox", { name: "Unchanged for" });
   expect(
-    within(knowledge).queryByRole("textbox", { name: "Element closed for" }),
+    within(knowledge).queryByRole("textbox", { name: "Time since the element closed" }),
   ).toBeNull();
   expect((await button("Save lifecycle")).disabled).toBe(true);
 });
 
-test("removing a rule and changing a limit send only that", async () => {
+test("saving sends only the updated rules and the changed limit", async () => {
   const calls = draw();
   const context = await screen.findByRole("listitem", {
     name: "Element contexts",
   });
   fireEvent.click(within(context).getByRole("button", { name: "Remove" }));
   fireEvent.change(
-    screen.getByRole("textbox", { name: "Temporary files of a run (GiB)" }),
+    screen.getByRole("textbox", { name: "Temporary files per run (GiB)" }),
     { target: { value: "20" } },
   );
   fireEvent.click(await button("Save lifecycle"));
@@ -169,7 +169,7 @@ test("a reader sees the rules without changing them", async () => {
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   expect(
     screen
-      .getByRole("textbox", { name: "Size of a memory (KiB)" })
+      .getByRole("textbox", { name: "Memory entry size (KiB)" })
       .closest("fieldset")?.disabled,
   ).toBe(true);
 });
@@ -180,7 +180,7 @@ test("replacing a rule with a copy of another still changes the list", async () 
   fireEvent.click(within(context).getByRole("button", { name: "Edit" }));
   fireEvent.click(within(context).getByRole("combobox", { name: "Delete" }));
   fireEvent.click(await screen.findByRole("option", { name: "Temporary files" }));
-  for (const [name, value] of [["Element closed for", ""], ["Run ended for", "0s"]] as const) {
+  for (const [name, value] of [["Time since the element closed", ""], ["Time since the run ended", "0s"]] as const) {
     fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
   }
   fireEvent.click(await button("Save lifecycle"));

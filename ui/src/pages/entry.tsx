@@ -463,10 +463,10 @@ const messages = defineMessages({
     edit: "Edit",
     actions: "Entry actions",
     hidden:
-      "The element's runs deleted this memory for themselves. The global memory is unchanged.",
+      "This memory is hidden for this element. The global memory is unchanged.",
     excluded: "This entry is hidden from job contexts and searches.",
     stale:
-      "Global memory has changed since the element's runs wrote this version.",
+      "Global memory has changed since this version was saved.",
     compareGlobal: "Compare with global memory",
     element: "Element",
     source: "Source",

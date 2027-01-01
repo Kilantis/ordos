@@ -97,13 +97,13 @@ func TestLogs_WrittenToTheStandardOutput(t *testing.T) {
 		t.Fatalf("output without the setting: %s", &output)
 	}
 	setSettings(s, func(settings *configuration.Settings) { settings.Logs.Stdout = true })
-	said := []protocol.Record{{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "one \"two\""}, {Type: protocol.OutputRecord, Stream: protocol.Err, Text: "three"}}
+	records := []protocol.Record{{Type: protocol.OutputRecord, Stream: protocol.Out, Text: "one \"two\""}, {Type: protocol.OutputRecord, Stream: protocol.Err, Text: "three"}}
 	for range 2 {
-		// A worker sends a batch again when it did not read the answer.
-		job.want(http.StatusOK, "POST", "/records", logBatchJSON(t, 2, said...))
+		// A worker retries the batch if it misses the response.
+		job.want(http.StatusOK, "POST", "/records", logBatchJSON(t, 2, records...))
 	}
 	lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
-	if len(lines) != len(said) {
+	if len(lines) != len(records) {
 		t.Fatalf("output = %q", lines)
 	}
 	for at, line := range lines {
@@ -112,8 +112,8 @@ func TestLogs_WrittenToTheStandardOutput(t *testing.T) {
 		if err := json.Unmarshal([]byte(text), &read); !found || err != nil {
 			t.Fatalf("line %q: %v", line, err)
 		}
-		if read.ReceivedAt.IsZero() || read.RunID != run.ID || read.Job != "import" || read.Step != "work" || read.JobRunID != job.attempt.ID || read.Element != run.Spec.Element.String() || !reflect.DeepEqual(read.Record, said[at]) {
-			t.Errorf("line = %+v, want %+v", read, said[at])
+		if read.ReceivedAt.IsZero() || read.RunID != run.ID || read.Job != "import" || read.Step != "work" || read.JobRunID != job.attempt.ID || read.Element != run.Spec.Element.String() || !reflect.DeepEqual(read.Record, records[at]) {
+			t.Errorf("line = %+v, want %+v", read, records[at])
 		}
 	}
 }

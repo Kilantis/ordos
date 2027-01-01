@@ -85,8 +85,9 @@ func (s Snapshot) Definitions() definitions.Definitions {
 	return defs
 }
 
-// Store validates every mutation against the complete candidate snapshot before
-// commit. Validation must not open another database transaction or publish state.
+// Store validates the full candidate before publication. Drafts may be
+// incomplete. Validation must use the supplied transaction and leave
+// publication to the store.
 type Store struct {
 	database         *db.Database
 	prefix           string
@@ -153,14 +154,15 @@ func (s *Store) SnapshotTx(ctx context.Context, tx *sql.Tx) (Snapshot, error) {
 	if err := rows.Err(); err != nil {
 		return snapshot, err
 	}
-	return snapshot, s.currentProjectTx(ctx, tx, &snapshot)
+	err = s.currentProjectTx(ctx, tx, &snapshot)
+	return snapshot, err
 }
 
 // currentProjectTx reads the project parts of the latest version into snapshot,
 // or none before the first publication.
 func (s *Store) currentProjectTx(ctx context.Context, tx *sql.Tx, snapshot *Snapshot) error {
-	var number int64
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(number), 0) FROM "+s.prefix+"definitions_versions").Scan(&number); err != nil || number == 0 {
+	number, err := s.CurrentVersionTx(ctx, tx)
+	if err != nil || number == 0 {
 		return err
 	}
 	var parts definitions.Definitions

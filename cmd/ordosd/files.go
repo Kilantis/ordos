@@ -57,8 +57,7 @@ const payloadKey = "payload"
 // filesPort opens the sets of files for the API.
 type filesPort struct{ server *server }
 
-// Open serves the standard API. The permission of the route decided what the
-// caller may do.
+// Open creates a file session after the standard API route authorizes the caller.
 func (p *filesPort) Open(ctx context.Context, caller access.Caller, set api.FileSet, group *activity.Group) (api.FileSession, error) {
 	s := p.server
 	recorded, running := s.standardCall(caller, group)
@@ -233,9 +232,8 @@ func (s *server) contextCaller(attempt workflow.JobRun[definitions.Job]) activit
 	return activity.Caller{RunID: attempt.Spec.RunID, JobRunID: attempt.ID, API: activity.Context}
 }
 
-// standardCall returns who a request on the standard API is recorded for and
-// what guards its changes: a job must still be running, anyone else leaves no
-// record.
+// standardCall attributes standard API calls to the requesting job and
+// checks that it is still running. Other callers have no run activity.
 func (s *server) standardCall(caller access.Caller, group *activity.Group) (activity.Caller, func(context.Context, *sql.Tx) error) {
 	if caller.Proof != access.ByJobToken {
 		return activity.Caller{}, nil

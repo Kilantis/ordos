@@ -88,7 +88,7 @@ test("a write creates the file, or replaces the version shown with its mode", as
   });
 });
 
-test("the version of a global file says when there is none", async () => {
+test("a missing global file has version 'none'", async () => {
   const sent = answering(
     new Response("", { headers: { ETag: '"two"' } }),
     // As a compressing proxy rewrites it.
@@ -134,7 +134,7 @@ test("a preview reads the beginning of the version shown", async () => {
   expect(sent.headers(0).get("If-Match")).toBe('"one"');
 });
 
-test("text is told from other content, even cut in a character", () => {
+test("a partial preview can end inside a UTF-8 character", () => {
   const accented = new TextEncoder().encode("été");
   expect(decodeText(accented, true)).toBe("été");
   expect(decodeText(accented.slice(0, -1), true)).toBeUndefined();

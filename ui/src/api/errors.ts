@@ -110,7 +110,7 @@ export function categoryMessage(error: ApiError): string {
     : messages[language].failed;
 }
 
-// What the caller's roles limit the refused permission to.
+// Restrictions on the caller's permission for this operation.
 function permissionLimits(error: ApiError): string[] {
   return (error.details ?? [])
     .flatMap((detail) =>
@@ -130,7 +130,7 @@ export function violations(error: ApiError): string[] {
     );
 }
 
-// The current revision a refused draft write met, as the server names it.
+// The server reports the current draft revision when a write conflicts.
 export interface DraftRevision {
   revision?: number;
   author?: string;

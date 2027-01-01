@@ -296,10 +296,10 @@ const messages = defineMessages({
     env: "Environment (ORDOS_PROMPT)",
     acp: "Agent Client Protocol (ACP)",
     acpNotice:
-      "The command starts an agent that speaks ACP on its standard input and output. ordos sends it the instructions, accepts what it asks to do and keeps the conversation.",
+      "The agent communicates over standard input and output using ACP. ordos sends instructions, approves permission requests and records the conversation.",
     tokens: "Count its tokens",
     tokensHint:
-      "ordos adds the tokens the agent sends over ACP to the run. Not every agent sends them. Do not also report them with ordosw tokens.",
+      "ordos counts tokens reported by the agent over ACP. Some agents omit usage data. To avoid double counting, do not report the same tokens with ordosw tokens.",
     envNotice: (variable: ReactNode, placeholder: ReactNode) => (
       <>
         ordos supplies {variable} to this command. Use {placeholder} to

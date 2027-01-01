@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"code.kilantis.com/ordos/internal/archive"
 )
 
 type cacheTransport func(*http.Request) (*http.Response, error)
@@ -132,13 +134,9 @@ func TestCacheMissBodyIdleTimeout(t *testing.T) {
 	client.idleTimeout = 25 * time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	request, err := client.newRequest(ctx, http.MethodGet, "cache/missing", nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := client.sendMissable(request)
-	if err != nil || response != nil {
-		t.Fatalf("cache miss: response=%v error=%v", response, err)
+	found, err := pullCache(ctx, client, "missing", t.TempDir(), archive.Limits{})
+	if err != nil || found {
+		t.Fatalf("cache miss: found=%v error=%v", found, err)
 	}
 	if ctx.Err() != nil {
 		t.Fatal("cache miss waited for the caller deadline instead of its body idle timeout")

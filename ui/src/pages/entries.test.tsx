@@ -101,7 +101,7 @@ test("an element's list tells which memories it hides, and which are out of date
   draw(<ElementMemory element={element} />);
   const link = await screen.findByRole("link", { name: "review/checks" });
   expect(link.getAttribute("href")).toContain("element=ticket%2FA-1");
-  expect(screen.getByText("Global memory has changed since")).toBeDefined();
+  expect(screen.getByText("Global memory has changed since this version was saved")).toBeDefined();
   expect(screen.getByText("hidden")).toBeDefined();
   expect(screen.queryByRole("link", { name: "New memory" })).toBeNull();
 });

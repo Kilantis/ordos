@@ -48,7 +48,7 @@ export function RunInputs({ run, active }: RunItems): ReactElement {
   );
 }
 
-// What a run's jobs added for the later steps, whatever became of it.
+// Include discarded outputs so operators can see why later steps could not read them.
 export function RunOutputs({ run, active }: RunItems): ReactElement {
   const text = useMessages(messages);
   const answer = useApiQuery(
@@ -67,8 +67,7 @@ export function RunOutputs({ run, active }: RunItems): ReactElement {
   );
 }
 
-// What the jobs of a run shared, as long as the project keeps it. Most runs have
-// nothing to show.
+// Hide this section when the run has no remaining temporary files.
 export function RunScratch({ run, active }: RunItems): ReactElement | null {
   const text = useMessages(messages);
   const set = scratchFiles(run);
@@ -229,7 +228,7 @@ const messages = defineMessages({
     inputs: "Inputs",
     outputs: "Outputs",
     loading: "Loading…",
-    noInput: "Nothing was given to this run.",
+    noInput: "This run has no inputs.",
     noOutput: "No job added an output.",
     scratch: "Temporary files",
     files: "Files",
@@ -244,11 +243,11 @@ const messages = defineMessages({
       })[state],
     stateDetail: (state: Output["state"]): string =>
       ({
-        available: "The later steps read it.",
-        pending: "The later steps read it once its job succeeds.",
-        discarded: "Its job did not succeed: no step reads it.",
-        unretained: "Its job is not allowed to write outputs: no step reads it.",
-        removed: "The project's lifecycle deleted its content.",
+        available: "Later steps can read this output.",
+        pending: "Later steps can read this output once the job succeeds.",
+        discarded: "The job did not succeed, so later steps cannot read this output.",
+        unretained: "The job lacks permission to write outputs, so later steps cannot read this output.",
+        removed: "A lifecycle rule deleted the content.",
       })[state],
   },
   fr: {

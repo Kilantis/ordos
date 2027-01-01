@@ -161,8 +161,7 @@ func (s *Store) changeTx(ctx context.Context, tx *sql.Tx, typ, id, key string, a
 		return elements.Entry{}, err
 	}
 	if next != nil && previous != nil && len(changes) == 0 && action == elements.EntryUpdated {
-		result = *previous
-		return result, nil
+		return *previous, nil
 	}
 	switch {
 	case next == nil:
@@ -211,9 +210,8 @@ type DeclaredEntry struct {
 	Write elements.EntryWrite
 }
 
-// receiveDeclaredTx gives an element, from ordos, the declared entries
-// it never had: an entry deleted since is not created again. A full element
-// receives no more.
+// receiveDeclaredTx adds declared entries up to the element limit. It checks
+// the history so a later run cannot recreate a deleted entry.
 func (s *Store) receiveDeclaredTx(ctx context.Context, tx *sql.Tx, start RunStart, declared []DeclaredEntry) error {
 	if len(declared) == 0 {
 		return nil
@@ -305,9 +303,9 @@ type entryChange struct {
 	at             time.Time
 }
 
-// fire records the change for each entries trigger definition with a trigger
-// watching the changed entry, with the input of each of its triggers whose
-// condition the change meets. Triggers fire whatever the element's status.
+// fire queues one call per definition watching the entry, even when none of
+// its triggers fire. The call includes input only for matching triggers.
+// Closed elements can also fire triggers.
 func (s *Store) fire(ctx context.Context, tx *sql.Tx, record elements.Record, change entryChange) error {
 	if s.triggers == nil {
 		return nil

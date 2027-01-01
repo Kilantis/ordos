@@ -65,7 +65,7 @@ const complete = (rule: LifecycleRule): boolean =>
 const same = (a: LifecycleRule, b: LifecycleRule): boolean =>
   a.kind === b.kind && conditions[a.kind].every((one) => a[one] === b[one]);
 
-// What ordos deletes on its own, and how much it keeps at once.
+// Automatic deletion rules and storage limits.
 export function LifecycleSettings(): ReactElement {
   const can = useAllowed();
   const cache = useQueryClient();
@@ -159,7 +159,7 @@ function Editor({
     () => onEditStateChange({ dirty, busy }),
     [dirty, busy, onEditStateChange],
   );
-  // Counting reads much of the database: wait until the rules are written.
+  // Counting matches is expensive. Wait until the rule editor closes.
   const preview = useApiQuery(
     ["lifecycle-preview", rules],
     () => previewLifecycle(rules),
@@ -414,7 +414,7 @@ const messages = defineMessages({
     edit: "Edit",
     close: "Done",
     remove: "Remove",
-    incomplete: "Give at least one condition.",
+    incomplete: "Specify at least one condition.",
     matches: (count: number): string =>
       count === 0
         ? "Nothing to delete now"
@@ -438,25 +438,25 @@ const messages = defineMessages({
       })[kind],
     kindHint: (kind: Kind): string =>
       ({
-        runs: "The run with its jobs, logs, activity, inputs, outputs and temporary files. Its usage leaves the statistics.",
-        trials: "The trial with all that belongs to it, its context included.",
-        logs: "The logs of the run's jobs. The run stays.",
-        conversations: "Those that have ended. They outlive their run.",
-        scratch: "All the files the jobs of the run shared.",
+        runs: "Deletes the run, its jobs, logs, activity, inputs, outputs and temporary files. Usage statistics no longer include this run.",
+        trials: "Deletes the trial and all its data, including its context.",
+        logs: "Deletes the job logs and keeps the run.",
+        conversations: "Deletes completed conversations. Deleting a run leaves its conversations intact.",
+        scratch: "Deletes all temporary files shared by jobs in the run.",
         unretained:
-          "What the jobs of the run sent without the right to keep it. The run's activity still lists the calls.",
+          "Deletes data that jobs lacked permission to save. The calls remain in the run's activity.",
         context:
-          "What the element changed in memory and files, and what its finished runs output. The runs stay.",
-        memory: "Those every element sees. An element's go with its context.",
-        knowledge: "Entries with their files.",
-        files: "Files every element sees. An element's go with its context.",
-        audit: "The records of requests to ordos.",
+          "Deletes the element's changes to memory and files, plus outputs from its completed runs. The runs remain available.",
+        memory: "Deletes global memory entries. To delete entries specific to an element, use an element context rule.",
+        knowledge: "Deletes knowledge entries and their files.",
+        files: "Deletes global files. To delete files specific to an element, use an element context rule.",
+        audit: "Deletes records of requests to ordos.",
       })[kind],
     condition: (condition: Condition, kind: Kind): string =>
       ({
-        runEndedFor: "Run ended for",
+        runEndedFor: "Time since the run ended",
         elementOlderThan: "Element older than",
-        elementClosedFor: "Element closed for",
+        elementClosedFor: "Time since the element closed",
         entryUnchangedFor: kind === "audit" ? "Older than" : "Unchanged for",
         sizeOver: "Larger than",
       })[condition],
@@ -481,19 +481,19 @@ const messages = defineMessages({
     and: " and ",
     ageHint: "Such as 30d, 12h or 45m.",
     sizeHint: "Such as 500MiB or 5GiB.",
-    badAge: "Write a whole number followed by d, h, m or s.",
-    badSize: "Write a whole number followed by B, KiB, MiB, GiB or TiB.",
+    badAge: "Enter a whole number followed by d, h, m or s.",
+    badSize: "Enter a whole number followed by B, KiB, MiB, GiB or TiB.",
     allConditions:
       "The rule deletes what meets all the conditions given. Leave a field empty to ignore it.",
     limits: "Limits",
-    memory: "Size of a memory (KiB)",
+    memory: "Memory entry size (KiB)",
     memoryHint: "Short memories are easier for jobs to find and to read.",
     knowledge: "Size of a knowledge entry (KiB)",
-    knowledgeHint: "Without its files.",
-    scratch: "Temporary files of a run (GiB)",
-    scratchHint: "In total. ordos refuses the files beyond it.",
+    knowledgeHint: "Excludes attached files.",
+    scratch: "Temporary files per run (GiB)",
+    scratchHint: "ordos rejects files that would exceed this total.",
     conversations: "Size of a conversation (MiB)",
-    conversationsHint: "ordos leaves out what an agent says beyond it.",
+    conversationsHint: "ordos stops recording agent messages at this limit.",
     wholeNumbers: "Limits are whole numbers greater than zero.",
     save: "Save lifecycle",
     updated: "Lifecycle updated.",

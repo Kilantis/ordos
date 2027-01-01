@@ -9,9 +9,10 @@ import (
 func TestTriggerCallSummary_ReportsRunAndFailure(t *testing.T) {
 	call := api.TriggerCall{Triggered: []api.TriggerOutcome{
 		{Workflow: "build", Matched: true, Element: &api.Element{Type: "branch", ID: "main"}, Run: "r-1", Fault: "input write failed"},
-		{Workflow: "release", Matched: false},
+		{Trigger: "release", Matched: false},
+		{Trigger: "push", Matched: true, Element: &api.Element{Type: "branch", ID: "main"}},
 	}}
-	want := "build branch/main: r-1, input write failed; release: not matched"
+	want := "build branch/main: r-1, input write failed; release: not matched; push branch/main: matched"
 	if got := triggerCallSummary(call); got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}

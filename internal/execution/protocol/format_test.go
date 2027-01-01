@@ -364,6 +364,7 @@ func TestBatchCheck_UnexpectedFields(t *testing.T) {
 		{"commands on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, Commands: []string{"one", "two"}}, "field commands:"},
 		{"at on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, At: began}, "field at:"},
 		{"duration on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, DurationMillis: &durationMillis}, "field durationMillis:"},
+		{"exit code on output", protocol.Record{Type: protocol.OutputRecord, Stream: protocol.Out, ExitCode: new(int)}, "field exitCode:"},
 		{"command on job header", protocol.Record{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"one", "two"}, Command: 1}, "field command:"},
 		{"stream on job header", protocol.Record{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"one", "two"}, Stream: protocol.Out}, "field stream:"},
 		{"text on job header", protocol.Record{Type: protocol.JobRecord, Attempt: 1, Commands: []string{"one", "two"}, Text: "one"}, "field text:"},

@@ -144,7 +144,7 @@ func readConversation(ctx context.Context, c *client, out io.Writer, p *parser) 
 		}
 	}
 	if about.Truncated {
-		return writeLine(out, "\n! messages were left out: the conversation reached the size the project keeps")
+		return writeLine(out, "\n! messages were left out: the conversation reached the project's size limit")
 	}
 	return nil
 }
@@ -220,7 +220,7 @@ func uploadConversation(ctx context.Context, c *client, out io.Writer, p *parser
 	p.flags.StringVar(&request.RunID, "run", "", "run to attach it to; a job uses its own run by default")
 	p.flags.StringVar(&request.ElementType, "element", "", "type of the element to attach it to")
 	p.flags.StringVar(&request.ElementID, "id", "", "identifier of that element")
-	format := p.flags.String("format", "", "messages or text, instead of what the name of the file says")
+	format := p.flags.String("format", "", "override the file extension with messages or text")
 	named, err := p.read(1)
 	if err != nil {
 		return err
@@ -259,7 +259,7 @@ func uploadConversation(ctx context.Context, c *client, out io.Writer, p *parser
 		return &mistyped{err: errors.New("--format must be messages or text")}
 	}
 	if len(request.Messages) == 0 {
-		return fmt.Errorf("%s holds no message", named[0])
+		return fmt.Errorf("%s contains no messages", named[0])
 	}
 	var stored conversations.Conversation
 	if err := c.call(ctx, http.MethodPost, []string{"conversations"}, nil, request, &stored); err != nil {
@@ -303,11 +303,11 @@ func parseValue(value json.RawMessage) ([]conversations.Message, error) {
 	var messages []conversations.Message
 	decoder := json.NewDecoder(bytes.NewReader(value))
 	decoder.DisallowUnknownFields()
-	return messages, decoder.Decode(&messages)
+	err := decoder.Decode(&messages)
+	return messages, err
 }
 
-// textMessages makes messages of the agent from a text, as few as their size
-// allows.
+// textMessages splits plain text into agent messages at UTF-8 boundaries.
 func textMessages(text string) []conversations.Message {
 	var messages []conversations.Message
 	for text != "" {

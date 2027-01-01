@@ -27,9 +27,8 @@ type PromptPart struct {
 // promptWant describes a prompt in a refusal.
 const promptWant = "text, {prompt: name} or {prompt: {variable: name}}"
 
-// Prompt is agent instructions written in pieces: a command runs their texts
-// in order, separated by a blank line. It is written as text, {prompt: name},
-// {prompt: {variable: name}} or a list of these.
+// Prompt combines agent instructions in order, separated by a blank line.
+// Each part is text, {prompt: name} or {prompt: {variable: name}}.
 type Prompt []PromptPart
 
 // Text is a prompt of one piece of text; empty text is no prompt.
@@ -40,8 +39,7 @@ func Text(text string) Prompt {
 	return Prompt{{Text: text}}
 }
 
-// Body returns the text of a prompt whose pieces are all text, and whether
-// they are.
+// Body joins the prompt text and reports whether all references are resolved.
 func (p Prompt) Body() (string, bool) {
 	texts := make([]string, 0, len(p))
 	for _, part := range p {
@@ -220,8 +218,8 @@ func checkPromptText(text string) error {
 	return protocol.Prompt{Input: "stdin", Body: text}.Check()
 }
 
-// checkPromptReferences refuses empty text, and a reference to a prompt that
-// known does not hold, with each value of the variable that chooses it.
+// checkPromptReferences rejects empty text and unknown prompts, including
+// every possible choice of a variable.
 func checkPromptReferences(refusal *Refusal, field, want string, prompt Prompt, known map[string]string, variables map[string]Variable) {
 	for index, part := range prompt {
 		where := field

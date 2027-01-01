@@ -328,9 +328,8 @@ func TestEntryChange_RecordsACallForEachWatchedChange(t *testing.T) {
 	}
 }
 
-// Each run gives its element the declared entries it never had, from the
-// project: an entry deleted or changed since keeps its fate, and a new
-// declaration reaches existing elements at their next run.
+// Each run adds newly declared entries without overwriting edits or
+// recreating deleted entries.
 func TestOpenForRun_GivesTheDeclaredEntriesOnce(t *testing.T) {
 	f := open(t, nil)
 	title, state, who, detail := "Recette client", "open", "person", "Validate with the client"

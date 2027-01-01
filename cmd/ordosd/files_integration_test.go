@@ -30,7 +30,7 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// migrateContext creates the tables of the stores openContext opens.
+// migrateContext creates the tables required by openContext.
 func migrateContext(t *testing.T, database *db.Database) {
 	t.Helper()
 	for _, schema := range []schema{activity.Schema, corpusstore.Schema, objectsSchema, outputs.Schema, conversationstore.Schema} {
@@ -52,7 +52,7 @@ func openConversations(t *testing.T, database *db.Database, files *blobstore.Fil
 	return conversationstore.New(database, objectstore.New(database, files, activity.New(database)))
 }
 
-// key64 encodes a key as paths address it.
+// key64 encodes an object key for an API path.
 func key64(key string) string { return base64.RawURLEncoding.EncodeToString([]byte(key)) }
 
 // contextJob is a running job that calls its context API.
@@ -377,13 +377,13 @@ func TestLaterStepsReadWhatEarlierOnesProduced(t *testing.T) {
 	blind.want(http.StatusForbidden, "GET", "/input", "")
 	blind.want(http.StatusForbidden, "GET", "/input/2/files/"+key64(payloadKey), "")
 
-	// A run that a step of this one starts reads that step's outputs.
+	// A downstream run receives the outputs of the step that started it.
 	addSteps(t, s, "deploy", workflow.Step[definitions.Job]{Name: "work", Jobs: []workflow.Job[definitions.Job]{declared("code", true)}})
 	next := startRun(t, s, "deploy", "one", workflow.Event{Name: "ready", Content: content, Source: workflow.EventSource{Kind: "transition", WorkflowID: "build", RunID: run.ID, Step: "analyze", StepEntry: 1}})
 	handedOver := []string{`ready transition {"to":"production"}`, `plan output setup ["a","b"]`, `risks output two risks/list.md summary.md`, `decision output decide true`}
 	deployer := startAttempt(t, s, next, "work", 1, "code", objects.Access{})
 	expectLines(t, "the inputs of a run the step started", described(t, deployer.want(http.StatusOK, "GET", "/input", "")), handedOver)
-	expectLines(t, "what people read of it", described(t, definitionRequest(t, s, http.MethodGet, "/api/v1/runs/"+next.ID+"/input", nil, http.StatusOK)), handedOver)
+	expectLines(t, "run inputs on the standard API", described(t, definitionRequest(t, s, http.MethodGet, "/api/v1/runs/"+next.ID+"/input", nil, http.StatusOK)), handedOver)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/runs/absent/input", nil, http.StatusNotFound)
 	definitionRequest(t, s, http.MethodGet, "/api/v1/runs/absent/outputs", nil, http.StatusNotFound)
 }

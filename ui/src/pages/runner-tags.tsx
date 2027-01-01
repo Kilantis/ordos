@@ -5,13 +5,9 @@ import { ReadOnlyContext } from "../parts/read-only";
 import { defineMessages, useMessages } from "../../../design-system/src/i18n";
 import "./runner-tags.css";
 
-// A runner tag is a slug, as the server checks it.
 const runnerTag = /^[a-z0-9-]{1,64}$/;
 
-// The runner tags of a workflow, step or job, on one line: inherited, or a
-// list of its own that replaces the inherited one, where an empty list
-// clears it. Enter or a comma adds the tag typed; Backspace in an empty
-// field removes the last one.
+// An omitted list inherits tags. An explicit empty list clears them.
 export function RunnerTags({
   value,
   inherited = [],
@@ -131,8 +127,8 @@ const messages = defineMessages({
     noInherited: "None inherited",
     add: "Add a runner tag",
     remove: (tag: string) => `Remove runner tag ${tag}`,
-    placeholder: "No tag: the inherited ones are removed",
-    hint: "Replaces the inherited tags. Enter adds the tag typed.",
+    placeholder: "No tags, including inherited tags",
+    hint: "Custom tags replace inherited tags. Press Enter or type a comma to add a tag.",
     slug: "A tag has 1 to 64 lowercase letters, digits or hyphens.",
   },
   fr: {

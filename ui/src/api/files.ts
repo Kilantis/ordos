@@ -6,8 +6,7 @@ export type { StoredFile, FilePage };
 
 type Verb = "list" | "read" | "write" | "delete" | "rename" | "label";
 
-// A set of files: its path in the API, and the operations that reach it, whose
-// permissions the interface checks. It lacks those the set does not have.
+// Each collection lists the API operations available for permission checks.
 export interface FileSet {
   path: string;
   operations: Partial<Record<Verb, OperationId>>;
@@ -25,7 +24,7 @@ export const globalFiles: FileSet = {
   },
 };
 
-// The files an element, named type/id, changed for itself.
+// Local changes for one element, identified by type/id.
 export function elementFiles(element: string): FileSet {
   const { type, id } = splitElement(element);
   return {
@@ -76,7 +75,7 @@ export const outputFiles = (run: string, item: string): FileSet => ({
   operations: { read: "read-run-output-files" },
 });
 
-// What the jobs of a run shared.
+// Scratch files shared by the jobs in one run.
 export const scratchFiles = (run: string): FileSet => ({
   path: `/runs/${encodeURIComponent(run)}/scratch`,
   operations: {
@@ -170,7 +169,7 @@ export const writeFile = (
     createOnly: !previous,
   });
 
-// The version of a global file, as `writeFile` takes it for `base`.
+// Read the global version to use as the base for an element’s file.
 export async function globalFileVersion(
   key: string,
 ): Promise<ApiResult<string>> {

@@ -21,7 +21,7 @@ func sendUsage(ctx context.Context, to *host, args []string, errs io.Writer) int
 	counts := usageCounts{}
 	set.Var(counts, "count", "incremental category=count, repeat for multiple categories")
 	values := usageValues{}
-	set.Var(values, "value", "name=number whose latest report is the value, repeat for multiple names")
+	set.Var(values, "value", "set the latest value as name=number (repeatable)")
 	named, err := readFlags(set, args)
 	if err != nil {
 		return failureExitCode
@@ -141,8 +141,7 @@ func (c usageCounts) Set(text string) error {
 // A receipt can contain 32 warnings with JSON-escaped 64-byte counter names.
 const maxUsageReceiptBytes = 32 << 10
 
-// reportUsage sends a report and returns the warnings of the answer, such as
-// a counter the element type does not declare.
+// reportUsage returns server warnings, for example about undeclared counters.
 func (h *host) reportUsage(ctx context.Context, report protocol.UsageReport) ([]string, error) {
 	response, err := h.sendJSON(ctx, "usage", report)
 	if err != nil {

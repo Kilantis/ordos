@@ -25,19 +25,19 @@ test("a draft is tried from its toolbar and listed apart from the runs", async (
   });
   fireEvent.click(panel.getByRole("button", { name: "Start the trial" }));
 
-  await screen.findByText(/This run tries a draft/, undefined, {
+  await screen.findByText(/This trial runs a draft/, undefined, {
     timeout: 8000,
   });
   expect(
     document.querySelector(".run-facts__element dd")?.textContent,
-    "the element its jobs are told",
+    "the element passed to trial jobs",
   ).toBe("change/tried");
   const id = document.querySelector(".run-facts__id dd")?.textContent ?? "";
   started.push(id);
 
   const trials = await runPage({ trials: true, draft });
   const runs = await runPage({});
-  if (!trials.ok || !runs.ok) throw new Error("the lists did not answer");
+  if (!trials.ok || !runs.ok) throw new Error("Could not load trials or runs");
   expect(trials.value.runs.map((run) => run.id)).toEqual([id]);
   const listed = runs.value.runs.map((run) => run.id);
   expect(listed).toContain(past);

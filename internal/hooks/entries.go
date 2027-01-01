@@ -14,9 +14,8 @@ import (
 	"time"
 )
 
-// EntriesCall is one entry change received by an entries trigger definition,
-// which has no path nor proof: ordos itself sends it when an entry its
-// triggers watch changes.
+// EntriesCall describes a change to an entry watched by a trigger definition.
+// ordos sends it internally, so it needs no webhook path or authentication.
 type EntriesCall struct {
 	// ID identifies the change for this definition, the same for every
 	// delivery attempt, so a repeated attempt admits no second run.
@@ -62,14 +61,12 @@ func CompileEntries(id string, declared map[string]Trigger, subscribers func(end
 	return endpoint, nil
 }
 
-// ReceiveEntries evaluates the triggers of endpoint for call, requests the runs
-// of those that match and records the call with each trigger's result, as
-// Receive records a webhook call.
+// ReceiveEntries requests runs for matching triggers and records each result
+// in the call history. It returns admission and storage errors for logging.
 //
-// retry reports a failure another attempt may resolve: a run request failing
-// for a reason transient accepts, or the call history not being stored. A
-// failed when expression and a refused run request are recorded and not
-// retried. err describes admission and storage failures for logs.
+// Retry the call if the history could not be saved or transient reports a
+// temporary admission failure. Expression errors and permanent refusals appear
+// in the history and do not by themselves cause a retry.
 func (r *Receiver) ReceiveEntries(ctx context.Context, endpoint *EntriesEndpoint, call EntriesCall, transient func(error) bool) (received Received, retry bool, err error) {
 	received = Received{ID: newID(), Endpoint: endpoint.ID, At: time.Now(), Body: call.Body}
 	var failures []error
@@ -119,8 +116,8 @@ func (r *Receiver) ReceiveEntries(ctx context.Context, endpoint *EntriesEndpoint
 	return received, retry, errors.Join(failures...)
 }
 
-// RefuseEntries records a call its trigger definition cannot evaluate, such
-// as a definition removed since the change, with fault.
+// RefuseEntries records why a call could not be evaluated, for example
+// because its trigger definition was removed after the entry changed.
 func (r *Receiver) RefuseEntries(ctx context.Context, call EntriesCall, fault string) error {
 	received := Received{ID: newID(), Endpoint: call.Endpoint, At: time.Now(), Body: call.Body, Fault: fault}
 	if err := r.store.KeepReceived(ctx, received); err != nil {
@@ -148,5 +145,5 @@ func entriesDeliveryKey(call, trigger, workflow string) string {
 	for _, part := range []string{"entries", call, trigger, workflow} {
 		digest.Write([]byte(strconv.Itoa(len(part)) + ":" + part))
 	}
-	return "entries-" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(digest.Sum(nil)))[:26]
+	return "entries-" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(digest.Sum(nil)))[:deliveryKeyLength]
 }

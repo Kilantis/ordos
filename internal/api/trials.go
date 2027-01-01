@@ -10,14 +10,13 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// Trials starts the runs of drafts. The other operations on a trial are those
-// of a run.
+// Trials starts draft runs. The run API handles subsequent operations.
 type Trials interface {
 	// CreateTrial uses the caller's rights for temporary assignments.
 	CreateTrial(context.Context, NewTrial, access.Caller) (workflow.Run, error)
 }
 
-// NewTrial says what to run of a draft, and on what.
+// NewTrial selects a draft workflow and its inputs.
 type NewTrial struct {
 	Draft    string `json:"draft" minLength:"1" doc:"Draft to run."`
 	ETag     string `json:"etag,omitempty" doc:"ETag the draft must still have."`
@@ -25,29 +24,29 @@ type NewTrial struct {
 	Step     string `json:"step,omitempty" doc:"Runs this step alone."`
 	Job      string `json:"job,omitempty" doc:"Runs this job alone. When several steps run it, step says which one."`
 
-	Element     Element `json:"element,omitzero" doc:"Element the jobs are told they work on. Required unless replay gives it. What they keep for their element goes to the trial's own element."`
+	Element     Element `json:"element,omitzero" doc:"Target element shown to the jobs. Required unless supplied by replay. The trial stores changes on a separate element."`
 	CopyContext bool    `json:"copyContext,omitempty" doc:"Starts the trial with the memory and files the element has now."`
 
 	Events []RunEvent        `json:"events,omitempty" doc:"Events the trial receives as input."`
 	Replay *TrialReplay      `json:"replay,omitempty" doc:"Gives the trial the inputs of a past run instead of events."`
 	Mocks  []CommandMock     `json:"mocks,omitempty" doc:"Commands to replace."`
-	Arms   map[string]string `json:"arms,omitempty" doc:"Arm to run by experiment. The others take the arm the element already has, or draw one, which the element does not keep."`
+	Arms   map[string]string `json:"arms,omitempty" doc:"Selected arm for each experiment. Omitted experiments reuse the element's assignment or draw a temporary arm for the trial."`
 }
 
 // TrialReplay names a past run and, for one step or job, a visit to a step.
 type TrialReplay struct {
-	Run       string `json:"run" minLength:"1" doc:"Run of a published workflow to take the inputs of."`
-	StepEntry int    `json:"stepEntry,omitempty" minimum:"0" doc:"Visit to a step of that run whose inputs the trial receives. Omission selects its last visit to the step tried. Not allowed for a whole workflow, which receives what started the run."`
+	Run       string `json:"run" minLength:"1" doc:"Published workflow run whose inputs the trial replays."`
+	StepEntry int    `json:"stepEntry,omitempty" minimum:"0" doc:"Step visit to replay. Defaults to the last visit to the selected step. Omit for a whole workflow, which replays the original events."`
 }
 
 // CommandMock replaces one command of a job by a script.
 type CommandMock struct {
 	Job     string `json:"job" minLength:"1"`
-	Command int    `json:"command" minimum:"1" doc:"Place of the command in the job, from 1."`
+	Command int    `json:"command" minimum:"1" doc:"One-based command index within the job."`
 	Run     string `json:"run" minLength:"1" maxLength:"65536" doc:"Script to run instead."`
 }
 
-// RunTrial tells what a trial runs.
+// RunTrial describes the draft and execution settings used for a trial.
 type RunTrial struct {
 	Draft         string       `json:"draft" doc:"Draft it runs."`
 	DraftRevision int64        `json:"draftRevision" doc:"Revision of the draft it runs."`
@@ -57,7 +56,7 @@ type RunTrial struct {
 	Element       Element      `json:"element" doc:"The trial's own element, which keeps its memory, files and entries."`
 	CopyContext   bool         `json:"copyContext,omitempty" doc:"Whether it started with the memory and files of the run's element."`
 	Replay        *TrialReplay `json:"replay,omitempty"`
-	OwnRoles      bool         `json:"ownRoles,omitempty" doc:"Whether its jobs have the roles the draft declares, under a principal that ends with the trial, instead of those of the published workflow."`
+	OwnRoles      bool         `json:"ownRoles,omitempty" doc:"Whether the jobs use temporary principals with the roles declared in the draft. These bindings expire when the trial ends."`
 }
 
 func showTrial(spec workflow.RunSpec) *RunTrial {
@@ -108,7 +107,7 @@ func (s *Server) mountTrials(group huma.API) {
 	})
 	mount(group, access.TrialsList, huma.Operation{
 		OperationID: "list-trials", Summary: "List trials",
-		Description: "Return a page of matching trials, as the list of runs does. The element of a trial is the one its jobs are told.",
+		Description: "Return a page of matching trials. Each result identifies the target element shown to the jobs.",
 		Method:      http.MethodGet, Path: "/trials", Errors: refusals,
 	}, func(ctx context.Context, in *trialListInput) (*runListOutput, error) {
 		return s.listSelectedRuns(ctx, &in.RunListInput, workflow.RunQuery{Kind: workflow.TrialRuns, Draft: in.Draft})

@@ -1,6 +1,5 @@
-// Package store persists element records, their status history, entries and
-// entry history in SQLite, with the entry changes entries trigger definitions
-// must receive.
+// Package store keeps element records, entries and their histories in SQLite.
+// It queues trigger calls in the same transaction as the entry change.
 package store
 
 import (
@@ -95,10 +94,8 @@ type RunStart struct {
 	Declared []DeclaredEntry
 }
 
-// OpenForRunTx creates the record of a run's element, open, or reopens a
-// closed element unless the run's workflow declares otherwise, then gives it
-// the declared entries it never had. It runs in the transaction that creates
-// the run.
+// OpenForRunTx opens a new element or reopens a closed one if requested.
+// It adds any new declared entries in the transaction that creates the run.
 func (s *Store) OpenForRunTx(ctx context.Context, tx *sql.Tx, start RunStart) error {
 	if err := s.openRecordTx(ctx, tx, start); err != nil {
 		return err

@@ -179,7 +179,7 @@ const dashboard = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-// The filters of a list of runs, which the pages of its runs keep.
+// Keep list filters when opening a run or an attempt.
 function runFilters(search: Record<string, unknown>): RunListSelection {
   return {
     q: searchValue(search.q) || undefined,
@@ -227,20 +227,12 @@ const trials = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-const oneRun = createRoute({
-  getParentRoute: () => framed,
-  path: "/runs/$run",
-  component: () => {
-    const { run } = oneRun.useParams();
-    return <RunPage run={run} showResources={oneRun.useSearch().resources} />;
-  },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): RunListSelection & {
-    resources?: boolean;
-    from?: string;
-    tab?: "jobs" | "resources";
-  } => ({
+function runDetailSearch(search: Record<string, unknown>): RunListSelection & {
+  resources?: boolean;
+  from?: string;
+  tab?: "jobs" | "resources";
+} {
+  return {
     ...runFilters(search),
     from: validRunOrigin(search.from),
     tab:
@@ -251,7 +243,17 @@ const oneRun = createRoute({
       search.resources === true || search.resources === "true"
         ? true
         : undefined,
-  }),
+  };
+}
+
+const oneRun = createRoute({
+  getParentRoute: () => framed,
+  path: "/runs/$run",
+  component: () => {
+    const { run } = oneRun.useParams();
+    return <RunPage run={run} showResources={oneRun.useSearch().resources} />;
+  },
+  validateSearch: runDetailSearch,
   // The run page updates its title after loading.
   staticData: {
     access: { runOrTrial: "read-run" },
@@ -262,24 +264,7 @@ const oneRun = createRoute({
 const oneAttempt = createRoute({
   getParentRoute: () => framed,
   path: "/runs/$run/attempts/$attempt",
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): RunListSelection & {
-    from?: string;
-    resources?: boolean;
-    tab?: "jobs" | "resources";
-  } => ({
-    from: validRunOrigin(search.from),
-    tab:
-      search.tab === "jobs" || search.tab === "resources"
-        ? search.tab
-        : undefined,
-    resources:
-      search.resources === true || search.resources === "true"
-        ? true
-        : undefined,
-    ...runFilters(search),
-  }),
+  validateSearch: runDetailSearch,
   component: () => {
     const { run, attempt } = oneAttempt.useParams();
     // Reset local state when navigating to another attempt.
@@ -409,9 +394,7 @@ const workflows = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  // An empty workflow parameter lists the definitions. `draft` names a draft
-  // and `version` a published version (`published` is the current one, also
-  // shown without either); `changes` shows what the definitions shown change.
+  // Without a workflow ID, show the directory. The changes flag opens the comparison.
   validateSearch: (
     search: Record<string, unknown>,
   ): {
@@ -423,8 +406,7 @@ const workflows = createRoute({
     against?: string;
   } => ({
     workflow: searchValue(search.workflow),
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
+    ...definitionSearch(search),
     changes: search.changes === true || search.changes === "true" || undefined,
     ...comparedSides(search),
   }),
@@ -520,8 +502,7 @@ const hookTriggers = createRoute({
     against?: string;
   } => ({
     endpoint: searchValue(search.endpoint) || undefined,
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
+    ...definitionSearch(search),
     changes: search.changes === true || search.changes === "true" || undefined,
     ...comparedSides(search),
   }),
@@ -531,7 +512,16 @@ const hookTriggers = createRoute({
   } satisfies RouteHeading & RouteAccess,
 });
 
-// The information and the workflow variables of the definitions shown.
+function definitionSearch(search: Record<string, unknown>): {
+  draft?: string;
+  version?: number | "published";
+} {
+  return {
+    draft: readDraftParam(search.draft),
+    version: readVersionParam(search.version),
+  };
+}
+
 const definitionInfo = createRoute({
   getParentRoute: () => framed,
   path: "/definition-info",
@@ -543,12 +533,7 @@ const definitionInfo = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionInfo,
@@ -569,12 +554,7 @@ const definitionVariables = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionVariables,
@@ -595,12 +575,7 @@ const definitionPrompts = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionPrompts,
@@ -622,12 +597,7 @@ const definitionSource = createRoute({
       </DefinitionsEditorScope>
     );
   },
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { draft?: string; version?: number | "published" } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
-  }),
+  validateSearch: definitionSearch,
   staticData: {
     access: definitionsAccess("read-published-definitions"),
     heading: () => messages[currentLanguage()].definitionSource,
@@ -652,8 +622,7 @@ const definitionAssets = createRoute({
     version?: number | "published";
     prefix?: string;
   } => ({
-    draft: readDraftParam(search.draft),
-    version: readVersionParam(search.version),
+    ...definitionSearch(search),
     prefix: searchValue(search.prefix) || undefined,
   }),
   staticData: {
@@ -710,7 +679,7 @@ const memories = createRoute({
     heading: () => messages[currentLanguage()].memories,
   } satisfies RouteHeading & RouteAccess,
 });
-// The memory a URL addresses: global, or one element's changes.
+// Memory entries can be global or scoped to one element.
 function memoryLocation(search: Record<string, unknown>): EntryLocation {
   return { collection: "memory", element: elementOf(search.element) };
 }

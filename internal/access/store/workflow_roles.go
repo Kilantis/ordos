@@ -78,9 +78,8 @@ func (s *Store) compareWorkflowRolesTx(ctx context.Context, tx *sql.Tx, declared
 	return changes, nil
 }
 
-// PublishWorkflowRolesTx gives workflows and jobs the roles the definitions
-// declare. Without a difference it needs no permission; otherwise the caller
-// makes each change with its own rights, as through the bindings.
+// PublishWorkflowRolesTx applies the declared workflow and job roles.
+// Only changes require authorization, under the same rules as direct binding edits.
 func (s *Store) PublishWorkflowRolesTx(ctx context.Context, tx *sql.Tx, declared []access.Binding, caller access.Caller) error {
 	changes, err := s.compareWorkflowRolesTx(ctx, tx, declared)
 	if err != nil || len(changes) == 0 {

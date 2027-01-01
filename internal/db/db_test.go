@@ -42,8 +42,8 @@ func TestDatabase_WriteRollback(t *testing.T) {
 		return refused
 	})
 
-	if err == nil {
-		t.Fatal("Write succeeded after its callback returned an error")
+	if !errors.Is(err, refused) {
+		t.Fatalf("Write returned %v, want %v", err, refused)
 	}
 	if got, want := names.allNames(t), []string{"intents-42-1"}; !slices.Equal(got, want) {
 		t.Errorf("rows after rollback = %v, want pre-transaction rows %v", got, want)
@@ -337,13 +337,9 @@ func TestDatabase_ReadSnapshot(t *testing.T) {
 			return err
 		}
 		// Commit from another connection between queries on the same read transaction.
-		written := make(chan error, 1)
-		go func() {
-			written <- names.db.Write(t.Context(), func(tx *sql.Tx) error {
-				return names.insert(t.Context(), tx, "intents-42-2")
-			})
-		}()
-		if err := <-written; err != nil {
+		if err := names.db.Write(t.Context(), func(tx *sql.Tx) error {
+			return names.insert(t.Context(), tx, "intents-42-2")
+		}); err != nil {
 			return err
 		}
 		second, err = names.rows(t.Context(), tx)

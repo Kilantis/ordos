@@ -220,16 +220,16 @@ func TestDraft_IncompleteDefinitionsPersistsWithoutPublishing(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(stored, draft) {
 		t.Fatalf("draft lost: %+v, %v", stored, err)
 	}
-	if err := defs.DeleteDraft(t.Context(), draft.ID, draft.Revision+1, nil); !errors.Is(err, definitions.ErrDraftChanged) {
+	if err := defs.DeleteDraft(t.Context(), draft.ID, draft.Revision+1, "", nil); !errors.Is(err, definitions.ErrDraftChanged) {
 		t.Fatalf("discard with stale revision: %v", err)
 	}
-	if err := defs.DeleteDraft(t.Context(), draft.ID, draft.Revision, nil); err != nil {
+	if err := defs.DeleteDraft(t.Context(), draft.ID, draft.Revision, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := defs.SaveDraft(t.Context(), draft.ID, definitions.Definitions{}, draft.Revision, definitions.DraftEdit{}); !errors.Is(err, definitions.ErrNoDraft) {
 		t.Fatalf("save recreated a discarded draft: %v", err)
 	}
-	if err := defs.DeleteDraft(t.Context(), draft.ID, 0, nil); !errors.Is(err, definitions.ErrNoDraft) {
+	if err := defs.DeleteDraft(t.Context(), draft.ID, 0, "", nil); !errors.Is(err, definitions.ErrNoDraft) {
 		t.Fatalf("delete missing draft: %v", err)
 	}
 }
@@ -477,8 +477,7 @@ func TestDraft_RevisionsRecordTheirAuthorAndTime(t *testing.T) {
 	}
 }
 
-// A definition the published definitions lack needs a lowercase identifier;
-// published identifiers stay valid with the syntax they were published with.
+// Checking and publishing must report the same invalid identifiers.
 func TestDraft_ChecksIdentifiers(t *testing.T) {
 	database, err := db.Memory(t.Context())
 	if err != nil {

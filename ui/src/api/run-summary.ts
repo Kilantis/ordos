@@ -69,17 +69,17 @@ export function summarizeSteps(
           seconds: stepElapsedSeconds(attempts),
         };
       });
-    const latest = visits[visits.length - 1];
-    const entry = latest.entry;
-    const attempts = entries.filter((attempt) => attempt.stepEntry === entry);
-    const jobs = latest.jobs;
+    const { entry, jobs } = visits[visits.length - 1];
+    const attempts = jobs
+      .map((job) => job.last)
+      .filter((last) => last !== undefined);
 
     // Use recorded attempts for step state, including before and after jobs.
     return {
       step,
       entry,
       state: attempts.length
-        ? stepState(latestAttemptsByJob(attempts))
+        ? stepState(attempts)
         : run?.step === step.name
           ? run.state
           : "visited",
@@ -109,19 +109,6 @@ function notReached(step: WorkflowStep, workflow: WorkflowSpec): JobSummary[] {
     attempts: [],
     state: "not reached" as const,
   }));
-}
-
-function latestAttemptsByJob(attempts: Attempt[]): Attempt[] {
-  const last = new Map<string, Attempt>();
-  for (const attempt of attempts) {
-    const previousAttempt = last.get(attempt.job);
-    if (
-      previousAttempt === undefined ||
-      attempt.number > previousAttempt.number
-    )
-      last.set(attempt.job, attempt);
-  }
-  return [...last.values()];
 }
 
 function stepState(last: Attempt[]): DisplayState {
@@ -174,12 +161,6 @@ function stepElapsedSeconds(attempts: Attempt[]): number | undefined {
   );
 }
 
-export function latestStepAttempts(summary: StepSummary): Attempt[] {
-  return summary.jobs
-    .map((job) => job.last)
-    .filter((attempt): attempt is Attempt => attempt !== undefined);
-}
-
 export function isRunTerminal(run: Run): boolean {
   return (
     run.state === "succeeded" ||
@@ -215,11 +196,13 @@ function declaredJobs(
   }));
 }
 
+export type AttemptedJob = JobSummary & { last: Attempt };
+
 export interface StepExecution {
   entry: number;
   step: WorkflowStep;
   state: DisplayState;
-  jobs: JobSummary[];
+  jobs: AttemptedJob[];
   seconds?: number;
   backtrack: boolean;
 }
@@ -232,7 +215,9 @@ export function executionSequence(steps: StepSummary[]): StepExecution[] {
   const sequence = steps
     .flatMap((summary) =>
       summary.visits.map((visit) => {
-        const jobs = visit.jobs.filter((job) => job.last !== undefined);
+        const jobs = visit.jobs.filter(
+          (job): job is AttemptedJob => job.last !== undefined,
+        );
         return {
           ...visit,
           step: summary.step,
@@ -240,7 +225,7 @@ export function executionSequence(steps: StepSummary[]): StepExecution[] {
             visit.entry === summary.entry
               ? summary.state
               : jobs.length
-                ? stepState(jobs.map((job) => job.last!))
+                ? stepState(jobs.map((job) => job.last))
                 : ("visited" as DisplayState),
           jobs,
           backtrack: false,

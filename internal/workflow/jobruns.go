@@ -261,7 +261,7 @@ func (e *Engine[J]) advanceStep(ctx context.Context, run *Run, spec Spec[J], ste
 			default:
 				continue
 			}
-			if err := e.retryJob(ctx, *run, step, job, attempt, retryNumber, policy); err != nil {
+			if err := e.retryJob(ctx, attempt, retryNumber, policy); err != nil {
 				return false, err
 			}
 			queuedRetry = true
@@ -420,12 +420,10 @@ func (e *Engine[J]) startDestination(ctx context.Context, run Run, step Step[J],
 		startStep = destination.Spec.Steps[0].Name
 	}
 	// The transition may rename the action for the destination's input.
-	name := transition.Emits
-	if name == "" {
-		name = output.Action
-	}
 	event := transitionInput(run, step.Name, output, e.now())
-	event.Name = name
+	if transition.Emits != "" {
+		event.Name = transition.Emits
+	}
 	spec := RunSpec{
 		WorkflowID:         transition.Workflow,
 		WorkflowRevision:   destination.Revision,
@@ -587,7 +585,7 @@ func (e *Engine[J]) noteJobRuns(ctx context.Context, attempts []JobRun[J]) {
 // The scheduler discovers it on a later round; no timer is created here.
 // It retains the failed attempt's step entry. Store uniqueness prevents two
 // concurrent rounds from consuming extra attempts for the same failure.
-func (e *Engine[J]) retryJob(ctx context.Context, run Run, step Step[J], job Job[J], failed JobRun[J], retryNumber int, policy RetryPolicy) error {
+func (e *Engine[J]) retryJob(ctx context.Context, failed JobRun[J], retryNumber int, policy RetryPolicy) error {
 	at := e.now()
 	attempt := failed.Spec.Attempt + 1
 	next := failed
@@ -606,15 +604,15 @@ func (e *Engine[J]) retryJob(ctx context.Context, run Run, step Step[J], job Job
 			// Another round already queued this retry.
 			return nil
 		}
-		return fmt.Errorf("creating attempt %d for run %s job %s: %w", attempt, run.ID, job.Name, err)
+		return fmt.Errorf("creating attempt %d for run %s job %s: %w", attempt, next.Spec.RunID, next.Spec.JobName, err)
 	}
-	e.note(ctx, run.ID, HistoryEntry{
+	e.note(ctx, next.Spec.RunID, HistoryEntry{
 		At:        at,
 		Kind:      HistoryJobRunRetried,
-		Step:      step.Name,
+		Step:      next.Spec.StepName,
 		StepEntry: next.Spec.StepEntry,
 		JobRunID:  next.ID,
-		Detail:    fmt.Sprintf("%s, attempt %d", job.Name, attempt),
+		Detail:    fmt.Sprintf("%s, attempt %d", next.Spec.JobName, attempt),
 	})
 	return nil
 }
@@ -703,8 +701,8 @@ func (e *Engine[J]) hasEndedWhileStopped(ctx context.Context, id string) bool {
 }
 
 // overBound checks elapsed time only when both a limit and start time are set.
-func overBound(at, from time.Time, timeout time.Duration, bounded bool) bool {
-	if !bounded || from.IsZero() {
+func overBound(at, from time.Time, timeout time.Duration) bool {
+	if timeout <= 0 || from.IsZero() {
 		return false
 	}
 	return at.Sub(from) > timeout

@@ -1,7 +1,5 @@
-// Package configfiles applies the configuration that the documents of a project
-// folder declare, and writes the project's configuration as such documents:
-// parameters, secret names, registry credentials, model prices and runtime
-// settings.
+// Package configfiles imports and exports project configuration documents for
+// parameters, secrets, registry credentials, model prices and runtime settings.
 package configfiles
 
 import (
@@ -60,8 +58,7 @@ func SettingsSubject(field string) string {
 // apply.
 var settingsKinds = []string{ExecutionKind, IndexingKind, LifecycleKind, AuditKind}
 
-// holdsOneSetting reports whether documents of the type hold the fields of the
-// setting named like it.
+// holdsOneSetting reports whether the document maps directly to one settings field.
 func holdsOneSetting(kind string) bool { return kind == LifecycleKind || kind == AuditKind }
 
 // ofType returns the documents of a type, after checking their fields when the
@@ -327,7 +324,8 @@ func ParseEnv(content string) (map[string]string, error) {
 	line := 0
 	for len(text) > 0 {
 		line++
-		current, rest, _ := strings.Cut(text, "\n")
+		remaining := text
+		current, rest, _ := strings.Cut(remaining, "\n")
 		text = rest
 		trimmed := strings.TrimLeft(current, " \t")
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -341,21 +339,18 @@ func ParseEnv(content string) (map[string]string, error) {
 		value = strings.TrimLeft(value, " \t")
 		switch {
 		case strings.HasPrefix(value, `"`):
-			// The value may continue on the following lines.
-			quoted := value[1:]
-			if rest != "" || strings.HasSuffix(content, "\n") {
-				quoted += "\n" + rest
-			}
+			// Continue past the opening quote into any following lines.
+			quoted := remaining[len(current)-len(value)+1:]
 			parsed, used, ok := doubleQuoted(quoted)
 			if !ok {
 				return nil, fmt.Errorf("line %d: unterminated double-quoted value", line)
 			}
-			after, remaining, _ := strings.Cut(quoted[used:], "\n")
+			after, following, _ := strings.Cut(quoted[used:], "\n")
 			if trailing := strings.TrimSpace(after); trailing != "" && !strings.HasPrefix(trailing, "#") {
 				return nil, fmt.Errorf("line %d: unexpected text after the closing quote", line)
 			}
 			line += strings.Count(quoted[:used], "\n")
-			text = remaining
+			text = following
 			value = parsed
 		case strings.HasPrefix(value, "'"):
 			end := strings.Index(value[1:], "'")

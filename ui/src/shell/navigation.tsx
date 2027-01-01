@@ -232,7 +232,6 @@ export function Navigation({
   path,
 }: {
   path: string;
-  compact?: boolean;
 }): ReactElement {
   const { search } = useLocation();
   const names = useMessages(destinationNames);
@@ -241,7 +240,7 @@ export function Navigation({
   const session = useApiQuery(["identity"], identity, () => false);
   const can = useAllowed();
   const router = useRouter();
-  // A destination is offered when the page it opens may open.
+  // Use the same access checks for links and direct navigation.
   const offered = destinations.filter(
     (item) =>
       pageAllowed(

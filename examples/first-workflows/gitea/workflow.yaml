@@ -1,4 +1,4 @@
-# Reviews each pull request of Gitea with Claude Code and comments on it.
+# Claude Code reviews Gitea pull requests and posts a comment on each one.
 type: workflow
 id: review
 workflow:
@@ -25,7 +25,6 @@ jobs:
   review:
     description: Runs the agent on the change, then posts its review.
     commands:
-      # The request Gitea sent.
       - run: ordosw input get "$(ordosw input --last | jq -r '.[0].id')/payload" event.json
       - run: |
           repo=$(jq -er .repository.full_name event.json) &&
@@ -46,7 +45,7 @@ jobs:
 prompts:
   review: |
     Review the pull request checked out in this directory. `git log base..HEAD` and
-    `git diff base...HEAD` show its change.
+    `git diff base...HEAD` show the proposed changes.
 
     Look for bugs, missing cases and risky code. Read the surrounding code before
     you conclude. Do not change any file here.

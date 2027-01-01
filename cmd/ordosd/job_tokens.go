@@ -15,8 +15,8 @@ import (
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
-// IdentifyJob trusts the token for its execution alone: the attempt says which
-// job of which workflow it is.
+// IdentifyJob trusts only the execution ID from the token. The stored
+// attempt identifies the job and workflow.
 func (p *jobsPort) IdentifyJob(ctx context.Context, job access.Job) (access.Caller, error) {
 	var caller access.Caller
 	err := p.server.database.Read(ctx, func(tx *sql.Tx) error {
@@ -54,7 +54,7 @@ func (p *jobsPort) IdentifyJob(ctx context.Context, job access.Job) (access.Call
 	return caller, err
 }
 
-// jobIdentity is what the token of an attempt says.
+// jobIdentity derives the token claims from the stored attempt.
 func jobIdentity(attempt workflow.JobRun[definitions.Job]) access.Job {
 	spec := attempt.Spec
 	return access.Job{Execution: attempt.ID, Run: spec.RunID, Workflow: spec.WorkflowID, Element: spec.Element.String(), Step: spec.StepName, Name: spec.JobName}

@@ -45,7 +45,7 @@ func elementWorkflow(grants objects.Access, subscriptions ...api.TriggerSubscrip
 }
 
 // publishElements publishes the definitions an element page relies on and
-// returns the response status.
+// returns the response body.
 func publishElements(t *testing.T, s *server, declared map[string]definitions.ElementDeclaration, triggers map[string]definitions.EndpointDeclaration) []byte {
 	t.Helper()
 	draft := createDraft(t, s)
@@ -62,7 +62,7 @@ func publishElements(t *testing.T, s *server, declared map[string]definitions.El
 	return call(t, s, "test-operator", http.MethodPost, request, nil, publishStatus(declared, triggers))
 }
 
-// publishStatus is OK unless the definitions name what they do not declare.
+// publishStatus expects a bad request for an undeclared element type or section.
 func publishStatus(declared map[string]definitions.ElementDeclaration, triggers map[string]definitions.EndpointDeclaration) int {
 	for _, trigger := range triggers["entries"].Triggers {
 		declaration, known := declared[trigger.ElementType]
@@ -336,8 +336,8 @@ func TestEntriesTriggers_RefusedCallsAreNotRetried(t *testing.T) {
 	}
 }
 
-// A published entry declaration reaches an element at its run, from the
-// project, and fires the triggers watching it like any new entry.
+// Starting a run creates the declared entries on its element. These
+// creations fire the same triggers as entries added by a job.
 func TestElementDeclarations_DeclaredEntriesReachTheRunsElement(t *testing.T) {
 	s := elementServer(t)
 	declared := intentDeclaration("merge-requests", "acceptance")

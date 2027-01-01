@@ -7,8 +7,7 @@ import (
 	"slices"
 )
 
-// Object is a JSON object that keeps the order of its keys, which declarations
-// shown in order rely on.
+// Object preserves JSON key order so declarations appear in the order written.
 type Object struct {
 	keys   []string
 	values map[string]any
@@ -42,14 +41,14 @@ func (o Object) Raw(key string) json.RawMessage {
 
 func (o Object) MarshalJSON() ([]byte, error) {
 	var out bytes.Buffer
+	// The enclosing encoder decides whether to escape <, > and &.
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
 	out.WriteByte('{')
 	for index, key := range o.keys {
 		if index > 0 {
 			out.WriteByte(',')
 		}
-		// The encoder of the whole document decides whether to escape <, > and &.
-		encoder := json.NewEncoder(&out)
-		encoder.SetEscapeHTML(false)
 		if err := encoder.Encode(key); err != nil {
 			return nil, err
 		}

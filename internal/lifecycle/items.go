@@ -17,9 +17,8 @@ import (
 // selected it.
 var ErrKept = errors.New("the item no longer matches the rule")
 
-// Items finds what rules match. Work in progress never matches: neither what
-// belongs to an unfinished run, nor what an unfinished run reads from a
-// finished one.
+// Items finds data that matches deletion rules. It excludes unfinished runs
+// and keeps outputs that unfinished runs still need.
 type Items struct {
 	db *db.Database
 	// Tables of the workflow store, which holds the elements, and of the
@@ -53,7 +52,7 @@ func (q *selection) sql() string {
 	return q.from + " WHERE " + strings.Join(q.where, " AND ")
 }
 
-// namespace is the SQL text of the namespace a function gives to a column.
+// namespace builds a SQL expression for the namespace of each column value.
 func namespace(name func(string) string, column string) string {
 	return "'" + name("'||"+column+"||'") + "'"
 }
@@ -117,7 +116,7 @@ func (s *Items) matching(rule Rule, now time.Time) selection {
 		} else {
 			q.and("r.trial IS NULL AND r.workflow NOT IN (SELECT w.id FROM " + s.workflows + " w WHERE w.reserved=1)")
 		}
-		// Until then, a container may still run or the logs still move.
+		// Wait for every job to finish archiving its log before deleting logs or runs.
 		q.and("NOT EXISTS(SELECT 1 FROM " + jobs + " AND coalesce(p.log_archived,0)=0)")
 		if rule.Kind == Logs {
 			q.and("EXISTS(SELECT 1 FROM " + jobs + " AND p.log_removed=0)")
@@ -155,8 +154,8 @@ func finishedStates() string {
 	return strings.Join(states, ",")
 }
 
-// unread is the condition that no unfinished run reads what a run produced: a
-// trial that replays it, or a run one of its steps started.
+// unread excludes runs whose outputs an unfinished trial or downstream run
+// still needs.
 func (s *Items) unread(run string) string {
 	return run + ".id NOT IN (SELECT json_extract(u.trial,'$.Replay.RunID') FROM " + s.runs + " u WHERE " + unfinished("u") + " AND json_extract(u.trial,'$.Replay.RunID') IS NOT NULL" +
 		" UNION SELECT json_extract(v.value,'$.Source.RunID') FROM " + s.runs + " u,json_each(u.events) v WHERE " + unfinished("u") + " AND json_extract(v.value,'$.Source.RunID') IS NOT NULL)"
@@ -275,7 +274,7 @@ func (s *Items) RemoveAudit(ctx context.Context, rule Rule, now time.Time, limit
 	return int(removed), err
 }
 
-// RemoveUnusedInputs drops the received events that no run has any more.
+// RemoveUnusedInputs removes event inputs that no run references.
 func (s *Items) RemoveUnusedInputs(ctx context.Context) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		// '0' follows '/', which ends the prefix.

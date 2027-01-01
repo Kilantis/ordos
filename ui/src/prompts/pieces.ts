@@ -5,8 +5,7 @@ import type { Command } from "../api/api";
 // line.
 export type PromptValue = NonNullable<Command["prompt"]>;
 
-// One piece of agent instructions: text, the name of a prompt of the workflow
-// or of the project, or the name of a variable whose value is that of a prompt.
+// An instruction can be literal text, a named prompt or a variable that selects a prompt.
 export type PromptPiece =
   { text: string } | { prompt: string } | { variable: string };
 
@@ -26,7 +25,6 @@ export function pieceValue(piece: PromptPiece): string | NamedPrompt {
     : { prompt: { variable: piece.variable } };
 }
 
-// What a piece that is not text reads: its prompt, or the variable choosing it.
 export function pieceName(
   piece: Exclude<PromptPiece, { text: string }>,
 ): string {
@@ -45,14 +43,14 @@ export function promptValue(pieces: PromptPiece[]): PromptValue {
   return list.length === 1 ? list[0] : list;
 }
 
-// The names the pieces read.
+// Direct prompt references only.
 export function pieceNames(pieces: PromptPiece[] | undefined): string[] {
   return (pieces ?? []).flatMap((piece) =>
     "prompt" in piece ? [piece.prompt] : [],
   );
 }
 
-// The variables that choose a prompt of the pieces.
+// Variables that select prompts.
 export function pieceVariables(pieces: PromptPiece[] | undefined): string[] {
   return (pieces ?? []).flatMap((piece) =>
     "variable" in piece ? [piece.variable] : [],
@@ -69,8 +67,7 @@ export function renamePieces(
   );
 }
 
-// The text a command runs, as the server joins the pieces: each but the
-// last ends with one blank line. A name stands for a prompt not resolved.
+// Keep unresolved prompt references visible in the command preview.
 export function promptText(value: PromptValue | undefined): string {
   const texts = piecesOf(value).map((piece) =>
     "text" in piece
@@ -79,6 +76,11 @@ export function promptText(value: PromptValue | undefined): string {
         ? `{prompt: ${piece.prompt}}`
         : `{prompt: {variable: ${piece.variable}}}`,
   );
+  return joinPromptText(texts);
+}
+
+// Match the server's blank line between pieces, preserving the final newline.
+export function joinPromptText(texts: string[]): string {
   return texts
     .map((text, at) =>
       at < texts.length - 1 ? `${text.replace(/\n+$/, "")}\n\n` : text,

@@ -161,7 +161,7 @@ func TestTrialIsListedApart(t *testing.T) {
 	call(t, s, "operator", http.MethodPost, "/api/v1/runs", map[string]any{"workflow": "team/build", "element": map[string]string{"type": "trial", "id": trial.ID}}, http.StatusBadRequest)
 }
 
-func TestTrialPermissionsAreApart(t *testing.T) {
+func TestTrialAndRunPermissionsAreSeparate(t *testing.T) {
 	s, draft := trialServer(t)
 	published, trial := startRun(t, s, "team/build", "one").ID, try(t, s, draft, nil).ID
 	launch := func(workflow string) api.NewTrial {
@@ -399,7 +399,7 @@ func TestTrialReceivesTheInputsOfAPastRun(t *testing.T) {
 			}
 			job := trialJob(t, s, trial, tc.step, 1, tc.job)
 			expectLines(t, "inputs", described(t, job.want(http.StatusOK, "GET", "/input", "")), tc.want)
-			expectLines(t, "what people read of them", described(t, call(t, s, "operator", "GET", "/api/v1/runs/"+trial.ID+"/input", nil, http.StatusOK)), tc.want)
+			expectLines(t, "inputs visible to the operator", described(t, call(t, s, "operator", "GET", "/api/v1/runs/"+trial.ID+"/input", nil, http.StatusOK)), tc.want)
 			if tc.readableFile != "" {
 				job.want(http.StatusOK, "GET", "/input/"+tc.readableFile+"/files/"+key64("note.md"), "")
 			}

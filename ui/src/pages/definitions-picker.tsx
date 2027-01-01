@@ -1,5 +1,4 @@
-// The definitions shown, as a chip in the trail: a menu of the drafts and the
-// published versions, and a panel describing each of them.
+// Choose a draft or published version from the breadcrumb menu or details panel.
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { Button } from "../../../design-system/src/components/Button";
@@ -396,11 +395,11 @@ const messages = defineMessages({
     shown: (label: string) => `Definitions shown: ${label}`,
     drafts: "Drafts",
     versions: "Published versions",
-    noDraft: "No draft.",
+    noDraft: "No drafts.",
     behind: "behind",
     since: (version: number) => `from v${version}`,
     sinceLong: (version: number) => `From v${version}`,
-    fromNothing: "from no version",
+    fromNothing: "no base version",
     current: "Current version",
     currentShort: "current",
     older: "Show older versions",
@@ -413,7 +412,7 @@ const messages = defineMessages({
       `revision ${revision}${author ? ` by ${author}` : ""}, ${at}`,
     shownNow: "Shown",
     open: "Open",
-    draftFrom: "New draft from it",
+    draftFrom: "New draft from this version",
     publishedBy: (at: string, author: string) => `Published ${at} by ${author}`,
     recorded: (at: string) => `Recorded ${at} at upgrade`,
   },

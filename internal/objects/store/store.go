@@ -107,8 +107,7 @@ func (s *Store) change(ctx context.Context, change func(*sql.Tx) error) error {
 	})
 }
 
-// observe reads, in the same transaction as the record of the call when a job
-// makes it.
+// observe records a job's read in the same transaction as the read itself.
 func (s *Store) observe(ctx context.Context, read func(*sql.Tx) error) error {
 	if s.binding.Caller.IsJob() {
 		return s.change(ctx, read)
@@ -116,7 +115,7 @@ func (s *Store) observe(ctx context.Context, read func(*sql.Tx) error) error {
 	return s.database.Read(ctx, read)
 }
 
-// record is a stored row, with the place of its bytes.
+// record pairs object metadata with its blob key.
 type record struct {
 	objects.Object
 	blob string
@@ -156,8 +155,8 @@ func lookup(ctx context.Context, tx *sql.Tx, address objects.Address) (*record, 
 	return &entry, err
 }
 
-// spot is what the store holds at an address: the address's own row, and the
-// global file under it when the binding looks through the layer.
+// spot holds the row at an address and, for an element layer, the global
+// file at the same key. The binding determines which version is visible.
 type spot struct {
 	own, global *record
 	over        bool
@@ -354,10 +353,9 @@ type PutOptions struct {
 	Base *string
 }
 
-// StageFile stores the only file of a namespace ahead of a transaction of the
-// caller, which publishes it there and releases it after the commit or the
-// rollback. Publishing the same content again changes nothing; another content
-// is refused.
+// StageFile prepares a single-file namespace. Call publish in the caller's
+// transaction and release after commit or rollback. Publishing identical
+// content again succeeds. Different content returns ErrConflict.
 func (s *Store) StageFile(ctx context.Context, address objects.Address, content io.Reader, size int64) (publish func(context.Context, *sql.Tx) error, release func(), err error) {
 	if err := validateAddress(address); err != nil {
 		return nil, nil, err
@@ -469,7 +467,7 @@ func (s *Store) Put(ctx context.Context, address objects.Address, fields objects
 	if err := validateAddress(address); err != nil {
 		return objects.Object{}, err
 	}
-	// Refuse what the publication would refuse before storing the content.
+	// Check preconditions before uploading, then recheck them at publication.
 	if err := s.change(ctx, func(tx *sql.Tx) error {
 		_, err := s.changeable(ctx, tx, address, options.Condition)
 		return err

@@ -1,6 +1,5 @@
-// Package conversations is the model of what an agent said, thought and did
-// while it worked. Storing conversations belongs to the store subpackage, and
-// collecting them to the worker.
+// Package conversations defines the messages and tool calls in an agent
+// transcript. The worker collects them and the store subpackage saves them.
 package conversations
 
 import (
@@ -34,17 +33,17 @@ const (
 // Message is one message, or one call of a tool.
 type Message struct {
 	At        time.Time `json:"at,omitzero" doc:"When the message began."`
-	Role      Role      `json:"role" enum:"user,agent,thought,tool" doc:"user instructs the agent, agent is its answer, thought its reasoning and tool a call it made."`
+	Role      Role      `json:"role" enum:"user,agent,thought,tool" doc:"Message role. The user supplies instructions, the agent replies, thought records reported reasoning, and tool records a tool call."`
 	Text      string    `json:"text,omitempty" doc:"Markdown."`
-	Tool      *ToolCall `json:"tool,omitempty" doc:"The call, with the role tool."`
-	Truncated bool      `json:"truncated,omitempty" doc:"Whether the end of a text was left out for its size."`
+	Tool      *ToolCall `json:"tool,omitempty" doc:"Tool call. Required only for the tool role."`
+	Truncated bool      `json:"truncated,omitempty" doc:"Whether a text field was shortened to fit the size limit."`
 }
 
 // ToolCall is one use of a tool, with its result.
 type ToolCall struct {
 	Title  string `json:"title" minLength:"1" doc:"What the call does."`
 	Kind   string `json:"kind,omitempty" doc:"Category the agent gave, such as read, edit, search or execute."`
-	Status string `json:"status,omitempty" doc:"State the agent gave last, such as completed or failed."`
+	Status string `json:"status,omitempty" doc:"Last status reported by the agent, such as completed or failed."`
 	Input  string `json:"input,omitempty" doc:"Parameters of the call. JSON when they are structured."`
 	Output string `json:"output,omitempty"`
 }
@@ -142,8 +141,8 @@ func Cut(text string, limit int) string {
 	return text[:limit]
 }
 
-// Batch is what a worker sends of the conversation of one command. Sending
-// messages again is harmless: their numbers tell which ones are new.
+// Batch carries messages from a single command. Sequence numbers let the
+// server ignore duplicate messages on retry.
 type Batch struct {
 	Command    int       `json:"command" minimum:"0" doc:"Index of the command in the job."`
 	Agent      string    `json:"agent,omitempty" doc:"Name and version the agent gave."`
@@ -187,7 +186,7 @@ const (
 // Conversation describes a stored conversation without its messages.
 type Conversation struct {
 	ID          string    `json:"id"`
-	Source      Source    `json:"source" enum:"acp,upload" doc:"acp was collected by a worker while the agent worked, upload was sent by a caller of the API."`
+	Source      Source    `json:"source" enum:"acp,upload" doc:"A worker collects acp conversations during a job. API clients submit upload conversations."`
 	Title       string    `json:"title,omitempty"`
 	Agent       string    `json:"agent,omitempty" doc:"Name and version of the agent."`
 	Author      string    `json:"author" doc:"Who added it, written as in a role assignment."`
@@ -198,14 +197,14 @@ type Conversation struct {
 	Step        string    `json:"step,omitempty"`
 	Job         string    `json:"job,omitempty"`
 	JobRunID    string    `json:"jobRunId,omitempty"`
-	Command     *int      `json:"command,omitempty" doc:"Index in the job of the command whose agent it is."`
+	Command     *int      `json:"command,omitempty" doc:"Zero-based index of the agent command within the job."`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt" doc:"When the last message arrived."`
 	Messages    int64     `json:"messages" doc:"Number of messages."`
-	Bytes       int64     `json:"bytes" doc:"Size of the texts of the messages."`
+	Bytes       int64     `json:"bytes" doc:"Total message content in bytes."`
 	Closed      bool      `json:"closed" doc:"Whether no message will follow."`
-	StopReason  string    `json:"stopReason,omitempty" doc:"Why the agent stopped, such as end_turn or max_tokens. A closed one that a worker collected was interrupted when it has none."`
-	Truncated   bool      `json:"truncated" doc:"Whether messages were left out because the conversation reached the size the project keeps."`
+	StopReason  string    `json:"stopReason,omitempty" doc:"Why the agent stopped, such as end_turn or max_tokens. A closed ACP conversation without a stop reason indicates an interruption."`
+	Truncated   bool      `json:"truncated" doc:"Whether the conversation reached the project size limit and omitted later messages."`
 }
 
 // CheckUpload validates what a caller sends.

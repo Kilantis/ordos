@@ -56,13 +56,14 @@ standard input and output.
 
 See the [ACP registry](https://agentclientprotocol.com/get-started/registry) for more agents.
 
-**Permission requests are automatic.** The worker selects `allow_once` when
-available, otherwise `allow_always`. It cancels the request if neither is offered.
-Nobody confirms anything during a job. Limit the job's credentials, roles,
-mounted files and network access to what the task needs.
+**The worker answers permission requests automatically.** It selects `allow_once`
+when available, otherwise `allow_always`. It cancels the request if neither is
+offered. Limit the job's credentials, roles, mounted files and network access to
+what the task needs.
 
-An agent can also refuse a command by itself, without asking. Configure it to ask
-before each command, or to run everything.
+An agent can refuse a command without sending a permission request. In that
+case, the worker cannot approve it. Configure the agent to ask before each
+command, or to run everything.
 
 Claude Code asks in the mode `default`. Its modes `auto`, which it uses without
 this setting, and `bypassPermissions` refuse some deletions, such as
@@ -82,8 +83,8 @@ commands:
     prompt: {prompt: develop}
 ```
 
-Codex runs everything with full access and rules that allow commands such as
-`rm -rf`:
+The following example gives Codex full access and explicitly allows shells,
+`rm` and `sudo`:
 
 ```yaml
 image: my-agent-image

@@ -564,7 +564,7 @@ const messages = defineMessages({
     title: "Conversations",
     conversation: "Conversation",
     reading: "Reading the conversations…",
-    none: "No conversation.",
+    none: "No conversations.",
     pages: "Pages of conversations",
     all: "All the conversations of this run",
     allJob: "All conversations of this job attempt",
@@ -594,7 +594,7 @@ const messages = defineMessages({
     tooLarge: "Choose a file up to 100 MiB.",
     malformed: (file: string) =>
       `${file} is not UTF-8 text, or not valid JSON for a file of messages.`,
-    empty: (file: string) => `${file} holds no message.`,
+    empty: (file: string) => `${file} contains no messages.`,
     cancel: "Cancel",
     send: "Upload",
   },

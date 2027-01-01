@@ -40,7 +40,7 @@ working on ordos, and workflows can give them to agents that change software.
 Put the skills under `assets/skills/` in a
 [project folder](../docs/formats.md#project-folders) and publish it with
 [`ordos apply`](../docs/operations.md#apply-a-project-folder). A workflow,
-a step or a job declares them to receive those of the run's version:
+a step or a job can mount the skills from the version used by the run:
 
 ```yaml
 files:

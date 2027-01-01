@@ -191,7 +191,7 @@ func (s *Store[J]) StartRun(ctx context.Context, id string, at time.Time, config
 		}
 		if started == 0 {
 			// Distinguish a missing run from one that already left the queue.
-			return s.leftQueue(ctx, tx, id)
+			return s.runUpdateConflict(ctx, tx, id, workflow.ErrRunLeftQueue)
 		}
 		return s.captureConfig(ctx, tx, "run", id, config)
 	})
@@ -212,18 +212,17 @@ func (s *Store[J]) readLock(ctx context.Context, tx *sql.Tx, id string) (string,
 	return group + "|" + workflow.Element{Type: elementType, ID: elementID}.String(), nil
 }
 
-// leftQueue distinguishes ErrNoRun from ErrRunLeftQueue after a conditional
-// update affects no rows.
-func (s *Store[J]) leftQueue(ctx context.Context, tx *sql.Tx, id string) error {
-	var state string
-	err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
+// runUpdateConflict distinguishes a missing run from a failed state or
+// step condition when an update affects no rows.
+func (s *Store[J]) runUpdateConflict(ctx context.Context, tx *sql.Tx, id string, conflict error) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+s.tables.runs+" WHERE id = ?)", id).Scan(&exists); err != nil {
+		return fmt.Errorf("checking whether run %s exists: %w", id, err)
+	}
+	if !exists {
 		return workflow.ErrNoRun
 	}
-	if err != nil {
-		return fmt.Errorf("reading the state of the run %s: %w", id, err)
-	}
-	return workflow.ErrRunLeftQueue
+	return conflict
 }
 
 // GetRun returns a run by ID, or ErrNoRun if it does not exist.
@@ -247,7 +246,7 @@ func (s *Store[J]) GetRun(ctx context.Context, id string) (workflow.Run, error) 
 	return run, nil
 }
 
-// GetRunTx reads a run without the steps it went through.
+// GetRunTx reads a run without loading its pipeline summary.
 func (s *Store[J]) GetRunTx(ctx context.Context, tx *sql.Tx, id string) (workflow.Run, error) {
 	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM "+s.tables.runs+" WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -522,15 +521,7 @@ func (s *Store[J]) ChangeRunState(ctx context.Context, id string, expected, next
 			return fmt.Errorf("writing the run %s: %w", id, err)
 		}
 		if updated == 0 {
-			var state string
-			err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&state)
-			if errors.Is(err, sql.ErrNoRows) {
-				return workflow.ErrNoRun
-			}
-			if err != nil {
-				return fmt.Errorf("reading the state of the run %s: %w", id, err)
-			}
-			return workflow.ErrRunMoved
+			return s.runUpdateConflict(ctx, tx, id, workflow.ErrRunMoved)
 		}
 		return s.refreshRunTiming(ctx, tx, id, at)
 	})
@@ -559,7 +550,7 @@ func (s *Store[J]) EndRun(ctx context.Context, id string, state workflow.RunStat
 		}
 		if updated == 0 {
 			// Distinguish a missing run from an already completed run.
-			return s.alreadyEnded(ctx, tx, id)
+			return s.runUpdateConflict(ctx, tx, id, workflow.ErrRunEnded)
 		}
 		if s.finalizeRun != nil {
 			if err := s.finalizeRun(ctx, tx, id); err != nil {
@@ -570,21 +561,7 @@ func (s *Store[J]) EndRun(ctx context.Context, id string, state workflow.RunStat
 	})
 }
 
-// alreadyEnded distinguishes ErrNoRun from ErrRunEnded after a conditional
-// completion affects no rows.
-func (s *Store[J]) alreadyEnded(ctx context.Context, tx *sql.Tx, id string) error {
-	var state string
-	err := tx.QueryRowContext(ctx, "SELECT state FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return workflow.ErrNoRun
-	}
-	if err != nil {
-		return fmt.Errorf("reading the state of the run %s: %w", id, err)
-	}
-	return workflow.ErrRunEnded
-}
-
-// EnterStep records a running run's next visit and its initial attempts in one
+// EnterStep records the next step visit and its initial attempts in one
 // transaction. Nil passes preserve existing counts. A stale visit or a run that
 // is no longer running returns ErrRunMoved without inserting any attempts.
 func (s *Store[J]) EnterStep(ctx context.Context, start workflow.StepStart[J]) error {
@@ -624,7 +601,7 @@ func (s *Store[J]) EnterStep(ctx context.Context, start workflow.StepStart[J]) e
 		}
 		if updated == 0 {
 			// Distinguish a missing run from a stale entry number.
-			return s.stepMoved(ctx, tx, start.RunID)
+			return s.runUpdateConflict(ctx, tx, start.RunID, workflow.ErrRunMoved)
 		}
 		events, err := s.readRunInputs(ctx, tx, start.RunID)
 		if err != nil {
@@ -652,20 +629,6 @@ func (s *Store[J]) readRunInputs(ctx context.Context, tx *sql.Tx, id string) ([]
 		return nil, err
 	}
 	return readJSON[[]workflow.Event](encoded)
-}
-
-// stepMoved distinguishes ErrNoRun from ErrRunMoved after a conditional step
-// update affects no rows.
-func (s *Store[J]) stepMoved(ctx context.Context, tx *sql.Tx, id string) error {
-	var entry int
-	err := tx.QueryRowContext(ctx, "SELECT step_entry FROM "+s.tables.runs+" WHERE id = ?", id).Scan(&entry)
-	if errors.Is(err, sql.ErrNoRows) {
-		return workflow.ErrNoRun
-	}
-	if err != nil {
-		return fmt.Errorf("reading current step entry for run %s: %w", id, err)
-	}
-	return workflow.ErrRunMoved
 }
 
 // runRow groups database values so adding a column does not require adding

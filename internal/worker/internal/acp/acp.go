@@ -1,7 +1,6 @@
-// Package acp is the client side of one prompt turn over version 1 of the
-// Agent Client Protocol: it opens a session, sends the prompt, grants what the
-// agent asks and turns what it reports into messages. The caller moves the
-// lines between the turn and the agent.
+// Package acp implements a single prompt turn over Agent Client Protocol v1.
+// It opens a session, sends the prompt, grants permissions and collects
+// messages. The caller handles line-by-line transport.
 package acp
 
 import (
@@ -29,8 +28,8 @@ const (
 // ErrUnanswered says that the agent ended before it answered the prompt.
 var ErrUnanswered = errors.New("the agent ended before it answered the prompt")
 
-// Options describe a turn. The functions are called in the order of the lines,
-// from Start, Receive and End.
+// Options configures a turn. Start, Receive and End invoke the callbacks
+// synchronously in message order.
 type Options struct {
 	// Directory is the absolute path the agent works in.
 	Directory string
@@ -47,12 +46,12 @@ type Options struct {
 	// size of the longest one.
 	Mask        func(string) string
 	MaskedBytes int
-	// Tokens asks the agent for its token consumption.
+	// Tokens requests token usage reports from the agent.
 	Tokens bool
 }
 
-// Turn is one prompt and all that the agent does until it answers it. Its
-// methods must not be called at the same time.
+// Turn tracks a single prompt until the agent answers. Call its methods
+// sequentially.
 type Turn struct {
 	options  Options
 	stage    stage
@@ -85,7 +84,7 @@ type text struct {
 	content bounded
 }
 
-// call is what the agent said last of a tool call.
+// call tracks the latest update for a tool invocation.
 type call struct {
 	at     time.Time
 	id     string
@@ -111,7 +110,7 @@ func Start(options Options) *Turn {
 	t := &Turn{options: options, stage: initializing, answered: make(chan struct{}), tokens: tokens{calls: split{}, unnamed: split{}, models: split{}}}
 	capabilities := map[string]any{}
 	if options.Tokens {
-		// An agent sends its tokens only to a client that says it takes them.
+		// Agents only send usage reports when the client advertises support.
 		capabilities["session"] = map[string]any{"tokenUsage": map[string]any{}}
 	}
 	t.message(conversations.Message{At: time.Now().UTC(), Role: conversations.User, Text: options.Prompt}, false)
@@ -164,8 +163,7 @@ func (t *Turn) send(message any) {
 	t.options.Send(append(line, '\n'))
 }
 
-// Receive handles a line of the agent. It returns false for one that is not a
-// message of the protocol.
+// Receive returns false for lines outside the protocol, such as startup logs.
 func (t *Turn) Receive(line []byte) bool {
 	var received envelope
 	if json.Unmarshal(line, &received) != nil || received.Method == "" && len(received.ID) == 0 {
@@ -266,7 +264,7 @@ func (t *Turn) errorText(e *rpcError) string {
 	return fmt.Sprintf("%s (code %d)", t.options.Mask(message), e.Code)
 }
 
-// serve answers a request of the agent. The job's container limits what the
+// serve handles a request from the agent. The job's container limits what the
 // agent can do, so ordos grants every permission it asks for. It offers no
 // other service.
 func (t *Turn) serve(received envelope) {
@@ -355,8 +353,8 @@ func (t *Turn) update(params json.RawMessage) {
 	if json.Unmarshal(received.Update, &update) != nil {
 		return
 	}
-	// A subagent's calls come with its own session. The total of the session
-	// already includes them.
+	// Subagent calls have their own session IDs. Only the parent session
+	// reports the cumulative usage for the entire turn.
 	if update.Kind == "token_usage" {
 		t.addCall(received.SessionID, received.Update)
 	}
@@ -434,7 +432,7 @@ func (t *Turn) closeText() {
 	t.message(closed.Message, closed.content.cut)
 }
 
-// bounded keeps the beginning of a text.
+// bounded stores a byte-limited prefix of a message.
 type bounded struct {
 	text  strings.Builder
 	limit int
@@ -462,12 +460,14 @@ func (t *Turn) track(id string, fields toolUpdate) {
 		at = len(t.calls) - 1
 	}
 	current := t.calls[at]
-	for _, field := range []struct{ to, from **string }{
-		{&current.update.Title, &fields.Title}, {&current.update.Kind, &fields.Kind}, {&current.update.Status, &fields.Status},
-	} {
-		if *field.from != nil {
-			*field.to = *field.from
-		}
+	if fields.Title != nil {
+		current.update.Title = fields.Title
+	}
+	if fields.Kind != nil {
+		current.update.Kind = fields.Kind
+	}
+	if fields.Status != nil {
+		current.update.Status = fields.Status
 	}
 	if fields.Content != nil {
 		current.update.Content = fields.Content
@@ -515,10 +515,9 @@ func (t *Turn) emit(done *call) {
 	t.message(conversations.Message{At: done.at, Role: conversations.Tool, Tool: &tool}, false)
 }
 
-// difference shows the lines a change replaced, without the ones that are the
-// same before and after them.
+// difference omits the common prefix and suffix of the two sets of lines.
 func difference(path, before, after string) string {
-	old, fresh := strings.Split(before, "\n"), strings.Split(after, "\n")
+	old, fresh := slices.Collect(strings.Lines(before)), slices.Collect(strings.Lines(after))
 	for len(old) > 0 && len(fresh) > 0 && old[0] == fresh[0] {
 		old, fresh = old[1:], fresh[1:]
 	}
@@ -528,12 +527,10 @@ func difference(path, before, after string) string {
 	var shown strings.Builder
 	shown.WriteString(path)
 	for _, line := range old {
-		if before != "" {
-			shown.WriteString("\n-" + line)
-		}
+		shown.WriteString("\n-" + strings.TrimSuffix(line, "\n"))
 	}
 	for _, line := range fresh {
-		shown.WriteString("\n+" + line)
+		shown.WriteString("\n+" + strings.TrimSuffix(line, "\n"))
 	}
 	return shown.String()
 }

@@ -165,8 +165,8 @@ func (l *launcher) stopLaunch(jobRunID string) bool {
 	return true
 }
 
-// compose resolves the job environment and worker token. The job is told it works
-// on the subject, and its token names the element of the run.
+// compose resolves the job environment and worker token. For trials, the
+// environment names the original element and the token names the private one.
 func (l *launcher) compose(ctx context.Context, jobRunID string, spec workflow.JobRunSpec[definitions.Job]) (execution.Launch, string, error) {
 	// Job settings and grants come from the captured attempt.
 	captured, err := l.attemptValues(jobRunID, spec.Job)
@@ -584,8 +584,7 @@ func entrypoint(ignoreCertificate, trustedCA bool) []string {
 }
 
 // registries resolves the configured image-pull credentials for a launch.
-// An installation without any pulls anonymously, as it did before credentials
-// could be configured.
+// Without credentials the runtime pulls images anonymously.
 //
 // The returned passwords are credentials: they reach the driver and its
 // masking, never a log, an error or a container specification.

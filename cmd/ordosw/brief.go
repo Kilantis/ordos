@@ -12,8 +12,7 @@ import (
 	"code.kilantis.com/ordos/internal/cliargs"
 )
 
-// showBrief prints what precedes the prompts of the job, or the steps and jobs
-// of its workflow.
+// showBrief prints the job brief or lists the workflow's steps and jobs.
 func showBrief(ctx context.Context, h *host, args []string, out, errs io.Writer) int {
 	flags := flag.NewFlagSet("brief", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

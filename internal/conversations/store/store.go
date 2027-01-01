@@ -363,7 +363,7 @@ func (s *Store) Messages(ctx context.Context, id string, after int64, limit int)
 	}
 	content, _, err := s.files.Open(ctx, archive(id), "", objects.Range{Length: -1})
 	if errors.Is(err, objects.ErrNotFound) {
-		// The lifecycle deleted it since.
+		// The archive was deleted after we read the conversation.
 		return page, conversations.ErrNotFound
 	}
 	if err != nil {
@@ -388,9 +388,8 @@ func (s *Store) Messages(ctx context.Context, id string, after int64, limit int)
 	return page, nil
 }
 
-// Filter selects conversations, newest first. Zero values select everything but
-// the conversations of trials, which their run, their job or their element
-// type selects.
+// Filter selects conversations, newest first. Trial conversations are
+// omitted unless the filter specifies an element type, run or job run.
 type Filter struct {
 	ElementType, ElementID string
 	RunID, JobRunID        string
@@ -404,7 +403,7 @@ type Filter struct {
 	Limit  int
 }
 
-// List returns a page and the Before of the next one, zero on the last.
+// List returns a page and the Before value for the next page, or zero on the last page.
 func (s *Store) List(ctx context.Context, filter Filter) ([]conversations.Conversation, int64, error) {
 	where, args := []string{"1"}, []any{}
 	and := func(condition string, values ...any) {
