@@ -1,16 +1,18 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/base64"
 
 	"gopkg.in/yaml.v3"
 )
 
 type secrets struct {
-	initialPassword string
-	masterKey       []byte
-	accessKey       string
-	secretKey       string
+	initialPassword   string
+	masterKey         []byte
+	previousMasterKey []byte
+	accessKey         string
+	secretKey         string
 	// databaseOptions complete the options of the configured database engine.
 	databaseOptions map[string]string
 }
@@ -23,9 +25,13 @@ func readSecrets(text []byte) (secrets, []Fault) {
 	if !ok {
 		return secrets{}, r.faults
 	}
-	fields := r.readFields(node, "", "a mapping of installation credentials", "master-key", "database", "store", "initial-password")
+	fields := r.readFields(node, "", "a mapping of installation credentials", "master-key", "previous-master-key", "database", "store", "initial-password")
 	credentials.initialPassword = r.readValue(fields["initial-password"], "initial-password", false)
-	credentials.masterKey = r.readMasterKey(fields["master-key"])
+	credentials.masterKey = r.readMasterKey(fields["master-key"], "master-key", true)
+	credentials.previousMasterKey = r.readMasterKey(fields["previous-master-key"], "previous-master-key", false)
+	if credentials.previousMasterKey != nil && bytes.Equal(credentials.previousMasterKey, credentials.masterKey) {
+		r.refuse("previous-master-key", "the former key", "the same key as master-key")
+	}
 	if database := fields["database"]; !blank(database) {
 		if _, section := r.readOneName(database, "database", Squo); section != nil {
 			credentials.databaseOptions = r.readOptions(section, "database.squo")
@@ -41,10 +47,11 @@ func readSecrets(text []byte) (secrets, []Fault) {
 	return credentials, r.faults
 }
 
-func (r *configReader) readMasterKey(node *yaml.Node) []byte {
+// readMasterKey decodes an encryption key; an omitted optional key is nil.
+func (r *configReader) readMasterKey(node *yaml.Node, where string, required bool) []byte {
 	before := len(r.faults)
-	value := r.readValue(node, "master-key", true)
-	if len(r.faults) != before {
+	value := r.readValue(node, where, required)
+	if len(r.faults) != before || value == "" {
 		return nil
 	}
 	key := []byte(value)
@@ -52,12 +59,12 @@ func (r *configReader) readMasterKey(node *yaml.Node) []byte {
 		var err error
 		key, err = base64.StdEncoding.DecodeString(value)
 		if err != nil {
-			r.refuse("master-key", "32 bytes encoded as base64", "invalid encoding")
+			r.refuse(where, "32 bytes encoded as base64", "invalid encoding")
 			return nil
 		}
 	}
 	if len(key) != 32 {
-		r.refuse("master-key", "32 bytes encoded as base64", "incorrect length")
+		r.refuse(where, "32 bytes encoded as base64", "incorrect length")
 		return nil
 	}
 	return key

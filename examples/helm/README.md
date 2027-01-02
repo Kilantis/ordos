@@ -129,6 +129,12 @@ size before installation: changing StatefulSet volume templates is not an online
 resize operation. Configuration changes restart the pod. After replacing a Secret,
 run `kubectl -n ordos rollout restart statefulset/ordos`.
 
+To replace the master key, back up the project and keep the old key separately.
+Update `ordos-secrets` with the old key in `previous-master-key` and a new key in
+`master-key`. Restart the StatefulSet as above. When the server logs
+`master-key encrypts every stored credential`, remove `previous-master-key`
+from the Secret.
+
 For a local installation without an Ingress, set `apiURL: https://localhost:8444`
 before installing so the generated certificate covers that address. Keep the
 port forward running in one terminal.

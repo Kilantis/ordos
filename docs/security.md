@@ -601,8 +601,8 @@ Named values, attempt snapshots and JWT signing keys are encrypted with AES-256-
 in the database. A fresh random nonce and authenticated record identity prevent
 ciphertext reuse between records. The 32-byte `master-key` remains outside the
 database in `secrets.yaml`; back it up separately and restrict local file access.
-Losing it makes encrypted credentials unreadable. Replacing this installation
-key directly does not rotate or re-encrypt the database.
+Losing it makes encrypted credentials unreadable. To change it, see
+[replacing the master key](configuration.md#replacing-the-master-key).
 
 ## Registry credentials
 

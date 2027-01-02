@@ -55,6 +55,8 @@ type Settings struct {
 	ProjectID string
 	// MasterKey encrypts managed credentials stored in the database.
 	MasterKey []byte
+	// PreviousMasterKey decrypts credentials during rotation. It is nil otherwise.
+	PreviousMasterKey []byte
 	// Database selects the database engine; db supplies defaults and opens it.
 	Database db.Settings
 	// Store combines the bucket configuration with its credentials from the
@@ -151,6 +153,7 @@ func withSecrets(settings Settings, faults []Fault, secrets []byte) (Settings, e
 		settings.Database.Options = credentials.databaseOptions
 	}
 	settings.MasterKey = credentials.masterKey
+	settings.PreviousMasterKey = credentials.previousMasterKey
 	settings.InitialPassword = credentials.initialPassword
 	return settings, nil
 }

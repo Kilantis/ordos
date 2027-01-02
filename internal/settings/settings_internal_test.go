@@ -198,6 +198,22 @@ func TestReadSecrets_MasterKey(t *testing.T) {
 	}
 }
 
+func TestReadSecrets_PreviousMasterKey(t *testing.T) {
+	const other = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	for value, want := range map[string][]byte{"": nil, other: bytes.Repeat([]byte{1}, 32), "!!binary " + other: bytes.Repeat([]byte{1}, 32)} {
+		got, err := read([]byte(wholeConfig), []byte(wholeSecrets+"previous-master-key: "+value+"\n"))
+		if err != nil || !bytes.Equal(got.PreviousMasterKey, want) || !bytes.Equal(got.MasterKey, make([]byte, 32)) {
+			t.Errorf("previous-master-key %q: wrong decoded keys, %v", value, err)
+		}
+	}
+	for _, value := range []string{"aGVsbG8=", "private-value!", "[private-value]", masterKeyValue} {
+		_, faults := readSecrets([]byte(wholeSecrets + "previous-master-key: " + value + "\n"))
+		if len(faults) != 1 || faults[0].Field != "previous-master-key" || strings.Contains(faults[0].Error(), value) {
+			t.Errorf("previous master key fault: %v", faults)
+		}
+	}
+}
+
 func TestReadSecrets_ErrorsDoNotExposeValues(t *testing.T) {
 	for _, fragment := range []string{"master-key: *private-value", "master-key: private-value!", "master-key: [private-value]", "master-key: !!binary private-value", "store: {s3: {secret-key: [private-value]}}", "store: {s3: {secret-key: !!binary private-value}}", "master-key: \"private-value"} {
 		_, faults := readSecrets([]byte(fragment))
