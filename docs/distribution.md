@@ -62,8 +62,9 @@ docker compose up -d --build
 
 Open <https://localhost:8444> and sign in as `admin` with the initial password
 you set in `secrets.yaml`. Your browser warns about the certificate until it
-trusts the [generated CA](security.md#trusting-the-generated-ca). To sign in from
-the CLI, run the following command. On a Mac, use an `ordos` binary built for
+trusts the generated CA. Download it from <https://localhost:8444/api/v1/ca>
+and verify its fingerprint before trusting it. To sign in from the CLI, run the
+following command. On a Mac, use an `ordos` binary built for
 macOS. The command shows the fingerprint of the generated CA and asks you to
 trust it.
 

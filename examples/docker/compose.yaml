@@ -40,6 +40,7 @@ services:
       - --node-name=local # Same node when the container is created again.
       - --resolv-conf=/etc/resolv.conf # Jobs resolve Compose service names.
       - --disable=traefik,servicelb,metrics-server,local-storage,coredns
+      - --disable-cloud-controller # This local cluster has no cloud provider.
     configs:
       - source: registries
         target: /etc/rancher/k3s/registries.yaml
