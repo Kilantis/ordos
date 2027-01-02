@@ -54,13 +54,14 @@ downloads are cached by their pinned inputs. Native integration tests execute on
 
 ## Contributor License Agreement
 
-Project policy requires every pull request author to sign [CLA.md](../CLA.md),
-including on drafts. The CLA service reports a status check on each pull
-request and links to the signing page when a signature is missing. Branch
-protection on `main` requires that check.
+Every pull request author must be covered by the agreement signed on
+[cla.kilantis.com](https://cla.kilantis.com), including on drafts. The CLA
+service reports a status check on each pull request and links to the site when an
+author is not covered. Branch protection on `main` requires that check.
 
-Companies sign the [corporate agreement](../CLA-corporate.md) outside GitHub;
-their employees still sign the individual agreement with their own accounts.
+A person signs the [individual agreement](../CLA.md). A company signs the
+[corporate agreement](../CLA-corporate.md) and lists the GitHub accounts it
+covers.
 
 ## Releases
 

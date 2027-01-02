@@ -10,12 +10,12 @@ security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## Sign the Contributor License Agreement
 
-A pull request can be merged only after each of its authors has signed the
-[Contributor License Agreement](CLA.md). The CLA check on your pull request
-links to the signing page when a signature is missing: sign in with GitHub and
-accept the agreement. The signature covers your present and future
-contributions. Authors are identified by the GitHub accounts linked to their
-commits' e-mail addresses.
+A pull request can be merged only after each of its authors is covered by the
+[Contributor License Agreement](CLA.md). Sign it once at
+[cla.kilantis.com](https://cla.kilantis.com) with your GitHub account: the
+signature covers your present and future contributions. The CLA check on your
+pull request says when one is missing. Authors are identified by the GitHub
+accounts linked to their commits' e-mail addresses.
 
 If you contribute as part of your job, your employer may own your work. Have
 your employer sign the
