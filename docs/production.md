@@ -23,6 +23,9 @@ reference page that describes the behavior.
   secrets, registry credentials and signing keys in the database. Without it,
   they are unreadable. Store it apart from database backups and restrict the
   file to mode 0600. See [named secrets](security.md#named-secrets).
+- **[Replace the master key](configuration.md#replacing-the-master-key)** if
+  it may have leaked. If the database was also exposed, rotate the credentials
+  and signing keys it contained.
 - **Remove `initial-password`** after the first startup, and supply it again
   only for `ordosd recover-admin`. See
   [configuration](configuration.md#master-key-initial-password-and-s3-credentials).

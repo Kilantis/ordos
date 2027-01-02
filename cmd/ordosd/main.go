@@ -266,16 +266,8 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	s.runtimeSettings = &runtimeSettings{store: settingsStore, server: s}
 	s.runtimeSettings.current.Store(&operational)
 	s.audit = audit.New(database, func() audit.Settings { return s.runtimeSettings.current.Load().Audit }, s.stdout)
-	s.vault, err = authstore.NewVault(database, "ordos_", config.MasterKey)
+	s.vault, err = openVault(ctx, database, config, log)
 	if err != nil {
-		s.close()
-		return nil, err
-	}
-	if err := s.vault.EnsureSigningKey(ctx); err != nil {
-		s.close()
-		return nil, err
-	}
-	if err := s.vault.EnsureWorkloadKey(ctx); err != nil {
 		s.close()
 		return nil, err
 	}

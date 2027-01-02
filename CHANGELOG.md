@@ -158,6 +158,9 @@ directory and an empty database.
 
 ### Added
 
+- You can now [replace the master key](docs/configuration.md#replacing-the-master-key)
+  without re-entering stored credentials.
+
 - For the operations below, clients can send the version they read. If the
   data has changed, the server returns 409 or 412. Omitting the version
   applies the change to the current data.

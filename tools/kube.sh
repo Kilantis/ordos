@@ -98,7 +98,7 @@ up() {
 	log "the first run may take longer while Docker downloads $image"
 	docker run -d --name "$container" --privileged --tmpfs /run --tmpfs /var/run \
 		-p 127.0.0.1::6443 "$image" \
-		server --disable=traefik,servicelb,metrics-server,local-storage >/dev/null ||
+		server --disable=traefik,servicelb,metrics-server,local-storage --disable-cloud-controller >/dev/null ||
 		fail "could not start the cluster container" "image: $image"
 
 	until ready; do

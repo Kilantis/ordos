@@ -260,18 +260,45 @@ that the CLI supports concurrent refreshes.
 |---|---|
 | `initial-password` | Required on an empty database and for `recover-admin`; 12–72 bytes. |
 | `master-key` | Required 32 random bytes encoded as base64. YAML `!!binary` is also accepted. |
+| `previous-master-key` | The former key, only while [replacing the master key](#replacing-the-master-key). Same format. |
 | `store.s3.access-key` | Required. |
 | `store.s3.secret-key` | Required. |
 | `database.squo` | Database credentials for builds with the squo driver. |
 
 Generate the master key before first startup:
-`openssl rand -base64 32`. It encrypts managed database secrets; keep it with
-database backups and restrict access to the file. Diagnostics do not display
-secret values.
+`openssl rand -base64 32`. It encrypts credentials in the database. Back up
+the key separately from the database and restrict access to both.
 
 The initial account is created once from `initial-admin` and `initial-password`.
 Subsequent account management, named secrets and signing keys use the API.
 The initial password is never reapplied on restart and can be removed after setup. See [Security](security.md).
+
+### Replacing the master key
+
+1. Stop ordos and [back up the project](production.md#take-a-backup).
+   Keep the former key separately for restoring backups made with it.
+2. In the configured secrets file, move the current key to `previous-master-key`.
+   Generate a new key with `openssl rand -base64 32` and set `master-key` to it.
+
+   ```yaml
+   master-key: NEW_KEY
+   previous-master-key: FORMER_KEY
+   ```
+
+3. Start ordos. Look for `master-key encrypts every stored credential` in the
+   server log. The count `reencrypted` shows how many values changed.
+4. Once you see that message, remove `previous-master-key` from the secrets file.
+
+If neither key can decrypt a credential, ordos identifies the entry, rolls
+back the entire key change and stops. Correct the keys and start ordos again.
+
+Once the success message appears, the new key is in use even if another part
+of startup fails. Keep the new `master-key` while fixing that error. You can
+restart with both keys in place. ordos skips values already using the new key.
+
+Replacing the master key preserves the credentials themselves. If someone
+obtained both the old key and a database copy, rotate the exposed credentials
+and signing keys too.
 
 ## Dynamic settings
 

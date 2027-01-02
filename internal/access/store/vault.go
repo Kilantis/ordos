@@ -30,6 +30,14 @@ func NewVault(database *db.Database, prefix string, masterKey []byte) (*Vault, e
 	if err := checkPrefix(prefix); err != nil {
 		return nil, err
 	}
+	aead, err := newAEAD(masterKey)
+	if err != nil {
+		return nil, err
+	}
+	return &Vault{database: database, prefix: prefix, aead: aead}, nil
+}
+
+func newAEAD(masterKey []byte) (cipher.AEAD, error) {
 	if len(masterKey) != 32 {
 		return nil, fmt.Errorf("master key must contain exactly 32 bytes")
 	}
@@ -37,11 +45,7 @@ func NewVault(database *db.Database, prefix string, masterKey []byte) (*Vault, e
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	return &Vault{database: database, prefix: prefix, aead: aead}, nil
+	return cipher.NewGCM(block)
 }
 
 func (v *Vault) SetSecretDeleteCheck(check func(context.Context, *sql.Tx, string) error) {
@@ -55,13 +59,17 @@ func (v *Vault) seal(kind, key string, value []byte) []byte {
 }
 
 func (v *Vault) open(kind, key string, sealed []byte) ([]byte, error) {
-	n := v.aead.NonceSize()
+	return v.openWith(v.aead, kind, key, sealed)
+}
+
+func (v *Vault) openWith(aead cipher.AEAD, kind, key string, sealed []byte) ([]byte, error) {
+	n := aead.NonceSize()
 	if len(sealed) < n {
-		return nil, fmt.Errorf("cannot decrypt stored credential")
+		return nil, ErrUnreadable
 	}
-	plain, err := v.aead.Open(nil, sealed[:n], sealed[n:], []byte(v.prefix+kind+"\x00"+key))
+	plain, err := aead.Open(nil, sealed[:n], sealed[n:], []byte(v.prefix+kind+"\x00"+key))
 	if err != nil {
-		return nil, fmt.Errorf("cannot decrypt stored credential")
+		return nil, ErrUnreadable
 	}
 	return plain, nil
 }
