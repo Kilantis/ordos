@@ -228,6 +228,14 @@ Use `-run` for a specific test and `-count=1` when a fresh execution is required
 The test script discovers integration test names from source; keep normal Go
 test declarations so selection continues to find them.
 
+CI also looks for known vulnerabilities in the Go standard library and in the
+dependencies, and fails when ordos calls the affected code. Run the same check
+with:
+
+```sh
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags native ./...
+```
+
 The Kubernetes integration tests also render `examples/helm` and validate its
 embedded configuration when `helm` is on `PATH`. CI installs a checksum-pinned
 Helm binary for this check; local runs without Helm skip it. Run it explicitly:

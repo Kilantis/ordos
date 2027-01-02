@@ -174,6 +174,11 @@ func TestShowRefusal_ErrorCode(t *testing.T) {
 			want: "rate limited; retry after 12 seconds: come back later",
 		},
 		{
+			name:    "unavailable index",
+			refused: &api.Failure{ErrorCode: api.IndexUnavailable, Message: "use the text mode"},
+			want:    "search index unavailable: use the text mode",
+		},
+		{
 			name:    "unknown code",
 			refused: &api.Failure{ErrorCode: api.Code("SOMETHING_NEWER"), Message: "whatever it is"},
 			want:    "SOMETHING_NEWER: whatever it is",
