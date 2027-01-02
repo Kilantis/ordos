@@ -1,5 +1,5 @@
 // Browser tests use a loopback installation for Secure cookies.
-// Docker callbacks are covered separately by integration tests.
+// Job results are covered separately by integration tests.
 
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync } from "node:fs";

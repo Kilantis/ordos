@@ -5,15 +5,14 @@ reference page that describes the behavior.
 
 ## Runtime access
 
-- **The Docker socket is root-equivalent.** Anyone who can use it, including
-  ordosd, controls the Docker host. Run ordos on a host or VM dedicated to it,
-  restrict the socket to trusted users, and do not mount it into job
-  containers. See [security](security.md#deployment-boundary).
-- **On Kubernetes, give jobs their own namespace.** The server's service
-  account needs pod and, for registry credentials, secret permissions there.
-  These permissions are not a sandbox; apply your workload and network policies.
-  See [configuration](configuration.md#driver) and the
-  [Helm chart](../examples/helm/README.md).
+- **Use your own Kubernetes cluster.** The cluster of the [Docker Compose
+  example](distribution.md#test-with-docker) is for local use: its container is
+  privileged and all jobs share its network.
+- **Give jobs their own namespace.** The server's account needs pod and, for
+  registry credentials, secret permissions there. These permissions are not a
+  sandbox; apply your workload and network policies. See
+  [configuration](configuration.md#driver) and the [Helm
+  chart](../examples/helm/README.md).
 - **Treat jobs as trusted project code.** They receive their declared secrets
   directly. Runtime inspection can reveal job credentials. See
   [security](security.md).

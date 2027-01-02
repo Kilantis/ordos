@@ -9,7 +9,6 @@ import (
 
 	"code.kilantis.com/ordos/internal/blobstore"
 	"code.kilantis.com/ordos/internal/db"
-	"code.kilantis.com/ordos/internal/runner"
 	"gopkg.in/yaml.v3"
 )
 
@@ -89,8 +88,8 @@ func readConfig(text []byte) (Settings, []Fault) {
 		}
 	}
 
-	if name, section := r.readOneName(fields["driver"], "driver", runner.Drivers()...); name != "" {
-		settings.Driver = Driver{Name: name, Section: r.readSection(section, at("driver", name))}
+	if name, section := r.readOneName(fields["driver"], "driver", Kubernetes); name != "" {
+		settings.Kubernetes = r.readSection(section, at("driver", name))
 	}
 
 	return settings, r.faults
@@ -107,11 +106,11 @@ func (r *configReader) required(node *yaml.Node, where, want string) string {
 	return value
 }
 
-// readIdentifier checks the project ID used in runtime labels. The runner
-// rejects an omitted ID when opened. Projects on the same runtime need distinct
-// IDs to avoid reconciling each other's containers.
+// readIdentifier checks the project ID used in pod names and labels. The runner
+// rejects an omitted ID when opened. Projects in the same namespace need distinct
+// IDs to avoid reconciling each other's pods.
 func (r *configReader) readIdentifier(node *yaml.Node, where string) string {
-	want := "at most " + strconv.Itoa(maxIdentifierLetters) + " ASCII letters"
+	want := "at most " + strconv.Itoa(maxIdentifierLetters) + " lowercase ASCII letters"
 	before := len(r.faults)
 	identifier := r.readText(node, where, want)
 	if len(r.faults) > before || identifier == "" {
@@ -124,21 +123,19 @@ func (r *configReader) readIdentifier(node *yaml.Node, where string) string {
 	return identifier
 }
 
-// isIdentifier accepts a short ASCII-letter label. Drivers enforce any
-// additional naming restrictions, such as lowercase letters for Kubernetes.
 func isIdentifier(identifier string) bool {
 	if len(identifier) > maxIdentifierLetters {
 		return false
 	}
 	for index := 0; index < len(identifier); index++ {
-		if letter := identifier[index]; !(letter >= 'a' && letter <= 'z' || letter >= 'A' && letter <= 'Z') {
+		if letter := identifier[index]; letter < 'a' || letter > 'z' {
 			return false
 		}
 	}
 	return true
 }
 
-// maxIdentifierLetters reserves container-name space for the remaining identity
+// maxIdentifierLetters reserves pod-name space for the remaining identity
 // fields. Six letters is the application's naming budget, not a runtime limit
 // on project labels alone.
 const maxIdentifierLetters = 6
@@ -160,7 +157,7 @@ func (r *configReader) readAPIURL(node *yaml.Node) string {
 }
 
 // readWorkerAPIURL reads an optional origin for containers that cannot reach
-// api-url. For example, workers can use a Docker bridge address while users
+// api-url. For example, workers can use a cluster service address while users
 // connect through a public hostname.
 func (r *configReader) readWorkerAPIURL(node *yaml.Node) string {
 	address := r.readText(node, "worker-api-url", "an HTTP or HTTPS URL")
@@ -211,8 +208,8 @@ func (r *configReader) readTLS(node *yaml.Node) TLS {
 	return TLS{Enabled: true, CertificateFile: cert, KeyFile: key}
 }
 
-// readSection serializes the driver's YAML section for driver-specific parsing.
-// Missing sections stay nil so the driver can apply its own defaults.
+// readSection serializes the driver's YAML section, which the runner parses.
+// Missing sections stay nil so the runner can apply its own defaults.
 func (r *configReader) readSection(node *yaml.Node, where string) []byte {
 	if blank(node) {
 		return nil

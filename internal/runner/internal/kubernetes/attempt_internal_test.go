@@ -754,9 +754,8 @@ func TestStart_TimeoutDiagnosticAndCleanup(t *testing.T) {
 	}
 }
 
-// At timeout, known image failures become CreateError to match Docker's pull
-// failures despite Kubernetes creating the pod first. Other waiting reasons
-// remain StartError, and all retain the kubelet diagnostic.
+// At timeout, image pull failures become CreateError and other startup failures
+// remain StartError. Both retain the kubelet diagnostic.
 func TestStart_TimeoutClassificationByWaitingReason(t *testing.T) {
 	cases := []struct {
 		name   string

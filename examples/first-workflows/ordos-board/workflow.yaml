@@ -3,7 +3,7 @@ type: workflow
 id: questions
 workflow:
   description: Asks in a comment what is missing from a new intent.
-  image: first-workflows-agent:1
+  image: localhost:5001/first-workflows-agent:1
   workdir: /work
   timeout: 10m
   triggers:

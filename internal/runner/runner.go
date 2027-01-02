@@ -1,20 +1,19 @@
-// Package runner creates, watches, and removes job containers through Docker or
-// Kubernetes. Launch failures identify the stage and preserve runtime error
-// details. Health, listing, and stop errors have no launch stage.
+// Package runner creates, watches, and removes job containers in Kubernetes pods.
+// Launch failures identify the stage and preserve runtime error details. Health,
+// listing, and stop errors have no launch stage.
 //
 // Errors must not include the launch environment. Runtime details may contain
 // sensitive text, so callers must also mask them before recording them.
 //
 // The caller enforces job creation, startup, and execution deadlines. The runner
-// uses its configured cleanup timeout after startup failure. Adapter retries
+// uses its configured cleanup timeout after startup failure. API retries
 // have a separate fixed budget and retain the caller's context.
 //
-// Container names derive deterministically from execution identifiers. Docker
-// labels and Kubernetes annotations preserve the full IDs for recovery. Watches
-// reduce completion latency; reconciliation recovers containers without relying
-// on process-local watch state.
+// Pod names derive deterministically from execution identifiers. Annotations
+// preserve the full IDs for recovery. Watches reduce completion latency;
+// reconciliation recovers containers without relying on process-local watch state.
 //
-// Runners neither install files nor collect command output. The entrypoint
+// The runner neither installs files nor collects command output. The entrypoint
 // downloads the worker, which sends its records directly to the server.
 package runner
 
@@ -31,7 +30,7 @@ import (
 // the job image must provide a writable, executable home directory.
 const Binary = "$HOME/.bin/ordosw"
 
-// Runner manages job containers in one configured runtime.
+// Runner manages job containers in the configured cluster.
 type Runner interface {
 	// CheckHealth probes the runtime without creating containers. It respects
 	// ctx and returns bounded errors without a launch stage.
@@ -55,10 +54,10 @@ type Runner interface {
 	// Cancellation stops observation, not the job. Workers send output directly.
 	Watch(ctx context.Context, handle Handle) (int32, error)
 
-	// Stop requests termination with a nonnegative grace period. Both drivers
-	// convert it to whole seconds with a minimum of one second, including for
-	// zero grace. This avoids immediate deletion that can lose the exit status
-	// needed by Watch. The effective value is defined by contract.GraceSeconds.
+	// Stop requests termination with a nonnegative grace period, converted to
+	// whole seconds with a minimum of one second, including for zero grace. This
+	// avoids immediate deletion that can lose the exit status needed by Watch.
+	// The effective value is defined by contract.GraceSeconds.
 	// Errors are bounded and have no launch stage.
 	Stop(ctx context.Context, handle Handle, grace time.Duration) error
 

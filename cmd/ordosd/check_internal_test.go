@@ -117,8 +117,19 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-` + unusedStore + `driver:
-  docker:
+` + unusedStore + unusedDriver
+	// unusedDriver reads unusedKubeconfig, which names a cluster that does not
+	// answer. Opening a server does not contact it.
+	unusedDriver = `driver:
+  kubernetes:
+    kubeconfig: kubeconfig.yaml
+`
+	unusedKubeconfig = `apiVersion: v1
+kind: Config
+current-context: unused
+clusters: [{name: unused, cluster: {server: "https://127.0.0.1:1"}}]
+contexts: [{name: unused, context: {cluster: unused, user: unused}}]
+users: [{name: unused, user: {}}]
 `
 	validSecrets = `master-key: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
 `

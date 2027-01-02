@@ -15,6 +15,7 @@ import (
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
+	"code.kilantis.com/ordos/internal/settings"
 	"code.kilantis.com/ordos/internal/workflow"
 )
 
@@ -164,7 +165,7 @@ func (c *checker) probeComponents(ctx context.Context, report *selftest.Report) 
 	}{
 		{selftest.StageDatabase, "db"},
 		{selftest.StageStorage, "storage"},
-		{selftest.StageRuntime, c.server.settings.Driver.Name},
+		{selftest.StageRuntime, settings.Kubernetes},
 	}
 	components := (&healthPort{server: c.server}).Components(ctx)
 	healthy := true

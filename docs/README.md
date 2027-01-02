@@ -5,15 +5,15 @@ change to a watched entry starts a run for an element, such as an issue or a
 repository. Each step runs jobs and uses their results to choose the next step.
 
 The Go engine handles scheduling and execution. Project declarations supply
-images, commands, resource permissions, secrets, and transitions. Docker and
-Kubernetes are supported runtimes. SQLite stores state by default. An S3 bucket
-holds files, archived logs and archived conversations.
+images, commands, resource permissions, secrets, and transitions. Jobs run as
+Kubernetes pods. SQLite stores state by default. An S3 bucket holds files,
+archived logs and archived conversations.
 
 ## Start here
 
 Read the [overview](overview.md) for the components and terms. Then follow
 [Getting started](getting-started.md) to build ordos from source, run a local
-Docker project and execute a first workflow. Prepare changes in a draft, check
+project with Docker Compose and execute a first workflow. Prepare changes in a draft, check
 the complete set of workflows and hooks, then publish it. The CLI accepts JSON
 or YAML files.
 
@@ -41,7 +41,7 @@ or YAML files.
 | [Is a project ready?](adoption.md) | Readiness criteria, preparing a project and roles day to day |
 | [Getting started](getting-started.md) | Prerequisites, building from source, creating an ordos project and running a job |
 | [Deploy your first workflows](first-workflows.md) | How to run an agent when GitHub, GitLab, Gitea or ordos-board sends a webhook |
-| [Installation and updates](distribution.md) | Run a server distribution directly, with Docker Compose or Helm, and update it |
+| [Installation and updates](distribution.md) | Run a server distribution locally with Docker Compose, against your cluster or with Helm, and update it |
 | [Production checklist](production.md) | Access, TLS, exposure, backups, monitoring and upgrades |
 | [Configuration](configuration.md) | Server settings, backends, limits, and secrets |
 | [Workflow and hook declarations](formats.md) | JSON/YAML fields, validation, and examples |

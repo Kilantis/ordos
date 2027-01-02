@@ -13,23 +13,23 @@ branch cancels the previous one.
 | Build and packaging scripts | Unit tests of the build and packaging tools, and the design system copy check. |
 | Go | The ordos script: formatting, vet, unit and integration tests with the race detector. |
 | Frontend | TypeScript and unit tests. |
-| Live API | Pages against a real server executing Docker jobs and regeneration of the OpenAPI client contract. A changed contract fails the check. |
-| Runtime / docker and kubernetes | Real driver probes and the full smoke scenarios, with files in a real S3 server. |
+| Live API | Pages against a real server executing jobs in a k3s cluster and regeneration of the OpenAPI client contract. A changed contract fails the check. |
+| Runtime / kubernetes | Probes against a real cluster, the BusyBox worker download and the full smoke scenarios, with files in a real S3 server. |
 | Production binaries / Linux amd64, Linux arm64, macOS arm64 | Build ordos in development and production modes, run ordos's native search tests, test the embedded UI in Chromium on Linux amd64, verify a clean source tree, and archive the production binaries. |
 
 The workflow uses the commands documented in [development](development.md).
 It does not set a coverage-score target.
 
-## Runtimes
+## Test cluster
 
-Docker runs directly on the hosted VM. Kubernetes runs inside Docker using k3d;
-`tools/kube.sh` creates and removes a disposable cluster. The cluster is shared
-by the Kubernetes probes and smoke scenarios within that job only. Jobs reach
-the test server through the Docker network gateway, not host loopback.
+`tools/kube.sh` starts a disposable k3s cluster in one Docker container and
+removes it. The probes and smoke scenarios share a cluster within their job;
+the Live API job starts its own. Jobs reach the test server through the gateway
+of Docker's bridge network, not host loopback.
 
 CI reads the Go version from `go.mod` and uses Node.js 26. npm installs
 from lockfiles. Chromium is installed through the locked Playwright dependency.
-k3d and kubectl are pinned to compatible versions and downloads are checked.
+The k3s image and kubectl are pinned to the same Kubernetes version.
 CI pulls BusyBox and the S3 server image.
 Public registries must be reachable; these are real integration checks.
 

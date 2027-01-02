@@ -231,7 +231,7 @@ report without starting another check.
 |---|---|
 | `database` | The server reached its database. |
 | `storage` | The server reached its object store. |
-| `runtime` | The server reached Docker or Kubernetes. |
+| `runtime` | The server reached Kubernetes. |
 | `container` | The runtime pulled the image and started the container. |
 | `worker` | The container downloaded `ordosw` and reached the API at `worker-api-url`, or `api-url` when no worker override is set. |
 | `probe-job` | The job read the global check file and wrote a file to scratch. |
@@ -270,8 +270,8 @@ Images from a registry with a stored credential are pulled with it; the rest
 are pulled anonymously. Use the host as written in the image reference, and
 `docker.io` for unqualified images. Credentials apply from the next launch,
 including a retry of an existing attempt. See
-[registry credentials](security.md#registry-credentials) for what each runtime
-does with them, including the Kubernetes permissions it requires.
+[registry credentials](security.md#registry-credentials) for how ordos passes
+them to Kubernetes and the permissions it needs.
 
 ## Apply a project folder
 
@@ -922,12 +922,12 @@ snapshot preserves the index. Attachments live in the object store. Follow
 
 A cancelled run cannot resume. Pausing lets active jobs finish, then freezes
 the run and step timers. Time limits still apply while those jobs finish.
-Resume restores the remaining budgets and preserves historical dates.
-On resume, jobs interrupted by forced
-standby restart from the beginning with new execution IDs, without consuming
-failure retries. Successful jobs are kept. This is not a process checkpoint.
-Omitted grace uses configuration; drivers enforce at least one
-second even for explicit `0s`. See [Workflow behavior](workflows.md).
+Resume restores the remaining budgets and preserves historical dates. On
+resume, jobs interrupted by forced standby restart from the beginning with new
+execution IDs, without consuming failure retries. Successful jobs are kept.
+This is not a process checkpoint. Omitted grace uses configuration, with a
+minimum of one second even for explicit `0s`. See [Workflow
+behavior](workflows.md).
 
 ## HTTP API
 
@@ -1010,11 +1010,11 @@ the complete reporting contract.
 |---|---|
 | `ordos` reports `server CA is not trusted` or `certificate signed by unknown authority` | The CLI does not trust the generated CA. Set `ORDOS_CA_FILE` or `--ca` to `data-directory/tls/ca.pem`, or use `ordos login --fetch-ca` and verify the fingerprint. See [CLI connections](#cli-connections) |
 | Worker cannot download or contact its API | Reachability of `worker-api-url` (or `api-url` without an override) from the container network, and a `listen` address that accepts those connections |
-| Jobs fail on Docker Desktop (macOS, Windows) while the server runs on the host | Containers run in a VM and cannot reach the host's `127.0.0.1`. Set `worker-api-url` to `https://host.docker.internal:8444` and make `listen` accept connections forwarded by Docker Desktop, or run ordos with [Docker Compose](distribution.md#test-with-docker) |
+| Jobs cannot reach a server running on your computer | Pods cannot use the computer's `127.0.0.1`. Set `worker-api-url` and `listen` to an address they can reach, or run ordos with [Docker Compose](distribution.md#test-with-docker) |
 | Container log shows `worker download requires curl or wget in the job image` | The job image lacks both tools. Use an image with `/bin/sh` and `curl` or `wget` |
 | Container log warns that `wget cannot verify the generated certificate` | The launcher checks the worker digest with `sha256sum` because wget cannot load the CA. Add `curl` to the image or supply a certificate from a trusted authority. See [security](security.md#trusting-the-generated-ca) |
 | Jobs or runs remain queued | Pauses, workflow/group run limits, group/element exclusion, job capacity, retry delays and runtime health |
-| Runtime unavailable | Docker socket or Kubernetes credentials, namespace and permissions |
+| Runtime unavailable | Kubernetes API address, credentials, namespace and permissions |
 | Image cannot start | Image name, registry access and runtime diagnostics. For a private registry, check `ordos registry list` and that the host matches the image reference |
 | Unsure which component is broken | `ordos project selftest`, which checks container execution, resource transfers and logs |
 | Publication rejected | Validation errors and dependent definitions or unfinished runs |

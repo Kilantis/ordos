@@ -29,8 +29,7 @@ docker network inspect ordos >/dev/null 2>&1 || docker network create ordos
 
 On that network, the board reaches ordos at `https://ordos:8444`, and jobs reach
 the board at `https://ordos-board:8443`. The Compose examples use these service
-names and ports. Keep the network name and `driver.docker.network` in ordos's
-`config.yaml` consistent. See [Installation and updates](distribution.md).
+names and ports. See [Installation and updates](distribution.md).
 
 ## Jobs calling the board
 

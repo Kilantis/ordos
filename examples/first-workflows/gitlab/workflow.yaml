@@ -3,7 +3,7 @@ type: workflow
 id: review
 workflow:
   description: Reviews a merge request and comments on it.
-  image: first-workflows-agent:1
+  image: localhost:5001/first-workflows-agent:1
   workdir: /work
   timeout: 20m
   triggers:

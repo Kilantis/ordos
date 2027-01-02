@@ -14,7 +14,7 @@ import (
 func TestRefused_WrappedConnectionFailure(t *testing.T) {
 	// Outage classification must survive wrapping without parsing message text.
 	refused := &net.OpError{Op: "dial", Net: "unix", Err: syscall.ECONNREFUSED}
-	failure := Refused(CreateError, fmt.Errorf("job build on /var/run/docker.sock: creating container: %w", refused))
+	failure := Refused(CreateError, fmt.Errorf("job build on cluster https://10.0.0.1:6443: creating pod: %w", refused))
 	if !errors.Is(fmt.Errorf("starting job: %w", failure), ErrRuntimeDown) {
 		t.Fatal("wrapped connection failure does not match ErrRuntimeDown")
 	}

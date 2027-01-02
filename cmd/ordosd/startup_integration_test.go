@@ -26,12 +26,14 @@ func startupFixture(t *testing.T) (string, settings.Settings) {
 	dir := t.TempDir()
 	store, credentials := serveBucket(t)
 	text := strings.Replace(validConfig, unusedStore, store, 1)
-	text = strings.ReplaceAll(text, "data/", filepath.Join(dir, "data")+"/") +
+	text = strings.ReplaceAll(text, "data/", filepath.Join(dir, "data")+"/")
+	text = strings.ReplaceAll(text, "kubeconfig.yaml", filepath.Join(dir, "kubeconfig.yaml")) +
 		"data-directory: " + filepath.Join(dir, "data") + "\n" +
 		"secrets-file: " + filepath.Join(dir, "secrets.yaml") + "\n"
 	for name, content := range map[string]string{
-		"config.yaml":  text,
-		"secrets.yaml": validSecrets + credentials + "initial-password: initial private password\n",
+		"config.yaml":     text,
+		"kubeconfig.yaml": unusedKubeconfig,
+		"secrets.yaml":    validSecrets + credentials + "initial-password: initial private password\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)

@@ -11,8 +11,9 @@ The Go module is at the repository root and requires Go **1.27.5** or later in
 [`go.mod`](../go.mod). The Linux builder uses the same patch version. With
 `GOTOOLCHAIN=auto` (the Go default), Go downloads the required toolchain when
 needed. Set `GOTOOLCHAIN=go1.27.5` to match the release builder during local
-validation. Repository scripts use Bash. Ordinary tests do not require a running
-Docker daemon or Kubernetes cluster; real-runtime probes and smoke tests do.
+validation. Repository scripts use Bash. Ordinary tests need neither Docker nor
+a Kubernetes cluster. Probes, smoke tests and live interface tests start a k3s
+cluster in Docker.
 
 | Path | Content |
 |---|---|
@@ -104,7 +105,7 @@ an already built production binary. Configuration is described in
 
 CI and releases build production binaries on Linux amd64, Linux arm64 and macOS
 arm64. Each ordos build runs `./run.sh ordos test native` on that architecture before
-packaging; Linux uses the Bookworm builder. The Docker/Kubernetes and browser
+packaging; Linux uses the Bookworm builder. The Kubernetes and browser
 scenarios run on Linux amd64. CI builds run alongside the other checks; Chromium
 uses the Linux amd64 production distribution before it is packaged. Chromium
 itself is downloaded as a prebuilt browser. Locally, browser tests build ordos unless
@@ -153,18 +154,19 @@ npm --prefix ui run dev
 ```
 
 The `unit` project runs in jsdom and can mock API calls. The `integration`
-project exercises pages against a disposable ordos installation with Docker
-jobs. `ui/tools/project.sh` installs and starts that installation;
-`ui/tools/seed.mjs` fills it with definitions, runs, a shared resource, a secret
-and requests on an incoming hook. The `browser` project uses Chromium against
-the compiled UI served by ordos itself on 127.0.0.1, with job containers on the
-host network so that they reach it. It builds ordos unless `ORDOS_SERVED_BIN`
-points to an existing distribution's `bin` directory. Install Chromium with
-`npm --prefix ui exec -- playwright-core install chromium` before running it.
-On Linux, use `install --with-deps chromium` to install its system dependencies too.
+project exercises pages against a disposable ordos installation.
+`ui/tools/project.sh` installs and starts it with its S3 server and k3s
+cluster; `ui/tools/seed.mjs` fills it with definitions, runs, a shared
+resource, a secret and requests on an incoming hook. The `browser` project uses
+Chromium against the compiled UI served by ordos itself on 127.0.0.1; jobs
+reach it through Docker's bridge address. It builds ordos unless
+`ORDOS_SERVED_BIN` points to an existing distribution's `bin` directory.
+Install Chromium with
+`npm --prefix ui exec -- playwright-core install chromium` before running it. On
+Linux, use `install --with-deps chromium` to install its system dependencies too.
 Playwright selects its installed browser by default. Set
-`ORDOS_CHROMIUM=/path/to/chromium` to use another executable for the browser tests
-or screenshot tool.
+`ORDOS_CHROMIUM=/path/to/chromium` to use another executable for the browser
+tests or screenshot tool.
 
 `npm --prefix ui run dev` serves the pages and passes `/api` and `/hooks` on to
 that project. `node ui/tools/look.mjs [--width 390] [path…]` opens pages in a
@@ -237,18 +239,9 @@ go test -tags integration ./internal/runner/internal/kubernetes -run '^TestHelmR
 ## Real-runtime probes
 
 Probes carry both `integration` and `ordosprobe` tags. They create runtime resources
-and register cleanup. Run them explicitly when changing driver behavior that a
+and register cleanup. Run them explicitly when changing runner behavior that a
 fake cannot establish, such as ownership labels, repeated starts, completed-job
 recovery, process signals or Kubernetes RBAC.
-
-Docker requires a reachable daemon and access to the BusyBox image:
-
-```sh
-go test -race -tags 'integration,ordosprobe' -count=1 ./internal/runner/internal/docker/
-```
-
-Set `ORDOS_PROBE_DOCKER_SOCKET` to select another daemon endpoint. Otherwise the
-driver uses its default socket.
 
 On Linux with local Docker, check the BusyBox HTTPS download and worker CA
 verification with:
@@ -257,20 +250,21 @@ verification with:
 go test -race -tags 'integration,ordosprobe' -count=1 ./cmd/ordosd -run '^TestEntrypoint_BusyBoxHTTPS$'
 ```
 
-Kubernetes requires a kubeconfig, an existing namespace and permission to create
-the probe resources. Its RBAC probes also create service accounts, roles, role
-bindings and tokens. Signal probes also read pod logs to wait until the process
-has installed its shutdown handler. To use an existing cluster:
+The other probes require a kubeconfig, an existing namespace and permission to
+create the probe resources. The RBAC probes also create service accounts,
+roles, role bindings and tokens. Signal probes also read pod logs to wait until
+the process has installed its shutdown handler. To use an existing cluster:
 
 ```sh
 ORDOS_PROBE_KUBECONFIG=/path/to/kubeconfig ORDOS_KUBE_NAMESPACE=ordos \
   go test -race -tags 'integration,ordosprobe' -count=1 ./internal/runner/internal/kubernetes/
 ```
 
-[`kube.sh`](../tools/kube.sh) can create a disposable cluster using Docker, k3d and
-kubectl. It does not install those tools or change the default kubeconfig.
-`up` replaces any existing cluster with the configured name, `ordos-test` by
-default, so use a dedicated test name. From the repository root:
+[`kube.sh`](../tools/kube.sh) starts a disposable k3s cluster in one privileged
+Docker container. It needs only Docker and leaves the default kubeconfig
+unchanged. `up` replaces any existing cluster with the configured name,
+`ordos-test` by default, so use a dedicated test name. From the repository
+root:
 
 ```sh
 export ORDOS_KUBE_CLUSTER=ordos-development
@@ -297,24 +291,22 @@ windows; inspect the recorded error and runtime state.
 deduplication, worker callbacks, logs, transitions, repeated step entries,
 job compute limits, operator actions, retries and queue capacity.
 Each invocation builds its binaries once and reuses them across isolated ordos projects.
-The script requires the `timeout` command to bound polling operations.
+Install Go, Docker, `kubectl`, `jq`, Python 3, `ss` and `timeout` before running it.
 Startup creates the disposable administrator from its secrets file;
 runtime settings are then changed through the API.
 
 ```sh
-docker pull busybox:latest
 docker pull versity/versitygw:v1.12.0
 ./tests/smoke.sh
-ORDOS_SMOKE_DRIVER=kubernetes ./tests/smoke.sh
 ./tests/smoke.sh --help
 ```
 
-The default runs jobs in Docker. The S3 server,
-[Versity S3 Gateway](https://github.com/versity/versitygw), always runs in Docker,
-including when jobs use Kubernetes. Kubernetes runs create a
-k3d cluster unless `ORDOS_SMOKE_KUBECONFIG` supplies one. For an existing cluster,
-`ORDOS_KUBE_CLUSTER` and `ORDOS_KUBE_NAMESPACE` must match its network and namespace.
-The script retains an externally supplied cluster and removes one it created.
+The script starts [Versity S3 Gateway](https://github.com/versity/versitygw)
+and a k3s cluster in Docker. The cluster pulls the job images itself.
+`ORDOS_SMOKE_KUBECONFIG` selects an existing cluster instead; its pods must
+reach this host at the gateway of Docker's bridge network, and
+`ORDOS_KUBE_NAMESPACE` must exist there. The script retains an externally
+supplied cluster and removes one it created.
 
 Workers must reach the project's callback address from inside containers or
 pods. A host-only loopback address is insufficient. A failed download or manifest
@@ -329,11 +321,9 @@ tradeoffs and numeric policies where readers need them; do not replace useful
 rationale with unexplained constants or invent a reason for an existing value.
 
 Port changes need behavioral coverage beyond compilation. The
-[blob store contract suite](../internal/blobstore/store_contract_test.go) runs
-the same observable checks through both adapters. Keep tests for shared ordering,
-atomicity and rejection behavior separate from adapter-specific SQL, fault
-injection or durability tests. See [project limitations](status.md)
-for coverage that remains incomplete.
+[blob store tests](../internal/blobstore/files_test.go) check ordering, atomicity
+and rejection through an S3 endpoint. Keep them separate from fault injection
+tests. See [project limitations](status.md) for coverage that remains incomplete.
 
 ## Database changes
 

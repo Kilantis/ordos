@@ -14,7 +14,7 @@ events and execution results are persisted for continued processing.
 | Worker | Typed run/agent commands with attached prompts (stdin, env or Agent Client Protocol), logs, agent conversations, actions, outcomes, usage reports and explicit file transfers. |
 | Reporting | Model tariffs with prices captured per report, exact historical costs, run/attempt usage, paginated period/group statistics and filtered element queries. |
 | Debugging | Historical workflow definition per run, its inputs and outputs, and job activity with outcomes and the file and text revisions used. |
-| Runtime | Docker and Kubernetes, container tracking and recovery after server restart. |
+| Runtime | Kubernetes, container tracking and recovery after server restart. |
 | Files | Global files with per-element changes, run scratch files, knowledge attachments and definition assets. S3-compatible storage, with conditional writes, filtering by label and streamed log archival. A configurable run-wide byte limit retains the newest logs across jobs and retries. |
 | Access | Browser and CLI user sessions, named CLI connection profiles, service accounts, role and key administration, roles limited to a prefix or an element type, roles for jobs, rotating job access JWTs with renewal, and webhook proofs. |
 | Retention | Lifecycle rules that delete contexts, runs, logs, conversations, trials, audit records and global entries by age, size or state, with a preview. |
@@ -57,8 +57,8 @@ describe the supported behavior. OpenAPI is generated from the Go API sources.
   count is calculated in SQL.
 - **Registry credentials:** one credential per host, managed by an operator
   through the API, the CLI and the access settings page. They apply to image
-  pulls only, not to other registry operations. Jobs cannot read them, but on
-  Kubernetes they are a secret that the namespace's other readers can see.
+  pulls only, not to other registry operations. Jobs cannot read them, but they
+  are a Kubernetes secret that the namespace's other readers can see.
 - **Installation check:** one check runs at a time and only its latest report is
   kept, so there is no history of previous checks. A report records what could
   not be removed; a server stopped mid-removal leaves its run to the next
@@ -84,10 +84,10 @@ version of a file is readable only through the activity of a run that used it.
 
 ## Verification
 
-Unit and integration tests cover the engine, persistence and transport behavior.
-The interface has unit tests, jsdom integration tests against a disposable
-project, and browser tests against the compiled server.
-Runtime probes and disposable smoke scenarios exercise Docker/Kubernetes and
-object stores separately from the ordinary suite. See [development](development.md)
-for commands and dependencies. A passing ordinary suite does not mean those
+Unit and integration tests cover the engine, persistence and transport
+behavior. The interface has unit tests, jsdom integration tests against a
+disposable project, and browser tests against the compiled server. Runtime
+probes and disposable smoke scenarios exercise Kubernetes and object stores
+separately from the ordinary suite. See [development](development.md) for
+commands and dependencies. A passing ordinary suite does not mean those
 external-runtime checks were run.

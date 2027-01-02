@@ -120,8 +120,8 @@ func (c *Cluster) ListContainers(ctx context.Context) ([]contract.Container, err
 
 // Start creates or recovers a pod and waits until its job runs or has already
 // terminated. The caller bounds startup; kubelet pull retries remain pending.
-// Image acquisition failures are CreateError on both drivers, while other
-// failures after pod creation are StartError. Runtime details remain in errors.
+// Image acquisition failures are CreateError, while other failures after pod
+// creation are StartError. Runtime details remain in errors.
 func (c *Cluster) Start(ctx context.Context, job contract.Job) (contract.Handle, error) {
 	config := c.config
 	refused := func(kind contract.Failure, err error) error {

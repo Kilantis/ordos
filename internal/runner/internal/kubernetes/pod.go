@@ -98,7 +98,7 @@ func resourceList(values compute.Values) corev1.ResourceList {
 }
 
 // Retry policy allows five calls with delays of 200, 400, 800, and 1600 ms.
-// These adapter policy values are separate from configured job deadlines.
+// These policy values are separate from configured job deadlines.
 const maxTries = 5
 const firstRetryWait = 200 * time.Millisecond
 

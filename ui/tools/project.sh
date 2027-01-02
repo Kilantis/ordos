@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Manage a disposable development server: start|stop|restart|status|reset.
+# Docker runs its S3 server and its Kubernetes cluster. restart keeps the cluster and S3 data.
 set -euo pipefail
 umask 077
 
@@ -9,11 +10,12 @@ port="${ORDOS_INTERFACE_PORT:-18099}"
 # S3 server in Docker for files and logs. Its objects stay in $work/objects.
 store_port="${ORDOS_INTERFACE_STORE_PORT:-$((port + 1000))}"
 store_image="versity/versitygw:v1.12.0"
+export ORDOS_KUBE_CLUSTER="interface-$port"
 binary_source="${ORDOS_INTERFACE_BIN:-$here/build/$(go env GOOS)-$(go env GOARCH)/ordos/bin}"
 operator="${ORDOS_INTERFACE_OPERATOR:-operator}"
 password="${ORDOS_INTERFACE_PASSWORD:-interface-development-password}"
-# The address containers reach the server on, which is also the origin the
-# server accepts session changes from. The docker bridge answers on the host.
+# The address of the server, which is also the origin it accepts session changes
+# from. Job pods reach the host through Docker's bridge address.
 callback="${ORDOS_INTERFACE_CALLBACK:-172.17.0.1}:$port"
 
 running() {
@@ -28,7 +30,7 @@ status() {
 	fi
 }
 
-stop() {
+stop_server() {
 	if [ -f "$work/server.pid" ]; then
 		if running; then kill "$(cat "$work/server.pid")" 2>/dev/null || true; fi
 		# Wait for database and storage handles to close before restarting.
@@ -40,7 +42,16 @@ stop() {
 		fi
 		rm -f "$work/server.pid"
 	fi
-	docker rm -f "ordos-interface-store-$store_port" >/dev/null 2>&1 || true
+}
+
+# Remove only the services that this directory started.
+stop() {
+	stop_server || return 1
+	if [ -f "$work/objects.env" ]; then docker rm -f "ordos-interface-store-$store_port" >/dev/null 2>&1 || true; fi
+	if [ -f "$work/kubeconfig.yaml" ]; then
+		"$here/tools/kube.sh" down 2>/dev/null
+		rm -f "$work/kubeconfig.yaml"
+	fi
 	echo "stopped"
 }
 
@@ -58,15 +69,13 @@ binaries() {
 	mkdir -p "$work/bin" "$work/workers"
 	cp "$binary_source/ordosd" "$work/bin/ordosd"
 	cp "$binary_source/ordos" "$work/bin/ordos"
-	local arch
-	arch="$(cd "$here" && go env GOARCH)"
 	if [ -d "$binary_source/../workers" ]; then cp -R "$binary_source/../workers/." "$work/workers/"; fi
- if [ -d "$binary_source/../models" ]; then cp -R "$binary_source/../models" "$work/"; fi
+	if [ -d "$binary_source/../models" ]; then cp -R "$binary_source/../models" "$work/"; fi
 }
 
 install() {
- local project_id
- project_id="$(python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_lowercase) for _ in range(6)))')"
+	local project_id
+	project_id="$(python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_lowercase) for _ in range(6)))')"
 	mkdir -p "$work/definitions" "$work/data" "$work/objects/ordos"
 	binaries
 
@@ -75,6 +84,7 @@ install() {
 		-e "s|^api-url:.*|api-url: http://$callback|" \
 		-e "s|^project-id:.*|project-id: $project_id|" \
 		-e "s|^    endpoint:.*|    endpoint: http://127.0.0.1:$store_port|" \
+		-e "s|^    kubeconfig:.*|    kubeconfig: kubeconfig.yaml|" \
 		"$here/examples/config.yaml" >"$work/config.yaml"
 
 	local store_secret
@@ -86,11 +96,13 @@ install() {
 		"$here/examples/secrets.yaml" >"$work/secrets.yaml"
 	chmod 600 "$work/secrets.yaml"
 
-	# Job containers on Docker's bridge cannot reach a loopback address: run
-	# them on the host network instead.
+	# Job pods cannot reach a loopback address: listen on the bridge address too.
 	case "$callback" in 127.*)
-		sed -i 's|^    # network: .*|    network: host|' "$work/config.yaml"
-		grep -q '^    network: host$' "$work/config.yaml" || { echo "could not select the host network for job containers" >&2; return 1; }
+		local bridge
+		bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'):$port"
+		sed -i -e "s|^listen:.*|listen: [$callback, $bridge]|" \
+			-e "s|^# worker-api-url:.*|worker-api-url: http://$bridge|" "$work/config.yaml"
+		grep -q '^worker-api-url: ' "$work/config.yaml" || { echo "could not set the address job pods use" >&2; return 1; }
 		;;
 	esac
 	printf 'initial-admin: %s\n' "$operator" >>"$work/config.yaml"
@@ -115,6 +127,19 @@ open_store() {
 	done
 }
 
+open_cluster() {
+	if [ -f "$work/kubeconfig.yaml" ] && [ -n "$(docker ps -q --filter "name=^ordos-kube-$ORDOS_KUBE_CLUSTER$")" ]; then return; fi
+	local kubeconfig
+	# This project uses the namespace in examples/config.yaml, even when the
+	# developer has exported another namespace for the Kubernetes probes.
+	kubeconfig="$(ORDOS_KUBE_NAMESPACE=ordos "$here/tools/kube.sh" up 2>"$work/cluster.log")" || {
+		cat "$work/cluster.log" >&2
+		"$here/tools/kube.sh" down 2>/dev/null
+		return 1
+	}
+	cp "$kubeconfig" "$work/kubeconfig.yaml"
+}
+
 start() {
 	if running; then
 		status
@@ -128,6 +153,7 @@ start() {
 	[ -f "$work/config.yaml" ] || install
 	binaries
 	open_store
+	open_cluster
 	(cd "$work"; "$work/bin/ordosd" >"$work/server.log" 2>&1 & echo $! >"$work/server.pid")
 	local deadline=$((SECONDS + 60))
 	while [ "$SECONDS" -lt "$deadline" ]; do
@@ -147,7 +173,7 @@ start() {
 case "${1:-start}" in
 start) start ;;
 stop) stop ;;
-restart) stop >/dev/null; start ;;
+restart) stop_server; start ;;
 status) status ;;
 reset) reset ;;
 *)

@@ -1,13 +1,12 @@
 listen: 127.0.0.1:8444                 # Listen address; serves HTTPS unless https is disabled
 api-url: https://ordos.example.net        # Public origin; workers also use it by default
-# worker-api-url: https://172.17.0.1:8444  # Optional address reachable by workers
+# worker-api-url: https://192.0.2.10:8444  # Optional address that job pods can reach
 # When ordos runs directly on the host, you can listen on several host interfaces:
 # listen:
 #   - 127.0.0.1:8444
-#   - 172.17.0.1:8444                   # Use your Docker bridge address
 #   - 192.0.2.10:8444                  # Use your VPN address
 # In Compose, keep listen: 0.0.0.0:8444; restrict the published host addresses in compose.yaml.
-project-id: ordos                         # Stable runtime label, 1–6 ASCII letters
+project-id: ordos                         # Stable pod label, 1–6 lowercase ASCII letters
 # https: false                         # Disable native TLS; use behind a proxy that terminates it
 # https:                               # Or supply your own certificate instead of the generated one:
 #   certificate-file: /etc/ordos/tls/fullchain.pem
@@ -33,28 +32,17 @@ store:
     # region: eu-west-3                # Optional signing region
 
 driver:
-  docker:
-    # network: ordos       # Existing network for job containers
-    # socket: /var/run/docker.sock    # Docker daemon socket
-    # labels: {team: example}         # Additional container labels
-    # tags:                           # Adapter settings selected by job runnerTags
-    #   claude:
-    #     mounts:
-    #       - source: /srv/ordos/auth/claude  # Path on the Docker daemon host
-    #         target: /home/agent/.claude
-    #         readOnly: false
-# Replace docker with kubernetes:
-#  kubernetes:
-#    kubeconfig: /etc/ordos/kubeconfig    # Omit for in-cluster credentials
-#    context: production              # Optional kubeconfig context
-#    namespace: ordos                    # Existing job namespace
-#    pod:                             # Added to every job pod, Kubernetes field names
-#      spec:
-#        securityContext: {runAsNonRoot: true, runAsUser: 10001}
-#      container:
-#        securityContext: {allowPrivilegeEscalation: false}
-#    tags:                            # Added to pods whose job requests the tag
-#      gpu:
-#        pod:
-#          spec:
-#            nodeSelector: {accelerator: nvidia}
+  kubernetes:
+    kubeconfig: /etc/ordos/kubeconfig.yaml   # Omit when ordos runs in the cluster
+    # context: production              # Kubeconfig context; its current context by default
+    namespace: ordos                     # Existing namespace for job pods
+    # pod:                             # Added to every job pod, Kubernetes field names
+    #   spec:
+    #     securityContext: {runAsNonRoot: true, runAsUser: 10001}
+    #   container:
+    #     securityContext: {allowPrivilegeEscalation: false}
+    # tags:                            # Added to pods whose job requests the tag
+    #   gpu:
+    #     pod:
+    #       spec:
+    #         nodeSelector: {accelerator: nvidia}

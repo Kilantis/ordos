@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { execution, run } from "../api/api";
 import { findRunId, findAttemptIds } from "../testing/live";
 
-test("a Docker job executes inherited image and environment with a named prompt", async () => {
+test("a job executes inherited image and environment with a named prompt", async () => {
   const id = await findRunId("feed", "nightly");
   const state = await run(id);
   expect(state.ok).toBe(true);

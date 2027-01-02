@@ -62,9 +62,8 @@ func clientFor(config *rest.Config) (*kubernetes.Clientset, error) {
 }
 
 // maxFailureBytes limits memory used to read an API error before client-go
-// decodes it. The 1 MiB policy matches the Docker client's error-body limit;
-// normal-sized responses remain unchanged. Displayed diagnostics have a smaller,
-// separate limit in contract.
+// decodes it. Normal-sized responses remain unchanged. Displayed diagnostics have
+// a smaller, separate limit in contract.
 const maxFailureBytes = 1 << 20
 
 // boundedTransport bounds HTTP error bodies without limiting successful watch

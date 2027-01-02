@@ -1,8 +1,8 @@
 # Architecture
 
 ordos runs workflows as container jobs. The server persists scheduling state in
-SQLite, starts containers through Docker or Kubernetes, and receives results
-from a small worker inside each container.
+SQLite, starts Kubernetes pods, and receives results from a small worker inside
+each container.
 
 ## Processes and flow
 
@@ -50,7 +50,7 @@ and work that has become eligible without another notification.
 | `execution/store` | Live log batches, outcomes, actions, usage, model prices and archival state. |
 | `reporting` | Read-only aggregation of run states, attempt durations and usage across component stores. |
 | `execution/protocol` | Shared manifests, records, actions, outcomes and wire validation. |
-| `runner` | Create containers, wait for their result and stop them, through Docker or Kubernetes. |
+| `runner` | Create Kubernetes pods, wait for their result and stop them. |
 | `hooks` | Sender proof, trigger expressions and hook call processing. |
 | `definitions` and `definitions/store` | Product declarations, their validation and persistent configuration resources. |
 | `definitions/folder` | Read and export definition folders, including project prompts, context and element declarations. |
@@ -157,7 +157,7 @@ Reserved workflows use slot zero, outside the configured `maxConcurrentJobs`,
 so a check neither waits for nor consumes ordinary capacity. Only one reserved
 attempt can run at a time. Checks can run even when ordos is on standby. A workflow's own pause still applies.
 
-The engine owns capacity, retry eligibility and workflow deadlines. The driver
+The engine owns capacity, retry eligibility and workflow deadlines. The runner
 owns container operations and runtime communication retries. The worker's
 maximum retry delay caps backoff between API calls, not their total duration.
 [Configuration](configuration.md) explains the settings.
@@ -185,18 +185,18 @@ Reconciliation lists runtime containers before reading expected attempts:
 | Owned container has no active expected attempt | Request cleanup. |
 | Project-owned container has no usable attempt label | Report it and leave it untouched. |
 
-Drivers derive container names from persisted attempt IDs and verify ownership
-when recovering an existing container. `project-id` must remain stable across
+The runner derives pod names from persisted attempt IDs and verifies ownership
+when recovering an existing pod. `project-id` must remain stable across
 restarts. Runtime communication failures suspend launches until recovery;
 database failures are handled separately.
 
-Watching means waiting for Docker or Kubernetes to report that a container has
-finished. Stopping that wait does not stop the container: server shutdown leaves
-jobs running, and the next server process resumes their tracking. On completion,
-the launcher saves the result before removing the container. A database error
+Watching means waiting for Kubernetes to report that a container has finished.
+Stopping that wait does not stop the container: server shutdown leaves jobs
+running, and the next server process resumes their tracking. On completion, the
+launcher saves the result before removing the container. A database error
 leaves that result available in the runtime for another attempt to save it.
-Explicit execution controls still stop containers.
-The worker includes its own token in masking even after a server restart.
+Explicit execution controls still stop containers. The worker includes its own
+token in masking even after a server restart.
 
 ## Transactions and streaming
 

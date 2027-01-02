@@ -1,8 +1,8 @@
 # Getting started
 
-This guide builds ordos from source, runs one local project with Docker, SQLite
-and a local S3 server, and runs a first workflow. No release has been published yet,
-so building from source is the way to get ordos.
+This guide builds ordos from source, runs it on your machine with Docker Compose
+and runs a first workflow. No release has been published yet, so building from
+source is the way to get ordos.
 [Install a release](#install-a-release) applies once releases are published.
 
 ## Prerequisites
@@ -10,10 +10,9 @@ so building from source is the way to get ordos.
 | Path | You need |
 |---|---|
 | Build from source on Linux | A Git checkout, Bash, Git, Go (the version in [go.mod](../go.mod); with the default `GOTOOLCHAIN=auto`, Go downloads it) and Docker. The production build runs in a Debian Bookworm builder container that supplies Node, Rust, Python and CMake. |
-| Build from source on macOS (Apple silicon) | A Git checkout, Bash, Git, Go, Node 26 with npm, Rust 1.101.0, a C/C++ compiler (Xcode Command Line Tools) and Python 3. Building a Linux target also needs Docker. See [Development](development.md#build). |
-| Run directly | A built distribution or release archive, `openssl` to generate the master key, and a Docker daemon the server can use for jobs. An S3 bucket; the steps below start a local S3 server in Docker. |
-| Docker Compose | Docker with the Compose plugin, and a Linux distribution matching the Docker host architecture, including on a Mac. |
-| Helm | Helm 3 or 4, a Kubernetes cluster with a volume provisioner, an S3 bucket, a registry the cluster can pull from, and Docker to build the server image. See the [Helm chart](../examples/helm/README.md). |
+| Build from source on macOS (Apple silicon) | A Git checkout, Bash, Git, Go and Docker, to build the Linux distribution that Docker Compose runs. A macOS server also needs Node 26 with npm, Rust 1.101.0, a C/C++ compiler (Xcode Command Line Tools) and Python 3. See [Development](development.md#build). |
+| Run with Docker Compose | Docker with the Compose plugin, allowed to run privileged containers, `openssl` to generate the secrets, and a Linux distribution matching the Docker host architecture, including on a Mac. |
+| Run with your own cluster | A Kubernetes cluster, an S3 bucket and a registry the cluster can pull from. Use the [Helm chart](../examples/helm/README.md), which needs Helm 3 or 4, a volume provisioner and Docker to build the server image, or [run ordosd directly](distribution.md#run-directly). |
 
 `./run.sh package`, which repackages existing binaries on the host, also needs
 Python 3. Job images need `/bin/sh` and `curl` or `wget` to download the worker.
@@ -44,146 +43,110 @@ archives to `build/packages/`. Select another Linux platform with `--platform`:
 Docker configuration examples are derived from the reference YAML files;
 regenerate them with `./run.sh package --examples-only`.
 
-## Run directly
+## Start ordos
 
-Run one local project with Docker, SQLite and a local S3 server, using the
-binaries you built. `ordosd` terminates TLS itself by default, generating
-its own certificate for the address you configure; no reverse proxy is
-required. Use an address reachable from both your shell and job containers.
-The examples use `https://ordos.example.net:8444`; replace it with your address, for
-example your host's Docker-bridge IP when containers cannot reach `localhost`.
-Commands run from the repository root.
+Docker Compose starts ordos, a small Kubernetes cluster for the jobs, an image
+registry and an S3 server. See [Test with Docker](distribution.md#test-with-docker)
+for what each service does.
 
-## Prepare and start
-
-The working directory name is your choice; no `.ordos` child is required.
-Prepare the two configuration files from the repository root:
+From the repository root, extract the latest Linux archive into a directory that
+will keep your project. On a Mac, build that archive first with
+`./run.sh build prod --platform linux-arm64`.
 
 ```sh
-ORDOS_DEMO_DIR="$(mktemp -d /tmp/ordos-demo.XXXXXXXX)"
-ORDOS_DEMO_BIN="$PWD/build/$(go env GOOS)-$(go env GOARCH)/ordos/bin"
-docker info
-cp examples/config.yaml examples/secrets.yaml "$ORDOS_DEMO_DIR/"
-chmod 600 "$ORDOS_DEMO_DIR/secrets.yaml"
+mkdir ../ordos-demo
+tar -xzf "$(ls -t build/packages/ordosd-*-linux-*.tar.gz | head -n 1)" \
+  -C ../ordos-demo --strip-components 1
 ```
 
-ordos keeps files and archived logs in an S3 bucket. For this example, start
-[Versity S3 Gateway](https://github.com/versity/versitygw): it stores each object as
-a file, and each directory under `objects/` is a bucket.
+On a Mac, also build the CLI for your computer, because the archive contains the
+Linux one:
 
 ```sh
-ORDOS_DEMO_S3_SECRET="$(openssl rand -hex 24)"
-mkdir -p "$ORDOS_DEMO_DIR/objects/ordos"
-docker run -d --name ordos-demo-s3 --user "$(id -u):$(id -g)" \
-  -p 127.0.0.1:7070:7070 -v "$ORDOS_DEMO_DIR/objects:/data" \
-  -e ROOT_ACCESS_KEY=ordos -e ROOT_SECRET_KEY="$ORDOS_DEMO_S3_SECRET" \
-  versity/versitygw:v1.12.0 --port :7070 posix /data
-echo "$ORDOS_DEMO_S3_SECRET"
+mkdir ../ordos-demo/mac
+go build -o ../ordos-demo/mac/ordos ./cmd/ordos
 ```
 
-Edit these files before starting. Set `listen` to `0.0.0.0:8444` and `api-url`
-to the reachable HTTPS origin including port 8444 (for example, `https://<host-ip>:8444`).
-Keep `project-id`, which is required: 1–6 ASCII letters, stable across restarts
-(see [Configuration](configuration.md#network-and-identity)). Keep
-the Docker driver for this example, and set `store.s3.endpoint` to
-`http://127.0.0.1:7070`. In `secrets.yaml`, fill `master-key` with the output of
-`openssl rand -base64 32`, `store.s3.access-key` with `ordos` and
-`store.s3.secret-key` with the value printed above. Set `initial-password` to a
-private password of 12–72 bytes. The default administrator identifier is `admin`.
+Write the secrets. The last command prints the password of the first
+administrator.
 
 ```sh
-(cd "$ORDOS_DEMO_DIR" && "$ORDOS_DEMO_BIN/ordosd" check)
-(cd "$ORDOS_DEMO_DIR" && exec "$ORDOS_DEMO_BIN/ordosd") &
-ORDOS_DEMO_PID=$!
+cd ../ordos-demo/examples/docker
+S3_SECRET="$(openssl rand -hex 24)"
+PASSWORD="$(openssl rand -hex 12)"
+cat > objects.env <<EOF
+ROOT_ACCESS_KEY=ordos
+ROOT_SECRET_KEY=$S3_SECRET
+EOF
+cat > secrets.yaml <<EOF
+master-key: $(openssl rand -base64 32)
+initial-password: "$PASSWORD"
+store:
+  s3:
+    access-key: ordos
+    secret-key: $S3_SECRET
+EOF
+chmod 600 objects.env secrets.yaml
+echo "$PASSWORD"
 ```
 
-A successful `ordosd check` prints nothing and writes nothing. The server then
-runs in the background and writes logs to this terminal. Startup creates data
-directories, applies migrations and initializes the administrator and signing
-key; wait until the log shows `starting HTTP server` before running the next
-commands. Workers are loaded from `../workers/` relative to `ordosd`; keep the distribution
-layout intact. Model files are supplied in `../models/`.
-It does not create the S3 bucket or download binaries.
-
-Without `--config FILE`, the server requires `./config.yaml`. Every relative
-path, including `secrets-file`, is resolved from the terminal's current directory,
-even when the configuration file is elsewhere. See [Configuration](configuration.md).
-
-In the same terminal, copy the generated root certificate so the CLI
-trusts it, then verify the operator connection:
+Start the services. The first start downloads their images.
 
 ```sh
-ORDOS_DEMO_SERVER=https://ordos.example.net:8444  # Use the api-url you configured.
-export ORDOS_SERVER="$ORDOS_DEMO_SERVER"
-cp "$ORDOS_DEMO_DIR/data/tls/ca.pem" "$ORDOS_DEMO_DIR/ca.pem"
-export ORDOS_CA_FILE="$ORDOS_DEMO_DIR/ca.pem"
-"$ORDOS_DEMO_BIN/ordos" health
+docker network inspect ordos >/dev/null 2>&1 || docker network create ordos
+docker compose up -d --build
 ```
 
-Skip the certificate copy and `ORDOS_CA_FILE` assignment if you supplied a
-certificate from a trusted authority or use an already-trusted TLS proxy.
-Keep the server URL assignment and health check.
-
-`ordos health` checks the server's components. After signing in, run
-`ordos project selftest` to check execution from a container as well.
-Workers use `api-url` by default. If a worker cannot reach it, check routing
-and DNS from the container. Set `worker-api-url` only when a different address
-is needed, and ensure `listen` accepts connections at that address. See
-[Configuration](configuration.md#network-and-identity) for a Docker example.
+Startup applies migrations, then creates the administrator, a signing key and a
+TLS certificate. Follow it with `docker compose logs -f ordos`; the server is
+ready when the log shows `starting HTTP server`.
 
 ## Open the interface
 
-Open the configured `ORDOS_SERVER` address and sign in with the administrator
-account created during installation. The interface and API share an origin. The session cookie
-is restricted to that host; authentication requests must match the configured
-API URL. With the generated certificate, the browser warns about an untrusted
-issuer on first visit; import `$ORDOS_DEMO_DIR/ca.pem` as a trusted authority to
-remove the warning, or accept the exception for local use.
+Open <https://localhost:8444> and sign in as `admin` with the password printed
+above. The browser warns about an untrusted issuer because ordos generated its
+own certificate. Accept the exception for local use, or trust the
+[generated CA](security.md#trusting-the-generated-ca).
 
 ## Give the CLI access
 
-Connect as yourself, then approve the terminal in your browser:
+Add the CLI to your path, connect, then approve the terminal in your browser.
+On a Mac, use `../../mac` instead of `../../bin`.
 
 ```sh
-"$ORDOS_DEMO_BIN/ordos" login -p local --server "$ORDOS_SERVER"
-unset ORDOS_SERVER
-"$ORDOS_DEMO_BIN/ordos" profile use local
-"$ORDOS_DEMO_BIN/ordos" whoami
+export PATH="$(cd ../../bin && pwd):$PATH"
+ordos login -p local --server https://localhost:8444
+ordos profile use local
+ordos whoami
 ```
 
-The browser asks you to sign in if needed. Compare its code with the terminal
-and approve. Over SSH, add `--no-browser` and open the printed URL on your computer.
-The CLI saves this connection in your private profiles file and renews its
-short-lived access tokens automatically.
-
-On another computer without the generated CA, interactive login offers to
-download it and asks you to verify its fingerprint before trusting it. Use
-`--fetch-ca` to import without prompting, or `--ca FILE` for a CA you already
-obtained. See [CLI connections](operations.md#cli-connections) for the trust
-warning and fingerprint verification command.
+The login shows the fingerprint of the generated CA and asks you to trust it.
+In the browser, compare the code with the terminal and approve. Over SSH, add
+`--no-browser` and open the printed URL on your computer. The CLI saves this
+connection in your private profiles file and renews its short-lived access
+tokens automatically. See [CLI connections](operations.md#cli-connections).
 
 For automation, create a service account in the interface and download its
-credential file, or request a generated credential through the CLI while logged in:
+credential file, or use the CLI:
 
 ```sh
-"$ORDOS_DEMO_BIN/ordos" service-account create builder
-"$ORDOS_DEMO_BIN/ordos" iam-binding create --principal sa:builder --role user
-"$ORDOS_DEMO_BIN/ordos" service-account key generate builder --output "$ORDOS_DEMO_DIR/builder.json"
-"$ORDOS_DEMO_BIN/ordos" profile add automation --server "$ORDOS_DEMO_SERVER" --credentials "$ORDOS_DEMO_DIR/builder.json"
-"$ORDOS_DEMO_BIN/ordos" -p automation whoami
+ordos service-account create builder
+ordos iam-binding create --principal sa:builder --role user
+ordos service-account key generate builder --output builder.json
+ordos profile add automation --server https://localhost:8444 --credentials builder.json
+ordos -p automation whoami
 ```
 
 The file contains the account identifier, key identifier and private key; the
 server stores only the public key. `ORDOS_CREDENTIALS` or `--credentials FILE` can
-also supply it directly alongside `--server`. See [Operations](operations.md#cli-connections)
-for profiles and logout.
+also supply it directly alongside `--server`.
 
 ## Check the installation
 
-With the CLI connected, check execution before writing a workflow:
+Check that ordos can run a job before writing a workflow:
 
 ```sh
-"$ORDOS_DEMO_BIN/ordos" project selftest
+ordos project selftest
 ```
 
 The command checks container startup, worker access, resource transfers and logs.
@@ -198,7 +161,7 @@ and explicit publication. Local JSON or YAML files are editing inputs; the serve
 does not watch or load them.
 
 ```sh
-cat > "$ORDOS_DEMO_DIR/hello.json" <<'EOF_WORKFLOW'
+cat > hello.json <<'EOF_WORKFLOW'
 {
   "type": "workflow",
   "id": "hello",
@@ -223,17 +186,17 @@ cat > "$ORDOS_DEMO_DIR/hello.json" <<'EOF_WORKFLOW'
   }
 }
 EOF_WORKFLOW
-"$ORDOS_DEMO_BIN/ordos" definitions create
+ordos definitions create
 ```
 
 Use the returned draft ID to add the workflow, check and publish:
 
 ```sh
-"$ORDOS_DEMO_BIN/ordos" workflow create --draft DRAFT_ID --file "$ORDOS_DEMO_DIR/hello.json"
-"$ORDOS_DEMO_BIN/ordos" definitions check DRAFT_ID
-"$ORDOS_DEMO_BIN/ordos" definitions publish DRAFT_ID
-"$ORDOS_DEMO_BIN/ordos" run start hello --element demo --id first
-"$ORDOS_DEMO_BIN/ordos" run list --workflow hello
+ordos workflow create --draft DRAFT_ID --file hello.json
+ordos definitions check DRAFT_ID
+ordos definitions publish DRAFT_ID
+ordos run start hello --element demo --id first
+ordos run list --workflow hello
 ```
 
 `check` validates the complete set of workflows and hooks, not only the file
@@ -243,9 +206,9 @@ definitions; `ordos definitions history` lists them.
 Use the returned run ID, then copy an execution ID from its jobs:
 
 ```sh
-"$ORDOS_DEMO_BIN/ordos" run show RUN_ID
-"$ORDOS_DEMO_BIN/ordos" run jobs RUN_ID
-"$ORDOS_DEMO_BIN/ordos" log RUN_ID EXECUTION_ID --follow
+ordos run show RUN_ID
+ordos run jobs RUN_ID
+ordos log RUN_ID EXECUTION_ID --follow
 ```
 
 The log should contain `Hello from ordos`. The source checkout is not mounted into containers.
@@ -258,24 +221,19 @@ draft. Saves based on an outdated revision are refused. Existing runs keep their
 original workflow definition.
 See [Formats](formats.md) and [Operations](operations.md) for the complete contract.
 
-To trigger an AI agent from a webhook, leave the server running and follow
-[Deploy your first workflows](first-workflows.md). That guide uses `ordos`
-directly, so add the binaries to your path in this terminal first.
+To trigger an AI agent from a webhook, leave ordos running and follow
+[Deploy your first workflows](first-workflows.md) in this terminal, from your
+source checkout.
+
+When you are done, run this command from `ordos-demo/examples/docker`.
+Your data stays in `data/` and `objects/`. Run `docker compose up -d` there to
+start the services again.
 
 ```sh
-export PATH="$ORDOS_DEMO_BIN:$PATH"
+docker compose down
 ```
 
-Stop the background server, wait for it to exit, then remove the S3 server. Its
-objects stay in the working directory.
-
-```sh
-kill "$ORDOS_DEMO_PID"
-wait "$ORDOS_DEMO_PID"
-docker rm -f ordos-demo-s3
-```
-
-Keep the working directory to preserve credentials and state. [Security](security.md) describes deployment access boundaries.
+[Security](security.md) describes deployment access boundaries.
 
 ## Update or recover access
 
@@ -283,8 +241,8 @@ Read the [changelog](../CHANGELOG.md) first. Databases created before the
 switch to element contexts cannot be upgraded in place.
 
 For a compatible upgrade, [back up the database and object store together](production.md#backup-and-restore).
-With the server stopped, replace the distribution directory and restart with the
-same configuration.
+Move the configuration and data outside the distribution directory, then follow
+[Update](distribution.md#update).
 Startup applies pending migrations. The new distribution includes its matching
 workers and model files. Configuration, existing accounts and published
 definitions are preserved. After a preparation failure,
@@ -295,11 +253,13 @@ A competing startup fails with a lock error; retry once the other has finished.
 This is not support for running several servers against one database.
 
 Normal password changes use the API or account menu in the interface.
-For emergency recovery, stop the server, set `initial-password` in its secrets
-file to the desired recovery password, and run:
+For emergency recovery, set `initial-password` in `secrets.yaml` to the desired
+recovery password, then run these commands beside `compose.yaml`:
 
 ```sh
-(cd "$ORDOS_DEMO_DIR" && "$ORDOS_DEMO_BIN/ordosd" recover-admin admin --config config.yaml)
+docker compose stop ordos
+docker compose run --rm ordos recover-admin admin --config /etc/ordos/config.yaml
+docker compose start ordos
 ```
 
 Recovery requires the existing database. If it is missing, check
@@ -314,24 +274,13 @@ There is no separate interactive install or update command.
 For Kubernetes installation and Ingress configuration, see the
 [Helm chart](../examples/helm/README.md).
 
-## Run with Docker Compose
-
-Each server archive includes `examples/docker/` with a Dockerfile, Compose and
-complete configuration examples. Images are built locally from the precompiled
-Linux binaries of the archive. Build a Linux distribution matching the Docker
-host, for example `./run.sh build prod --platform linux-arm64` on an Apple
-silicon Mac, extract it from `build/packages/`, then follow
-[Test with Docker](distribution.md#test-with-docker). No `.env` is required:
-customize the Compose copy and application files directly. ordos-board has its
-own distribution and Compose project; see [Connecting ordos-board](ordos-board.md).
-
 ## Install a release
 
 This section applies once releases are published at
 <https://github.com/Kilantis/ordos/releases>. Each release provides a server
 archive `ordosd-<version>-<platform>.tar.gz`, a CLI archive
 `ordos-<version>-<platform>.tar.gz` and `SHA256SUMS`. Verify the archive
-against `SHA256SUMS`, extract it, then follow [Run directly](#run-directly)
-with `ORDOS_DEMO_BIN` set to the extracted `bin/` directory, or
-[Installation and updates](distribution.md) for Docker Compose. macOS binaries
-are not Developer ID signed or notarized.
+against `SHA256SUMS`, then use it in [Start ordos](#start-ordos) instead of the
+archive you would build. Docker Compose needs a Linux server archive, including
+on a Mac, where `ordos` comes from the macOS CLI archive. macOS binaries are not
+Developer ID signed or notarized.

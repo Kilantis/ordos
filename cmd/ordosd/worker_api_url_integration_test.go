@@ -32,16 +32,18 @@ func serveBucket(t *testing.T) (config, secrets string) {
 		fmt.Sprintf("store:\n  s3: {access-key: %q, secret-key: %q}\n", s.AccessKey, s.SecretKey)
 }
 
-// openFixture adds a test bucket to config, writes the configuration files under
-// a fresh directory and opens a server from them, closed at test end.
+// openFixture adds a test bucket and an unused cluster to config, writes the
+// configuration files under a fresh directory and opens a server from them,
+// closed at test end.
 func openFixture(t *testing.T, config string) *server {
 	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
 	store, credentials := serveBucket(t)
 	for name, content := range map[string]string{
-		"config.yaml":  config + store,
-		"secrets.yaml": validSecrets + credentials,
+		"config.yaml":     config + store + unusedDriver,
+		"kubeconfig.yaml": unusedKubeconfig,
+		"secrets.yaml":    validSecrets + credentials,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)
@@ -70,8 +72,6 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-driver:
-  docker:
 `)
 	if s.launcher.server != "https://ordos.example.com" {
 		t.Fatalf("launcher.server = %q, want api-url", s.launcher.server)
@@ -91,8 +91,6 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-driver:
-  docker:
 `)
 	if s.launcher.server != "https://172.17.0.1:8080" {
 		t.Fatalf("launcher.server = %q, want worker-api-url", s.launcher.server)

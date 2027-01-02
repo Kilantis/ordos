@@ -185,8 +185,7 @@ func TestStart_EmptyRunnerTagsStart(t *testing.T) {
 	}
 }
 
-// Settings permit uppercase letters for Docker, but Kubernetes resource names
-// require lowercase. Refuse before kubeconfig or in-cluster credential loading.
+// Reject invalid DNS labels before loading cluster credentials.
 func TestNew_RejectsInvalidProjectNameBeforeClusterSetup(t *testing.T) {
 	for _, project := range []string{"Acme", "ABCDEF", "", "a/b"} {
 		t.Run(project, func(t *testing.T) {

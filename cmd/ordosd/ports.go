@@ -14,6 +14,7 @@ import (
 	"code.kilantis.com/ordos/internal/objects"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
+	"code.kilantis.com/ordos/internal/settings"
 	"code.kilantis.com/ordos/internal/workflow"
 	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
 )
@@ -272,7 +273,7 @@ func (p *healthPort) Components(ctx context.Context) []api.Component {
 	components := []api.Component{
 		{Name: "db", Up: p.up(ctx, "db", p.server.database.CheckHealth)},
 		{Name: "storage", Up: p.up(ctx, "storage", p.server.store.CheckHealth)},
-		{Name: p.server.settings.Driver.Name, Up: p.up(ctx, p.server.settings.Driver.Name, p.server.runner.CheckHealth)},
+		{Name: settings.Kubernetes, Up: p.up(ctx, settings.Kubernetes, p.server.runner.CheckHealth)},
 	}
 	if p.server.searchEngine != nil {
 		components = append(components, api.Component{Name: "search", Up: p.server.searchEngine.Status().Ready})

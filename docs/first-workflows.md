@@ -35,15 +35,18 @@ address for ordos.
 
 ## Build the job image
 
-Build the image on the Docker host that runs your jobs. It includes Git,
-curl, jq and Claude Code with its Agent Client Protocol adapter.
+Build the image and push it to the registry that the Docker Compose example
+runs on your machine. The image includes Git, curl, jq and Claude Code with its
+Agent Client Protocol adapter.
 
 ```sh
-docker build -t first-workflows-agent:1 examples/first-workflows/agent
+docker build -t localhost:5001/first-workflows-agent:1 examples/first-workflows/agent
+docker push localhost:5001/first-workflows-agent:1
 ```
 
-With Kubernetes, push the image to your registry and set its name as `image` in
-`workflow.yaml`. To use another agent, see [Choose the agent](conversations.md#choose-the-agent).
+If ordos uses another cluster, push the image to a registry that cluster can
+pull from, then change `image` in `workflow.yaml`. To use another agent, see
+[Choose the agent](conversations.md#choose-the-agent).
 
 ## Store the secrets
 

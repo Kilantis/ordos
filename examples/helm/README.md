@@ -1,8 +1,8 @@
 # ordos on Kubernetes
 
 This chart installs one ordos server with a persistent volume. Jobs run as pods in
-another namespace. The server uses its service account to manage those pods. No Docker socket
-or kubeconfig is needed. It requires Helm 3 or 4, a cluster with a volume
+another namespace. The server uses its service account to manage those pods, without a
+kubeconfig. It requires Helm 3 or 4, a cluster with a volume
 provisioner and an existing S3-compatible bucket, dedicated to this installation.
 
 Run these commands from an extracted Linux distribution. Build and push the image
@@ -69,7 +69,7 @@ Jobs using that tag can declare `workdir: /work`; jobs without it need another
 writable directory, such as `/tmp`. Adapt these settings to your images and
 namespace policies.
 
-The driver applies defaults first, then tags in the job's declared order.
+ordos applies defaults first, then tags in the job's declared order.
 Runner-owned fields such as `image`, `command` and `resources` cannot be
 replaced. See the **Kubernetes pod settings** section of `docs/configuration.md` in
 the source checkout for the complete field rules.
@@ -160,6 +160,6 @@ go test -tags integration ./internal/runner/internal/kubernetes -run '^TestHelmR
 ```
 
 The integration test renders the chart, extracts `config.yaml`, and reads it
-through the server configuration parser and Kubernetes driver. It checks default
+through the server configuration parser and the runner. It checks default
 values, pod and tag settings, and rejection of reserved fields. No cluster is
 needed. Helm lint alone does not validate the embedded configuration string.

@@ -18,8 +18,13 @@ to `/opt/ordos/`.
 
 ## Run directly
 
+Run the server on a host that can reach your Kubernetes cluster. The cluster's
+pods must be able to reach the server.
+
 Copy `examples/config.yaml` and `examples/secrets.yaml` to your working directory.
-Set `api-url`, point `store.s3` to an existing bucket and fill in the secrets. Generate the master key with
+Set `api-url` to an address the pods can use, or add `worker-api-url`. Point
+`store.s3` to an existing bucket and `driver.kubernetes` to your kubeconfig and
+an existing namespace. Then fill in the secrets. Generate the master key with
 `openssl rand -base64 32`; choose an initial administrator password of 12–72 bytes.
 Run `/absolute/path/to/ordosd/bin/ordosd --config config.yaml` from that directory.
 Relative paths use the working directory, not the configuration directory.
@@ -36,10 +41,17 @@ Use a **Linux** distribution matching the Docker host architecture, including
 when Docker runs on a Mac. Images are built locally from the supplied files;
 no ordos image is downloaded and no application source is compiled.
 
-The Compose project includes an S3 server,
-[Versity S3 Gateway](https://github.com/versity/versitygw), that keeps each object
-as a file under `./objects`. From `examples/docker/`, fill in `secrets.yaml` as
-described above. Choose an S3 access key and a secret key, for example with
+The Compose project runs everything ordos needs on one machine, for local use:
+
+| Service | Role |
+|---|---|
+| `ordos` | The server, its CLI and its interface. |
+| `cluster` | A Kubernetes cluster, [k3s](https://k3s.io/), in one privileged container. It runs the jobs. |
+| `registry` | An image registry on `localhost:5001`, for job images you build on this machine. |
+| `objects` | An S3 server, [Versity S3 Gateway](https://github.com/versity/versitygw). Each object is a file under `./objects`. |
+
+From `examples/docker/`, fill in `secrets.yaml` as described above. Choose an S3
+access key and a secret key, for example with
 `openssl rand -hex 24`, and write the same pair in `secrets.yaml` and
 `objects.env`. Then run:
 
@@ -62,8 +74,23 @@ trust it.
 Compose mounts the configuration, secrets, `./data` and `./objects` from this
 directory. Only the server reaches the S3 server, on a separate network.
 The port is bound to localhost. For remote access, update the host address in
-`compose.yaml` and `api-url` in `config.yaml`. Jobs connect to
-`https://ordos:8444` on the `ordos` network.
+`compose.yaml` and `api-url` in `config.yaml`.
+
+Jobs reach the services of the `ordos` network by name, such as
+`https://ordos:8444`. They share the network of the `cluster` container, so two
+jobs running at the same time cannot listen on the same port.
+
+To run a job with an image built on this machine, push it to the local registry
+and use the same name as `image` in the workflow:
+
+```bash
+docker build -t localhost:5001/my-image:1 .
+docker push localhost:5001/my-image:1
+```
+
+`docker compose down` stops everything and keeps your data. Adding `--volumes`
+also deletes the cluster and the images in the registry, but not `./data` or
+`./objects`.
 
 This quick test keeps state inside the extracted distribution. Use the layout
 below before replacing that directory to install an update.
@@ -96,9 +123,11 @@ build:
 
 The other paths still point to files next to `compose.yaml`. To use another S3
 service, set `store.s3` in `config.yaml` and remove the `objects` service and its
-`depends_on` entry from the Compose file. Edit that file and
-`config.yaml` directly. Keep the shared network name in sync with
-`driver.docker.network`. ordos-board can join the same network independently.
+`depends_on` entry from the Compose file. To use another Kubernetes cluster,
+remove the `cluster` and `registry` services and the entries that refer to them,
+then put your own kubeconfig in the `kubeconfig` entry. In `config.yaml`, edit
+`driver.kubernetes` and set `worker-api-url` to an address that the cluster's pods
+can reach. ordos-board can join the `ordos` network independently.
 
 From `ordos/`, initialize the network once, then install:
 

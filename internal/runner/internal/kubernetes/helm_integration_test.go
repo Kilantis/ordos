@@ -103,11 +103,8 @@ func TestHelmRunnerConfiguration(t *testing.T) {
 			if parsed.Store.Endpoint != "https://s3.example.com" || parsed.Store.Bucket != "ordos" || parsed.Store.Region != "eu-west-3" {
 				t.Fatalf("store = %+v", parsed.Store)
 			}
-			if parsed.Driver.Name != "kubernetes" {
-				t.Fatalf("driver = %q", parsed.Driver.Name)
-			}
 			var driver map[string]any
-			if err := yaml.Unmarshal(parsed.Driver.Section, &driver); err != nil {
+			if err := yaml.Unmarshal(parsed.Kubernetes, &driver); err != nil {
 				t.Fatal(err)
 			}
 			if driver["namespace"] != "ordos-runners" {

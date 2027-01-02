@@ -319,7 +319,7 @@ func open(ctx context.Context, dir string, config settings.Settings, log *slog.L
 	}
 	// Runtime availability is checked through health probes, allowing the
 	// server to start and report a temporarily unavailable runtime.
-	runtime, err := runner.Open(config.Driver.Name, config.Driver.Section, config.ProjectID, operational.CleanupTimeout.AsDuration(), log)
+	runtime, err := runner.Open(config.Kubernetes, config.ProjectID, operational.CleanupTimeout.AsDuration(), log)
 	if err != nil {
 		s.close()
 		return nil, err

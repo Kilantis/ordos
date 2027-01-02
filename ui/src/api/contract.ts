@@ -3133,8 +3133,8 @@ export interface WorkflowJob {
    */
   roles?: Assignment[];
   /**
-   * Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64
-   * lowercase letters, digits or hyphens each. The runner rejects tags it does not know.
+   * Tags select configured pod settings such as volume mounts or node selectors. Each tag must
+   * contain 1 to 64 lowercase letters, digits or hyphens. The runner rejects unknown tags.
    */
   runnerTags?: string[];
   timeout?: string;
@@ -3247,8 +3247,8 @@ export interface WorkflowSpec {
    */
   roles?: Assignment[];
   /**
-   * Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64
-   * lowercase letters, digits or hyphens each. The runner rejects tags it does not know.
+   * Tags select configured pod settings such as volume mounts or node selectors. Each tag must
+   * contain 1 to 64 lowercase letters, digits or hyphens. The runner rejects unknown tags.
    */
   runnerTags?: string[];
   /** May be empty in drafts and summaries. Publication requires at least one step. */
@@ -3332,8 +3332,8 @@ export interface WorkflowStep {
   jobs?: string[];
   name: string;
   /**
-   * Runtime capabilities the runner must provide, such as configured Docker mounts: 1 to 64
-   * lowercase letters, digits or hyphens each. The runner rejects tags it does not know.
+   * Tags select configured pod settings such as volume mounts or node selectors. Each tag must
+   * contain 1 to 64 lowercase letters, digits or hyphens. The runner rejects unknown tags.
    */
   runnerTags?: string[];
   timeout?: string;

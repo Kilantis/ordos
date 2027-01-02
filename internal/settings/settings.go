@@ -20,12 +20,9 @@ const (
 	secretsFile = "secrets.yaml"
 )
 
-// Driver names used by server wiring. Validation uses runner.Drivers() as the
-// authoritative registry so newly registered drivers are accepted automatically.
-const (
-	Docker     = "docker"
-	Kubernetes = "kubernetes"
-)
+// Kubernetes names the configuration section of the job runtime, and the runtime
+// in health reports.
+const Kubernetes = "kubernetes"
 
 // Backend names identify separate configuration sections with explicit selection.
 const (
@@ -54,7 +51,7 @@ type Settings struct {
 	IgnoreCertificate bool
 	// ProjectID labels containers and filters runtime queries. It must be stable
 	// across restarts so reconciliation can find the project's existing containers.
-	// Kubernetes requires lowercase letters because the ID also names resources.
+	// ordos uses up to six lowercase ASCII letters in pod names and labels.
 	ProjectID string
 	// MasterKey encrypts managed credentials stored in the database.
 	MasterKey []byte
@@ -63,8 +60,9 @@ type Settings struct {
 	// Store combines the bucket configuration with its credentials from the
 	// secrets file. Opening it validates the required connection fields.
 	Store blobstore.S3
-	// Driver identifies the runtime and its configuration section.
-	Driver Driver
+	// Kubernetes is the YAML of the driver.kubernetes section. The runner parses
+	// it and applies defaults when the section is empty.
+	Kubernetes []byte
 	// TLS controls whether ordosd terminates HTTPS on Listen.
 	TLS TLS
 }
@@ -84,13 +82,6 @@ type TLS struct {
 	Enabled         bool
 	CertificateFile string
 	KeyFile         string
-}
-
-// Driver contains the selected runtime name and its YAML section. Driver-specific
-// fields, such as Docker labels or Kubernetes context, are parsed by the driver.
-type Driver struct {
-	Name    string
-	Section []byte
 }
 
 // Read loads config.yaml and secrets.yaml from dir and reports validation
