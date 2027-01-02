@@ -131,8 +131,8 @@ func waitingReason(p *corev1.Pod, status corev1.ContainerStatus) error {
 	return fmt.Errorf("container %s (image %s): %s", status.Name, imageOf(p, status.Name), message)
 }
 
-// hasImageFailure identifies image acquisition states so a timed-out launch receives
-// the same failure stage as Docker. Unknown reasons remain startup failures.
+// hasImageFailure identifies image acquisition states, so a launch that times out
+// on one is a creation failure. Unknown reasons remain startup failures.
 // This classification never shortens the kubelet's retry period.
 func hasImageFailure(status corev1.ContainerStatus) bool {
 	waiting := status.State.Waiting

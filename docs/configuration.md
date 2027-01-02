@@ -41,8 +41,7 @@ and the worker distribution procedure.
 ## Installation files
 
 Each file contains one YAML mapping. Unknown fields, duplicates and additional
-documents are rejected. Driver sections are validated by their driver, including
-rejection of unknown fields. Durations use `30s`, `5m` or `1h30m`;
+documents are rejected. Durations use `30s`, `5m` or `1h30m`;
 zero can be written as `0`. Changing these files requires a restart.
 
 ### Files and initial account
@@ -65,17 +64,18 @@ rewrite either configuration file.
 | `worker-api-url` | Optional server origin for workers when they need a different address. Same rules as `api-url`, including the `https://` requirement. |
 | `https` | Defaults to enabled with a generated certificate. See below. |
 | `ignore-certificate` | Defaults to `false`. Disables server certificate verification for the worker download and worker API calls. |
-| `project-id` | 1–6 ASCII letters, required when opening the runtime; Kubernetes requires lowercase. Keep stable across restarts and distinct among ordos projects sharing a runtime. |
+| `project-id` | Required; 1–6 lowercase ASCII letters. Keep stable across restarts and distinct among ordos projects sharing a namespace. |
 
 `listen` selects the local addresses; `api-url` selects the public address and
 expected browser origin. `0.0.0.0` is a bind address, not a public address.
 
 Workers use `api-url` by default. If containers cannot reach that address
 because of routing or DNS, set `worker-api-url` to an address they can reach.
-For example, on Linux this can be the host's Docker bridge address (check
-your Docker network; it is not always `172.17.0.1`). This address is used for
-the worker download and all worker API calls. Browsers, `ordos` and browser
-origin checks continue to use `api-url`.
+For example, when the cluster runs in Docker on the same Linux host, this can
+be the host's Docker bridge address (check your Docker network; it is not
+always `172.17.0.1`). This address is used for the worker download and all
+worker API calls. Browsers, `ordos` and browser origin checks continue to use
+`api-url`.
 
 The server must also listen on an address reachable by those containers.
 For a public reverse proxy and workers connecting through the Docker bridge:
@@ -112,12 +112,12 @@ itself, disable native TLS and let `ordosd` serve plain HTTP on `listen`:
 https: false
 ```
 
-Job containers receive the generated public CA in `ORDOS_CA_PEM` on both Docker
-and Kubernetes. The startup script writes it to `ORDOS_CA_FILE`, defaulting to
-`$HOME/.ordos/ca.pem`, and exports that path for job commands. Set `ORDOS_CA_FILE`
-in the container environment to choose another path. The image user must
-be able to create its parent directory and write the file. The file remains
-for the job's lifetime. Downloads use it to verify the worker certificate.
+Job containers receive the generated public CA in `ORDOS_CA_PEM`. The startup
+script writes it to `ORDOS_CA_FILE`, defaulting to `$HOME/.ordos/ca.pem`, and
+exports that path for job commands. Set `ORDOS_CA_FILE` in the container
+environment to choose another path. The image user must be able to create its
+parent directory and write the file. The file remains for the job's lifetime.
+Downloads use it to verify the worker certificate.
 
 `ordosw` reads the PEM directly from the environment and adds it to system trust;
 it does not read `ORDOS_CA_FILE`. Invalid PEM stops the worker before API calls.
@@ -156,21 +156,17 @@ See [How files are stored](files.md#how-files-are-stored).
 
 ### Driver
 
-`driver` selects `docker` or `kubernetes`. An empty section uses driver defaults.
-Both drivers reject unknown configuration fields at startup, including misspelled
-fields inside runner tags.
+`driver.kubernetes` is required and selects the cluster that runs the jobs. An
+empty section uses the cluster ordos runs in. Startup refuses unknown fields,
+including misspelled fields inside runner tags.
 
 | Field | Value |
 |---|---|
-| `driver.docker.socket` | Defaults to `/var/run/docker.sock`; Unix path or explicit URL. `DOCKER_HOST` is ignored. |
-| `driver.docker.network` | Existing Docker network for jobs. Omit to use the daemon default. |
-| `driver.docker.labels` | Additional labels; cannot replace `ordos.job` or `ordos.project`. |
-| `driver.docker.tags` | Named Docker configurations requested by job `runnerTags`. |
 | `driver.kubernetes.kubeconfig` | Explicit file, preferably absolute. Omission uses in-cluster access; no `KUBECONFIG` discovery. |
 | `driver.kubernetes.context` | Current context by default; requires an explicit kubeconfig. |
 | `driver.kubernetes.namespace` | Defaults to `default`; must exist. |
 | `driver.kubernetes.pod` | Fields added to every job pod; see [Kubernetes pod settings](#kubernetes-pod-settings). |
-| `driver.kubernetes.tags` | Pod fields added when a job requests the tag in `runnerTags`. |
+| `driver.kubernetes.tags` | Pod fields added when a job requests the tag in `runnerTags`; see [Runner tags](#runner-tags). |
 
 The Kubernetes identity needs pod create, get, watch, delete and list permissions
 in the namespace. Configuring a
@@ -179,39 +175,6 @@ create and update there: ordos maintains the image-pull secret its pods
 reference. An installation that pulls anonymously needs no permission on secrets.
 CA distribution needs no ConfigMap permissions.
 Runtime health is checked separately from construction.
-
-### Runner tags
-
-ordos inherits and forwards `runnerTags` without interpreting them or assigning
-permissions to individual tags. Each adapter decides how to satisfy them. Docker
-maps tags to administrator-configured bind mounts:
-
-```yaml
-driver:
-  docker:
-    network: ordos
-    tags:
-      claude:
-        mounts:
-          - source: /srv/ordos/auth/claude
-            target: /home/agent/.claude
-            readOnly: false
-```
-
-Both paths must be absolute. The source belongs to the Docker daemon's host,
-including when ordos runs in a container or uses a remote daemon. ordos does not create
-or inspect that path. The directory must exist, and its ownership and permissions
-must allow the container user to access it. `readOnly` defaults to false.
-
-Docker appends the mounts for the requested tags; repeated tags are applied once.
-Docker reports conflicting destinations and unavailable sources. An unknown tag
-fails the launch without a technical retry. Untagged jobs receive none of these
-mounts. Kubernetes maps tags to [pod settings](#kubernetes-pod-settings).
-
-To share CLI login state across jobs, mount its writable directory rather than a
-single credential file: a CLI may replace the file when refreshing it. Do not also
-inject a secret into that mounted path. Sharing storage allows refreshed values
-to persist; it does not guarantee that the CLI supports concurrent refreshes.
 
 ### Kubernetes pod settings
 
@@ -245,9 +208,8 @@ driver:
 ```
 
 The runner applies defaults first, then tags in `runnerTags` order. Objects
-and maps merge by field. Lists with a merge key, such as `volumes` and
-`volumeMounts`, merge by name. Repeated tags apply once. An unknown tag fails
-the launch without a technical retry.
+and maps merge by field. Kubernetes merges `volumes` by `name` and
+`volumeMounts` by `mountPath`.
 
 The runner keeps the fields it depends on. Startup refuses `restartPolicy`,
 `containers`, `initContainers`, `ephemeralContainers` and
@@ -260,6 +222,35 @@ than ignored.
 A job's working directory, also its `HOME`, must be writable by the pod's user.
 If the security context selects a user who cannot write to that directory,
 set [`workdir`](formats.md#working-directory) to a writable path.
+
+### Runner tags
+
+A job requests pod settings by listing their names in `runnerTags`. ordos gives
+tags no other meaning and no permission. Repeated tags apply once. An unknown
+tag fails the launch without a technical retry.
+
+For example, this tag mounts a volume that keeps the login of a command-line
+agent between jobs:
+
+```yaml
+driver:
+  kubernetes:
+    tags:
+      claude:
+        pod:
+          spec:
+            volumes:
+              - {name: login, persistentVolumeClaim: {claimName: claude-login}}
+          container:
+            volumeMounts:
+              - {name: login, mountPath: /home/agent/.claude}
+```
+
+The claim must exist in the job namespace, and the job's user must be able to
+write to the volume. Mount the writable directory rather than a single credential
+file: a CLI may replace the file when refreshing it. Do not also inject a secret
+into that path. Sharing storage keeps refreshed values; it does not guarantee
+that the CLI supports concurrent refreshes.
 
 ### Master key, initial password and S3 credentials
 
@@ -329,7 +320,7 @@ attempt. Lowering it never removes accepted reports.
 | `technicalRetry.delay` | `3s` | Wait before the second technical attempt; later waits double. |
 | `technicalRetry.maximumDelay` | `30s` | Maximum technical retry wait; zero disables waiting. |
 | `maxRetryDelay` | `5m` | Maximum delay between worker HTTP retries; strictly positive. |
-| `stopGracePeriod` | `30s` | Requested stop allowance; drivers enforce at least one second. |
+| `stopGracePeriod` | `30s` | Requested stop allowance; the runner enforces at least one second. |
 | `limits.creating` | `5m` | Image acquisition and container creation. |
 | `limits.starting` | `30s` | Wait for first worker contact after startup. |
 | `limits.maxJobDuration` | `0s` | Job-duration ceiling; rejects larger declared timeouts. |

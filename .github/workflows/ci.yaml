@@ -97,13 +97,11 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm --prefix ui ci --no-audit --no-fund
-      - name: Prepare Docker callbacks
+      - name: Find the address job pods use to reach the server
         run: |
-          docker info
-          docker pull busybox:latest
           gateway="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
           echo "ORDOS_INTERFACE_CALLBACK=$gateway" >> "$GITHUB_ENV"
-      - name: Pages against a server executing real Docker jobs
+      - name: Pages against a server executing real jobs
         run: npm --prefix ui test -- --project integration
       - name: Check generated API contract
         run: |
@@ -112,13 +110,9 @@ jobs:
 
   runtime:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: Runtime / ${{ matrix.driver }}
+    name: Runtime / kubernetes
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        driver: [docker, kubernetes]
     env:
       ORDOS_KUBE_CLUSTER: ci
       ORDOS_KUBE_NAMESPACE: ordos
@@ -130,40 +124,30 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Prepare runtime images
+      - name: Prepare container images
         run: |
-          docker info
           docker pull busybox:latest
           docker pull versity/versitygw:v1.12.0
-      - name: Install k3d and matching kubectl
-        if: matrix.driver == 'kubernetes'
+      - name: Install kubectl matching the cluster
         run: |
-          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64 -o "$RUNNER_TEMP/k3d"
-          echo "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0  $RUNNER_TEMP/k3d" | sha256sum -c -
-          sudo install -m 0755 "$RUNNER_TEMP/k3d" /usr/local/bin/k3d
           curl -fsSL https://dl.k8s.io/release/v1.35.5/bin/linux/amd64/kubectl -o "$RUNNER_TEMP/kubectl"
           checksum="$(curl -fsSL https://dl.k8s.io/release/v1.35.5/bin/linux/amd64/kubectl.sha256)"
           echo "$checksum  $RUNNER_TEMP/kubectl" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/kubectl" /usr/local/bin/kubectl
       - name: Create disposable cluster
-        if: matrix.driver == 'kubernetes'
         run: |
           kubeconfig="$(./tools/kube.sh up)"
           echo "ORDOS_PROBE_KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
           echo "ORDOS_SMOKE_KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
       - name: Runtime contract probes
-        run: go test -race -tags integration,ordosprobe -count=1 -timeout 20m ./internal/runner/internal/${{ matrix.driver }}/
+        run: go test -race -tags integration,ordosprobe -count=1 -timeout 20m ./internal/runner/internal/kubernetes/
       - name: BusyBox worker download over HTTPS
-        if: matrix.driver == 'docker'
         run: go test -race -tags integration,ordosprobe -count=1 ./cmd/ordosd -run '^TestEntrypoint_BusyBoxHTTPS$'
       - name: Full scenarios
-        env:
-          ORDOS_SMOKE_DRIVER: ${{ matrix.driver }}
         run: ./tests/smoke.sh
       - name: Remove disposable cluster
-        if: always() && matrix.driver == 'kubernetes'
-        run: |
-          if command -v k3d >/dev/null; then ./tools/kube.sh down; fi
+        if: always()
+        run: ./tools/kube.sh down
 
   build:
     name: Production binaries / ${{ matrix.target.platform }}

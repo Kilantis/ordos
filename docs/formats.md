@@ -122,7 +122,7 @@ declarations, and `prompts` optionally maps names to prompts; see
 | `description` | What the job does; see [Descriptions](#descriptions). |
 | `image` | Container image reference. Omission inherits the step, then workflow image. |
 | `workdir` | Absolute directory the job runs in, also its `HOME`; see [Working directory](#working-directory). |
-| `runnerTags` | Adapter-defined tags, each 1 to 64 lowercase letters, digits or hyphens; omission inherits, a list replaces, `[]` clears. |
+| `runnerTags` | Names of [pod settings](configuration.md#runner-tags), each 1 to 64 lowercase letters, digits or hyphens; omission inherits, a list replaces, `[]` clears. |
 | `compute` | CPU, memory and disk `requests` and `limits`; see [Compute](#compute). |
 | `commands` | Nonempty ordered list of shell commands, agent commands or `ordosw` shortcuts. |
 | `timeout` | Job execution limit. Omission uses the project default, then its ceiling. |
@@ -935,15 +935,15 @@ values captured for the attempt. Literal text is part of the definition and its
 run snapshot; it is visible to readers of those definitions. Put credentials in
 secrets, not in literal text, variables or parameters.
 
-File injection does not also create an environment variable. `~/` uses the job's
-`HOME`; relative paths start at its working directory. No other expansion occurs.
-Parent directories are created with mode `0700`. Secret files use `0600`;
-the others use `0644`. Existing regular files are replaced.
-Symbolic links in any path component and non-regular destinations are refused.
-Resources are placed first. Another file can replace a
-resource. Among these other files, secrets are written first and duplicate
-destinations are refused. Contents are copied exactly, without adding a
-newline, and remain available for the rest of the job on Docker and Kubernetes.
+File injection does not also create an environment variable. `~/` uses the
+job's `HOME`; relative paths start at its working directory. No other expansion
+occurs. Parent directories are created with mode `0700`. Secret files use
+`0600`; the others use `0644`. Existing regular files are replaced. Symbolic
+links in any path component and non-regular destinations are refused. Resources
+are placed first. Another file can replace a resource. Among these other files,
+secrets are written first and duplicate destinations are refused. Contents are
+copied exactly, without adding a newline, and remain available for the rest of
+the job.
 
 For files other than resources, a failed write logs a warning with its path and cause, masks secret values, and
 continues to the next file and the commands. An existing file remains unchanged
@@ -1177,10 +1177,9 @@ worker installs itself there, `~/` in [files](#environment-and-files) points
 there, and so do tools that keep their configuration in `HOME`.
 
 The directory must exist and be writable by the job's user. Otherwise, the
-attempt fails before the worker starts and logs the reason. Set `workdir`
-when the job's user cannot write to the image's working directory. For example,
-a restricted Kubernetes security context may require a writable path such as
-`/tmp`:
+attempt fails before the worker starts and logs the reason. Set `workdir` when
+the job's user cannot write to the image's working directory. For example, a
+restricted security context may require a writable path such as `/tmp`:
 
 ```yaml
 workflow:
@@ -1226,19 +1225,15 @@ apply again when an attempt starts, so a later settings change affects new
 attempts of admitted runs: an amount above the maximum is lowered to it and a
 request above its limit is lowered to the limit, and ordos logs a warning.
 
-Kubernetes applies every amount; `disk` becomes `ephemeral-storage`. Docker
-applies the CPU and memory limits and uses the memory request as a soft
-reservation. It ignores the CPU request and both disk amounts, and ordos logs
-which settings Docker ignored.
+In the pod, `disk` becomes `ephemeral-storage`.
 
 ### Runner tags
 
-`runnerTags` can be declared on a workflow, step or job. An omitted list inherits
-its parent's list. An explicit list replaces it; `[]` clears it. Each tag has 1
-to 64 lowercase letters, digits or hyphens; check and publication refuse
-others. ordos passes the
-resulting strings to the runner without interpreting them or adding tag-specific
-permissions. Adapter configuration determines what the tags do.
+`runnerTags` can be declared on a workflow, step or job. An omitted list
+inherits its parent's list. An explicit list replaces it; `[]` clears it. Each
+tag has 1 to 64 lowercase letters, digits or hyphens; check and publication
+refuse others. Each tag names pod settings that the operator declares in the
+server's configuration. A tag without settings fails the launch.
 
 ```yaml
 workflow:
@@ -1260,5 +1255,5 @@ jobs:
       - run: make test
 ```
 
-Here only `review` inherits `claude`. See [runner configuration](configuration.md#runner-tags)
-for Docker mounts and Kubernetes pod settings.
+Here only `review` inherits `claude`. See [runner tags](configuration.md#runner-tags)
+to declare the settings.

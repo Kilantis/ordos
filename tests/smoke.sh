@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run end-to-end scenarios against real Docker or Kubernetes runtimes.
+# Run end-to-end scenarios against a real Kubernetes cluster.
 # Each pass creates a disposable project and reports stage-specific failures
 # with server and container diagnostics. Scenarios cover webhook deduplication,
 # worker callbacks, logs, transitions, operator actions, retries, and queuing.
@@ -22,7 +22,6 @@ Usage: ./tests/smoke.sh
 Configuration uses environment variables; positional arguments are not accepted.
 Each pass creates and removes its own instance.
 
-  ORDOS_SMOKE_DRIVER      container runtime                docker
   ORDOS_SMOKE_ACTS        test operator actions            yes
   ORDOS_SMOKE_REPLAY      test technical retry policy     yes
   ORDOS_SMOKE_QUEUE       test queuing and capacity        yes
@@ -30,9 +29,9 @@ Each pass creates and removes its own instance.
 
 The happy path covers a webhook, a run, a transition, and completion.
 A second workflow loops back into a step to verify that valid re-entry does not
-produce duplicate step-entry events or job attempts. A third sets job compute
-amounts: its job checks them in its own cgroup, with a project default applied,
-after validation refused an amount above the project maximum.
+produce duplicate step-entry events or job attempts. A third checks CPU and
+memory limits in the job's cgroup and verifies that validation rejects limits
+above the project maximum.
 
 Operator scenarios stop a step and pause/resume an ordos project.
 
@@ -45,25 +44,19 @@ runs, and the configured capacity. This pass sets its own capacity and checks
 states and ordering, not elapsed time. Jobs sleep to provide an observation
 window.
 
-Requires Go, a reachable Docker daemon, and the job and S3 server images. The S3
-server runs in Docker even when jobs use Kubernetes.
+Requires Go, kubectl, jq, Python 3, ss, timeout, Docker and the S3 server image.
+Creating a test cluster requires Docker to allow privileged containers.
 
-Kubernetes additionally requires kubectl and images accessible to the cluster.
-Without ORDOS_SMOKE_KUBECONFIG, ./tools/kube.sh creates a cluster using k3d and removes it
-at exit.
+Without ORDOS_SMOKE_KUBECONFIG, ./tools/kube.sh creates a cluster and removes it
+when testing ends. An existing cluster is retained: its pods must reach this host
+at the gateway of Docker's bridge network, and its ORDOS_KUBE_NAMESPACE namespace
+must exist.
 
-For an existing cluster, also set ORDOS_KUBE_CLUSTER and ORDOS_KUBE_NAMESPACE to match.
-The script finds the host gateway using that cluster's Docker network name;
-a mismatched name gives workers an unreachable callback address.
-
-  ORDOS_SMOKE_DRIVER=kubernetes ./tests/smoke.sh   run jobs in pods
   ORDOS_SMOKE_ACTS=no ./tests/smoke.sh             skip operator-action scenarios
   ORDOS_SMOKE_REPLAY=no ./tests/smoke.sh           skip retry scenarios
   ORDOS_SMOKE_QUEUE=no ./tests/smoke.sh            skip queue scenarios
 TEXT
 }
-
-driver="${ORDOS_SMOKE_DRIVER:-docker}"
 
 # Operator actions need their own workflow with running and failed jobs.
 acts="${ORDOS_SMOKE_ACTS:-yes}"
@@ -80,8 +73,8 @@ kubeconfig="${ORDOS_SMOKE_KUBECONFIG:-}"
 # Nonempty only when this script owns the cluster and must remove it.
 ownsCluster=""
 
-# Match kube.sh's cluster, namespace, and Docker network settings.
-kubeCluster="${ORDOS_KUBE_CLUSTER:-ordos-test}"
+# Name of the cluster this script creates.
+kubeCluster=""
 kubeNamespace="${ORDOS_KUBE_NAMESPACE:-ordos}"
 
 # scenario selects path, acts, replay, or queue. Each dispatch must handle all
@@ -157,8 +150,6 @@ queueRuns=""
 startedRun=""
 # Last observed state, included in timeout diagnostics.
 lastRunState=""
-# Runtime event lower bound, set just before submitting the webhook.
-hookSentAt=""
 # A completion wait returns both the final state and elapsed time here.
 endedAs=""
 endedAfter=0
@@ -202,47 +193,27 @@ projectID=""
 # Container logs reveal failures before the worker can contact the server.
 # Diagnostic failures must not abort cleanup under set -e.
 printJobLogs() {
-	local containers container pods pod
-	case "$driver" in
-	docker)
-		containers="$(timeout 30 docker ps -aq --filter "label=ordos.project=$projectID" 2>/dev/null || true)"
-		if [ -z "$containers" ]; then
-			printf '\n-- no remaining project containers\n' >&2
-			return
-		fi
-		printf '\n-- project container logs:\n' >&2
-		for container in $containers; do
-			printf '   %s\n' "$(timeout 30 docker ps -a --filter "id=$container" --format '{{.Names}} {{.Status}}')" >&2
-			timeout 30 docker logs --tail 20 "$container" 2>&1 | sed 's/^/     /' >&2 || true
-		done
-		;;
-	kubernetes)
-		pods="$(timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" \
-			get pods -l "ordos.project=$projectID" -o name 2>/dev/null || true)"
-		if [ -z "$pods" ]; then
-			printf '\n-- no remaining project pods\n' >&2
-			return
-		fi
-		printf '\n-- project pod logs:\n' >&2
-		for pod in $pods; do
-			printf '   %s\n' "$(timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" \
-				get "$pod" --no-headers 2>&1 | tr -s ' ')" >&2
-			timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" \
-				logs --tail 20 "$pod" 2>&1 | sed 's/^/     /' >&2 || true
-		done
-		;;
-	esac
+	local pods pod
+	pods="$(timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" \
+		get pods -l "ordos.project=$projectID" -o name 2>/dev/null || true)"
+	if [ -z "$pods" ]; then
+		printf '\n-- no remaining project pods\n' >&2
+		return
+	fi
+	printf '\n-- project pod logs:\n' >&2
+	for pod in $pods; do
+		printf '   %s\n' "$(timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" \
+			get "$pod" --no-headers 2>&1 | tr -s ' ')" >&2
+		timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" \
+			logs --tail 20 "$pod" 2>&1 | sed 's/^/     /' >&2 || true
+	done
 }
 
-# Delete job resources that the host Docker listing does not include.
+# Delete the project's job pods.
 deleteJobPods() {
-	case "$driver" in
-	kubernetes)
-		timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" delete pods \
-			-l "ordos.project=$projectID" --grace-period=0 --ignore-not-found >/dev/null ||
-			printf 'warning: cleanup failed for pods labelled ordos.project=%s\n' "$projectID" >&2
-		;;
-	esac
+	timeout 30 kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" delete pods \
+		-l "ordos.project=$projectID" --grace-period=0 --ignore-not-found >/dev/null ||
+		printf 'warning: cleanup failed for pods labelled ordos.project=%s\n' "$projectID" >&2
 }
 
 # Stop writers before removing their resources: server, containers, then files.
@@ -269,8 +240,7 @@ clean() {
 		done
 		kill -ABRT "$serverPID" 2>/dev/null || true
 	fi
-	# The S3 server always runs in Docker, even when jobs run in Kubernetes.
-	# Its project label lets the same cleanup remove it and any Docker jobs.
+	# The S3 server runs in Docker under the project's label.
 	if [ -n "$projectID" ]; then
 		containers="$(timeout 30 docker ps -aq --filter "label=ordos.project=$projectID" 2>/dev/null || true)"
 		if [ -n "$containers" ]; then
@@ -387,31 +357,15 @@ freePort() {
 	fail "no port between 18080 and 18179 is free"
 }
 
-# Return the server address reachable from job containers. The server must
-# listen beyond loopback to accept callbacks through the network gateway.
+# Return the server address reachable from job pods. The server must listen
+# beyond loopback to accept callbacks through the network gateway.
 containerAddressForPort() {
-	local port="$1" gateway=""
-	case "$driver" in
-	docker)
-		gateway="$(docker network inspect bridge --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null || true)"
-		if [ -z "$gateway" ]; then
-			fail "the Docker bridge has no gateway address" \
-				"docker network inspect bridge returned no gateway for container callbacks"
-		fi
-		;;
-	kubernetes)
-		# k3d pods reach the host through their cluster's Docker network gateway.
-		gateway="$(docker network inspect "k3d-$kubeCluster" --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null || true)"
-		if [ -z "$gateway" ]; then
-			fail "the cluster network has no gateway address" \
-				"docker network inspect k3d-$kubeCluster returned no gateway for pod callbacks" \
-				"ORDOS_KUBE_CLUSTER=$kubeCluster must match the cluster used by ORDOS_SMOKE_KUBECONFIG"
-		fi
-		;;
-	*)
-		fail "unsupported runtime: $driver" "want docker or kubernetes"
-		;;
-	esac
+	local port="$1" gateway
+	gateway="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
+	if [ -z "$gateway" ]; then
+		fail "the Docker bridge has no gateway address" \
+			"docker network inspect bridge returned no gateway for pod callbacks"
+	fi
 	case "$gateway" in
 	127.* | ::1)
 		fail "container network has a loopback gateway: $gateway" \
@@ -432,21 +386,15 @@ storeSection() {
 	YAML
 }
 
-# Emit configuration for the selected container runtime.
+# Emit the cluster configuration. The kubeconfig's current context applies.
+# Pods run under a restricted security context, as restricted namespaces
+# require: every scenario must work as a user the image does not know.
+# BusyBox starts in /, which that user cannot write, so the workflows
+# declare a writable workdir (see saveDeclarationsDraft).
 driverSection() {
-	case "$driver" in
-	docker)
-		printf 'driver:\n  docker:\n'
-		;;
-	kubernetes)
-		# Use the kubeconfig's current context by omitting an explicit context.
-		# Pods run under a restricted security context, as restricted namespaces
-		# require: every scenario must work as a user the image does not know.
-		# BusyBox starts in /, which that user cannot write, so the workflows
-		# declare a writable workdir (see saveDeclarationsDraft).
-		printf 'driver:\n  kubernetes:\n    kubeconfig: %s\n    namespace: %s\n' \
-			"$kubeconfig" "$kubeNamespace"
-		cat <<'YAML'
+	printf 'driver:\n  kubernetes:\n    kubeconfig: %s\n    namespace: %s\n' \
+		"$kubeconfig" "$kubeNamespace"
+	cat <<'YAML'
     pod:
       spec:
         securityContext:
@@ -462,11 +410,6 @@ driverSection() {
           capabilities:
             drop: [ALL]
 YAML
-		;;
-	*)
-		fail "unsupported runtime: $driver" "want docker or kubernetes"
-		;;
-	esac
 }
 
 # Check dependencies before installing ordos.
@@ -496,58 +439,41 @@ require() {
 	note "project $projectID: working directory $work"
 }
 
-# Check runtime access and required job images.
+# Check access to the cluster. Its nodes fetch the job images themselves.
 requireRuntime() {
-	case "$driver" in
-	docker)
-		if [ -z "$(docker image ls -q "$image")" ]; then
-			fail "job image is missing: $image" \
-				"download it with docker pull $image"
-		fi
-		note "runtime: local Docker; cached job image: $image"
-		;;
-	kubernetes)
-		command -v kubectl >/dev/null 2>&1 ||
-			fail "kubectl is not on PATH" "kubectl is required to inspect test pods"
-		[ -n "$kubeconfig" ] ||
-			fail "missing test kubeconfig" \
-				"./tools/kube.sh up creates a cluster and prints its kubeconfig path"
-		kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" get pods >/dev/null 2>&1 ||
-			fail "cannot list pods in namespace $kubeNamespace" \
-				"kubectl: $(kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" get pods 2>&1 | tail -n 2 | tr '\n' ' ')"
-		# Listing pods does not establish that the namespace exists. Check it
-		# explicitly before a job fails because the runner cannot create a pod.
-		kubectl --kubeconfig="$kubeconfig" get namespace "$kubeNamespace" >/dev/null 2>&1 ||
-			fail "namespace $kubeNamespace is unavailable" \
-				"create it on the selected cluster before running this script:" \
-				"  kubectl create namespace $kubeNamespace"
-		# Cluster nodes fetch their own images; the host Docker cache is irrelevant.
-		note "runtime: Kubernetes; kubeconfig: $kubeconfig; namespace: $kubeNamespace; job image: $image"
-		;;
-	*)
-		fail "unsupported runtime: $driver" "want docker or kubernetes"
-		;;
-	esac
+	command -v kubectl >/dev/null 2>&1 ||
+		fail "kubectl is not on PATH" "kubectl is required to inspect test pods"
+	[ -n "$kubeconfig" ] ||
+		fail "missing test kubeconfig" \
+			"./tools/kube.sh up creates a cluster and prints its kubeconfig path"
+	kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" get pods >/dev/null 2>&1 ||
+		fail "cannot list pods in namespace $kubeNamespace" \
+			"kubectl: $(kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" get pods 2>&1 | tail -n 2 | tr '\n' ' ')"
+	# Listing pods does not establish that the namespace exists. Check it
+	# explicitly before a job fails because the runner cannot create a pod.
+	kubectl --kubeconfig="$kubeconfig" get namespace "$kubeNamespace" >/dev/null 2>&1 ||
+		fail "namespace $kubeNamespace is unavailable" \
+			"create it on the selected cluster before running this script:" \
+			"  kubectl create namespace $kubeNamespace"
+	note "kubeconfig: $kubeconfig; namespace: $kubeNamespace; job image: $image"
 }
 
 # Reuse one cluster across passes, isolating each project's pods with labels.
 openCluster() {
-	case "$driver" in
-	kubernetes)
-		stage="Kubernetes setup"
-		if [ -n "$kubeconfig" ]; then
-			printf '\n######## reuse configured Kubernetes cluster\n'
-			note "kubeconfig: $kubeconfig; the cluster is retained after testing"
-			return
-		fi
-		printf '\n######## create test Kubernetes cluster\n'
-		kubeCluster="ordos-smoke-$(od -An -N6 -tx1 /dev/urandom | tr -d ' ')"
-		# Set first: a failed creation can leave a cluster behind.
-		ownsCluster=yes
-		kubeconfig="$(ORDOS_KUBE_CLUSTER="$kubeCluster" "$here/tools/kube.sh" up)" ||
-			fail "test cluster creation failed" "./tools/kube.sh up did not return a kubeconfig"
-		;;
-	esac
+	stage="Kubernetes setup"
+	if [ -n "$kubeconfig" ]; then
+		# ordosd reads this path from the disposable project directory.
+		[[ "$kubeconfig" = /* ]] || kubeconfig="$PWD/$kubeconfig"
+		printf '\n######## reuse configured Kubernetes cluster\n'
+		note "kubeconfig: $kubeconfig; the cluster is retained after testing"
+		return
+	fi
+	printf '\n######## create test Kubernetes cluster\n'
+	kubeCluster="ordos-smoke-$(od -An -N6 -tx1 /dev/urandom | tr -d ' ')"
+	# Set first: a failed creation can leave a cluster behind.
+	ownsCluster=yes
+	kubeconfig="$(ORDOS_KUBE_CLUSTER="$kubeCluster" ORDOS_KUBE_NAMESPACE="$kubeNamespace" "$here/tools/kube.sh" up)" ||
+		fail "test cluster creation failed" "./tools/kube.sh up did not return a kubeconfig"
 }
 
 # Copy configuration examples and create directories required by the server.
@@ -751,11 +677,9 @@ saveDeclarationsDraft() {
 	response="$(requestAPI POST /api/v1/definitions/drafts)" || fail "draft creation failed"
 	draftID="$(printf '%s' "$response" | jq -er '.id')" || fail "draft creation failed" "response: $response"
 	printf '%s' "$response" >"$work/draft.json"
-	# Kubernetes pods run as a non-root user; /tmp is writable for it in BusyBox.
-	local workdir=""
-	[ "$driver" = kubernetes ] && workdir=/tmp
+	# Pods run as a non-root user; /tmp is writable for it in BusyBox.
 	# Publication requires the descriptions.
-	jq -s --arg workdir "$workdir" 'map({key: .id, value: (.workflow + {jobs: .jobs} + (if $workdir == "" then {} else {workdir: $workdir} end)
+	jq -s 'map({key: .id, value: (.workflow + {jobs: .jobs, workdir: "/tmp"}
 		| .description = "Smoke workflow."
 		| .steps |= map(.description = "Step \(.name).")
 		| .jobs |= with_entries(.value.description = "Job \(.key)."))}) | from_entries' "$work/definitions/"*.workflow.json >"$work/workflows.json"
@@ -1068,21 +992,13 @@ checkConnectivity() {
 		"This script does not modify firewall rules."
 }
 
-# Fetch health from the selected runtime, labeling the test container for cleanup.
+# Fetch health from a pod, labeled for cleanup. Attach to propagate the
+# container's status and remove the pod at exit.
 fetchHealth() {
-	case "$driver" in
-	docker)
-		docker run --rm --label "ordos.project=$projectID" "$image" \
-			wget -T 10 -q -O - "http://$containerAddress/api/v1/health"
-		;;
-	kubernetes)
-		# Attach to propagate the container's status and remove the pod at exit.
-		kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" run "connectivity-$projectID" \
-			--rm --attach --quiet --restart=Never \
-			--labels="ordos.project=$projectID" --image="$image" --command -- \
-			wget -T 10 -q -O - "http://$containerAddress/api/v1/health"
-		;;
-	esac
+	kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" run "connectivity-$projectID" \
+		--rm --attach --quiet --restart=Never \
+		--labels="ordos.project=$projectID" --image="$image" --command -- \
+		wget -T 10 -q -O - "http://$containerAddress/api/v1/health"
 }
 
 # Send the identical path, headers, and body for both deliveries. Any difference
@@ -1099,8 +1015,6 @@ postHook() {
 sendHook() {
 	stage "8. webhook delivery"
 	local code
-	# Include all runtime events caused by this request in later diagnostics.
-	hookSentAt="$(date +%s)"
 	code="$(postHook "$work/hook-response.json")"
 	case "$code" in
 	2*) ;;
@@ -1112,8 +1026,7 @@ sendHook() {
 	note "POST /api/v1/hooks/smoke answered $code"
 }
 
-# Verify deduplication in every store/runtime combination: the retry succeeds,
-# both deliveries reference the same run, and only one run exists for the element.
+# Both deliveries must reference the only run created for this element.
 # Checking deliveries alone would miss a duplicate run created but not returned.
 checkHookDeduplication() {
 	stage "9. webhook deduplication"
@@ -1186,41 +1099,27 @@ waitForHookRun() {
 	note "run $runID; workflow: $workflow; element: $element; events: $events"
 }
 
-# Read runtime creation events, not current containers: completed jobs may
-# already be deleted. Require the ordos job-name prefix as well as ordos ID
-# to exclude the S3 server and connectivity-test containers with the same label.
-# Kubernetes events retain the normalized pod name, not its full-name annotation.
-# Output one name/image pair per job, oldest first.
+# Read creation events, not current pods: completed jobs may already be deleted.
+# Require the ordos job-name prefix as well as ordos ID to exclude the
+# connectivity-test pod with the same label. Events retain the normalized pod
+# name, not its full-name annotation, and a fresh project ID separates passes.
+# Select container events rather than pod scheduling alone, and recover the image
+# from pull/cache messages. Output one name/image pair per job, oldest first.
 createdContainers() {
 	local remaining
 	remaining="$(requestTimeLimit)" || return
-	case "$driver" in
-	docker)
-		timeout --foreground "${remaining}s" docker events \
-			--since "$hookSentAt" --until "$(date +%s)" \
-			--filter "label=ordos.project=$projectID" \
-			--filter type=container --filter event=create \
-			--format '{{.Actor.Attributes.name}} {{.Actor.Attributes.image}}' 2>/dev/null |
-			grep "^ordos-$projectID-" || true
-		;;
-	kubernetes)
-		# Events can outlive deleted pods. A fresh project ID separates passes.
-		# Select container events rather than pod scheduling alone, and recover
-		# the image from pull/cache messages. Group events into one line per pod.
-		timeout --foreground "${remaining}s" kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" get events \
-			--field-selector involvedObject.kind=Pod -o json 2>/dev/null |
-			jq -r --arg head "ordos-$projectID-" '
-				[.items[]
-				 | select(.involvedObject.name | startswith($head))
-				 | select(.involvedObject.fieldPath // "" | startswith("spec.containers{"))
-				 | {pod: .involvedObject.name,
-				    at: (.firstTimestamp // .eventTime // .metadata.creationTimestamp),
-				    image: (.message | [scan("image \"([^\"]+)\"")] | flatten | first)}]
-				| group_by(.pod) | sort_by(.[0].at) | .[]
-				| .[0].pod + " " + (([.[] | .image | select(. != null)] | first) // "unknown image")
-			' || true
-		;;
-	esac
+	timeout --foreground "${remaining}s" kubectl --kubeconfig="$kubeconfig" -n "$kubeNamespace" get events \
+		--field-selector involvedObject.kind=Pod -o json 2>/dev/null |
+		jq -r --arg head "ordos-$projectID-" '
+			[.items[]
+			 | select(.involvedObject.name | startswith($head))
+			 | select(.involvedObject.fieldPath // "" | startswith("spec.containers{"))
+			 | {pod: .involvedObject.name,
+			    at: (.firstTimestamp // .eventTime // .metadata.creationTimestamp),
+			    image: (.message | [scan("image \"([^\"]+)\"")] | flatten | first)}]
+			| group_by(.pod) | sort_by(.[0].at) | .[]
+			| .[0].pod + " " + (([.[] | .image | select(. != null)] | first) // "unknown image")
+		' || true
 }
 
 # Verify through the runtime that a job container used the declared image,
@@ -1242,7 +1141,7 @@ watchContainer() {
 	done
 	[ -n "$containers" ] ||
 		fail "no job container creation event within ${waited}s" \
-			"want name prefix ordos-$projectID- and label ordos.project=$projectID"
+			"expected a container event for a pod with name prefix ordos-$projectID-"
 	local first
 	first="$(printf '%s' "$containers" | head -n 1)"
 	note "$first"
@@ -2042,7 +1941,7 @@ pass() {
 	# A separate assignment propagates failures from command substitution;
 	# embedding it in printf arguments would discard the failure status.
 	description="$(scenarioDescription)"
-	printf '\n######## %s, driver: %s\n' "$description" "$driver"
+	printf '\n######## %s\n' "$description"
 	work="$(mktemp -d "${TMPDIR:-/tmp}/ordos-smoke.XXXXXXXX")"
 	projectID=sm
 	for _ in 1 2 3 4; do
@@ -2058,7 +1957,6 @@ pass() {
 	queueRuns=""
 	startedRun=""
 	lastRunState=""
-	hookSentAt=""
 	require
 	install
 	build
@@ -2174,23 +2072,19 @@ checkSelftest() {
 	note "the check exercised the runtime, worker callbacks, resource reads and writes and log archival, then removed run $checkRunID"
 }
 
-# Write a workflow whose job checks the compute amounts in its own cgroup, so
-# the check holds for both drivers. Docker also exposes the memory request as
-# memory.low; Kubernetes schedules with it without writing it to the cgroup.
+# Write a workflow whose job checks its compute limits in its own cgroup, and the
+# user from the configured pod security context. Kubernetes schedules with
+# requests without writing them to the cgroup.
 writeSizedWorkflow() {
 	local memory="$1" check
-	check='test "$(cat /sys/fs/cgroup/memory.max)" = 67108864 && test "$(cat /sys/fs/cgroup/cpu.max)" = "50000 100000"'
-	[ "$driver" = docker ] && check="$check"' && test "$(cat /sys/fs/cgroup/memory.low)" = 33554432'
-	# The configured pod security context applies to every job pod.
-	[ "$driver" = kubernetes ] && check="$check"' && test "$(id -u)" = 10001'
+	check='test "$(cat /sys/fs/cgroup/memory.max)" = 67108864 && test "$(cat /sys/fs/cgroup/cpu.max)" = "50000 100000" && test "$(id -u)" = 10001'
 	jq -n --arg image "$image" --arg memory "$memory" --arg check "$check" '
 	{type: "workflow", id: "sized", workflow: {compute: {limits: {cpu: "500m"}}, steps: [{name: "sized", jobs: ["measure"]}]},
 	 jobs: {measure: {image: $image, compute: {limits: {memory: $memory}}, commands: [{run: "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max"}, {run: $check}]}}}
 	' >"$work/definitions/sized.workflow.json"
 }
 
-# Compute amounts reach the container with the project default applied, and
-# publication refuses an amount above the project maximum.
+# Check the project maximum at validation and the effective limits in the pod.
 checkCompute() {
 	stage "18. job compute"
 	local code response sizedRunID
@@ -2218,9 +2112,7 @@ checkCompute() {
 		fail "the sized job did not see its compute amounts in its cgroup" \
 			"want succeeded, got $endedAs; read the job log with: ordos log $sizedRunID <attempt>"
 	note "run $sizedRunID: the container had cpu.max 500m from the workflow and memory.max 64Mi from the job"
-	[ "$driver" = kubernetes ] && note "the job ran as user 10001 from the configured pod security context"
-	[ "$driver" = docker ] && note "memory.low was 32Mi, the project default request"
-	return 0
+	note "the job ran as user 10001 from the configured pod security context"
 }
 
 # Describe the selected scenario for its banner.
@@ -2241,7 +2133,7 @@ scenarioDescription() {
 scenarioSummary() {
 	case "$scenario" in
 	path)
-		echo "passed: draft publication, kit/marker asset, archive extraction, webhook inputs, 65 MiB object round-trip, global file across two runs, action transition, two loop entries, an installation check that passed and removed its run, compute limits enforced in the job container with the project default applied and a refused amount above the project maximum, and no duplicate attempts or step entries"
+		echo "passed: draft publication, kit/marker asset, archive extraction, webhook inputs, 65 MiB object round-trip, global file across two runs, action transition, two loop entries, an installation check that passed and removed its run, CPU and memory limits enforced in the pod, rejection of a limit above the project maximum, and no duplicate attempts or step entries"
 		;;
 	acts)
 		echo "operator actions passed: step stop prevented retries, standby prevented launches, resume started queued work, and no duplicate attempts or step entries"
@@ -2317,7 +2209,7 @@ fi
 passed=yes
 work=""
 stage="complete"
-printf '\nsmoke passed: driver %s\n' "$driver"
+printf '\nsmoke passed\n'
 if [ "$acts" = yes ]; then
 	printf 'operator-action scenarios passed\n'
 fi

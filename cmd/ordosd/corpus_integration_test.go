@@ -24,8 +24,6 @@ project-id: ordos
 database:
   sqlite:
     path: data/ordos.db
-driver:
-  docker:
 `)
 	job := definitions.Job{Image: "alpine", Commands: []definitions.Command{{Run: new("true")}}, Access: objects.Access{Write: objects.WriteAccess{Memory: true}}}
 	definition := workflow.Spec[definitions.Job]{Steps: []workflow.Step[definitions.Job]{{Name: "code", Jobs: []workflow.Job[definitions.Job]{{Name: "code", Spec: job}}}}}

@@ -48,8 +48,7 @@ type Job struct {
 	// Roles are what the job holds on the standard API. A workflow's defaults
 	// carry the roles of all its jobs; a job's own do not include them.
 	Roles []access.Assignment `json:",omitempty"`
-	// RunnerTags select runtime capabilities the adapter provides, such as a
-	// Docker tag's mounts. ordos does not interpret them.
+	// RunnerTags select configured pod settings such as volume mounts or node selectors.
 	RunnerTags []string
 	// Compute declares the container's CPU, memory and disk requests and limits.
 	// Project defaults fill unset amounts when the job starts.

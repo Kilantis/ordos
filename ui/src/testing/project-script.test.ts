@@ -17,6 +17,8 @@ test("failed startup stops the process before discarding its PID", () => {
       stopped=no
       running() { [ -f "$work/server.pid" ] && [ "$stopped" = no ]; }
       binaries() { :; }
+      open_store() { :; }
+      open_cluster() { :; }
       curl() { SECONDS=$((SECONDS + 61)); return 1; }
       kill() { stopped=yes; touch "$work/stopped"; }
       sleep() { :; }
@@ -81,6 +83,29 @@ test("stop never signals another process named by a stale PID file", () => {
     });
     expect(existsSync(join(work, "signalled"))).toBe(false);
     expect(existsSync(join(work, "server.pid"))).toBe(false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("the development cluster uses the project namespace even after running probes", () => {
+  const work = mkdtempSync(join(tmpdir(), "ordos-script-"));
+  try {
+    mkdirSync(join(work, "tools"));
+    writeFileSync(join(work, "tools/kube.sh"), `#!/bin/sh
+      echo "$ORDOS_KUBE_NAMESPACE" > "$ORDOS_INTERFACE_PROJECT/namespace"
+      echo "$ORDOS_INTERFACE_PROJECT/namespace"
+    `, { mode: 0o700 });
+    const namespace = execFileSync("bash", ["-c", `
+      source tools/project.sh status >/dev/null
+      here="$work"
+      open_cluster
+      cat "$work/kubeconfig.yaml"
+    `], {
+      encoding: "utf8",
+      env: { ...process.env, ORDOS_INTERFACE_PROJECT: work, ORDOS_INTERFACE_BIN: work, ORDOS_KUBE_NAMESPACE: "probes" },
+    });
+    expect(namespace.trim()).toBe("ordos");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

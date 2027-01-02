@@ -11,22 +11,57 @@ services:
     depends_on:
       objects:
         condition: service_healthy
+      cluster:
+        condition: service_healthy
     networks: [default, objects]
     ports:
       - "127.0.0.1:8444:8444" # Replace 127.0.0.1 with your VPN or LAN address.
     configs:
       - source: configuration
         target: /etc/ordos/config.yaml
+      - source: kubeconfig
+        target: /etc/ordos/kubeconfig.yaml
     secrets:
       - source: credentials
         target: ordos.yaml
     volumes:
       - ./data:/var/lib/ordos/data
-      - type: bind
-        source: /var/run/docker.sock
-        target: /var/run/docker.sock
-        bind:
-          create_host_path: false
+      - cluster:/var/lib/rancher/k3s:ro # Credentials named in the kubeconfig.
+
+  # Kubernetes cluster that runs the jobs, for local use. To use another cluster,
+  # remove this service and registry, then edit driver in config.yaml.
+  cluster:
+    image: rancher/k3s:v1.35.5-k3s1
+    restart: unless-stopped
+    privileged: true # Required to run containers inside this one.
+    command:
+      - server
+      - --tls-san=cluster
+      - --node-name=local # Same node when the container is created again.
+      - --resolv-conf=/etc/resolv.conf # Jobs resolve Compose service names.
+      - --disable=traefik,servicelb,metrics-server,local-storage,coredns
+    configs:
+      - source: registries
+        target: /etc/rancher/k3s/registries.yaml
+    tmpfs: [/run, /var/run]
+    volumes:
+      - cluster:/var/lib/rancher/k3s
+      - node:/etc/rancher/node
+      - kubelet:/var/lib/kubelet
+    healthcheck:
+      test: ["CMD-SHELL", "kubectl get serviceaccount default && kubectl wait --for=condition=Ready node --all --timeout=1s"]
+      interval: 10s
+      start_period: 120s
+      start_interval: 1s
+
+  # Registry for job images built on this machine: push them to localhost:5001.
+  registry:
+    image: registry:3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - images:/var/lib/registry
 
   # S3 server for files and logs. Each object is a file under ./objects.
   # To use another S3 service, remove this service and edit store in config.yaml.
@@ -44,9 +79,37 @@ services:
       start_period: 30s
       start_interval: 1s
 
+volumes:
+  cluster:
+  node:
+  kubelet:
+  images:
+
 configs:
   configuration:
     file: ./config.yaml
+  registries:
+    content: |
+      mirrors:
+        "localhost:5001":
+          endpoint: ["http://registry:5000"]
+  kubeconfig:
+    content: |
+      apiVersion: v1
+      kind: Config
+      current-context: local
+      contexts:
+        - {name: local, context: {cluster: local, user: local}}
+      clusters:
+        - name: local
+          cluster:
+            server: https://cluster:6443
+            certificate-authority: /var/lib/rancher/k3s/server/tls/server-ca.crt
+      users:
+        - name: local
+          user:
+            client-certificate: /var/lib/rancher/k3s/server/tls/client-admin.crt
+            client-key: /var/lib/rancher/k3s/server/tls/client-admin.key
 
 secrets:
   credentials:

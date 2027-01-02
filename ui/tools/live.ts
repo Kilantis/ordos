@@ -1,4 +1,4 @@
-// Integration tests use a disposable server with Docker jobs.
+// Integration tests use a disposable server that runs jobs in a local cluster.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";

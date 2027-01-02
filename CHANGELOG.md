@@ -14,6 +14,13 @@ directory and an empty database.
 
 ### Changed
 
+- Jobs run on Kubernetes only. `driver.docker` is no longer accepted and
+  `driver.kubernetes` is required in `config.yaml`. To keep running on one
+  machine, use the Docker Compose example, which now starts a k3s cluster and an
+  image registry, or connect ordos to your own cluster. Push local images to a registry
+  the cluster can reach. Recreate mounts from `driver.docker.tags` as `volumes`
+  and `volumeMounts` in [Kubernetes runner tags](docs/configuration.md#runner-tags).
+- `project-id` accepts lowercase letters only.
 - Files and archived logs require an S3-compatible bucket. `store.s3` is now
   required in `config.yaml`; the local `store.disk` and its default no longer
   exist. Files kept on disk are not copied to a bucket. The Docker example

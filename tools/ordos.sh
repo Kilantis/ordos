@@ -16,7 +16,7 @@ Usage: ./run.sh ordos <command>
   serve    build and start an ordos project in the supplied working directory
   test     check formatting, vet, and run tests with the race detector
   cover    run the same checks and report test coverage
-  smoke    run disposable end-to-end scenarios against Docker or Kubernetes
+  smoke    run disposable end-to-end scenarios against Kubernetes
 
 Test levels:
 

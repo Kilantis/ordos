@@ -40,7 +40,7 @@ func TestOpen_CleanupTimeoutBelowMinimum(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			runtime, err := Open("docker", nil, testProject, c.waits, slog.New(slog.DiscardHandler))
+			runtime, err := Open(nil, testProject, c.waits, slog.New(slog.DiscardHandler))
 
 			if err == nil {
 				t.Fatalf("invalid timeout returned runner %v without error, want %q", runtime, c.want)
@@ -64,7 +64,7 @@ const testTimeout = time.Minute
 func TestOpen_MissingProjectID(t *testing.T) {
 	const want = "field project-id: must not be empty"
 
-	runtime, err := Open("docker", nil, "", testTimeout, slog.New(slog.DiscardHandler))
+	runtime, err := Open(nil, "", testTimeout, slog.New(slog.DiscardHandler))
 
 	if err == nil {
 		t.Fatalf("empty project ID returned runner %v without error, want %q", runtime, want)

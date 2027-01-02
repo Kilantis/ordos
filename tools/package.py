@@ -29,13 +29,22 @@ def set_value(text, key, value, *, indent=0, commented=False):
     return text[:match.start()] + ' ' * indent + key + ': ' + value + comment + text[match.end():]
 
 
+# Job pods of the Compose example use the cluster container's network.
+DOCKER_POD = '''    pod:                               # Jobs reach Compose services by name
+      spec: {hostNetwork: true, dnsPolicy: Default}
+'''
+
+
 def docker_config():
     text = (ROOT / 'examples/config.yaml').read_text()
     text = set_value(text, 'listen', '0.0.0.0:8444')
     text = set_value(text, 'api-url', 'https://localhost:8444')
     text = set_value(text, 'secrets-file', '/run/secrets/ordos.yaml', commented=True)
     text = set_value(text, 'worker-api-url', 'https://ordos:8444', commented=True)
-    text = set_value(text, 'network', 'ordos', indent=4, commented=True)
+    text = set_value(text, 'namespace', 'default', indent=4)
+    text, found = re.subn(r'^    # pod:.*\n(?:    #   .*\n)+', DOCKER_POD, text, flags=re.M)
+    if found != 1:
+        raise ValueError(f'reference field pod: expected one match, found {found}')
     text = set_value(text, 'endpoint', 'http://objects:7070', indent=4)
     return text
 

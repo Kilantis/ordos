@@ -6,8 +6,8 @@ import (
 )
 
 // Failure identifies the stage of a launch or watch failure. Image acquisition
-// failures count as creation failures on both runtimes, even though Kubernetes
-// pulls images after creating a pod. Further diagnosis remains in runtime text.
+// failures count as creation failures, even though Kubernetes pulls images after
+// creating a pod. Further diagnosis remains in runtime text.
 type Failure int
 
 const (
@@ -17,7 +17,7 @@ const (
 	StartError
 	// RunError means the started container's outcome could not be observed.
 	RunError
-	// ConfigurationError means the adapter cannot satisfy the declared job.
+	// ConfigurationError means the driver cannot satisfy the declared job.
 	ConfigurationError
 )
 

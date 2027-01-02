@@ -1,5 +1,5 @@
 // Package contract defines shared runner types without importing the public
-// runner package. This lets runner construct drivers without an import cycle.
+// runner package. This lets runner construct the driver without an import cycle.
 package contract
 
 import (
@@ -8,14 +8,14 @@ import (
 	"code.kilantis.com/ordos/internal/compute"
 )
 
-// Handle identifies a Docker container or a Kubernetes namespace and pod.
+// Handle identifies a Kubernetes namespace and pod.
 // ListContainers can recover it without persisted process state.
 type Handle string
 
 // Job describes a container launch and its resource limits.
 type Job struct {
 	// ExecutionID is generated and persisted by the caller.
-	// Drivers derive stable container names from it without assuming its format.
+	// The driver derives stable pod names from it without assuming its format.
 	ExecutionID string
 	Image       string
 	// Entrypoint replaces the image's entrypoint to download and run the worker.
@@ -28,8 +28,8 @@ type Job struct {
 	// amount unset. The caller enforces time limits separately.
 	Requests compute.Values
 	Limits   compute.Values
-	// RunnerTags name runtime capabilities the adapter must provide, such as
-	// configured mounts. Adapters reject tags they do not know.
+	// RunnerTags select the pod settings configured for each tag. The driver
+	// rejects tags it does not know.
 	RunnerTags []string
 	// Registries authenticate image pulls. They contain credentials: never
 	// include them in errors, logs or container specifications. MaskError
@@ -66,9 +66,9 @@ type Container struct {
 }
 
 // GraceSeconds converts a duration to runtime seconds, truncating fractional
-// seconds and enforcing a minimum of one. Both drivers use the same conversion.
-// In particular, zero must not force immediate Kubernetes object deletion, which
-// can discard the exit status needed by a concurrent watch.
+// seconds and enforcing a minimum of one. In particular, zero must not force
+// immediate pod deletion, which can discard the exit status needed by a
+// concurrent watch.
 func GraceSeconds(grace time.Duration) int64 {
 	return max(int64(grace/time.Second), 1)
 }

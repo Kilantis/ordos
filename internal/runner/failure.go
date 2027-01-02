@@ -10,7 +10,7 @@ var ErrRuntimeDown = contract.ErrRuntimeDown
 
 // Failure identifies the stage at which a launch or watch failed. Runtime details
 // remain in the error message. Image acquisition failures count as creation
-// failures on both drivers, despite occurring at different runtime stages.
+// failures, although the kubelet pulls images after the pod is created.
 type Failure = contract.Failure
 
 const (

@@ -8,7 +8,7 @@ that read and write shared project resources.
 ordos is for teams that automate work on their projects, such as reviewing
 merge requests, implementing tracked work items or publishing reports, and want
 that automation declared, versioned and observable. Operators run one ordos
-server per project on Docker or Kubernetes. Workflow authors declare workflows
+server per project and connect it to a Kubernetes cluster. Workflow authors declare workflows
 in JSON or YAML and publish them through the CLI, the API or the interface.
 
 ## Components
@@ -30,7 +30,7 @@ flowchart LR
   end
 
   store[("Object store<br/>(S3)")]
-  runtime["Docker or Kubernetes"]
+  runtime["Kubernetes"]
 
   subgraph job["Job container"]
     worker["ordosw"]
@@ -45,7 +45,7 @@ flowchart LR
   api --> engine
   defs --> engine
   engine --> elements
-  engine -- start container --> runtime
+  engine -- start pod --> runtime
   runtime --> job
   worker -- job API --> engine
   worker --> corpus
@@ -61,7 +61,7 @@ flowchart LR
 | `ordosd` | The server. It serves the operator API, the interface and the hook endpoints, stores definitions and runs in the database, schedules jobs and starts their containers. |
 | `ordos` | The operator CLI. It applies project folders, manages definitions, configuration and credentials, and starts and inspects runs. A job with roles uses it too. |
 | `ordosw` | The worker inside each job container. It runs the job's commands and gives them access to files, knowledge, memory, secrets, inputs and outputs. |
-| Runtime | Docker or Kubernetes. ordosd starts one container per job attempt and watches it. The container downloads `ordosw` from the server at startup. |
+| Runtime | A Kubernetes cluster. ordosd starts one pod per job attempt and watches it. The job container downloads `ordosw` from the server at startup. |
 | Hooks | Trigger definitions declare endpoints under `/api/v1/hooks/`. Each request is authenticated by its proof, then mapped to an element and the workflows that subscribe to it. |
 | Object store | An S3-compatible bucket for files, the definitions' assets, archived logs and archived conversations. |
 | Knowledge and memory | Searchable text resources. Knowledge holds copies of external material; memories are notes agents keep for later jobs. Both support text, vector and hybrid search. |

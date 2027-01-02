@@ -9,11 +9,11 @@ import (
 )
 
 // Runtime responses can be very large and are copied into logs and run records.
-// The shared constructor bounds messages for all drivers.
+// The constructor bounds every message.
 func TestRefused_MessageSizeLimit(t *testing.T) {
 	// This prefix and three-byte suffix place the byte limit inside a rune.
 	const threeByteRune = "…"
-	message := "job build on /var/run/docker.sock: creating a container from alpine:3.20: " +
+	message := "job build on cluster https://10.0.0.1:6443: creating a pod from alpine:3.20: " +
 		strings.Repeat(threeByteRune, 40*1024)
 
 	refused := Refused(CreateError, errors.New(message))
@@ -25,14 +25,14 @@ func TestRefused_MessageSizeLimit(t *testing.T) {
 		t.Error("truncated error contains invalid UTF-8")
 	}
 	// Preserve the operation context at the start of the message.
-	const names = "job build on /var/run/docker.sock: creating a container from alpine:3.20:"
+	const names = "job build on cluster https://10.0.0.1:6443: creating a pod from alpine:3.20:"
 	if !strings.HasPrefix(refused.Error(), names) {
 		t.Errorf("truncated error = %q, want operation prefix preserved", refused.Error())
 	}
 }
 
 func TestRefused_ShortMessageUnchanged(t *testing.T) {
-	const message = "job build on /var/run/docker.sock: creating a container from alpine:3.20: no such image"
+	const message = "job build on cluster https://10.0.0.1:6443: creating a pod from alpine:3.20: no such image"
 
 	if got := Refused(CreateError, errors.New(message)).Error(); got != message {
 		t.Errorf("error message = %q, want unchanged %q", got, message)
@@ -41,7 +41,7 @@ func TestRefused_ShortMessageUnchanged(t *testing.T) {
 
 // Health, list and stop errors have no job lifecycle classification.
 func TestCut_UnclassifiedError(t *testing.T) {
-	const message = "Docker daemon on /var/run/docker.sock: connect: connection refused"
+	const message = "cluster https://10.0.0.1:6443: connect: connection refused"
 
 	failed := Cut(errors.New(message))
 
@@ -59,7 +59,7 @@ func TestCut_UnclassifiedError(t *testing.T) {
 
 // Cut must discard a wrapped refusal's classification, including for errors.As.
 func TestCut_DiscardsWrappedClassification(t *testing.T) {
-	cause := Refused(RunError, errors.New("container 4f2c on /var/run/docker.sock: stopping: no such container"))
+	cause := Refused(RunError, errors.New("pod jobs/build on cluster https://10.0.0.1:6443: stopping: not found"))
 
 	failed := Cut(cause)
 
@@ -73,7 +73,7 @@ func TestCut_DiscardsWrappedClassification(t *testing.T) {
 }
 
 func TestCut_MessageSizeLimit(t *testing.T) {
-	message := "Docker daemon on /var/run/docker.sock: " + strings.Repeat("…", 40*1024)
+	message := "cluster https://10.0.0.1:6443: " + strings.Repeat("…", 40*1024)
 
 	failed := Cut(errors.New(message))
 

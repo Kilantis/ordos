@@ -7,8 +7,8 @@ import (
 	"code.kilantis.com/ordos/internal/runner/internal/contract"
 )
 
-// Both runtimes use whole seconds. A shared conversion gives subsecond values
-// at least one second of graceful termination instead of immediate killing.
+// Kubernetes uses whole seconds. Subsecond values get at least one second of
+// graceful termination instead of immediate killing.
 func TestGraceSeconds_WholeSecondsWithMinimum(t *testing.T) {
 	cases := []struct {
 		name  string

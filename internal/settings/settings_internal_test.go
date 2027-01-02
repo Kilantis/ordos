@@ -29,8 +29,8 @@ store:
     bucket: ordos
     region: eu-west-3
 driver:
-  docker:
-    socket: /var/run/docker.sock
+  kubernetes:
+    namespace: jobs
 `
 
 const masterKeyValue = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -62,8 +62,8 @@ func TestRead_InstallationSettings(t *testing.T) {
 	if got.Store != wantStore {
 		t.Fatal("incorrect storage settings")
 	}
-	if got.Driver.Name != Docker || string(got.Driver.Section) != "socket: /var/run/docker.sock\n" {
-		t.Fatal(got.Driver)
+	if string(got.Kubernetes) != "namespace: jobs\n" {
+		t.Fatalf("driver section = %q", got.Kubernetes)
 	}
 }
 
@@ -73,7 +73,7 @@ func TestRead_CollectsFaultsFromBothFiles(t *testing.T) {
 		"config.yaml: field listen: want the server listen address, got nothing",
 		"config.yaml: field api-url: want an HTTP or HTTPS URL, got nothing",
 		"config.yaml: field store: want s3, got nothing",
-		"config.yaml: field driver: want docker or kubernetes, got nothing",
+		"config.yaml: field driver: want kubernetes, got nothing",
 		"secrets.yaml: field master-key: want a nonempty secret value, got nothing")
 }
 
@@ -236,9 +236,9 @@ func TestRead_RejectsSecondDocument(t *testing.T) {
 }
 
 func TestReadConfig_RejectsInvalidIdentifier(t *testing.T) {
-	for _, name := range []string{"ordos-1", "ak1", "abcdefg"} {
+	for _, name := range []string{"ordos-1", "ak1", "Acme", "abcdefg"} {
 		_, faults := readConfig([]byte(strings.Replace(wholeConfig, "project-id: acme", "project-id: "+name, 1)))
-		assertFaults(t, faults, `config.yaml: field project-id: want at most 6 ASCII letters, got "`+name+`"`)
+		assertFaults(t, faults, `config.yaml: field project-id: want at most 6 lowercase ASCII letters, got "`+name+`"`)
 	}
 	got, faults := readConfig([]byte(strings.Replace(wholeConfig, "project-id: acme\n", "", 1)))
 	assertFaults(t, faults)
@@ -277,8 +277,8 @@ func TestReadConfig_BackendSelection(t *testing.T) {
 	for _, test := range []struct{ text, field string }{
 		{strings.Replace(wholeConfig, s3Config, "", 1), "store"},
 		{strings.Replace(wholeConfig, s3Config, "store: {disk: {path: data/store}}\n", 1), "store"},
-		{strings.Replace(wholeConfig, "  docker:\n", "  docker:\n  kubernetes:\n", 1), "driver"},
-		{strings.Replace(wholeConfig, "  docker:", "  podman:", 1), "driver"},
+		{strings.Replace(wholeConfig, "  kubernetes:\n", "  docker:\n  kubernetes:\n", 1), "driver"},
+		{strings.Replace(wholeConfig, "  kubernetes:", "  docker:", 1), "driver"},
 	} {
 		_, faults := readConfig([]byte(test.text))
 		if len(faults) != 1 || faults[0].Field != test.field {
@@ -288,15 +288,15 @@ func TestReadConfig_BackendSelection(t *testing.T) {
 }
 
 func TestReadConfig_PreservesDriverSection(t *testing.T) {
-	got, faults := readConfig([]byte(strings.Replace(wholeConfig, "    socket: /var/run/docker.sock", "    socket: /run/docker.sock\n    labels:\n      owner: ordos", 1)))
+	got, faults := readConfig([]byte(strings.Replace(wholeConfig, "    namespace: jobs", "    namespace: jobs\n    pod:\n      spec: {hostNetwork: true}", 1)))
 	assertFaults(t, faults)
-	if string(got.Driver.Section) != "socket: /run/docker.sock\nlabels:\n    owner: ordos\n" {
-		t.Fatal(string(got.Driver.Section))
+	if string(got.Kubernetes) != "namespace: jobs\npod:\n    spec: {hostNetwork: true}\n" {
+		t.Fatal(string(got.Kubernetes))
 	}
 }
 
 func TestReadConfig_SyntaxErrorStopsFieldValidation(t *testing.T) {
-	_, faults := readConfig([]byte("listen: :8080\nother: 4\n  driver: docker\n"))
+	_, faults := readConfig([]byte("listen: :8080\nother: 4\n  driver: kubernetes\n"))
 	if len(faults) != 1 || !strings.Contains(faults[0].Error(), "valid YAML") {
 		t.Fatal(faults)
 	}

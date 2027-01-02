@@ -9,7 +9,8 @@ Startup creates data directories, applies migrations and initializes the first
 administrator. Changing `initial-password` later does not change that account;
 `recover-admin USER` explicitly reapplies it and restores administrator access.
 
-`docker/` contains the Dockerfile, Compose and configurations adapted to Docker.
+`docker/` runs ordos on one machine with Docker Compose. It includes a Kubernetes
+cluster in a container, an image registry and an S3 server, all for local use.
 From a source checkout, run `./run.sh build prod --platform linux-amd64` to
 prepare a Linux distribution. The README at the distribution root explains the
 quick test and how to preserve installation files across updates; in the source

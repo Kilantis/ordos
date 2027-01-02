@@ -26,12 +26,11 @@ import (
 	objectstore "code.kilantis.com/ordos/internal/objects/store"
 	"code.kilantis.com/ordos/internal/selftest"
 	selfteststore "code.kilantis.com/ordos/internal/selftest/store"
-	"code.kilantis.com/ordos/internal/settings"
 	"code.kilantis.com/ordos/internal/workflow"
 	workflowstore "code.kilantis.com/ordos/internal/workflow/store"
 )
 
-// checkRuntime stands in for Docker and a container's worker. Starting an
+// checkRuntime stands in for the cluster and a container's worker. Starting an
 // attempt records the contact, log records and outcome a real worker would
 // deliver, so the checker reads the same execution state it reads in production.
 type checkRuntime struct {
@@ -128,7 +127,6 @@ func checkerServer(t *testing.T) (*server, *checkRuntime) {
 		workflows:  runs,
 		store:      disk,
 		runner:     healthyRuntime{},
-		settings:   settings.Settings{Driver: settings.Driver{Name: settings.Docker}},
 		rounds:     make(chan struct{}, 1),
 		log:        slog.New(slog.NewTextHandler(t.Output(), nil)),
 	}

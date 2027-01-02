@@ -63,7 +63,7 @@ type Problem struct {
 	Got   string
 }
 
-// Bounds keep parsed amounts, and Docker's nanocore conversion, within int64.
+// Bounds keep parsed amounts within int64.
 var (
 	maxCPU   = resource.MustParse("1M")
 	maxBytes = resource.MustParse("4Ei")

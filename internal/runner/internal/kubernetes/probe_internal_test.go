@@ -171,7 +171,7 @@ func TestNew_MissingContext(t *testing.T) {
 }
 
 func TestNew_ContextRequiresKubeconfig(t *testing.T) {
-	_, err := New([]byte("context: k3d-ordos\n"), randomID(), probeCleanupTimeout, slog.New(slog.DiscardHandler))
+	_, err := New([]byte("context: local\n"), randomID(), probeCleanupTimeout, slog.New(slog.DiscardHandler))
 	if err == nil {
 		t.Fatal("New accepted a context without a kubeconfig")
 	}
@@ -423,7 +423,7 @@ const imagePullTimeout = 15 * time.Second
 
 func TestStart_MissingImageWaitsForDeadline(t *testing.T) {
 	// Let the kubelet retry until the caller's startup deadline, then classify
-	// known image failures as CreateError, matching Docker's classification.
+	// known image failures as CreateError.
 	// Kubelet retries are independent of retries of the runner's API requests.
 	prober := newProbe(t)
 	ctx, done := context.WithTimeout(context.Background(), imagePullTimeout)
@@ -479,6 +479,9 @@ func TestCheckHealth_RequiredRBACVerbsSuffice(t *testing.T) {
 	}
 	if code != 3 {
 		t.Errorf("exit code = %d, want 3", code)
+	}
+	if err := restricted.Stop(ctx, handle, 0); err != nil {
+		t.Fatalf("Stop with required pod permissions: %v", err)
 	}
 }
 

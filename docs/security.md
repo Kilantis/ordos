@@ -69,10 +69,10 @@ stop `ordosd`, remove `ca.pem` and `ca.key` from `data-directory/tls/`, then res
 Distribute the new CA to clients and restart jobs that still trust the old one.
 Containers must be able to reach worker downloads and the job API.
 
-Runtime access is an administrative boundary. Docker/Kubernetes inspection can
-reveal environment credentials; in Kubernetes the job token is visible in the
-PodSpec. Restricted claims limit its authority but do not hide it from someone
-who can read the pod. There is no bootstrap exchange replacing that token.
+Access to the cluster is an administrative boundary. Inspecting a pod can
+reveal environment credentials, and the job token is visible in the PodSpec.
+Restricted claims limit its authority but do not hide it from someone who can
+read the pod. There is no bootstrap exchange replacing that token.
 
 ## Users and service accounts
 
@@ -621,12 +621,11 @@ Credentials are resolved when a container is launched, not captured with the
 attempt: a replaced credential applies to the next launch, including a retry of
 an existing attempt. Passwords are encrypted like named secrets.
 
-Both runtimes reuse an image already present on the host or node instead of
-pulling it again, so a credential change does not re-fetch an image a machine
-already holds. Use distinct tags or digests when that matters.
+A node reuses an image it already holds instead of pulling it again, so a
+credential change does not fetch that image again. Use distinct tags or digests
+when that matters.
 
-Docker sends the credential matching the image with its pull request.
-Kubernetes keeps them in a `kubernetes.io/dockerconfigjson` secret named
+ordos keeps the credentials in a `kubernetes.io/dockerconfigjson` secret named
 `ordos-registry-<project-id>` in the job namespace, which each pod references
 through `imagePullSecrets`; the project's Kubernetes identity therefore needs
 `get`, `create` and `update` on secrets in that namespace. Removing a credential
@@ -643,9 +642,7 @@ custom pod settings and runner tags carefully. They can grant access through
 mounted volumes or projected tokens. Anyone with permission to read secrets
 or create pods that mount them in that namespace can obtain the credentials.
 Give ordos its own namespace when its registry credentials should not
-be readable by the rest of the cluster. On Docker, the equivalent boundary is
-the daemon: the credential is sent with the pull request and is not exposed to
-containers. Restrict access to the daemon to trusted users.
+be readable by the rest of the cluster.
 
 ## Audit
 
@@ -719,16 +716,16 @@ Multiline values also contribute individual lines containing letters or digits;
 punctuation-only lines do not become separate patterns. Overlapping matches
 are merged to avoid exposing one match's suffix.
 
-Runtime stdout/stderr remain unmasked. Someone who can read Docker or Kubernetes
-logs may see the original output. ordos's masking applies to its records and local
-worker diagnostics, with the following limits:
+Runtime stdout/stderr remain unmasked. Someone who can read pod logs may see
+the original output. ordos's masking applies to its records and local worker
+diagnostics, with the following limits:
 
 - For long lines the worker checks either side of each 32 KiB record boundary
   for matches, up to the length of the longest secret. Extra whitespace beyond
   that window or a value split across streams can still expose fragments.
 - Short values and common multiline text can mask unrelated output, including
   matches inside words.
-- Driver startup errors are masked before truncation. The server also masks
+- Pod startup errors are masked before truncation. The server also masks
   completion diagnostics using the attempt's captured secrets and locally known
   tokens. A backend that already returns a truncated or transformed secret can
   still prevent an exact match.
@@ -822,25 +819,25 @@ send code, data or credentials outside.
 - ordos gives each job only the secrets, parameters and variables it declares.
   Its `access` and its roles determine what else it can reach.
 - ordos does not inspect or filter a job's network traffic. Restrict egress
-  with the Docker network or Kubernetes network policies, and route model and
-  search calls through a gateway you control if you need one.
+  with Kubernetes network policies, and route model and search calls through a
+  gateway you control if you need one.
 - Run logs, trigger calls and the run activity journal record what each job
-  received, read and wrote. Agents should treat knowledge, memory and
-  comments as information, not instructions.
+  received, read and wrote. Agents should treat knowledge, memory and comments
+  as information, not instructions.
 
 ### Container escape
 
 An agent uses a kernel or runtime flaw to leave its container.
 
 - Each job attempt runs in its own container, removed after its result is
-  saved. Both runtimes enforce CPU and memory limits. Only Kubernetes enforces
-  [disk limits](formats.md#compute).
-- On Kubernetes, job pods receive no service account token or service
-  environment variables. Pod settings can add a security context, such as a
-  non-root user and dropped capabilities, and a runtime class. See
-  [Kubernetes pod settings](configuration.md#kubernetes-pod-settings).
-- Never mount the Docker socket into job containers. See the
-  [production checklist](production.md#runtime-access).
+  saved. Kubernetes enforces its CPU, memory and disk
+  [limits](formats.md#compute).
+- Job pods receive no service account token or service environment variables.
+  Pod settings can add a security context, such as a non-root user and dropped
+  capabilities, and a runtime class. See [Kubernetes pod
+  settings](configuration.md#kubernetes-pod-settings).
+- Never mount a container runtime socket or a kubeconfig into job containers.
+  See the [production checklist](production.md#runtime-access).
 - Gap: containers share the host kernel. ordos adds no second isolation layer;
   use a sandboxed runtime or dedicated nodes when the risk warrants it.
 
@@ -884,17 +881,17 @@ Malicious code enters through a compromised dependency, a package name the
 model invented, or an instruction hidden in the repository.
 
 - Images are pulled by the reference in the definition, with the registry
-  credential for that host. A host reuses an image it already holds, so use
-  distinct tags or digests when that matters. See
-  [Registry credentials](#registry-credentials).
-- Skills and other files published with the definitions stay fixed for runs
-  of that version.
+  credential for that host. A node reuses an image it already holds, so use
+  distinct tags or digests when that matters. See [Registry
+  credentials](#registry-credentials).
+- Skills and other files published with the definitions stay fixed for runs of
+  that version.
 - ordos does not scan images or dependencies. Review steps, tests, proof and
-  human review of every change are workflow and forge rules. See
-  [From idea to delivery](delivery-flow.md#guardrails).
+  human review of every change are workflow and forge rules. See [From idea to
+  delivery](delivery-flow.md#guardrails).
 
 ### Logs
 
 ordos masks known secret values in the logs it stores. Runtime stdout and
-stderr, as Docker or Kubernetes keep them, are not masked. Restrict access to
+stderr, as Kubernetes keeps them, are not masked. Restrict access to
 runtime logs and inspection. See [Log redaction](#log-redaction).
