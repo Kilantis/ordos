@@ -210,6 +210,8 @@ func failureSummary(refused *api.Failure) string {
 		return "already exists"
 	case api.PreconditionRequired:
 		return "a version is required"
+	case api.IndexUnavailable:
+		return "search index unavailable"
 	case api.RateLimited:
 		if wait := waitOf(refused); wait > 0 {
 			return fmt.Sprintf("rate limited; retry after %d seconds", wait)
